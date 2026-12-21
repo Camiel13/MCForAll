@@ -51,7 +51,7 @@ def test_every_version_is_complete():
     for v, x in paths.PINNED["minecraft"].items():
         assert {"java", "fabric_api", "fabric_api_modrinth"} <= set(x), v
         assert ("geyser" in x) == ("geyser_build" in x), v
-        assert ("viafabric" in x) == ("viafabric_modrinth" in x) and ("geyser" in x or "viafabric" not in x), v
+        assert "geyser" in x or "geyser_with" not in x, v
 
 
 def test_commands_for_older_games():

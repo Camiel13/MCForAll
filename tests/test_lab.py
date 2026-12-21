@@ -9,7 +9,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from mcforall import McfaError
+from mcforall import McfaError, paths
 from mcforall.lab import bench, film as film_mod, lab, screen, trial
 
 
@@ -538,6 +538,26 @@ def test_no_library_twice(monkeypatch, tmp_path):
     monkeypatch.setattr(download, "fetch", lambda *_: None)
     monkeypatch.setattr(download, "client_jar", lambda: tmp_path / "client.jar")
     assert [p.rsplit("/", 1)[-1] for p in download.client()["classpath"]] == ["asm-9.9.jar", "client.jar"]
+
+
+def test_bot_sees_what_geyser_refused():
+    from mcforall.lab import bot
+    assert bot.missing(["[17:29:52] [Server thread/WARN]: [MCForAll] Geyser camera flash failed; Bedrock players go without it (x)", "[17:29:52] [Server thread/INFO]: fine"]) \
+        == ["Geyser camera flash failed; Bedrock players go without it (x)"]
+
+
+def test_bot_expects_only_flashes_that_reach_it():
+    from mcforall import fx
+    from mcforall.lab import bot
+    assert bot._sees(fx.Flash("#ffffff", strength=0.6, radius=48))
+    assert not bot._sees(fx.Flash("#ffffff", strength=0.35, radius=16)) and not bot._sees(fx.Flash("#ffffff", strength=1, radius=8))
+
+
+def test_the_loader_takes_the_cloud_that_fits(monkeypatch):
+    monkeypatch.setitem(paths.VERSIONS, "geyser_with", ["8NaOQVJH"])
+    assert set(lab._geyser_fits()["overrides"]) == {"geyser-fabric", "cloud"}
+    monkeypatch.setitem(paths.VERSIONS, "geyser_with", ["org.incendo:cloud-fabric:2.0.0-beta.16@a3"])
+    assert set(lab._geyser_fits()["overrides"]) == {"geyser-fabric"}
 
 
 def test_options_say_their_version(tmp_path):

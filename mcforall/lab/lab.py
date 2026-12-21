@@ -44,8 +44,6 @@ PROPERTIES = {
 OLD_RULES = {"advance_time": "doDaylightCycle", "advance_weather": "doWeatherCycle", "spawn_mobs": "doMobSpawning", "mob_griefing": "mobGriefing",
              "immediate_respawn": "doImmediateRespawn", "respawn_radius": "spawnRadius"}
 RULES = ["gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "time set noon", "weather clear"]
-# This Geyser speaks the Java protocol after ours. ViaFabric translates; the loader must accept the combination.
-GEYSER_FITS = {"version": 1, "overrides": {m: {"-depends": {"minecraft": ""}} for m in ("geyser-fabric", "cloud")}}
 OPTIONS = """fov:0.0
 fovEffectScale:0.0
 entityShadows:false
@@ -368,6 +366,12 @@ def accept_eula() -> None:
     (home() / "eula-accepted").write_text("https://aka.ms/MinecraftEULA\n")
 
 
+def _geyser_fits() -> dict:
+    """The loader must accept a Geyser that was made for another version of the game, and the cloud inside it unless there is one that fits."""
+    own_cloud = any(":cloud-fabric:" in m for m in paths.VERSIONS.get("geyser_with", []))
+    return {"version": 1, "overrides": {m: {"-depends": {"minecraft": ""}} for m in ("geyser-fabric", *([] if own_cloud else ["cloud"]))}}
+
+
 def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
     """Only what differs from Geyser's defaults. No contact with outside services to find a public address."""
     bedrock = {"port": BEDROCK_PORT, "signaling": {"stun-discovery": False, "advertise-addresses": [phone_host] if phone_host else []}}
@@ -404,8 +408,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     mods = [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
     if bedrock:
         mods.append(download.geyser())
-        if "viafabric_modrinth" in paths.VERSIONS:     # when this Geyser was made for another version of the game
-            mods.append(download.modrinth(paths.VERSIONS["viafabric_modrinth"]))
+        mods += [download.helper(m) for m in paths.VERSIONS.get("geyser_with", [])]     # they translate for a Geyser of another version
     _room_for(SERVER)
     if fresh or _state_of_world(folder) != game:       # a world does not go back to an older game
         shutil.rmtree(folder / "world", ignore_errors=True)
@@ -416,7 +419,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, "rcon.password": password}.items()))
     config = folder / "config"
     (config / "Geyser-Fabric").mkdir(parents=True, exist_ok=True)
-    (config / "fabric_loader_dependencies.json").write_text(json.dumps(GEYSER_FITS, indent=1))
+    (config / "fabric_loader_dependencies.json").write_text(json.dumps(_geyser_fits(), indent=1))
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game})

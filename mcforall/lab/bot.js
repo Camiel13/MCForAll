@@ -1,13 +1,18 @@
 // A program that joins the lab as a Bedrock player and checks what it receives. It cannot show how it looks.
 // Started by bot.py with one argument, a JSON file:
 //   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60,
-//    "entities": [{"id", "width", "height", "clip"}], "effects": [ids], "fogs": [ids]}
+//    "entities": [{"id", "width", "height", "clip"}], "effects": [ids], "flashes": [ids], "fogs": [ids]}
 const { createHash } = require('crypto')
 const { execFileSync } = require('child_process')
 const fs = require('fs')
 const { Client } = require('bedrock-protocol')
 
 const spec = JSON.parse(fs.readFileSync(process.argv[2]))
+// The library thinks that a camera fade always has its times and its color. Both may be left out, and a byte says so.
+const camera = require('minecraft-data')('bedrock_' + spec.version).protocol.types.packet_camera_instruction[1]
+const f32 = name => ({ name, type: 'lf32' })
+camera.find(x => x.name === 'fade').type = ['option', ['container', [
+  { name: 'time', type: ['option', ['container', [f32('fade_in'), f32('hold'), f32('fade_out')]]] }, { name: 'color', type: ['option', 'vec3f'] }]]]
 const cmd = (...c) => execFileSync(spec.mcfa[0], [...spec.mcfa.slice(1), 'lab', 'cmd', ...c], { encoding: 'utf8' }).trim()
 const sha = b => createHash('sha256').update(b).digest('hex')
 const G = spec.ground
@@ -95,8 +100,11 @@ async function main () {
   for (const id of spec.effects) {
     const space = id.split(':')[0] + ':'
     const particle = until('spawn_particle_effect', 'particles', p => p.particle_name.startsWith(space), 6000)
+    const flash = spec.flashes.includes(id) ? until('camera_instruction', 'flash', p => p.fade, 6000) : null
+    if (flash) flash.catch(() => {})     // it is looked at below
     cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
     await comes(`effect ${id}`, particle, p => p.particle_name)
+    if (flash) await comes('  with its flash', flash, p => plain(p.fade))
   }
   for (const id of spec.fogs) {
     const inside = until('player_fog', 'fog', p => plain(p.stack).includes(id), 8000)

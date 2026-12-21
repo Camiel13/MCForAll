@@ -63,9 +63,19 @@ def modrinth(version_id: str) -> Path:
     return fetch(file["url"], files / file["filename"], file["hashes"]["sha1"])
 
 
+def helper(name: str) -> Path:
+    """A mod that Geyser needs on this version of the game: an id of Modrinth, or group:name:version@sha1 of Maven Central."""
+    if ":" not in name:
+        return modrinth(name)
+    (group, mod, version), sha1 = name.split("@")[0].split(":"), name.split("@")[1]
+    jar = f"{mod}-{version}.jar"
+    return fetch(f"https://repo1.maven.org/maven2/{group.replace('.', '/')}/{mod}/{version}/{jar}", cache_dir() / "mods" / jar, sha1)
+
+
 def geyser() -> Path:
     v, b = VERSIONS["geyser"], VERSIONS["geyser_build"]
-    base, files = f"https://download.geysermc.org/v2/projects/geyser/versions/{v}/builds/{b}", cache_dir() / "mods"
+    project = "geyserpreview" if v.startswith("pr.") else "geyser"     # a preview, from before the release for a new version of the game
+    base, files = f"https://download.geysermc.org/v2/projects/{project}/versions/{v}/builds/{b}", cache_dir() / "mods"
     info = _json(base, files / f"geyser-{v}-{b}.json")["downloads"]["fabric"]
     return fetch(f"{base}/downloads/fabric", files / f"Geyser-Fabric-{v}-b{b}.jar", sha256=info["sha256"])
 

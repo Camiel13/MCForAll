@@ -25,6 +25,11 @@ def _library() -> Path:
     return folder / "node_modules"
 
 
+def _sees(flash) -> bool:
+    """Whether it is bright enough where the bot stands, 10 blocks away: see Effects.flash and BedrockEffects.LEAST_FLASH."""
+    return flash.strength * max(0, 1 - 10 / flash.radius) ** 0.5 > 0.35
+
+
 def spec(mods: list, packs: list[Path]) -> dict:
     """What the bot should see."""
     return {
@@ -35,6 +40,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
                      for m in mods for e in m.entities.values()],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
+        "flashes": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.flash and _sees(x.flash)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
     }
 
@@ -54,4 +60,11 @@ def run(mods: list, packs: list[Path]) -> tuple[bool, str]:
                                   capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             raise McfaError("lab bot", "it did not finish within ten minutes", "see `mcfa lab log server`") from None
-    return done.returncode == 0, (done.stdout + done.stderr[-500:]).strip()
+    missed = missing(lab.log(lab.SERVER))
+    lines = [(done.stdout + done.stderr[-500:]).strip(), *(f"FAIL Bedrock players miss something: {x}" for x in missed)]
+    return done.returncode == 0 and not missed, "\n".join(lines)
+
+
+def missing(log: list[str]) -> list[str]:
+    """What the runtime could not send to Bedrock players. It says so once per start of the server, and goes on."""
+    return [x.split("[MCForAll] ", 1)[1] for x in log if "[MCForAll] Geyser" in x and ("go without it" in x or "falling back" in x)]

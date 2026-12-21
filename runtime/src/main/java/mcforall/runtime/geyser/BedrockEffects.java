@@ -47,6 +47,8 @@ final class BedrockEffects implements Effects.Other {
     private static final int MAX_FALLBACK_PARTICLES = 12;
     private static final int MAX_FAILURES = 5;
     private static final float LEAST_FLASH = 0.3f;
+    /** In seconds. Geyser refuses a fade that is shorter. */
+    private static final float SHORTEST_FLASH = 0.5f;
     private static final float FALLBACK_STEP = 0.25f;    // seconds between the puffs of a stream
 
     private boolean packetReady;
@@ -235,7 +237,7 @@ final class BedrockEffects implements Effects.Other {
         if (connection == null || strength < LEAST_FLASH) return;
         try {
             connection.camera().sendCameraFade(CameraFade.builder().color(new Color(color)).fadeInSeconds(0f).fadeHoldSeconds(0f)
-                    .fadeOutSeconds(Math.clamp(seconds * strength, 0.05f, 0.5f)).build());
+                    .fadeOutSeconds(Math.clamp(seconds * strength, SHORTEST_FLASH, 1f)).build());
         } catch (LinkageError | RuntimeException e) {
             warnOnce(flashWarned, "camera flash", e);
         }

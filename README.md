@@ -28,10 +28,13 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 
 | Minecraft | Java | Players |
 |---|---|---|
-| 26.4.1 | 25 | Java |
+| 26.4.1 | 25 | Java and Bedrock |
+| 26.4 | 25 | Java and Bedrock |
 | 26.3 | 25 | Java and Bedrock |
 | 26.2 | 25 | Java and Bedrock |
-| 26.1.2 | 25 | Java |
+| 26.1.2 | 25 | Java and Bedrock |
+| 26.1.1 | 25 | Java and Bedrock |
+| 26.1 | 25 | Java and Bedrock |
 | 1.21.11 | 21 | Java |
 | 1.21.10 | 21 | Java |
 | 1.21.8 | 21 | Java |
@@ -73,7 +76,31 @@ Everything is in `content/*.py`. `mcfa list` shows all functions and `mcfa descr
 |---|---|
 | Server | Fabric Loader, Fabric API and the `-server.jar` |
 | Java player | Fabric Loader, Fabric API and the `-client.jar` |
-| Bedrock player | nothing, if the server has Geyser-Fabric (and on 26.2 also ViaFabric) |
+| Bedrock player | nothing: the server does it, see below |
+
+### Bedrock players
+
+Put [Geyser-Fabric](https://geysermc.org/download) on the server. The `-server.jar` gives it the resource pack by itself. Bedrock players can
+join from Minecraft 26.1, because older versions of Geyser cannot show new creatures. Geyser 2.12 is made for 26.3, so other versions need more:
+
+| Minecraft | What the server needs |
+|---|---|
+| 26.4.1 | the preview of Geyser for 26.4 ([pull request 7018](https://github.com/GeyserMC/Geyser/pull/7018)), until its release |
+| 26.4 | the same, and [ViaFabric](https://modrinth.com/mod/viafabric) |
+| 26.3 | Geyser 2.12 |
+| 26.2 | Geyser 2.12, ViaFabric and the file below |
+| 26.1, 26.1.1, 26.1.2 | the same, and [cloud-fabric 2.0.0-beta.16](https://repo1.maven.org/maven2/org/incendo/cloud-fabric/2.0.0-beta.16/) as a mod |
+
+The file is `config/fabric_loader_dependencies.json`. It lets Geyser load on another version. On 26.1 leave the line of `cloud` out.
+
+```json
+{"version": 1, "overrides": {
+  "cloud": {"-depends": {"minecraft": ""}},
+  "geyser-fabric": {"-depends": {"minecraft": ""}}
+}}
+```
+
+The lab does all of this by itself: `mcfa lab start --bedrock`.
 
 ## Testing in the real game
 
