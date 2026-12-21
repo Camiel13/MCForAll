@@ -6,7 +6,7 @@ from mcforall import McfaError, Model, arms, chains, gait, mat, motion, rig, win
 from mcforall.check import overlap
 from mcforall.check.planes import flicker
 from mcforall.model.ir import Detail
-from mcforall.model.pose import bone_matrices, sample
+from mcforall.model.pose import Surface, bone_matrices, sample
 
 STONE = mat.color("#888")
 
@@ -261,3 +261,19 @@ def test_wings_that_beat_find_no_room_problem(make):
     wings.beat(m.clip("fly", 1, loop=True), [w, w.mirrored()], body)
     turned = track(m.bake().clips["fly"], "left_wing_arm")
     assert np.abs(np.diff(turned, axis=0)).max() < 25 and np.allclose(turned[0], turned[-1], atol=0.01)
+
+
+def test_a_folded_wing_has_no_skin_above_its_wrist(make):
+    m = make("""
+from mcforall import rig, wings
+m = Model("m")
+body = m.bone("body", (0, 20, 0)).box((10, 10, 20), STONE, center=(0, 20, 0))
+w = rig.wing(body, "left_wing", (5, 24, -6), 18, 22, [44, 42, 36], [15, 48, 82], STONE, mat.membrane("#744"))
+wings.fold(m.clip("idle", 1, loop=True), [w, w.mirrored()])
+mod.entity("m", m, default_clip="idle")""")
+    model = m.entities["m"].model
+    surface, high = Surface(model), {}
+    points = surface.points(model.clips["idle"], 0.5)
+    for k, bone in enumerate(surface.bone):
+        high[model.bones[bone].name] = max(high.get(model.bones[bone].name, 0), points[k, :, 1].max())
+    assert high["left_wing_forearm_web"] < high["left_wing_forearm"] + 0.5 and high["right_wing_forearm_web"] < high["right_wing_forearm"] + 0.5

@@ -8,9 +8,11 @@ from PIL import Image
 from ..check.overlap import buried, find, moments
 from ..export.files import json_bytes, png_bytes
 from ..model import ir
+from ..errors import McfaError
 from ..model.parts import branches, one_side
-from ..model.pose import Surface, looking, on_base
-from .render import Camera, dots, fit, render, sheet, skeleton, to_world, visible_bones
+from ..model.pose import Surface, bone_matrices, looking, on_base
+from ..model.solid import Solids
+from .render import TRAILS, Camera, dots, fit, render, sheet, skeleton, to_world, trail, visible_bones
 
 # The entity looks south, so a camera that looks north (yaw 180) sees its front.
 SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side", 90, 8), ("above", 145, 40), ("below", -35, -40)]
@@ -106,6 +108,43 @@ def overlap_sheet(entity: ir.Entity, path: Path, shot: Shot = Shot()) -> "Path |
     """Every pair of parts that goes through each other, at its worst moment, with that place in red."""
     images, labels = worst_moments(entity, replace(shot, overlap=True))
     return _save(sheet(images, labels, min(4, len(images))), path) if images else None
+
+
+def trail_sheet(entity: ir.Entity, clip: str, names, root: Path, shot: Shot = Shot()) -> Path:
+    """The paths of bones or locators through a clip in one picture, from its left side and from in front. A bone is followed in the middle of its boxes."""
+    m = entity.model
+    c = on_base(m.clips[clip], m.clips.get(entity.default_clip))
+    times = np.linspace(0, c.length, min(60, max(2, round(c.length * 20))) + 1)
+    places = [_place(m, n) for n in names]
+    mats = [bone_matrices(m, shot.pose(entity, c), float(t)) for t in times]
+    paths = [to_world(np.array([(mat[bone] @ np.append(p, 1.0))[:3] for mat in mats])) for bone, p in places]
+    images, moments = [], [(c, float(t)) for t in np.linspace(0, c.length, 9)]
+    for view in [shot.view] if shot.view else [(90, 8), (180, 8)]:
+        focus = shot.focus(m)
+        camera = fit(m, *view, [(shot.pose(entity, k), t) for k, t in moments], bones=focus)
+        image = render(m, camera, (640, 640), shot.pose(entity, c), 0.0, ground=view[1] > 0, plain=shot.plain, focus=focus)
+        for i, (name, path) in enumerate(zip(names, paths)):
+            trail(image, camera, path, times, TRAILS[i % len(TRAILS)], name if len(names) > 1 else "")
+        images.append(image)
+    out = root / ".mcfa" / "preview"
+    out.mkdir(parents=True, exist_ok=True)
+    labels = [f"{', '.join(names)} in {clip}, a dot every {times[1]:.2f}s"] + ["front"] * (len(images) - 1)
+    return _save(sheet(images, labels, 2), out / f"{entity.name}_{clip}_trail{shot.name}.png")
+
+
+def _place(m: ir.Model, name: str):
+    """(bone, point at rest) of a bone or a locator."""
+    for b in m.bones:
+        if name in b.locators:
+            return b.name, b.locators[name]
+        if b.name == name:
+            solids = Solids([b])
+            if not len(solids):
+                return name, b.pivot
+            corners = solids.corners().reshape(-1, 3)
+            return name, (corners.min(0) + corners.max(0)) / 2
+    raise McfaError(f"model {m.name!r}", f"it has no bone or locator {name!r}",
+                    f"use one of: {', '.join([b.name for b in m.bones] + [n for b in m.bones for n in b.locators])}")
 
 
 def worst_moments(entity: ir.Entity, shot: Shot, most: int = 12):

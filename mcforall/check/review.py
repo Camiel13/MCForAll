@@ -3,7 +3,7 @@ import numpy as np
 
 from ..model import ir
 from ..model.parts import branches, one_side
-from ..model.pose import Surface
+from ..model.pose import Surface, bone_matrices, sample
 from ..model.solid import Solids
 from . import overlap
 from .checks import budget
@@ -40,15 +40,49 @@ def bare_faces(model: ir.Model, surface: Surface, solids: Solids) -> list[dict]:
     return kept
 
 
+def movement(e: ir.Entity) -> list[str]:
+    """Clips that look stiff: a base in which the body or the head keeps still, and an action that moves like one block."""
+    m, out = e.model, []
+    head = next((b for b in m.bones if "head" in b.name.split("_")), None)
+    if head is None:
+        return []                                      # a machine or furniture may stand still
+    trunk = branches(m)[0].bones
+    body = next((b for b in m.bones if b.name in trunk and b.cubes), m.bones[0])
+
+    def moves(clip, bone):
+        ends = np.array([[*bone.pivot, 1.0], [bone.pivot[0], bone.pivot[1], bone.pivot[2] - 8, 1.0]]).T
+        at = np.array([(bone_matrices(m, clip, float(t))[bone.name] @ ends)[:3] for t in np.linspace(0, clip.length, 13)])
+        return np.ptp(at, axis=0).max() > 0.2
+    for c in m.clips.values():
+        if c.loop == "loop":
+            still = [what for what, bone in (("the body", body), ("the head", head)) if not moves(c, bone)]
+            if still:
+                out.append(f"clip {c.name!r}: {' and '.join(still)} never move{'s' if len(still) == 1 else ''}; "
+                           + ("gait.body(clip, body) moves it with the steps" if c.speed else "life.idle or life.breathe makes it look alive"))
+            continue
+        peaks = {}
+        for b, channels in c.tracks.items():
+            keys = channels.get("rotation", [])
+            t = np.linspace(0, c.length, 61)
+            v = np.array([sample(keys, x) for x in t]) if len(keys) > 1 else np.zeros((61, 3))
+            far = np.linalg.norm(v - v[0], axis=1)
+            if far.max() > 5:
+                peaks[b] = float(t[far >= far.max() * 0.99].mean())
+        if len(peaks) >= 3 and max(peaks.values()) - min(peaks.values()) < 0.03:
+            out.append(f"clip {c.name!r}: all {len(peaks)} bones that turn are furthest at the same moment, {np.mean(list(peaks.values())):.2f}s; "
+                       "clip.poses(..., lag=0.04) or late= of attack.Strike lets the outer ones follow")
+    return out
+
+
 def review(e: ir.Entity) -> dict:
-    """Numbers about one entity: boxes and budget, boxes per part, bare faces and boxes that float."""
+    """Numbers about one entity: boxes and budget, boxes per part, bare faces, boxes that float and clips that look stiff."""
     m = e.model
     surface, solids = Surface(m), Solids(m.bones)
     parts = [{"name": p.name, "twin": p.twin, "boxes": p.boxes, "bones": len(p.bones)} for p in one_side(branches(m))]
     loose = [[describe_box(m, (m.bones[solids.bone[k]].name, int(solids.cube[k]))) + f" of bone {m.bones[solids.bone[k]].name!r}" for k in g]
              for g in solids.groups()[1:]]
     return {"entity": e.name, "detail": m.detail.name.lower(), "boxes": m.cube_count, "budget": budget(m, surface)[0], "parts": parts,
-            "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose,
+            "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose, "movement": movement(e),
             "overlap": [{"bone": h.bone, "into": h.into, "clip": h.clip, "time": h.time, "depth": h.depth, "area": h.area} for h in overlap.find(e)]}
 
 
@@ -63,6 +97,7 @@ def lines(r: dict) -> list[str]:
         out.append(f"  touches nothing: box {group[0]}" + (f" and {len(group) - 1} more that hang together" if len(group) > 1 else ""))
     if len(r["loose"]) > WORST:
         out.append(f"  and {len(r['loose']) - WORST} more loose groups")
+    out += [f"  {line}" for line in r["movement"]]
     if r["overlap"]:
         out.append(f"  parts that go through each other: {len(r['overlap'])}, the worst in red at the end of the sheet; `mcfa check` says what to do")
     return out

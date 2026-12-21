@@ -50,6 +50,8 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--bones", action="store_true", help="with the pivots and names of the bones on top")
     s.add_argument("--look", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with the head turned: degrees to its right and down (needs look=... in mod.entity)")
     s.add_argument("--overlap", action="store_true", help="red where parts go through each other: the worst moment of every pair, or with --clip that clip")
+    s.add_argument("--trail", metavar="BONE", action="append", default=[],
+                   help="with --clip: the path of this bone or locator through the clip, in one picture; may be given more than once")
     add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers about it", project).add_argument("entity", nargs="?")
     add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
@@ -136,6 +138,15 @@ def _preview(args):
     shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None, args.overlap)
     if args.times and not (args.clip or args.effect):
         raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
+    if args.trail:
+        from .preview.make import trail_sheet
+        if not args.clip:
+            raise McfaError("preview", "--trail needs a clip", "add --clip <name>")
+        e = pick_entity(mod, args.entity)
+        pick_clip(e, args.clip)
+        written = [trail_sheet(e, args.clip, args.trail, args.root, shot)]
+        events.emit(args.root, "preview", "ok", images=written)
+        return {"images": written}, str(written[0]), True
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
     written = []

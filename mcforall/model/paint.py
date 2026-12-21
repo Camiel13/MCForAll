@@ -4,6 +4,13 @@ import numpy as np
 from .geometry import face_corners
 
 
+def bright(color) -> np.ndarray:
+    """Colors with a part above 255 go towards white and keep their hue. Cut off, brass would turn lime green."""
+    over = np.maximum(color.max(-1, keepdims=True) / 255.0, 1.0)
+    color = color / over
+    return color + (255.0 - color) * (1 - 1 / over) * 0.6
+
+
 def hash01(*coords) -> np.ndarray:
     """Deterministic noise 0..1 from whole coordinates."""
     primes = (73856093, 19349663, 83492791, 2654435761)

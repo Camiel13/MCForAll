@@ -13,6 +13,8 @@ EASE = {
     "smooth": lambda u: u * u * (3 - 2 * u),
     "in": lambda u: u * u,
     "out": lambda u: u * (2 - u),
+    "back": lambda u: 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2,  # goes a tenth too far, and returns
+    "hold": lambda u: 0.0 if u < 1 else 1.0,  # stays, and jumps at the key
     "flow": "flow",  # through all keys in one movement, without stopping at each
 }
 
@@ -42,7 +44,7 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
-        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, or a function seconds -> (x, y, z)."""
+        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, or a function seconds -> (x, y, z). ease: see poses."""
         return self._track(bone, "rotation", keys, ease)
 
     def move(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
@@ -61,6 +63,23 @@ class ClipBuilder:
             if keys is not None:
                 track = self._keys(f"clip {self.name!r}, bone {bone!r} {channel}", keys, ease)
                 self._layers.setdefault((bone, channel), []).append(track)
+        return self
+
+    def poses(self, keys, ease="smooth", lag: float = 0.0) -> "ClipBuilder":
+        """Go from pose to pose: clip.poses({0.4: "crouch", 0.55: "leap"}, ease={0.55: "in"}, lag=0.03).
+
+        keys: {seconds: pose}: the name of a model.pose, "rest", turns such as {"neck": -40, "jaw": 25}, or a pose itself such as
+        crouch.mirrored() or crouch.part(0.5). It starts at rest unless there is a pose at 0. At the end a loop is back where it began, and an
+        action at rest; give a pose for the last moment to change that.
+        ease: the way to every pose, one of linear, smooth, in (speeds up, for a blow), out, back (goes too far and returns), hold (stays, then
+        jumps) and flow (through all of them without stopping), or per moment: {0.55: "in", 1: "back"}, and smooth for the others.
+        lag: seconds between a moving bone and the next one on it, so that a movement runs from the body outwards; 0.02 to 0.06 is lively.
+        The tips, such as a jaw or a hand, are there exactly at the moment in keys and what they hang on is ahead: clip.mark("hit", 0.55)
+        stays right. A blow looks heavier when it stays there a moment: {0.55: "leap", 0.65: "leap"}.
+        It comes on top of everything else in the clip. Feet stay on the ground with gait.stand(clip, legs) after it.
+        """
+        from .poses import play
+        play(self, keys, ease, lag)
         return self
 
     def light(self, name: str, keys, ease: str = "smooth") -> "ClipBuilder":

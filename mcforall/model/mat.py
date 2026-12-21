@@ -10,7 +10,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..errors import McfaError
-from .paint import hash01
+from .paint import bright, hash01
 
 WARM = np.array([1.1, 1.0, 0.86], np.float32)      # a darker tone of a color is also a little cooler, and a lighter one a little warmer
 
@@ -24,7 +24,10 @@ def rgb(color) -> np.ndarray:
             return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32)
         except ValueError:
             raise McfaError(f"color {color!r}", "not a valid color", 'use "#rrggbb" or (r, g, b)') from None
-    return np.array(color, np.float32)
+    made = np.array(color, np.float32) if isinstance(color, (tuple, list, np.ndarray)) else np.zeros(0)
+    if made.shape != (3,):
+        raise McfaError(f"color {color!r}", "not a valid color", 'use "#rrggbb" or (r, g, b)')
+    return made
 
 
 class Palette(NamedTuple):
@@ -61,7 +64,7 @@ def palette(base, shift: float = 18.0, spread: float = 0.35) -> Palette:
 
 def _lit(base, light) -> np.ndarray:
     """A color in lighter and darker tones. light: array around 1."""
-    return base * np.maximum(light, 0)[..., None] ** WARM
+    return bright(base * np.maximum(light, 0)[..., None] ** WARM)
 
 
 def color(base, grain: float = 0.10, shade: "float | None" = None, edge: "float | None" = None):
@@ -368,15 +371,19 @@ def ember(dark="#3a0d05", warm="#ff6a14", hot="#ffe27a", size: float = 7.0, stre
 
 
 def eye(iris="#ff9a1f", hot="#fff0a0", pupil="#140602", lid="#0c0a0b", glow: float = 0.9, slit: bool = True):
-    """One eye that fills a face: lid, glowing iris and a slit or round pupil. Put it on one face of a small box."""
+    """One eye that fills a face: lid, glowing iris and a slit or round pupil. Put it on one face of a small box, or use shape.eyes.
+
+    glow: how much light it gives; 0 for a calm animal or a person. An eye of three texels wide still has a pupil in the middle; with two it
+    is on the side of the nose. Example: mat.eye("#7a5a2a", hot="#b08a4a", glow=0, slit=False)
+    """
     iris, hot, pupil, lid = rgb(iris), rgb(hot), rgb(pupil), rgb(lid)
 
     def paint(p):
         x, y = p.u * 2 - 1, p.v * 2 - 1
         r = np.sqrt(x * x + (y * 1.15) ** 2)
         color = _ramp(1 - r, iris * 0.75, iris, hot)
-        hole = np.abs(x) < max(0.16, 0.9 / p.width) * (1.22 - 0.62 * np.abs(y)) if slit else r < 0.34
-        black = hole if p.width >= 4 else np.zeros(p.shape, bool)
+        hole = np.abs(x) < max(0.16, 0.9 / p.width) * (1.22 - 0.62 * np.abs(y) * (min(p.shape) > 4)) if slit else r < 0.34
+        black = hole if p.width >= 3 else np.broadcast_to(x < 0, p.shape) if p.width == 2 else np.zeros(p.shape, bool)
         closed = (r > 1.12) if min(p.shape) >= 4 else np.zeros(p.shape, bool)
         color = np.where(black[..., None], pupil, color)
         color = np.where(closed[..., None], lid, color)
@@ -384,8 +391,20 @@ def eye(iris="#ff9a1f", hot="#fff0a0", pupil="#140602", lid="#0c0a0b", glow: flo
     return paint
 
 
+def _material(given):
+    """A material as it is, and a color as a plain one."""
+    return given if callable(given) else color(given, grain=0.08)
+
+
+def _axis(name: str, axis) -> None:
+    if axis not in ("x", "y", "z"):
+        raise McfaError(name, f"unknown axis {axis!r}", 'use "x", "y" or "z"')
+
+
 def blend(first, second, where):
-    """Two materials in one. where: a function patch -> array that is 0 for the first and 1 for the second."""
+    """Two materials, or colors, in one. where: a function patch -> array that is 0 for the first and 1 for the second."""
+    first, second = _material(first), _material(second)
+
     def paint(p):
         (a, light_a), (b, light_b) = _split(first(p)), _split(second(p))
         w = np.clip(where(p), 0, 1)[..., None]
@@ -403,6 +422,8 @@ def fade(first, second, axis: str = "y", start: float = 0.0, end: float = 1.0):
     axis, start, end: `first` until `start` and `second` from `end`, from 0 (lowest, right or front side of the part) to 1. A part is
     the body, or a limb with all its bones. Example: mat.fade(DARK, FUR, "y", 0.15, 0.4) on all boxes of a leg
     """
+    _axis("fade", axis)
+
     def where(p):
         t = (p.over(axis) - start) / ((end - start) or 1e-6)
         return np.clip(t + (p.grain(77) - 0.5) * 0.35 * (np.abs(t - 0.5) < 0.6), 0, 1)
@@ -420,6 +441,8 @@ def spots(material, other, size: float = 4.0, amount: float = 0.3, seed: int = 0
 def stripes(material, other, axis: str = "z", every: float = 6.0, width: float = 2.0, wobble: float = 1.0, seed: int = 0):
     """Stripes of another material around a body, a tail or a sleeve. axis: the direction in which they follow each other.
     every, width: pixels from one stripe to the next, and of a stripe. wobble: how uneven they are; 0 is straight."""
+    _axis("stripes", axis)
+
     def where(p):
         at = {"x": p.x, "y": p.y, "z": p.z}[axis] + wobble * 3.2 * (p.cloud(7, seed + 41) - 0.5)
         f = at / every - np.floor(at / every)
@@ -432,7 +455,7 @@ def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
 
     bare: color or material that shows there (default a lighter tone of the material). amount: 0 to 1.
     """
-    under = bare if callable(bare) or bare is None else color(bare, grain=0.08)
+    material, under = _material(material), None if bare is None else _material(bare)
 
     def paint(p):
         made, light = _split(material(p))

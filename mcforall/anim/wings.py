@@ -32,7 +32,10 @@ def _pose(wing, fold: float, lift: float = 0.0, sweep: float = 0.0, twist: float
             thin = 1 - fold * (1 - max(0.12, FOLDED["fan"] / gap * 1.3))
             for web in (next(webs), next(webs)):
                 out[web.name] = (None, (1, 1, thin), None)
-    for web, narrow, short in zip(webs, (0.16, 0.5 * room[2]), (1, 0.55)):
+    # The skin of the forearm runs on past the wrist, up to the last finger. Folded it may not stick out there
+    lower = wing.webs[-2]
+    reach = min(1.0, abs(wing.fingers[0].points[0][0] - lower.pivot[0]) / lower.cubes[0].size[0])
+    for web, narrow, short in zip(webs, (0.16, 0.5 * room[2]), (reach, 0.55)):
         out[web.name] = (None, (1 - fold * (1 - short), 1, 1 - fold * (1 - narrow)), None)
     return out
 

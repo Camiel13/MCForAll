@@ -102,6 +102,19 @@ def test_spot_knows_the_slope_and_slides_back_when_there_is_nothing():
     assert high.point[0] == pytest.approx(1) and shape.spot(b, "up", at=(4, 0, 4)).point == pytest.approx((4, 2, 4))
 
 
+def test_ears_do_not_change_where_the_eyes_go():
+    def head(ears, detail=Detail.STANDARD):
+        b = Model("m", detail=detail).bone("b", (0, 10, 0))
+        shape.loft(b, [((0, 10, 3), 6, 6), ((0, 10, -3), 9, 8), ((0, 9, -8), 4, 3), ((0, 9, -12), 2, 2)], STONE)
+        if ears:
+            b.box((2, 4, 1), STONE, center=(3, 16, 0)).box((2, 4, 1), STONE, center=(-3, 16, 0))
+        return b
+    for side, u, v in (("front", 0.5, 0.3), ("left", 0.4, 0.2)):
+        assert shape.spot(head(True), side, u, v).point == pytest.approx(shape.spot(head(False), side, u, v).point)
+    for level in Detail:                              # a snout in slices belongs to the head, however thin they are
+        assert shape.spot(head(True, level), "left", 1, 0).point[2] < -11
+
+
 def test_a_loft_follows_its_sections_and_bends_with_a_chain():
     m = Model("m", detail=Detail.EPIC)
     chain = rig.chain(m.bone("root", (0, 10, 0)), "body", [(0, 10, 0), (0, 10, 10), (0, 10, 20)])
@@ -161,3 +174,16 @@ def test_boxes_of_a_shape_move_out_of_the_plane_of_others():
     assert all(7.8 < v < 7.99 for v in size[:2])
     free = shape.round(m.bone("c"), (6, 6, 4), STONE, center=(0, 4, 30), cut=0)
     assert free.cubes[0].size == (6, 6, 4)
+
+
+@pytest.mark.parametrize("call", [
+    lambda b: shape.eyes(b, (1, 2, 3), mat.eye(), STONE), lambda b: shape.eyes(b, 2, mat.eye(), STONE), lambda b: shape.eyes(b, (1, 0), mat.eye(), STONE),
+    lambda b: shape.mouth(b, (0, 3, 0), 4, 0, STONE), lambda b: shape.digits(b, 0, 2, 1, STONE), lambda b: shape.spots(b, "up", (0, 0), (0, 1), 0),
+    lambda b: shape.round(b, (5, 5, 5), STONE, axis="w"), lambda b: shape.row(b, [(0, 9, 0)], 3, STONE),
+    lambda b: shape.loft(b, [((0, 0, 0), 5, 5), ((0, 0, 0), 6, 6)], STONE), lambda b: mat.palette(7), lambda b: mat.palette("brown"),
+    lambda b: mat.stripes(STONE, STONE, axis="w"), lambda b: mat.fade(STONE, STONE, axis="w"), lambda b: mat.worn(7),
+])
+def test_a_wrong_call_says_what_to_write(call):
+    with pytest.raises(McfaError) as told:
+        call(Model("m").bone("head", (0, 5, 0)).box((8, 8, 8), STONE, center=(0, 5, 0)))
+    assert len(told.value.fix) > 10

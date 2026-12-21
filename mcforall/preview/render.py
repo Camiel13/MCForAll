@@ -191,6 +191,32 @@ def skeleton(image: Image.Image, model: ir.Model, camera: Camera, clip: ir.Clip 
     return image
 
 
+TRAILS = ((255, 214, 64), (90, 220, 255), (255, 120, 200), (150, 255, 120))
+
+
+def trail(image: Image.Image, camera: Camera, points, times, color=TRAILS[0], label: str = "") -> Image.Image:
+    """The path of one point over a picture, dark at the start and bright at the end. A dot for every moment: the further they lie apart, the
+    faster it goes there. points: in blocks, one for each of these times."""
+    draw, at = ImageDraw.Draw(image), camera.project(points, image.size)[:, :2]
+    n = len(at)
+
+    def shade(i):
+        return tuple(round(v * (0.35 + 0.65 * i / max(1, n - 1))) for v in color)
+    for i in range(n - 1):
+        draw.line([*at[i], *at[i + 1]], fill=shade(i), width=2)
+    for i, (x, y) in enumerate(at):
+        r = 4 if i in (0, n - 1) else 2.5
+        draw.ellipse([x - r, y - r, x + r, y + r], fill=shade(i), outline=(20, 20, 20))
+    every = max(1, round((n - 1) / 6))
+    last = None
+    for i in range(0, n, every):                       # times, where they do not lie over each other
+        x, y = at[i]
+        if last is None or abs(x - last[0]) + abs(y - last[1]) > 26:
+            draw.text((x + 6, y - 12), f"{times[i]:.2f}" + (f" {label}" if i == 0 and label else ""), fill=(255, 255, 255), stroke_width=1, stroke_fill=(20, 20, 20))
+            last = x, y
+    return image
+
+
 def dots(image: Image.Image, camera: Camera, points, color=(255, 30, 30)) -> Image.Image:
     """Mark places, in blocks, over a picture. What is in front of them does not hide them."""
     if len(points):

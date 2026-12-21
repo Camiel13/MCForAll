@@ -69,6 +69,7 @@ class Bone:
         self.foot = foot
         self.visible_when = visible_when if visible_when is not None else (parent.visible_when if parent else None)
         self.cubes: list[Box] = []
+        self.lofts: list[slice] = []                  # which of them are one shape in slices, from shape.loft
         self.locators: dict[str, tuple] = {}
         self.others: list[str] = []                    # bones that it may go through, see touches
 
@@ -80,17 +81,20 @@ class Bone:
     def box(self, size, material, center=None, inflate: float = 0.0, rotation=None, pivot=None, share: "str | None" = None) -> "Bone":
         """Add a box of size (x, y, z) pixels around `center` (default: the pivot of the bone).
 
-        material: one material for all faces, or {"north": ..., "up": ...} per face (other faces stay open).
+        material: one material for all faces, or {"north": ..., "up": ...} per face; "*" is every other face, and without it those
+        stay open.
         rotation: own rotation in degrees around `pivot` (default: the center of the box).
         share: boxes of the same size with the same share name use one piece of texture.
         """
         where = f"box on bone {self.name!r}"
         size, center = vec(size, where + " size"), vec(center if center is not None else self.pivot, where + " center")
         if not isinstance(material, dict):
-            material = {f: material for f in ir.FACES}
+            material = {"*": material}
+        if "*" in material:
+            material = {**dict.fromkeys(ir.FACES, material["*"]), **{f: m for f, m in material.items() if f != "*"}}
         for face, m in material.items():
             if face not in ir.FACES:
-                raise McfaError(where, f"unknown face {face!r}", f"use {', '.join(ir.FACES)}")
+                raise McfaError(where, f"unknown face {face!r}", f"use {', '.join(ir.FACES)}, and \"*\" for all others")
             if not callable(m):
                 raise McfaError(where, f"material of the {face} face is not a material: {m!r}", 'for example mat.color("#8a6")')
         if rotation is not None:
@@ -172,6 +176,8 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     """A block without corners: three boxes that each stick out on two sides. axis: round only around this axis, with two boxes,
     or three when much comes off. cut: pixels off every edge. One smaller box on `lite`."""
     size = vec(size, f"rounded block on bone {bone.name!r}")
+    if axis not in (None, "x", "y", "z"):
+        raise McfaError(f"rounded block on bone {bone.name!r}", f"unknown axis {axis!r}", 'use "x", "y" or "z", or leave it out to round every edge')
     around = [k for k in range(3) if "xyz"[k] != axis]
     cut = cut if cut is not None else ROUND * min(size[k] for k in around)
     if bone.model.detail == ir.Detail.LITE or cut <= 0:
@@ -207,6 +213,7 @@ class Model:
         self._bones: list[Bone] = []
         self._sides = Sides()
         self._clips: list[ClipBuilder] = []
+        self._poses: dict = {}
 
     def bone(self, name: str, pivot=(0, 0, 0), rotation=(0, 0, 0), parent: "Bone | None" = None, density: "float | None" = None,
              light: "str | None" = None, foot: bool = False, visible_when: "str | None" = None) -> Bone:
@@ -254,6 +261,17 @@ class Model:
             if b.name == name:
                 return b
         raise McfaError(f"model {self.name!r}", f"it has no bone {name!r}", f"use one of: {', '.join(b.name for b in self._bones)}")
+
+    def pose(self, name: str, turns, move=None, base=None):
+        """Name a stance of the body, to use in clips with clip.poses: a crouch, a raised fist, wings half open.
+
+        turns: {bone: (x, y, z)} in degrees from rest, as in clip.rotate, or one number to nod: positive is down. The name of a chain
+        without a number, such as "neck", shares the turn between all its bones. move: {bone: (x, y, z)} in pixels. base: a pose to start from; only what is given here differs.
+        Returns a pose with .mirrored() for the other side and .part(0.5) for half of it.
+        Example: m.pose("crouch", {"body": 8, "neck": -30, "left_arm_upper": (0, 0, 40)}, move={"body": (0, -3, 0)})
+        """
+        from ..anim.poses import make
+        return make(self, name, turns, move, base)
 
     def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0) -> ClipBuilder:
         """Add an animation clip of `length` seconds. loop: True, False, or "hold" to stay on the last frame.

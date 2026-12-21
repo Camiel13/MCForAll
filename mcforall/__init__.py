@@ -25,6 +25,7 @@ _PUBLIC = {
     "wings": "mcforall.anim.wings",
     "arms": "mcforall.anim.arms",
     "chains": "mcforall.anim.chains",
+    "life": "mcforall.anim.life",
     "attack": "mcforall.anim.attack",
     "motion": "mcforall.anim.motion",
     "physics": "mcforall.anim.physics",

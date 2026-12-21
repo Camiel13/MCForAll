@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from .geometry import NORMALS, face_corners
+from .paint import bright
 from .pose import around, rotation_matrix
 from .solid import THIN, Solids
 
@@ -107,7 +108,7 @@ def apply(art: np.ndarray, value: np.ndarray) -> np.ndarray:
     glow = art[..., 4:].max(-1) / 255.0
     value = value * (1 - glow) + glow
     out = art.copy()
-    out[..., :3] = np.round(np.clip(art[..., :3] * np.maximum(value, 0.05)[..., None] ** TINT, 0, 255)).astype(np.uint8)
+    out[..., :3] = np.round(bright(art[..., :3] * np.maximum(value, 0.05)[..., None] ** TINT)).astype(np.uint8)
     return out
 
 

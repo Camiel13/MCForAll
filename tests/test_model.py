@@ -274,3 +274,9 @@ def test_material_shape_errors_explain_expected_rgb_glow():
     m2.bone("a").box((2, 2, 2), bad_color_shape)
     with pytest.raises(McfaError, match=r"colors with shape \(2, 2\), expected \(2, 2, 3\)"):
         m2.bake()
+
+
+def test_a_star_stands_for_the_other_faces():
+    red = mat.color("#ff0000")
+    b = Model("m").bone("b").box((4, 4, 4), {"*": GREY, "north": red}).box((4, 4, 4), {"up": GREY})
+    assert b.cubes[0].faces == {f: red if f == "north" else GREY for f in ir.FACES} and list(b.cubes[1].faces) == ["up"]

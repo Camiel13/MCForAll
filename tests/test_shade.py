@@ -203,3 +203,31 @@ def test_palette():
     assert len({grey.shadow[1:3], grey.shadow[3:5], grey.shadow[5:]}) == 1
     with pytest.raises(McfaError, match="spread"):
         mat.palette("#808080", spread=3)
+
+
+def test_a_color_may_stand_where_a_material_is_asked(make):
+    source = """
+m = Model("m", shade=0)
+m.bone("b", (0, 4, 0)).box((8, 8, 8), MATERIAL, center=(0, 4, 0))
+mod.entity("m", m)"""
+    for material in ("mat.fade('#ff0000', '#0000ff')", "mat.spots('#ff0000', '#0000ff')", "mat.stripes('#ff0000', '#0000ff', 'y')", "mat.worn('#ff0000', '#0000ff')"):
+        colors = make(source.replace("MATERIAL", material)).entities["m"].model.texture[..., :3].reshape(-1, 3)
+        assert (colors[:, 0] > 200).any() and (colors[:, 2] > 200).any(), material
+
+
+@pytest.mark.parametrize("width, columns", [(2, [0]), (3, [1]), (4, [1, 2]), (5, [2])])
+def test_a_small_eye_has_a_pupil(width, columns):
+    """Without one it is a lamp. With two texels the pupil is on the side of the nose, which is the right side of the picture for the right eye."""
+    color, light = mat.eye(iris="#ffffff", hot="#ffffff")(Patch((0, 0, 0), (width, 3, 1), 0, "north", width, 3, 1))
+    dark = color.sum(-1) < 60
+    assert [k for k in range(width) if dark[1, k]] == columns and not light[dark].any()
+
+
+def test_light_tones_keep_their_color():
+    """A red that is already full cannot rise with the green: brass became lime green."""
+    from colorsys import rgb_to_hls
+    p = Patch((0, 0, 0), (12, 12, 12), 0, "north", 24, 24, 2)
+    for base in ("#c9983f", "#e0b050", "#40a0d0"):
+        made = np.clip(mat.worn(mat.color(base, grain=0), amount=1)(p)[..., :3], 0, 255) / 255
+        hues = [rgb_to_hls(*c)[0] * 360 for c in made.reshape(-1, 3).tolist()]
+        assert made.max() > 0.98 and np.ptp(hues) < 6, base

@@ -54,6 +54,8 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
         raise McfaError(where, "a section is not (point, width, height)", "write it as ((0, 20, -8), 13, 14)") from None
     if len(rows) < 2 or any(min(r[3:]) <= 0 for r in rows):
         raise McfaError(where, "it has fewer than two sections, or one without a size", "give at least a start and an end, with sizes above 0")
+    if any(math.dist(a[:3], b[:3]) < 0.05 for a, b in zip(rows, rows[1:])):
+        raise McfaError(where, "two sections are at the same point", "move one along, 0.5 pixels is enough for a sharp step")
     detail = bones[0].model.detail
     off, coarse, most = 0.18 if round is None else round, detail.pick(8.0, 2.4, 1.7), detail.pick(1, 4, 5)
     run = [0.0]
@@ -72,7 +74,7 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
         joints = [0.0] + [float(fine[np.linalg.norm(path - b.pivot, axis=1).argmin()]) for b in bones[1:]]
         least = run[-1] / len(bones) / 4
         cuts = {c for c in cuts if all(abs(c - j) > least for j in joints[1:])} | set(joints)
-    cuts = sorted(cuts)
+    cuts, begin = sorted(cuts), [len(b.cubes) for b in bones]
     axis = "xyz"[int(np.abs(np.subtract(rows[-1][:3], rows[0][:3])).argmax())]
     ends = [np.array(line(s)[:3]) for s in cuts]
     ways = [(b - a) / max(np.linalg.norm(b - a), 1e-6) for a, b in zip(ends, ends[1:])]
@@ -89,6 +91,8 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
             return max(w, h) / 2 * math.tan(math.radians(min(90.0, turn)) / 2)
         size, center, turn = along(ends[k], ends[k + 1], (w, h), axis, (more(k - 1, s), more(k + 1, e)))
         rounded(bones[here], size, material, center, turn, axis, off * min(w, h))
+    for b, first in zip(bones, begin):
+        b.lofts.append(slice(first, len(b.cubes)))
     return part
 
 
@@ -108,8 +112,9 @@ def spot(bone, side: str, u: float = 0.0, v: float = 0.0, at=None) -> Spot:
     """Find a place on the outside of the boxes that a bone has now, with its slope, so that nothing floats or sinks away.
 
     side: "front", "back", "left", "right", "up" or "down", seen from the model itself (left is +X). u, v: where on that side, from -1
-    to 1: u runs to its left ("left" and "right": to the front), v runs up ("up" and "down": to the front). at: a point
-    in pixels instead of u and v; the place on that side straight next to it. Example: shape.spot(head, "front", 0, -0.5)
+    to 1: u runs to its left ("left" and "right": to the front), v runs up ("up" and "down": to the front). Small boxes, such as
+    ears and horns, do not count for how large the side is. at: a point in pixels instead of u and v; the place on that side straight
+    next to it. Example: shape.spot(head, "front", 0, -0.5)
     """
     where = f"spot on bone {bone.name!r}"
     if side not in SIDES:
@@ -120,8 +125,11 @@ def spot(bone, side: str, u: float = 0.0, v: float = 0.0, at=None) -> Spot:
         raise McfaError(where, "the bone has no boxes yet", "first add its boxes, and then what goes on them")
     out = np.array(SIDES[side], float)
     across, along = (FRONT, UP) if side in ("left", "right") else (LEFT, FRONT) if side in ("up", "down") else (LEFT, UP)
-    corners = solids.corners()[boxes].reshape(-1, 3)
-    low, high = (np.array([f(corners @ d) for d in (across, along)]) for f in (np.min, np.max))
+    volume = solids.half.prod(1)
+    for k in bone.lofts:
+        volume[k] = volume[k].sum()
+    corners, large = solids.corners()[boxes].reshape(-1, 3), solids.corners()[volume >= volume.max() / 10].reshape(-1, 3)
+    low, high = (np.array([f(large @ d) for d in (across, along)]) for f in (np.min, np.max))
     middle = (low + high) / 2
     wanted = np.array(vec(at, where)) @ np.column_stack([across, along]) if at is not None else middle + (high - low) / 2 * (u, v)
     start = out * (float((corners @ out).max()) + 1)
@@ -138,6 +146,7 @@ def spot(bone, side: str, u: float = 0.0, v: float = 0.0, at=None) -> Spot:
 def spots(bone, side: str, start, end, count: int) -> list:
     """`count` places in a row over a side of a bone, from start (u, v) to end (u, v). See shape.spot; for use with shape.row.
     Example: shape.spots(body, "up", (0, 0.9), (0, -0.9), 7) runs over the back from the neck to the tail."""
+    _above_zero(f"spots on bone {bone.name!r}", count=count)
     return [spot(bone, side, *(a + (b - a) * k / max(1, count - 1) for a, b in zip(start, end))) for k in range(count)]
 
 
@@ -162,7 +171,7 @@ def _hit(solids, boxes, origin, way):
 def row(bone, places, size, material, lean=0.0, sink: float = SINK, out=(0, 1, 0), count: "int | None" = None, tip=None) -> Bone:
     """Copies along a line or over spots, with a size and a slope that change: spines, teeth, rivets, buttons, planks.
 
-    places: spots (shape.spots), points, or two points together with count. size: (across the row, away from the surface, along the
+    places: spots (shape.spots), points, or two points together with count. A copy stands on its place and grows from there along `out`. size: (across the row, away from the surface, along the
     row) in pixels, or a list of sizes that it runs through from the first copy to the last. lean: degrees that a copy leans
     to the end of the row; a number or a list. sink: pixels that it goes into the surface. out: the direction away from the surface
     for points; spots know it themselves. tip: a material for a second, thinner box on top, which makes a point of it; True
@@ -177,6 +186,8 @@ def row(bone, places, size, material, lean=0.0, sink: float = SINK, out=(0, 1, 0
     if not places:
         raise McfaError(where, "it has no places", "give spots, points, or two points and count=5")
     points = np.array([p.point if isinstance(p, Spot) else vec(p, where) for p in places], float)
+    if isinstance(size, (int, float)):
+        raise McfaError(where, f"size is one number, {size!r}", "write it as (across, away from the surface, along the row)")
     sizes = [size] if isinstance(size[0], (int, float)) else list(size)
     sizes = np.array([vec(s, where + " size") for s in sizes])
     leans = [float(lean)] if isinstance(lean, (int, float)) else [float(v) for v in lean]
@@ -226,7 +237,11 @@ def eyes(head, size, eye, skin, side: str = "front", u: float = 0.5, v: float = 
     of them with clip.move(eyes.lids[0], {0: (0, 0, 0), 0.05: eyes.shut, ...}). `lite` leaves out the socket and the brow.
     Example: shape.eyes(head, (2.5, 2), mat.eye(), SKIN, side="left", u=0.4, v=0.3, brow=20)
     """
-    wide, high = (float(x) for x in size)
+    try:
+        wide, high = (float(x) for x in size)
+    except (TypeError, ValueError):
+        raise McfaError(f"eyes on bone {head.name!r}", f"size is {size!r}", "write it as (width, height) of one eye; its place is u and v, or at=(x, y, z)") from None
+    _above_zero(f"eyes on bone {head.name!r}", width=wide, height=high)
     place = spot(head, side, u, v, at)
     if place.point[0] <= 0.01:
         raise McfaError(f"eyes on bone {head.name!r}", "the left eye is not on the left side", "use u above 0 for the front, or side=\"left\"")
@@ -259,17 +274,19 @@ class Mouth:
     jaw: Bone
 
 
-def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, inside=None, teeth=None, count: int = 4, bite: float = 1.4,
+def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, inside=None, teeth=None, count: int = 4, bite: "float | None" = None,
           name: str = "jaw") -> Mouth:
     """A lower jaw on its own bone under the snout of a head, with the inside of the mouth and teeth that show when it opens.
 
     hinge: the point (x, y, z) in the middle where the jaw turns; the bottom of the snout is at that height. width, length,
     height: of the jaw in pixels; it runs forward from the hinge. Keep it a little narrower than the snout. inside: material of the
-    mouth (default dark red). teeth: material, or None for a mouth without teeth; count: per side, bite: how long they are.
+    mouth (default dark red). teeth: material, or None for a mouth without teeth; count: per side, bite: how long they are (default 1.4, and less than the
+    height of the jaw, so that they do not stick out below it).
     `lite` leaves out the teeth. Returns a Mouth with `.jaw`. Example: m = shape.mouth(head, (0, 18, -8), 5, 9, SKIN, teeth=mat.horn())
     """
     x, y, z = hinge = vec(hinge, f"mouth on bone {head.name!r} hinge")
-    inside = inside or mat.color("#5c1a1c", shade=0.3)
+    _above_zero(f"mouth on bone {head.name!r}", width=width, length=length, height=height)
+    inside, bite = inside or mat.color("#5c1a1c", shade=0.3), min(1.4, height * 0.75) if bite is None else bite
     jaw = head.bone(name, hinge)
     front = z - length
     settle(jaw, (width, height, length + 1), skin, (x, y - STEP - height / 2, z - length / 2 + 0.5))
@@ -298,6 +315,7 @@ def digits(bone, count: int, length: float, thickness: float, material, claw=Non
     that they bend down. width: part of the side that they use. `lite` leaves out the claws.
     Example: shape.digits(leg.foot, 3, 3, 1.6, SKIN, claw=mat.claw())
     """
+    _above_zero(f"digits on bone {bone.name!r}", count=count, length=length, thickness=thickness)
     begin = [spot(bone, side, (k / max(1, count - 1) * 2 - 1) * width if count > 1 else 0.0, v) for k in range(count)]
     out = np.array(SIDES[side], float)
     turns = LEFT if side in ("front", "back", "up", "down") else FRONT
@@ -372,6 +390,12 @@ def trim(bone, material, kind: str = "edges", width: float = 1.0, axis: str = "y
             extent[one], extent[k], extent[two] = width, proud + 0.2, size[two] - 2 * STEP - long
             put(shift, extent)
     return bone
+
+
+def _above_zero(where: str, **sizes) -> None:
+    for name, value in sizes.items():
+        if not value > 0:
+            raise McfaError(where, f"{name}={value!r} is not possible", "use a number above 0")
 
 
 def _small(bone, size) -> bool:
