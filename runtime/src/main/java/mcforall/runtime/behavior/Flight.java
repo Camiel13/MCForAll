@@ -1,0 +1,434 @@
+package mcforall.runtime.behavior;
+
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.McForAll;
+import mcforall.runtime.rig.Rig;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Flying: taking off with a clip, flying to a point, hovering, and landing on dry ground with a clip. The server moves
+ * the creature; clients only see where it is. It keeps {@code low} blocks above the ground and climbs over what is in
+ * its way. Marks: "lift" in the take-off clip leaves the ground, "touch" in the landing clip ends the flight.
+ * Every state ends by itself, also when its clip is interrupted or nobody asks for anything: see {@link #descend}.
+ */
+public final class Flight implements Behavior {
+    public enum State { GROUND, RISING, AIR, LANDING }
+
+    private static final int CLIP_TICKS = 60, CLIP_GRACE = 20;    // how long a take-off or landing clip may take at least, and on top of its length
+    private static final int LANDING_NO_PROGRESS_TICKS = 60;
+    private static final int MAX_LANDING_TICKS = 300;
+    private static final int MAX_LAND_RETRIES = 3;
+    private static final int UNRIDDEN_AIR_LIMIT = 20 * 35;
+    /** Ticks between two calls of {@link #descend}. */
+    static final int DESCEND_INTERVAL = 40;
+    private static final int MAX_RETURNS = 10;
+
+    private final CarriedMob mob;
+    private final String takeoff, land;
+    private final double speed;                          // blocks per tick
+    private final float turn;                            // degrees per tick
+    private final double low, high;
+    private State state = State.GROUND;
+    private Vec3 goal;
+    private Vec3 lastSafePos;
+    private Vec3 lastDry;                                // where it last had dry ground below it: the way back from sea or void
+    private double pace, height;
+    private double bestGoalDistSq = Double.MAX_VALUE;
+    private int waited, descending, landingClipTicks, landingNoProgressTicks, landRetries;
+    private int unriddenAirTicks, returns;
+    private boolean landing, warnedNonFinite;
+
+    Flight(CarriedMob mob, Behaviors.Params p) {
+        this.mob = mob;
+        takeoff = p.text("takeoff", null);
+        land = p.text("land", null);
+        speed = Behaviors.clampFinite(p.number("speed", 12), 12, 0.5, 60) / 20;
+        turn = (float) Behaviors.clampFinite(p.number("turn", 120), 120, 10, 720) / 20;
+        low = Behaviors.clampFinite(p.number("low", 4), 4, 0.5, 64);
+        high = Math.max(low, Behaviors.clampFinite(p.number("high", 14), 14, 1, 128));
+        mob.flight(this);
+    }
+
+    public State state() {
+        return state;
+    }
+
+    /** In the air: the server moves it, without gravity. */
+    public boolean airborne() {
+        return state == State.AIR || state == State.LANDING;
+    }
+
+    public double low() {
+        return low;
+    }
+
+    public double high() {
+        return high;
+    }
+
+    public double speed() {
+        return speed;
+    }
+
+    public void takeOff() {
+        if (state != State.GROUND || mob.isDeadOrDying() || mob.isRemoved()) return;
+        reset();
+        if (takeoff != null && mob.play(takeoff)) state = State.RISING;
+        else lift();
+    }
+
+    /** Cancel a takeoff that has not left the ground yet (for instance when a rider dismounts during RISING). */
+    public void cancelTakeoff() {
+        if (state != State.RISING) return;
+        if (takeoff != null && takeoff.equals(mob.action())) mob.stopAction();
+        touchDown();
+    }
+
+    /** Fly to a place, {@code above} blocks over the ground there, at a share of its top speed. */
+    public void goTo(Vec3 at, double share, double above) {
+        if (state == State.LANDING || !Behaviors.finite(at)) return;
+        double safeAbove = Behaviors.clampFinite(above, low, 0, 128);
+        double safeShare = Behaviors.clampFinite(share, 0.5, 0.05, 1.5);
+        height = safeAbove;
+        goal = new Vec3(at.x, Math.max(at.y, ground(at.x, at.z) + safeAbove), at.z);
+        pace = speed * safeShare;
+    }
+
+    /** Stay where it is. A landing without its clip started stops and it flies again. */
+    public void hover() {
+        if (state == State.LANDING && landing) return;
+        if (state == State.LANDING) {
+            state = State.AIR;
+            resetLandingTimers();
+        }
+        Vec3 pos = safePosition();
+        goal = pos;
+        pace = speed * 0.3;
+    }
+
+    /** Come down on dry ground nearby. False when there is none: it stays in the air. */
+    public boolean land() {
+        if (state == State.LANDING && landing) return true;
+        if (state == State.LANDING && goal != null && Behaviors.finite(goal) && goal.y <= ground(goal.x, goal.z) + 0.01) return true;
+        if (state == State.LANDING) state = State.AIR;                     // its goal is not on the ground: plan again
+        if (state != State.AIR) return state == State.GROUND;
+        Vec3 at = safePosition();
+        for (int i = 0; i < 10; i++) {
+            double r = i == 0 ? 0 : 4 + i * 2, a = mob.getRandom().nextDouble() * Math.PI * 2;
+            double x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r;
+            if (dry(x, z)) {
+                startLanding(at, new Vec3(x, ground(x, z), z), 0.5);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Get down, however long that takes; call it every {@link #DESCEND_INTERVAL} ticks until it lands. On dry ground
+     * nearby; else it flies back to where it last had dry ground below it; else it comes down on whatever is below, such
+     * as water. Above the void it keeps flying: coming down there would kill it.
+     */
+    public void descend() {
+        if (state != State.AIR || land()) return;
+        Vec3 at = safePosition();
+        if (lastDry != null && returns++ < MAX_RETURNS && lastDry.subtract(at).horizontalDistance() > 4) {
+            goTo(lastDry, 1, low);
+            return;
+        }
+        double floor = ground(at.x, at.z);
+        if (floor <= mob.level().getMinY()) return;
+        startLanding(at, new Vec3(at.x, floor, at.z), 0.5);
+    }
+
+    private void startLanding(Vec3 from, Vec3 to, double share) {
+        goal = to;
+        pace = speed * share;
+        landing = false;
+        resetLandingTimers();
+        bestGoalDistSq = from.distanceToSqr(to);
+        state = State.LANDING;
+    }
+
+    /** Every counter back to zero. */
+    private void reset() {
+        waited = 0;
+        landing = false;
+        landRetries = 0;
+        unriddenAirTicks = 0;
+        returns = 0;
+        resetLandingTimers();
+    }
+
+    private int longest(String clip) {
+        int i = clip == null ? -1 : mob.definition().clip(clip);
+        return i < 0 ? CLIP_TICKS : Math.max(CLIP_TICKS, Math.round(mob.definition().clips().get(i).length() * 20) + CLIP_GRACE);
+    }
+
+    private void resetLandingTimers() {
+        descending = 0;
+        landingClipTicks = 0;
+        landingNoProgressTicks = 0;
+        bestGoalDistSq = Double.MAX_VALUE;
+    }
+
+    private void lift() {
+        state = State.AIR;
+        reset();
+        mob.setNoGravity(true);
+        rememberDry(safePosition());
+        Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
+        mob.setDeltaMovement(v.add(0, 0.5, 0));
+        Vec3 view = mob.getViewVector(1f);
+        if (!Behaviors.finite(view)) view = new Vec3(0, 0, 1);
+        goTo(safePosition().add(view.multiply(6, 0, 6)), 0.5, low);
+    }
+
+    private void touchDown() {
+        state = State.GROUND;
+        reset();
+        mob.setNoGravity(false);
+        mob.resetFallDistance();
+        Vec3 v = mob.getDeltaMovement();
+        if (!Behaviors.finite(v)) mob.setDeltaMovement(Vec3.ZERO);
+        else if (!mob.isDeadOrDying()) mob.setDeltaMovement(v.x * 0.2, Math.min(v.y, 0), v.z * 0.2);
+        goal = null;
+    }
+
+    private Vec3 safePosition() {
+        Vec3 at = mob.position();
+        if (Behaviors.finite(at)) {
+            lastSafePos = at;
+            return at;
+        }
+        if (!warnedNonFinite) {
+            warnedNonFinite = true;
+            McForAll.LOGGER.warn("[MCForAll] {} had a non-finite position ({}); recovering to last safe position", mob.definition().id(), at);
+        }
+        Vec3 fallback = Behaviors.finite(lastSafePos) ? lastSafePos : new Vec3(0.5, ground(0.5, 0.5), 0.5);
+        mob.setDeltaMovement(Vec3.ZERO);
+        mob.teleportTo(fallback.x, fallback.y, fallback.z);
+        if (state != State.GROUND) touchDown();
+        return fallback;
+    }
+
+    @Override
+    public void mark(CarriedMob mob, Rig.Clip clip, String name) {
+        if (state == State.RISING && clip.name().equals(takeoff) && name.equals("lift")) lift();
+        if (state == State.LANDING && clip.name().equals(land) && name.equals("touch")) touchDown();
+    }
+
+    @Override
+    public void tick(CarriedMob mob) {
+        Vec3 at = safePosition();
+        if (!Behaviors.finite(mob.getDeltaMovement())) {
+            mob.setDeltaMovement(Vec3.ZERO);
+        }
+        if (goal != null && !Behaviors.finite(goal)) {
+            goal = at;
+        }
+        if ((mob.isDeadOrDying() || mob.isRemoved()) && state != State.GROUND) {
+            touchDown(); // it falls
+            return;
+        }
+        if (state == State.GROUND && mob.isNoGravity() && !mob.isNoAi()) {
+            mob.setNoGravity(false);
+        }
+        if (state == State.RISING && (++waited > longest(takeoff) || mob.action() == null)) {
+            lift();
+            return;
+        }
+        if (state == State.AIR) {
+            if (mob.tickCount % 20 == 0) rememberDry(at);
+            if (mob.isVehicle() || mob.getTarget() != null) {
+                unriddenAirTicks = 0;
+                returns = 0;
+            } else if (++unriddenAirTicks > UNRIDDEN_AIR_LIMIT && unriddenAirTicks % DESCEND_INTERVAL == 0) {
+                descend();
+            }
+            return;
+        }
+        if (state == State.LANDING) {
+            unriddenAirTicks = 0;
+            descending++;
+            if (landing) {
+                if (++landingClipTicks > longest(land) || mob.action() == null) touchDown();
+                return;
+            }
+            if (goal == null) {
+                if (!land()) touchDown();
+                return;
+            }
+            double floor = ground(at.x, at.z);
+            if (mob.onGround() || at.y - floor < 0.05) {
+                if (descending > 100 || land == null) touchDown();
+                return;
+            }
+            double distSq = at.distanceToSqr(goal);
+            if (Behaviors.finite(distSq) && distSq < bestGoalDistSq - 0.04) {
+                bestGoalDistSq = distSq;
+                landingNoProgressTicks = 0;
+            } else {
+                landingNoProgressTicks++;
+            }
+            if (landingNoProgressTicks > LANDING_NO_PROGRESS_TICKS || descending > MAX_LANDING_TICKS) {
+                if (at.y - floor < 2.0 || ++landRetries >= MAX_LAND_RETRIES) {
+                    touchDown();
+                } else {
+                    state = State.AIR;
+                    unriddenAirTicks = UNRIDDEN_AIR_LIMIT;                 // no dry ground here: keep trying at once, not after the whole limit
+                    descend();
+                }
+            }
+        }
+    }
+
+    /** Move one tick through the air. Called by the creature instead of walking. */
+    public void travel() {
+        Vec3 at = safePosition();
+        Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
+        if (goal == null || !Behaviors.finite(goal)) hover();
+        double floor = ground(at.x, at.z);
+        Vec3 want;
+        if (state == State.LANDING) {
+            Vec3 to = goal.subtract(at);
+            double side = to.horizontalDistance();
+            Vec3 horiz = side > 1e-3 && Behaviors.finite(side)
+                    ? new Vec3(to.x / side, 0, to.z / side).scale(Math.min(pace, side * 0.2))
+                    : Vec3.ZERO;
+            double vy = side > 3 ? Math.max(-0.12, (floor + 1.5 - at.y) * 0.1) : Math.max(-0.22, (goal.y - at.y) * 0.2);
+            want = new Vec3(horiz.x, vy, horiz.z);
+            if (!landing && at.y - floor < 1.8 && side < 3) {
+                landing = true;
+                landingClipTicks = 0;
+                if (land == null || !mob.play(land)) touchDown();
+            }
+            if (mob.onGround() || at.y - floor < 0.05) {
+                if (!landing || land == null) touchDown();
+                want = Vec3.ZERO;
+            }
+        } else {
+            Vec3 to = goal.subtract(at);
+            double d = to.length();
+            want = !Behaviors.finite(d) || d < 1e-3 ? Vec3.ZERO : to.scale(Math.min(pace, d * 0.12) / d);
+        }
+        // Keep clear of the ground ahead, and climb over walls
+        Vec3 ahead = at.add(v.multiply(15, 0, 15));
+        double rise = ground(ahead.x, ahead.z) + (state == State.LANDING ? 0.5 : Math.min(low, height) * 0.6) - at.y;
+        if (state != State.LANDING && rise > 0) want = new Vec3(want.x, Math.max(want.y, Math.min(rise * 0.1, speed * 0.6)), want.z);
+        if (mob.horizontalCollision) want = new Vec3(want.x * 0.5, Math.max(want.y, speed * 0.6), want.z * 0.5);
+        if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
+        if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
+        move(v.add(want.subtract(v).scale(0.12)));
+        face(want.horizontalDistance() > 0.04 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
+    }
+
+    /** Fly as a rider steers: forward where the rider looks, jump to climb, back to sink and land. */
+    public void steer(Input input, float yaw, float pitch, double share) {
+        if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) return;
+        if (state == State.LANDING && !landing && input.jump()) {
+            state = State.AIR;   // jump breaks off a landing
+            resetLandingTimers();
+            landRetries = 0;
+            goal = safePosition();
+        }
+        if (state == State.LANDING || state == State.RISING) {
+            if (state == State.LANDING) travel();
+            return;
+        }
+        double safeShare = Behaviors.clampFinite(share, 1, 0.05, 2.0);
+        double fast = speed * safeShare * (input.sprint() ? 1.5 : 1);
+        Vec3 look = Vec3.directionFromRotation(Math.clamp(pitch, -50, 50), yaw);
+        Vec3 want = input.forward() ? look.scale(fast) : input.backward() ? new Vec3(0, -fast * 0.6, 0) : Vec3.ZERO;
+        if (input.jump()) want = new Vec3(want.x, Math.max(want.y, 0) + fast * 0.6, want.z);
+        Vec3 at = safePosition();
+        Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
+        double floor = ground(at.x, at.z);
+        if (want.y < 0 && at.y - floor < 2.2 && dry(at.x, at.z)) {   // close to the ground and going down: land here
+            startLanding(at, new Vec3(at.x, floor, at.z), 0.3);
+            return;
+        }
+        if (mob.horizontalCollision) want = want.add(0, fast * 0.5, 0);
+        if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
+        if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
+        move(v.add(want.subtract(v).scale(0.15)));
+        face(yaw);
+        goal = safePosition();
+    }
+
+    private void move(Vec3 v) {
+        if (!Behaviors.finite(v)) {
+            mob.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
+        mob.setDeltaMovement(v);
+        mob.move(MoverType.SELF, v);
+        mob.resetFallDistance();
+        safePosition();
+    }
+
+    private double faceTo() {
+        return mob.getTarget() != null && Behaviors.finite(mob.getTarget().position())
+                ? Math.toDegrees(Math.atan2(-(mob.getTarget().getX() - mob.getX()), mob.getTarget().getZ() - mob.getZ()))
+                : mob.getYRot();
+    }
+
+    private void face(double yaw) {
+        if (!Behaviors.finite(yaw)) return;
+        float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : (float) yaw;
+        float to = Mth.approachDegrees(now, (float) yaw, turn);
+        mob.setYRot(to);
+        mob.setYBodyRot(to);
+    }
+
+    private double ground(double x, double z) {
+        if (!Behaviors.finite(x) || !Behaviors.finite(z)) return mob.level().getMinY();
+        int bx = Mth.floor(x), bz = Mth.floor(z);
+        if (!mob.level().hasChunkAt(BlockPos.containing(bx, mob.level().getMinY(), bz))) return mob.getY();
+        return mob.level().getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+    }
+
+    private void rememberDry(Vec3 at) {
+        if (dry(at.x, at.z)) lastDry = at;
+    }
+
+    /** Ground without water or lava under the whole body. */
+    private boolean dry(double x, double z) {
+        if (!Behaviors.finite(x) || !Behaviors.finite(z)) return false;
+        double half = mob.getBbWidth() / 2;
+        for (double dx : new double[]{-half, 0, half}) {
+            for (double dz : new double[]{-half, 0, half}) {
+                BlockPos col = BlockPos.containing(x + dx, mob.level().getMinY(), z + dz);
+                if (!mob.level().hasChunkAt(col)) return false;
+                BlockPos top = BlockPos.containing(x + dx, ground(x + dx, z + dz) - 1, z + dz);
+                if (!mob.level().getFluidState(top).isEmpty() || !mob.level().getFluidState(top.above()).isEmpty() || top.getY() <= mob.level().getMinY()) return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public void save(ValueOutput out) {
+        out.putBoolean("mcforall_flying", airborne());
+    }
+
+    @Override
+    public void load(ValueInput in) {
+        reset();
+        if (in.getBooleanOr("mcforall_flying", false) && !mob.isDeadOrDying()) {
+            state = State.AIR;
+            mob.setNoGravity(true);
+            goal = safePosition();
+        } else {
+            state = State.GROUND;
+            goal = null;
+        }
+    }
+}

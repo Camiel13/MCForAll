@@ -1,0 +1,44 @@
+import shutil
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from mcforall import download, paths, project
+
+
+@pytest.fixture(autouse=True)
+def _own_cache(monkeypatch, tmp_path):
+    """Tests never touch the lab, download nothing, and do not need a built runtime."""
+    monkeypatch.setenv("MCFA_CACHE", str(tmp_path / "cache"))
+    for name in ("runtime", "geckolib"):
+        with zipfile.ZipFile(tmp_path / f"{name}.jar", "w") as z:
+            z.writestr(zipfile.ZipInfo("LICENSE.txt"), f"license of {name}")
+    monkeypatch.setattr(paths, "runtime_jar", lambda: tmp_path / "runtime.jar")
+    monkeypatch.setattr(download, "modrinth", lambda version_id: tmp_path / "geckolib.jar")
+
+
+@pytest.fixture
+def probe_root(tmp_path) -> Path:
+    """A fresh copy of the probe: a cube with another letter and color on every face."""
+    target = tmp_path / "probe"
+    shutil.copytree(paths.TOOL_ROOT / "tests" / "probe", target, ignore=shutil.ignore_patterns(".mcfa", "dist", "__pycache__", "*.lock.json"))
+    return target
+
+
+@pytest.fixture
+def probe(probe_root):
+    return project.load(probe_root)
+
+
+@pytest.fixture
+def make(tmp_path):
+    """make("python source") loads a project with that content."""
+    def build(source: str, detail: str = "standard"):
+        root = tmp_path / "made"
+        shutil.rmtree(root, ignore_errors=True)
+        (root / "content").mkdir(parents=True)
+        (root / "mcfa.toml").write_text(f'[project]\nid = "made"\nname = "Made"\nversion = "1.0.0"\ndetail = "{detail}"\n')
+        (root / "content" / "thing.py").write_text("from mcforall import Detail, Model, mat, mod\nSTONE = mat.color('#888888')\n" + source)
+        return project.load(root)
+    return build

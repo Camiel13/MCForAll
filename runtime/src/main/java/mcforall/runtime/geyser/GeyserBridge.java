@@ -1,0 +1,225 @@
+package mcforall.runtime.geyser;
+
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.CarriedTypes;
+import mcforall.runtime.ClipState;
+import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.McForAll;
+import mcforall.runtime.fx.BedrockRubble;
+import mcforall.runtime.fx.Effects;
+import mcforall.runtime.rig.Pose;
+import mcforall.runtime.rig.Rig;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import org.geysermc.geyser.api.GeyserApi;
+import org.geysermc.geyser.api.connection.GeyserConnection;
+import org.geysermc.geyser.api.entity.custom.CustomEntityDefinition;
+import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
+import org.geysermc.geyser.api.entity.property.type.GeyserBooleanEntityProperty;
+import org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty;
+import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
+import org.geysermc.geyser.api.entity.type.GeyserEntity;
+import org.geysermc.geyser.api.event.EventRegistrar;
+import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
+import org.geysermc.geyser.api.pack.PackCodec;
+import org.geysermc.geyser.api.pack.ResourcePack;
+import org.geysermc.geyser.api.util.Identifier;
+import org.joml.Quaternionfc;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Shows our entities to Bedrock players: registers the packs, definitions and properties with Geyser, swaps the
+ * definition when a carrier spawns, and forwards every change of clip. Only loaded when Geyser is installed.
+ */
+public final class GeyserBridge implements EventRegistrar {
+    /** What a Geyser thread may know about a living entity; the entity itself belongs to the server thread. */
+    private record Live(UUID uuid, EntityDefinition definition, ClipState state, Set<String> flags, Quaternionfc turn) {
+        static Live of(CarriedMob m) {
+            return new Live(m.getUUID(), m.definition(), m.clipState(), m.flags(), m.definition().turnsFreely() ? m.getAttached(McForAll.TURN) : null);
+        }
+
+        boolean same(CarriedMob m) {
+            return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.getAttached(McForAll.TURN), turn));
+        }
+    }
+
+    private record Kind(CustomEntityDefinition definition, GeyserIntEntityProperty base, GeyserIntEntityProperty action,
+                        GeyserIntEntityProperty seq,
+                        GeyserFloatEntityProperty pose, GeyserFloatEntityProperty[] turn,
+                        Map<String, GeyserBooleanEntityProperty> flags) {}
+
+    private final Map<Integer, Live> live = new ConcurrentHashMap<>();
+    private final Map<net.minecraft.resources.Identifier, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
+    private final Map<net.minecraft.resources.Identifier, Kind> kinds = new ConcurrentHashMap<>();
+
+    /** Call while the server starts: Geyser fires its define events a moment later. */
+    public static void start() {
+        GeyserApi api = GeyserApi.api();
+        if (api == null) {
+            McForAll.LOGGER.error("[MCForAll] Geyser is installed but not ready: Bedrock players will not see MCForAll entities.");
+            return;
+        }
+        GeyserBridge bridge = new GeyserBridge();
+        api.eventBus().subscribe(bridge, GeyserDefineEntitiesEvent.class, bridge::defineEntities);
+        api.eventBus().subscribe(bridge, GeyserDefineEntityPropertiesEvent.class, bridge::defineProperties);
+        api.eventBus().subscribe(bridge, GeyserDefineResourcePacksEvent.class, bridge::definePacks);
+        api.eventBus().subscribe(bridge, ServerSpawnEntityEvent.class, bridge::spawn);
+        Effects.others(new BedrockEffects());
+        // not ENTITY_LOAD: that comes after the spawn packet, and Geyser's own thread may be faster
+        CarriedMob.beforeSent(m -> bridge.live.computeIfAbsent(m.getId(), id -> Live.of(m)));
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+            if (entity instanceof CarriedMob) bridge.live.remove(entity.getId());
+        });
+        ServerTickEvents.END_LEVEL_TICK.register(level -> {
+            for (Map.Entry<Integer, Live> e : bridge.live.entrySet()) {
+                if (level.getEntity(e.getKey()) instanceof CarriedMob m && !e.getValue().same(m)) {
+                    Live now = Live.of(m);
+                    e.setValue(now);
+                    bridge.push(e.getKey(), now);
+                }
+            }
+        });
+    }
+
+    private static Identifier id(net.minecraft.resources.Identifier entity, String path) {
+        return Identifier.of(entity.getNamespace(), path);
+    }
+
+    private void defineEntities(GeyserDefineEntitiesEvent event) {
+        for (EntityDefinition d : CarriedTypes.all().values()) {
+            CustomEntityDefinition def = CustomEntityDefinition.of(id(d.id(), d.id().getPath()));
+            event.register(def);
+            definitions.put(d.id(), def);
+        }
+        McForAll.LOGGER.info("[MCForAll] Geyser: {} Bedrock entities registered", definitions.size());
+    }
+
+    private void defineProperties(GeyserDefineEntityPropertiesEvent event) {
+        for (EntityDefinition d : CarriedTypes.all().values()) {
+            Identifier entity = id(d.id(), d.id().getPath());
+            float longest = (float) d.clips().stream().mapToDouble(Rig.Clip::length).max().orElse(1);
+            Map<String, GeyserBooleanEntityProperty> flags = new LinkedHashMap<>();
+            for (String flag : d.flags()) {
+                flags.put(flag, event.registerBooleanProperty(entity, id(d.id(), flag), false));
+            }
+            kinds.put(d.id(), new Kind(definitions.get(d.id()),
+                    event.registerIntegerProperty(entity, id(d.id(), "base"), -1, Math.max(1, d.clips().size() - 1), d.defaultClip()),
+                    event.registerIntegerProperty(entity, id(d.id(), "action"), -1, Math.max(1, d.clips().size() - 1), -1),
+                    event.registerIntegerProperty(entity, id(d.id(), "seq"), 0, ClipState.MAX_SEQUENCE, 0),
+                    event.registerFloatProperty(entity, id(d.id(), "pose"), -1f, longest, -1f),
+                    d.turnsFreely() ? new GeyserFloatEntityProperty[]{turn(event, entity, d, "turn_x"), turn(event, entity, d, "turn_y"), turn(event, entity, d, "turn_z")} : null,
+                    Map.copyOf(flags)));
+        }
+    }
+
+    private static GeyserFloatEntityProperty turn(GeyserDefineEntityPropertiesEvent event, Identifier entity, EntityDefinition d, String name) {
+        return event.registerFloatProperty(entity, id(d.id(), name), -180f, 180f, 0f);
+    }
+
+    private void definePacks(GeyserDefineResourcePacksEvent event) {
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            String name = mod.getMetadata().getId() + ".mcpack";
+            Path inside = mod.findPath("mcforall/bedrock/" + name).orElse(null);
+            if (inside == null) continue;
+            try {
+                Path dir = Files.createDirectories(FabricLoader.getInstance().getConfigDir().resolve("mcforall/bedrock"));
+                Path out = dir.resolve(name);
+                if (!Files.exists(out) || Files.mismatch(inside, out) != -1) Files.copy(inside, out, StandardCopyOption.REPLACE_EXISTING);
+                ResourcePack pack = ResourcePack.create(PackCodec.path(out));
+                UUID id = pack.manifest().header().uuid();
+                if (event.resourcePacks().stream().anyMatch(p -> p.manifest().header().uuid().equals(id))) {
+                    event.unregister(id); // someone also put it in Geyser's packs folder; ours is the one that fits this mod
+                    McForAll.LOGGER.info("[MCForAll] Geyser: {} in Geyser's packs folder is not needed, using the one from the mod", name);
+                }
+                event.register(pack);
+                McForAll.LOGGER.info("[MCForAll] Geyser: Bedrock pack {} registered", name);
+            } catch (IOException | RuntimeException e) {
+                McForAll.LOGGER.error("[MCForAll] Geyser did not accept the Bedrock pack {}", name, e);
+            }
+        }
+    }
+
+    private void spawn(ServerSpawnEntityEvent event) {
+        Float rubble = BedrockRubble.size(event.entityId());
+        if (rubble != null) {
+            event.preSpawnConsumer(entity -> entity.override(GeyserEntityDataTypes.SCALE, rubble));
+            return;
+        }
+        Live e = live.get(event.entityId());
+        if (e == null || !e.uuid().equals(event.uuid())) return;
+        Kind kind = kinds.get(e.definition().id());
+        if (kind == null) {
+            event.setCancelled(true); // better nothing than the vanilla carrier
+            return;
+        }
+        event.definition(kind.definition());
+        event.preSpawnConsumer(entity -> {
+            boolean aim = !e.definition().scenery(); // nothing to aim at
+            entity.override(GeyserEntityDataTypes.WIDTH, aim ? e.definition().width() : 0f);
+            entity.override(GeyserEntityDataTypes.HEIGHT, aim ? e.definition().height() : 0f);
+            if (!e.definition().parts().isEmpty()) entity.override(GeyserEntityDataTypes.HITBOXES, hitboxes(e.definition()));
+            apply(entity, kind, e);
+        });
+    }
+
+    private void push(int entityId, Live e) {
+        Kind kind = kinds.get(e.definition().id());
+        if (kind == null) return;
+        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+            GeyserEntity entity = connection.entities().byJavaId(entityId);
+            if (entity != null) apply(entity, kind, e);
+        }
+    }
+
+    /**
+     * The whole body and its parts at rest, around the feet. Bedrock aims with these; which part a blow hit is worked out
+     * again on the server, so nothing depends on them but aiming.
+     */
+    private static java.util.List<org.geysermc.geyser.api.entity.data.types.Hitbox> hitboxes(EntityDefinition d) {
+        java.util.List<org.geysermc.geyser.api.entity.data.types.Hitbox> out = new java.util.ArrayList<>();
+        float w = d.width() / 2;
+        out.add(box(-w, 0, -w, w, d.height(), w));
+        mcforall.runtime.rig.Pose rest = new mcforall.runtime.rig.Pose(d.rig());
+        for (EntityDefinition.Part p : d.parts()) {
+            net.minecraft.world.phys.Vec3 c = rest.point(p.bone(), p.x(), p.y(), p.z());
+            float half = p.width() / 2;
+            out.add(box((float) c.x - half, (float) c.y - p.height() / 2, (float) c.z - half, (float) c.x + half, (float) c.y + p.height() / 2, (float) c.z + half));
+        }
+        return out;
+    }
+
+    private static org.geysermc.geyser.api.entity.data.types.Hitbox box(float x0, float y0, float z0, float x1, float y1, float z1) {
+        return org.geysermc.geyser.api.entity.data.types.Hitbox.builder().min(org.cloudburstmc.math.vector.Vector3f.from(x0, y0, z0))
+                .max(org.cloudburstmc.math.vector.Vector3f.from(x1, y1, z1)).pivot(org.cloudburstmc.math.vector.Vector3f.ZERO).build();
+    }
+
+    private static void apply(GeyserEntity entity, Kind kind, Live e) {
+        ClipState s = e.state();
+        float[] turn = kind.turn() == null || e.turn() == null ? null : Pose.angles(e.turn());
+        entity.updatePropertiesBatched(b -> {
+            b.update(kind.base(), s.base());
+            b.update(kind.action(), s.action());
+            b.update(kind.seq(), s.sequence());
+            b.update(kind.pose(), s.pose());
+            if (turn != null) for (int i = 0; i < 3; i++) b.update(kind.turn()[i], Math.clamp(turn[i], -180f, 180f));
+            for (Map.Entry<String, GeyserBooleanEntityProperty> entry : kind.flags().entrySet()) {
+                b.update(entry.getValue(), e.flags().contains(entry.getKey()));
+            }
+        }, false);
+    }
+}

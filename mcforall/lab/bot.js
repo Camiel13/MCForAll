@@ -1,0 +1,110 @@
+// A program that joins the lab as a Bedrock player and checks what it receives. It cannot show how it looks.
+// Started by bot.py with one argument, a JSON file:
+//   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60,
+//    "entities": [{"id", "width", "height", "clip"}], "effects": [ids], "fogs": [ids]}
+const { createHash } = require('crypto')
+const { execFileSync } = require('child_process')
+const fs = require('fs')
+const { Client } = require('bedrock-protocol')
+
+const spec = JSON.parse(fs.readFileSync(process.argv[2]))
+const cmd = (...c) => execFileSync(spec.mcfa[0], [...spec.mcfa.slice(1), 'lab', 'cmd', ...c], { encoding: 'utf8' }).trim()
+const sha = b => createHash('sha256').update(b).digest('hex')
+const G = spec.ground
+let failed = 0
+const show = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail === '' ? '' : ': ' + detail}`) }
+const plain = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? Number(x) : x)
+const until = (name, what, test = () => true, ms = 30000) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => { client.off(name, on); reject(new Error(`no ${what} within ${ms / 1000}s`)) }, ms)
+  function on (p) { if (test(p)) { clearTimeout(timer); client.off(name, on); resolve(p) } }
+  client.on(name, on)
+})
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+// One check: true when the packet comes, false when it does not
+const comes = (what, promise, detail = () => '') => promise.then(p => { show(what, true, detail(p)); return p }, e => { show(what, false, e.message); return null })
+
+const client = new Client({ host: '127.0.0.1', port: spec.port, username: 'BedrockBot', offline: true, skipPing: true, transport: 'raknet',
+  raknetBackend: 'raknet-native', version: spec.version, followPort: false, delayedInit: true, conLog: () => {} })
+client.on('error', e => { console.log('error:', e.message); process.exit(1) })
+client.on('kick', p => { console.log('kicked:', plain(p)); process.exit(1) })
+client.on('network_stack_latency', p => { if (p.needs_response) client.queue('network_stack_latency', { timestamp: p.timestamp, needs_response: false }) })
+const answer = (status, name, ids = []) => client.write('resource_pack_client_response', { response_status: status, response_status_name: name, resourcepackids: ids })
+
+// The library reads each half of a UUID backwards
+const uuid = s => s.replace(/-/g, '').match(/.{16}/g).map(h => h.match(/../g).reverse().join('')).join('').replace(/(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')
+
+const packs = new Map()
+client.once('resource_packs_info', p => {
+  const ids = p.texture_packs.map(t => `${uuid(t.uuid)}_${t.version}`)
+  console.log('     packs offered:', ids.join(', '), '| required:', p.must_accept)
+  client.once('resource_pack_stack', () => answer('completed', 'resourcepackstackfinished'))
+  client.on('resource_pack_data_info', i => {
+    packs.set(i.pack_id, { parts: [], count: i.chunk_count, version: i.pack_id.split('_')[1] })
+    client.write('resource_pack_chunk_request', { pack_id: i.pack_id, chunk_index: 0 })
+  })
+  client.on('resource_pack_chunk_data', c => {
+    const pack = packs.get(c.pack_id) || packs.get([...packs.keys()].find(k => k.startsWith(c.pack_id.split('_')[0])))
+    pack.parts[c.chunk_index] = c.payload
+    if (c.chunk_index + 1 < pack.count) client.write('resource_pack_chunk_request', { pack_id: c.pack_id, chunk_index: c.chunk_index + 1 })
+    else pack.data = Buffer.concat(pack.parts)
+    if (packs.size === ids.length && [...packs.values()].every(x => x.data)) answer('have_all_packs', 'downloadingfinished')
+  })
+  answer('send_packs', 'downloading', ids)
+  client.queue('client_cache_status', { enabled: false })
+})
+client.once('start_game', () => client.queue('request_chunk_radius', { chunk_radius: 6, max_radius: 6 }))
+
+client.once('connect_allowed', () => client.connect())
+client.init()
+
+async function main () {
+  const ids = until('available_entity_identifiers', 'entity list')
+  await until('start_game', 'world')
+  show('a Bedrock player gets into the world', true, `protocol ${client.options.version}`)
+  const list = plain((await ids).nbt)
+  const got = [...packs.values()].map(p => sha(p.data))
+  for (const path of spec.packs) show(`${path.split('/').pop()} arrives byte for byte`, got.includes(sha(fs.readFileSync(path))))
+  cmd('gamemode spectator BedrockBot', `tp BedrockBot 0.5 ${G + 4} -8`, 'kill @e[type=!minecraft:player]')
+  await wait(2000)
+
+  let came = []
+  client.on('add_entity', p => came.push(p.entity_type)).on('remove_entity', () => came.push('(removal)'))
+  for (const e of spec.entities) {
+    came = []
+    show(`${e.id} is on the list of entities`, list.includes(e.id))
+    const arrives = until('add_entity', 'entity', p => p.entity_type === e.id, 8000)
+    cmd(`summon ${e.id} 0.5 ${G} 0.5 {NoAI:1b,Tags:["bot"]}`)
+    const here = await comes(`${e.id} arrives as itself`, arrives)
+    if (!here) {
+      console.log(`     what came instead: ${came.join(', ') || 'nothing'}; on the server: ${cmd('execute if entity @e[tag=bot]')}`)
+      cmd('mcfa remove @e[tag=bot]')
+      continue
+    }
+    const meta = k => here.metadata.find(m => m.key === k)?.value
+    const size = [meta('boundingbox_width'), meta('boundingbox_height')]
+    show('  with its hitbox', Math.abs(size[0] - e.width) < 0.01 && Math.abs(size[1] - e.height) < 0.01, size.map(v => (+v).toFixed(2)).join(' x '))
+    if (e.clip) {
+      const change = until('set_entity_data', 'change of its properties', p => p.runtime_entity_id === here.runtime_id && p.properties?.floats?.length > 0, 6000)
+      cmd(`mcfa pose @e[tag=bot] ${e.clip} 0.1`)
+      await comes(`  and takes a pose of ${e.clip}`, change)
+    }
+    const gone = until('remove_entity', 'removal', () => true, 8000)
+    cmd('mcfa remove @e[tag=bot]')
+    await comes('  and goes away', gone)
+  }
+  for (const id of spec.effects) {
+    const space = id.split(':')[0] + ':'
+    const particle = until('spawn_particle_effect', 'particles', p => p.particle_name.startsWith(space), 6000)
+    cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
+    await comes(`effect ${id}`, particle, p => p.particle_name)
+  }
+  for (const id of spec.fogs) {
+    const inside = until('player_fog', 'fog', p => plain(p.stack).includes(id), 8000)
+    cmd(`mcfa fog place bot ${id} -9 ${G - 1} -15 9 ${G + 9} 9`)
+    await comes(`fog ${id} comes`, inside)
+    const clear = until('player_fog', 'clear air', p => !plain(p.stack).includes(id), 10000)
+    cmd('mcfa fog remove bot')
+    await comes('  and goes', clear)
+  }
+}
+main().catch(e => { show(e.message, false) }).finally(() => { console.log(failed ? `${failed} failed` : 'all passed'); client.close(); process.exit(failed ? 1 : 0) })

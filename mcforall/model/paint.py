@@ -1,0 +1,68 @@
+"""What a material gets to work with: one cube face as arrays of texels with their place on the model."""
+import numpy as np
+
+from .geometry import face_corners
+
+
+def hash01(*coords) -> np.ndarray:
+    """Deterministic noise 0..1 from whole coordinates."""
+    primes = (73856093, 19349663, 83492791, 2654435761)
+    v = np.zeros(np.broadcast(*coords).shape, np.uint64)
+    for c, p in zip(coords, primes):
+        v ^= np.asarray(c).astype(np.int64).astype(np.uint64) * np.uint64(p)
+    v = (v ^ (v >> np.uint64(13))) * np.uint64(1274126177)
+    v ^= v >> np.uint64(16)
+    return (v & np.uint64(0xFFFF)).astype(np.float32) / 65535.0
+
+
+class Patch:
+    """One face to paint. A material is a function `patch -> colors` returning shape `(height, width, 3 or 4)` in `0..255`,
+    or `(colors, glow)` where `glow` is an RGB array of shape `(height, width, 3)` in `0..255` (not a 2D 0..1 mask).
+
+    u, v: place on the face, 0..1 from the texture's top-left corner. x, y, z: place on the model in pixels,
+    so patterns can run on across faces and cubes. i, j: texel column and row. face, width, height, density.
+    """
+
+    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float):
+        p0, p1, p2 = (np.array(p, np.float32) for p in face_corners(origin, size, inflate, face))
+        self.j, self.i = np.mgrid[0:height, 0:width]
+        self.u, self.v = (self.i + 0.5) / width, (self.j + 0.5) / height
+        at = p0 + self.u[..., None] * (p1 - p0) + self.v[..., None] * (p2 - p0)
+        self.x, self.y, self.z = at[..., 0], at[..., 1], at[..., 2]
+        self.face, self.width, self.height, self.density = face, width, height, density
+        self.shape = (height, width)
+        self._low = [o - inflate for o in origin]
+        self._long = [s + 2 * inflate for s in size]
+
+    def noise(self, seed: int = 0) -> np.ndarray:
+        """Noise 0..1 per texel that is the same wherever faces meet."""
+        g = [np.floor(a * self.density + 1000.001).astype(int) for a in (self.x, self.y, self.z)]
+        return hash01(*g, np.full(self.shape, seed))
+
+    def cloud(self, size: float, seed: int = 0) -> np.ndarray:
+        """Smooth noise 0..1 with spots of about `size` pixels, that runs on across faces."""
+        p = [a / size + 500.0 for a in (self.x, self.y, self.z)]
+        low = [np.floor(a).astype(int) for a in p]
+        f = [a - b for a, b in zip(p, low)]
+        f = [a * a * (3 - 2 * a) for a in f]
+        total = np.zeros(self.shape, np.float32)
+        for corner in range(8):
+            d = [(corner >> k) & 1 for k in range(3)]
+            weight = np.prod([a if k else 1 - a for a, k in zip(f, d)], axis=0)
+            total += weight * hash01(*(a + k for a, k in zip(low, d)), np.full(self.shape, seed))
+        return total
+
+    def flat(self):
+        """(a, b): two coordinates in pixels along this face. b runs down on the sides; on top and below it runs from front to back."""
+        if self.face in ("north", "south"):
+            return self.x, -self.y
+        return (self.z, -self.y) if self.face in ("east", "west") else (self.x, self.z)
+
+    def along(self, axis: str) -> np.ndarray:
+        """Place on the whole box along "x", "y" or "z", from 0 at the lowest side to 1 at the highest."""
+        k = "xyz".index(axis)
+        return np.clip(((self.x, self.y, self.z)[k] - self._low[k]) / max(self._long[k], 1e-6), 0, 1)
+
+    def edge(self, n: int = 1) -> np.ndarray:
+        """Mask of the outer n texels."""
+        return (self.i < n) | (self.j < n) | (self.i >= self.width - n) | (self.j >= self.height - n)

@@ -1,0 +1,276 @@
+package mcforall.runtime.client;
+
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.fx.EffectDefinition;
+import mcforall.runtime.fx.EffectDefinition.Emitter;
+import mcforall.runtime.fx.EffectPayload;
+import mcforall.runtime.fx.Effects;
+import mcforall.runtime.rig.Animator;
+import mcforall.runtime.rig.Rig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.EntityBoundSoundInstance;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/** Plays effects on a Java client: those that the server sends, and those that belong to the clips of creatures. */
+final class EffectPlayer {
+    private static final double TICK = 0.05;
+    private static final List<Running> RUNNING = new ArrayList<>();
+    private static int started;
+    private static final double CARRIED_SEEN = 72;
+    private static final Map<CarriedMob, boolean[]> CARRIED = new WeakHashMap<>();
+    private static ClientLevel world;
+
+    /** Where an effect comes out of. A place of null means that it is over. */
+    interface Source {
+        Vec3 at();
+
+        Vec3 forward();
+    }
+
+    private static final class Running {
+        final EffectDefinition effect;
+        final Source source;
+        final Entity entity;
+        final float scale, length;
+        final float[] owed;
+        final int seed;
+        boolean loops;
+        Vec3 last;
+        double age;
+
+        Running(EffectDefinition effect, Source source, Entity entity, float scale, float length, int seed) {
+            this.seed = seed;
+            this.effect = effect;
+            this.source = source;
+            this.entity = entity;
+            this.scale = scale;
+            this.length = length;
+            this.owed = new float[effect.emitters().size()];
+        }
+    }
+
+    private EffectPlayer() {}
+
+    static void receive(EffectPayload p) {
+        EffectDefinition d = Effects.get(p.effect());
+        if (d == null) return;
+        Source here = new Source() {
+            @Override
+            public Vec3 at() {
+                return p.at();
+            }
+
+            @Override
+            public Vec3 forward() {
+                return p.forward();
+            }
+        };
+        started++;
+        RUNNING.add(new Running(d, here, null, p.scale(), p.length(), p.seed()));
+        if (!p.whole()) return;
+        if (d.flash() != null) Glare.start(d.flash(), p.scale(), p.at());
+        if (d.shake() != null) Shake.start(d.shake(), p.scale(), p.at());
+    }
+
+    /** Once per tick, after the entities have moved. */
+    static void tick(ClientLevel level) {
+        Shake.tick();
+        if (level != world) {
+            RUNNING.clear();
+            CARRIED.clear();
+            world = level;
+        }
+        for (Entity e : level.entitiesForRendering()) {
+            if (e instanceof CarriedMob m) {
+                m.cues(new ClipCues(m));
+                carry(m);
+            }
+        }
+        for (Iterator<Running> i = RUNNING.iterator(); i.hasNext(); ) {
+            if (!step(level, i.next())) i.remove();
+        }
+    }
+
+    /** Start whatever this creature always has. It stops by itself when the creature goes or its flag changes. */
+    private static void carry(CarriedMob m) {
+        List<EntityDefinition.Attached> all = m.definition().attached();
+        if (all.isEmpty()) return;
+        boolean[] on = CARRIED.computeIfAbsent(m, k -> new boolean[all.size()]);
+        for (int i = 0; i < on.length; i++) {
+            EntityDefinition.Attached a = all.get(i);
+            EffectDefinition d = a.effect() == null ? null : Effects.get(a.effect());
+            if (on[i] || d == null || !shows(m, a)) continue;
+            on[i] = true;
+            int which = i;
+            Running r = new Running(d, new Source() {
+                @Override
+                public Vec3 at() {
+                    if (shows(m, a)) return m.locator(a.at());
+                    on[which] = false;
+                    return null;
+                }
+
+                @Override
+                public Vec3 forward() {
+                    return m.locatorDirection(a.at());
+                }
+            }, m, 1f, d.length(), m.getId());
+            r.loops = true;
+            started++;
+            RUNNING.add(r);
+        }
+    }
+
+    private static boolean shows(CarriedMob m, EntityDefinition.Attached a) {
+        var player = Minecraft.getInstance().player;
+        return !m.isRemoved() && !m.isInvisible() && EntityDefinition.holds(a.when(), m.flags()) && (player == null || player.distanceToSqr(m) < CARRIED_SEEN * CARRIED_SEEN);
+    }
+
+    private static boolean step(ClientLevel level, Running r) {
+        Vec3 at = r.source.at(), forward = r.source.forward();
+        if (at == null || forward == null) return false;
+        Vec3 moved = r.last == null ? Vec3.ZERO : at.subtract(r.last);
+        if (moved.lengthSqr() > 16) moved = Vec3.ZERO; // a teleport
+        r.last = at;
+        for (EffectDefinition.Cue s : r.effect.sounds()) {
+            if (s.at() >= r.age - 1e-6 && s.at() < r.age + TICK - 1e-6) sound(s, at, r.entity);
+        }
+        boolean more = false;
+        float many = switch (Minecraft.getInstance().options.particles().get()) {
+            case ALL -> 1f;
+            case DECREASED -> 0.6f;
+            case MINIMAL -> 0.3f;
+        };
+        for (int k = 0; k < r.owed.length; k++) {
+            Emitter e = r.effect.emitters().get(k);
+            double end = e.start() + (e.length() < 0 ? r.length : e.length());
+            if (e.paths().length > 0) {
+                if (e.start() < r.age - 1e-6) continue;
+                more = true;
+                if (e.start() >= r.age + TICK - 1e-6) continue;
+                float[] line = e.paths()[r.seed % e.paths().length];
+                for (int i = 0; i < line.length; i += EffectDefinition.PIECE) {
+                    add(new EffectParticle(level, r.effect, e, at.add(new Vec3(line[i], line[i + 1], line[i + 2]).scale(r.scale)), Vec3.ZERO,
+                            r.scale * line[i + 6], 0, new Vector3f(line[i + 3], line[i + 4], line[i + 5]), null));
+                }
+            } else if (e.burst() > 0) {
+                if (e.start() < r.age - 1e-6) continue;
+                more = true;
+                if (e.start() >= r.age + TICK - 1e-6) continue;
+                int n = e.burst() <= 2 ? e.burst() : Math.max(1, Math.round(e.burst() * many));
+                for (int i = 0; i < n; i++) emit(level, r, e, at, forward, moved, 0);
+            } else if (r.age < end - 1e-6) {
+                more = true;
+                if (r.age < e.start() - 1e-6) continue;
+                r.owed[k] += e.rate() * (float) TICK * (e.attach() ? 1 : many); // a glow of few particles would flicker
+                int n = (int) r.owed[k];
+                r.owed[k] -= n;
+                // Spread over the tick, so that a fast stream has no gaps
+                for (int i = 0; i < n; i++) emit(level, r, e, at, forward, moved, (i + level.getRandom().nextFloat()) / n);
+            }
+        }
+        r.age += TICK;
+        if (r.loops) {
+            if (r.age >= r.length - 1e-6) r.age = 0;
+            return true;
+        }
+        return more || r.effect.sounds().stream().anyMatch(s -> s.at() >= r.age - 1e-6);
+    }
+
+    /** {@code back}: which part of the last tick ago it came out. */
+    private static void emit(ClientLevel level, Running r, Emitter e, Vec3 at, Vec3 forward, Vec3 moved, float back) {
+        RandomSource random = level.getRandom();
+        Vec3 way;
+        if (e.flat()) {
+            double a = random.nextDouble() * Math.PI * 2;
+            way = new Vec3(Math.cos(a), 0.06, Math.sin(a));
+        } else {
+            Vec3 side = new Vec3(0, 1, 0).cross(forward);
+            side = side.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : side.normalize();
+            Vec3 up = forward.cross(side);
+            double a = random.nextDouble() * Math.PI * 2, cos = 1 - random.nextDouble() * (1 - Math.cos(Math.toRadians(e.spread()))),
+                    sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+            way = forward.scale(cos).add(side.scale(Math.cos(a) * sin)).add(up.scale(Math.sin(a) * sin));
+        }
+        Vec3 start = at.subtract(moved.scale(back)).add(forward.scale(e.ahead() * r.scale));
+        if (e.height() >= 0) {
+            start = start.add((random.nextDouble() * 2 - 1) * e.area() * r.scale, random.nextDouble() * e.height() * r.scale, (random.nextDouble() * 2 - 1) * e.area() * r.scale);
+        } else if (e.area() > 0) {
+            Vec3 d = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize();
+            start = start.add(d.scale(e.area() * r.scale * Math.cbrt(random.nextDouble())));
+        }
+        double speed = (e.speedLow() + (e.speedHigh() - e.speedLow()) * random.nextDouble()) * r.scale, late = back * TICK;
+        Vec3 v = way.scale(speed).add(moved.scale(e.inherit() / TICK));
+        add(new EffectParticle(level, r.effect, e, start.add(v.scale(late)), v, r.scale, (float) late, null, e.attach() ? r.source : null));
+    }
+
+    private static void add(EffectParticle p) {
+        Minecraft.getInstance().particleEngine.add(p);
+    }
+
+    private static void sound(EffectDefinition.Cue s, Vec3 at, Entity entity) {
+        Minecraft mc = Minecraft.getInstance();
+        SoundEvent event = SoundEvent.createVariableRangeEvent(s.sound());
+        mc.getSoundManager().play(entity != null
+                ? new EntityBoundSoundInstance(event, SoundSource.NEUTRAL, s.volume(), s.pitch(), entity, world.getRandom().nextLong())
+                : new SimpleSoundInstance(event, SoundSource.NEUTRAL, s.volume(), s.pitch(), RandomSource.create(), at.x, at.y, at.z));
+    }
+
+    /** Sounds and effects of the clips of one creature. */
+    private record ClipCues(CarriedMob mob) implements Animator.Cues {
+        @Override
+        public void sound(EffectDefinition.Cue cue) {
+            EffectPlayer.sound(cue, mob.position(), mob);
+        }
+
+        @Override
+        public void effect(Rig.EffectCue cue, int run) {
+            EffectDefinition d = Effects.get(cue.effect());
+            if (d == null) return;
+            Source mouth = new Source() {
+                @Override
+                public Vec3 at() {
+                    return mob.isRemoved() || !mob.plays(run) ? null : mob.locator(cue.locator());
+                }
+
+                @Override
+                public Vec3 forward() {
+                    return mob.locatorDirection(cue.locator());
+                }
+            };
+            started++;
+            RUNNING.add(new Running(d, mouth, mob, 1f, cue.end() - cue.start(), run));
+            if (d.flash() != null && mouth.at() != null) Glare.start(d.flash(), 1f, mouth.at());
+            if (d.shake() != null && mouth.at() != null) Shake.start(d.shake(), 1f, mouth.at());
+        }
+    }
+
+    /** For the test lab. */
+    /** How many effects have begun since the game started; a flash is over before anybody asks what is running. */
+    static int started() {
+        return started;
+    }
+
+    static int running() {
+        return RUNNING.size();
+    }
+
+    static Identifier any() {
+        return RUNNING.isEmpty() ? null : RUNNING.getFirst().effect.id();
+    }
+}

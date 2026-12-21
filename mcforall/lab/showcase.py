@@ -1,0 +1,280 @@
+"""A world to walk through: a path with a stand for everything in a mod, and signs to click for its clips, flags and effects.
+
+It is made from what the mod contains, so it needs no work of its own: `mcfa lab showcase`.
+"""
+import json
+import shutil
+import zipfile
+from pathlib import Path
+
+from ..errors import McfaError
+from ..model import ir
+from ..project import Mod
+
+G = -60             # the first free height of the lab's flat world
+PACK = "mcfa_showcase"
+BAD = ("Unknown", "Incorrect", "Expected", "Invalid", "Could not", "No such", "<--")
+
+
+class World:
+    """Collects stands. `functions` are what the signs run, `setup` builds the world, `reset` puts the creatures in it."""
+
+    def __init__(self):
+        self.functions: dict[str, list[str]] = {}
+        self.setup: list[str] = []
+        self.reset: list[str] = []
+        self.ends = {1: 6, -1: 6}                      # how far each side of the path is in use
+        self.stands: list[str] = []
+
+    def text(self, value: str, **more) -> str:
+        return json.dumps({"text": value, **more})
+
+    def title(self, x, y, z, value: str, scale: float = 2.5):
+        self.setup.append(f'summon minecraft:text_display {x} {y} {z} {{billboard:"vertical",text:{self.text(value, bold=True, color="gold")},transformation:'
+                          f'{{translation:[0f,0f,0f],scale:[{scale}f,{scale}f,{scale}f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}}}')
+
+    def fill(self, x1, y1, z1, x2, y2, z2, block: str):
+        self.setup.append(f"fill {x1} {G + y1} {z1} {x2} {G + y2} {z2} minecraft:{block}")
+
+    def sign(self, side: int, z: int, label: str, commands: list[str], x: int = 4):
+        """A sign next to the path that runs commands when somebody clicks on it. side: 1 is on the left when you walk, -1 right."""
+        name = f"s{len(self.functions)}"
+        self.functions[name] = commands
+        words, lines = label.replace("_", " ").split(), [""]
+        for w in words:                                # a line of a sign holds about 13 letters
+            if lines[-1] and len(lines[-1]) + len(w) > 12:
+                lines.append("")
+            lines[-1] = f"{lines[-1]} {w}".strip()
+        click = {"action": "run_command", "command": f"function {PACK}:{name}"}
+        body = [self.text("▶", color="green", click_event=click), *(self.text(line, bold=True, color="white") for line in (lines + ["", "", ""])[:3])]
+        self.setup.append(f"setblock {x * side} {G} {z} minecraft:spruce_sign[rotation={4 if side > 0 else 12}]"
+                          f"{{is_waxed:1b,front_text:{{has_glowing_text:1b,messages:[{','.join(body)}]}}}}")
+
+    def stand(self, name: str, room: float, signs: list, height: float = 3.0, build=None):
+        """A stand on the side of the path with the most room: signs in a row and `room` blocks to every side behind them.
+        signs: (label, commands) or a function that gets the middle of the stand and returns those. Returns the middle."""
+        side = 1 if self.ends[1] <= self.ends[-1] else -1
+        count = signs if isinstance(signs, int) else len(signs)
+        length = max(count, round(room * 2)) + 3
+        first, middle = self.ends[side] + 2, self.ends[side] + 2 + length // 2
+        self.ends[side] += length + 2
+        x = side * (7 + round(room)) + 0.5
+        self.title(x, G + height + 1.2, middle + 0.5, name)
+        self.stands.append(name)
+        if build:
+            signs = build(x, middle + 0.5, side)
+        for k, (label, commands) in enumerate(signs):
+            self.sign(side, first + (length - len(signs)) // 2 + k, label, commands)
+        return x, middle + 0.5, side
+
+
+def _title(mod: Mod, name: str) -> str:
+    return name.replace("_", " ").capitalize()
+
+
+def _tag(mod: Mod, name: str) -> str:
+    return f"show_{mod.id}_{name}"
+
+
+def _switches(entity: ir.Entity, who: str) -> list:
+    """Signs for its clips and flags."""
+    out = [(clip, [f"mcfa play {who} {clip}"]) for clip in entity.model.clips]
+    for flag in ir.flags(entity):
+        out += [(f"{flag} on", [f"mcfa flag {who} {flag} true"]), (f"{flag} off", [f"mcfa flag {who} {flag} false"])]
+    return out
+
+
+def _creature(world: World, mod: Mod, e: ir.Entity):
+    tag, room = _tag(mod, e.name), max(3.0, e.width * 1.5)
+    who, types = f"@e[tag={tag}]", {b.type for b in e.behavior}
+    count = len(_switches(e, who)) + 2 + ("mcforall:ride" in types) + any(t in types for t in ("mcforall:melee", "mcforall:breath", "mcforall:throw"))
+
+    def build(x, z, side):
+        look = 90 if side > 0 else -90
+        call = [f"mcfa remove {who}", f'summon {mod.id}:{e.name} {x} {G} {z} {{Tags:["{tag}"],NoAI:1b,Rotation:[{look}f,0f]}}']
+        world.reset += call
+        signs = [("Stand still", call), *_switches(e, who)]
+        free = [f"mcfa remove {who}", f'summon {mod.id}:{e.name} {x} {G} {z} {{Tags:["{tag}"],Rotation:[{look}f,0f]}}']
+        signs.insert(1, ("Let it go", free))
+        if "mcforall:ride" in types:
+            item = next(b.params.get("item") for b in e.behavior if b.type == "mcforall:ride")
+            signs.append(("Get a saddle", [f"give @s {item}" if item else "tellraw @s \"Click on it with an empty hand\""]))
+        if any(t in types for t in ("mcforall:melee", "mcforall:breath", "mcforall:throw")):
+            foe = f'summon minecraft:husk {x} {G} {z + room + 3} {{Tags:["{tag}_foe"],PersistenceRequired:1b,Health:20f}}'
+            signs.append(("Fight", [f"kill @e[tag={tag}_foe]", *free, foe, foe, f"damage @e[tag={tag},limit=1] 1 minecraft:mob_attack by @e[tag={tag}_foe,limit=1]"]))
+        return signs
+    world.stand(_title(mod, e.name), room, count, e.height, build)
+
+
+def _thing(world: World, mod: Mod, e: ir.Entity):
+    """Something with physics: stairs to come down, and signs to drop some and to change how they behave."""
+    tag = _tag(mod, e.name)
+    who = f"@e[tag={tag}]"
+
+    def build(x, z, side):
+        x0, z0 = int(x - 0.5), int(z - 0.5)
+        for k in range(5):                             # steps down to the path
+            a, b = sorted((x0 + side * (k * 2 - 3), x0 + side * (k * 2 - 2)))
+            world.fill(a, 0, z0 - 4, b, k, z0 + 4, "smooth_stone")
+        top = x0 + side * 5
+
+        def drop(n):
+            return [f'summon {mod.id}:{e.name} {top + 0.5 - side * (k % 2)} {G + 6 + k // 7 * 1.5} {z + (k % 7 - 3) * 1.1:.1f} '
+                    f'{{Tags:["{tag}"],Motion:[{-side * (0.12 + 0.05 * (k % 4)):.2f},0.1,{0.03 * (k % 3 - 1):.2f}]}}' for k in range(n)]
+        return [("Drop one", drop(1)), ("Drop twelve", drop(12)),
+                *((f"{setting} {value:g}", [f"mcfa physics {who} {setting} {value}"]) for setting, value in (("bounce", 0), ("bounce", 0.4), ("bounce", 0.8), ("friction", 0.05), ("friction", 0.9))),
+                ("Push", [f"execute as {who} at @s run mcfa push @s 0 9 0"]), ("Clean up", [f"mcfa remove {who}"])]
+    world.stand(_title(mod, e.name), 6, 9, 6, build)
+
+
+def _scenery(world: World, mod: Mod, e: ir.Entity):
+    tag = _tag(mod, e.name)
+    who = f"@e[tag={tag}]"
+    signs = _switches(e, who) if len(e.model.clips) > 1 or ir.flags(e) else []
+
+    def build(x, z, side):
+        wide, _, deep = e.solid or (1, 1, 1)           # turned towards the path, so its width goes along it
+        px, pz = x + (0 if deep % 2 else 0.5), z + (0 if wide % 2 else 0.5)
+        world.reset += [f"mcfa remove {who}", f'summon {mod.id}:{e.name} {px} {G} {pz} {{Tags:["{tag}"],Rotation:[{90 if side > 0 else -90}f,0f]}}']
+        return signs
+    world.stand(_title(mod, e.name), max(2.0, e.width), len(signs), e.height, build)
+
+
+def _entity(world: World, mod: Mod, e: ir.Entity):
+    (_scenery if e.scenery else _thing if any(b.type == "mcforall:body" for b in e.behavior) else _creature)(world, mod, e)
+
+
+def _effects(world: World, mod: Mod, names: list[str], breaks: bool):
+    size = max(e.blast.radius if e.blast else 3.0 for e in (mod.effects[n] for n in names))
+    room = min(12.0, max(5.0, size * 1.3))
+
+    def build(x, z, side):
+        up = 0.6
+        signs = []
+        if breaks:
+            r, x0, z0 = round(room) - 1, int(x - 0.5), int(z - 0.5)
+            hill = [f"fill {x0 - r} {G} {z0 - r} {x0 + r} {G + 3} {z0 + r} minecraft:stone", f"fill {x0 - r} {G + 4} {z0 - r} {x0 + r} {G + 4} {z0 + r} minecraft:grass_block"]
+            world.reset.extend(hill)
+            up, signs = 5.6, [("Repair", [*hill, "kill @e[type=minecraft:item]"]), ("mob_griefing off", ["gamerule mob_griefing false"]), ("mob_griefing on", ["gamerule mob_griefing true"])]
+        play = [(n, [f"execute positioned {x} {G + up} {z} rotated 0 -90 run mcfa effect {mod.id}:{n} ~ ~ ~"]) for n in names]
+        return [*play, *signs]
+    world.stand(f"{mod.name}: {'craters' if breaks else 'effects'}", room, len(names) + 3 * breaks, 7, build)
+
+
+def _fogs(world: World, mod: Mod):
+    def build(x, z, side):
+        x0, z0 = int(x - 0.5), int(z - 0.5)
+        for dx, dz in ((-6, -5), (-1, 4), (4, -2), (7, 6)):
+            world.fill(x0 + dx, 0, z0 + dz, x0 + dx, 3, z0 + dz, "mossy_stone_bricks")
+            world.fill(x0 + dx, 4, z0 + dz, x0 + dx, 4, z0 + dz, "lantern")
+        zone = f"{x0 - 11} {G - 1} {z0 - 11} {x0 + 11} {G + 9} {z0 + 11}"
+        out = []
+        for name in mod.fogs:
+            out.append((name, [f"mcfa fog place show_{mod.id} {mod.id}:{name} {zone}"]))
+        return [*out, ("No fog", [f"mcfa fog remove show_{mod.id}"])]
+    world.stand(f"{mod.name}: fog", 11, len(mod.fogs) + 1, 6, build)
+
+
+def plan(mods: list[Mod]) -> World:
+    """Everything in these mods as stands along a path. Effects that belong to something else, such as the halo of a light,
+    have no sign of their own."""
+    world = World()
+    for mod in mods:
+        for e in mod.entities.values():
+            if not e.fogs:
+                _entity(world, mod, e)
+        own = [n for n in mod.effects if n not in mod.inner]
+        for breaks in (False, True):
+            names = [n for n in own if bool(mod.effects[n].blast and mod.effects[n].blast.blocks) == breaks]
+            for i in range(0, len(names), 12):
+                _effects(world, mod, names[i:i + 12], breaks)
+    for mod in mods:                                   # at the end, with room around them: fog reaches over what stands next to it
+        for e in mod.entities.values():
+            if e.fogs:
+                around = round(max(f.radius for f in e.fogs)) + 2
+                world.ends = dict.fromkeys(world.ends, max(world.ends.values()) + around)
+                _entity(world, mod, e)
+                world.ends = dict.fromkeys(world.ends, max(world.ends.values()) + around)
+        if mod.fogs:
+            world.ends = dict.fromkeys(world.ends, max(world.ends.values()) + 4)
+            _fogs(world, mod)
+    if not world.stands:
+        raise McfaError("showcase", "these mods have nothing to show", "add something with mod.entity, mod.scenery, mod.effect or mod.fog")
+    end = max(world.ends.values())
+    ground = []
+    for z in range(-16, end + 16, 32):
+        ground += [f"forceload add -48 {z} 47 {z + 31}"]
+    for z in range(-8, end + 10, 24):                  # clear what an earlier one left behind
+        for y in (0, 12):
+            ground.append(f"fill -44 {G + y} {z} 44 {G + y + 11} {z + 23} minecraft:air")
+        ground.append(f"fill -44 {G - 1} {z} 44 {G - 1} {z + 23} minecraft:grass_block")
+    world.setup = [*ground, "kill @e[type=!minecraft:player]", f"fill -2 {G - 1} -4 2 {G - 1} {end} minecraft:polished_andesite",
+                   f"fill -1 {G - 1} -4 1 {G - 1} {end} minecraft:smooth_stone", *world.setup]
+    world.title(0.5, G + 4, 7.5, " + ".join(m.name for m in mods), 4)
+    for z in range(6, end, 16):
+        for x in (-3, 3):
+            world.fill(x, 0, z, x, 1, z, "spruce_fence")
+            world.fill(x, 2, z, x, 2, z, "soul_lantern")
+    world.reset += ["gamerule mob_griefing true"]
+    world.functions["reset"] = world.reset
+    for z, (label, commands) in enumerate((("Day", ["time set noon"]), ("Night", ["time set midnight"]), ("Everything again", [f"function {PACK}:reset"]))):
+        world.sign(1, z, label, commands)
+    return world
+
+
+def build(mods: list[Mod]) -> dict:
+    """Build the showcase in the world of the running lab. Returns the stands, and commands that the game did not take."""
+    from . import lab
+    world = plan(mods)
+    pack = lab.home() / "server" / "world" / "datapacks" / PACK
+    shutil.rmtree(pack, ignore_errors=True)
+    folder = pack / "data" / PACK / "function"
+    folder.mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", "min_format": [107, 0], "max_format": [107, 1]}}))
+    for name, commands in world.functions.items():
+        (folder / f"{name}.mcfunction").write_text("\n".join(commands) + "\n")
+    lab.command("reload")
+    problems = []
+    answers = lab.command(*world.setup, f"function {PACK}:reset", f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "time set noon")
+    for command, answer in zip(world.setup, answers):
+        if any(b in answer for b in BAD) and "No entity" not in answer:
+            problems.append(f"{command[:100]}: {answer[:160]}")
+    return {"stands": world.stands, "signs": len(world.functions) - 1, "problems": problems}
+
+
+def try_all() -> list[str]:
+    """Run every command behind every sign, one by one, and return those that the game did not take. It takes a while, and
+    leaves the world a mess: build it again afterwards."""
+    from . import lab
+    folder, wrong = lab.home() / "server" / "world" / "datapacks" / PACK / "data" / PACK / "function", []
+    if not folder.is_dir():
+        raise McfaError("showcase", "there is none in the lab's world", "make one with `mcfa lab showcase`")
+    for f in sorted(folder.glob("*.mcfunction")):
+        commands = [c for c in f.read_text().splitlines() if not c.startswith(("give", "kill", "tellraw"))]
+        for command, answer in zip(commands, lab.command(*commands) if commands else []):
+            harmless = "within" in answer or command.startswith(("mcfa remove", "mcfa fog remove", "damage"))
+            if any(b in answer for b in (*BAD, "There is no", "No MCForAll", "Nothing here")) and not harmless:
+                wrong.append(f"{f.stem}: {command[:100]}: {answer[:160]}")
+    return wrong
+
+
+def _runtime(jar: Path) -> "bytes | None":
+    """The MCForAll runtime inside a client jar."""
+    try:
+        with zipfile.ZipFile(jar) as z:
+            name = next((n for n in z.namelist() if n.startswith("META-INF/jars/mcforall-")), None)
+            return z.read(name) if name else None
+    except zipfile.BadZipFile:
+        return None
+
+
+def install(jars: list[Path], folder: Path) -> tuple[list[str], list[str]]:
+    """Copy client jars into the mods folder of somebody's own game, over earlier builds of the same version. Returns their
+    names, and those of other mods there that carry another runtime: the game loads only one, and then either may break."""
+    if not folder.is_dir():
+        raise McfaError("showcase", f"{folder} is not a folder", "give the mods folder of a Fabric game")
+    for jar in jars:
+        shutil.copyfile(jar, folder / jar.name)
+    names, ours = [j.name for j in jars], {_runtime(j) for j in jars}
+    old = [f.name for f in sorted(folder.glob("*.jar")) if f.name not in names and (_runtime(f) or next(iter(ours))) not in ours]
+    return names, old

@@ -1,0 +1,44 @@
+"""Finds feet that slide over the ground, and parts that sink into it."""
+import numpy as np
+
+from ..model import ir
+from ..model.pose import Surface, on_base
+
+TOUCH = 0.35       # pixels above the ground that count as standing on it
+FOOT_SLIP = 8.0    # pixels per second, on top of the speed of the clip, before it shows
+SINK = 2.0         # pixels that a part may go into the ground during an action
+STEP = 0.05
+
+
+def slips(clip: ir.Clip, surface: Surface):
+    """Per foot that touches the ground during a looping clip: (bone, time of the worst slip, pixels per second, lowest point).
+    Without bones marked as foot, a clip with a speed is checked as a whole."""
+    bones = surface.model.bones
+    feet = [k for k, b in enumerate(bones) if b.foot] or (range(len(bones)) if clip.speed else [])
+    if clip.loop != "loop" or not feet:
+        return
+    times = np.arange(0.0, clip.length + 1e-6, STEP)
+    points = np.array([surface.points(clip, float(t)) for t in times])           # (time, face, corner, xyz)
+    wanted = np.array([0.0, clip.speed * 16])                                     # the ground moves towards +Z
+    speed = (points[1:, ..., (0, 2)] - points[:-1, ..., (0, 2)]) / np.diff(times)[:, None, None, None]
+    error = np.linalg.norm(speed - wanted, axis=-1)
+    down = (points[1:, ..., 1] < TOUCH) & (points[:-1, ..., 1] < TOUCH)
+    error = np.where(down, error, 0.0)
+    for k in feet:
+        mine = surface.bone == k
+        if mine.any() and (down[:, mine].any() or points[:, mine, :, 1].min() < -1.0):
+            worst = error[:, mine].max(axis=(1, 2))
+            yield bones[k].name, float(times[int(worst.argmax())]), float(worst.max()), float(points[:, mine, :, 1].min())
+
+
+def sinks(clip: ir.Clip, base: "ir.Clip | None", surface: Surface):
+    """Per bone that goes into the ground while an action plays on a base that stands on it: (bone, time, lowest point)."""
+    if clip.loop == "loop" or base is None or surface.points(base, 0.0)[..., 1].min() > 1.0:
+        return
+    shown = on_base(clip, base)
+    times = np.arange(0.0, clip.length + 1e-6, STEP)
+    low = np.array([surface.points(shown, float(t))[..., 1].min(axis=1) for t in times])   # (time, face)
+    for k, bone in enumerate(surface.model.bones):
+        mine = low[:, surface.bone == k]
+        if mine.size and mine.min() < -SINK:
+            yield bone.name, float(times[int(mine.min(axis=1).argmin())]), float(mine.min())

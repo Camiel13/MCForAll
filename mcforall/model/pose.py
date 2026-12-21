@@ -1,0 +1,127 @@
+"""Skeleton maths: bone matrices of a model at a moment in a clip, as GeckoLib and Bedrock compute them.
+
+File convention for rotations: X and Z turn clockwise, Y counter-clockwise (seen along the positive axis
+in this right-to-left mirrored space). Order: X first, then Y, then Z. Verified against in-game photos.
+"""
+import dataclasses
+import math
+
+import numpy as np
+
+from .geometry import FACES, NORMALS, face_corners
+from .ir import REST, Clip, Model
+
+
+def rotation_matrix(rx: float, ry: float, rz: float) -> np.ndarray:
+    a, b, c = -math.radians(rx), math.radians(ry), -math.radians(rz)
+    ca, sa, cb, sb, cc, sc = math.cos(a), math.sin(a), math.cos(b), math.sin(b), math.cos(c), math.sin(c)
+    x = np.array([[1, 0, 0], [0, ca, -sa], [0, sa, ca]])
+    y = np.array([[cb, 0, sb], [0, 1, 0], [-sb, 0, cb]])
+    z = np.array([[cc, -sc, 0], [sc, cc, 0], [0, 0, 1]])
+    return z @ y @ x
+
+
+def matrix(linear=None, move=(0, 0, 0)) -> np.ndarray:
+    m = np.eye(4)
+    if linear is not None:
+        m[:3, :3] = linear
+    m[:3, 3] = move
+    return m
+
+
+def around(pivot, linear) -> np.ndarray:
+    """Apply a 3x3 matrix around a pivot point."""
+    p = np.asarray(pivot, float)
+    return matrix(move=p) @ matrix(linear) @ matrix(move=-p)
+
+
+def clip_time(clip: Clip, t: float) -> float:
+    """The time inside the clip after t seconds: loops start over, other clips stay on their last frame."""
+    if clip.loop == "loop" and t > clip.length:
+        return t % clip.length
+    return min(max(t, 0.0), clip.length)
+
+
+def sample(keys, t: float):
+    """Value of a track at time t (linear between keys)."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            u = 0.0 if t1 <= t0 else (t - t0) / (t1 - t0)
+            return tuple(p + (q - p) * u for p, q in zip(a, b))
+    return keys[-1][1]
+
+
+def light_strength(clip: Clip | None, light: str | None, t: float) -> float:
+    """How strong a light glows at this moment; 1 is as painted."""
+    keys = clip.lights.get(light) if clip and light else None
+    return sample([(at, (v,)) for at, v in keys], clip_time(clip, t))[0] if keys else 1.0
+
+
+def on_base(clip: Clip | None, base: Clip | None) -> Clip | None:
+    """A clip as it looks in the game: an action plays on top of the looping base clip and only takes over its own bones."""
+    if clip is None or base is None or clip.loop == "loop" or clip is base:
+        return clip
+    n = max(1, math.ceil(clip.length * 20))
+    times = [clip.length * i / n for i in range(n + 1)]
+    under = {b: {c: [(t, sample(keys, clip_time(base, t))) for t in times] for c, keys in tracks.items()}
+             for b, tracks in base.tracks.items() if b not in clip.tracks}
+    lights = {n: [(t, light_strength(base, n, t)) for t in times] for n in base.lights if n not in clip.lights}
+    return dataclasses.replace(clip, tracks={**under, **clip.tracks}, lights={**lights, **clip.lights})
+
+
+def bone_matrices(model: Model, clip: Clip | None = None, t: float = 0.0) -> dict[str, np.ndarray]:
+    """World matrix per bone, in model pixels."""
+    t = clip_time(clip, t) if clip else 0.0
+    out: dict[str, np.ndarray] = {}
+    for bone in model.bones:
+        tracks = clip.tracks.get(bone.name, {}) if clip else {}
+        turn, move, scale = (sample(tracks[c], t) if c in tracks else REST[c] for c in ("rotation", "position", "scale"))
+        angles = [r + d for r, d in zip(bone.rotation, turn)]
+        local = matrix(move=move) @ around(bone.pivot, rotation_matrix(*angles) @ np.diag(scale))
+        out[bone.name] = out[bone.parent] @ local if bone.parent else local
+    return out
+
+
+class Surface:
+    """All visible faces of a model as arrays, so that posing them at many moments is fast.
+
+    corners (n, 3, 3): texture top-left, top-right and bottom-left in model pixels. bone (n): index in model.bones.
+    uv (n, 4). flat (n): the face belongs to a box without thickness.
+    """
+
+    def __init__(self, model: Model):
+        self.model = model
+        corners, normals, bone, uv, cube_of, names, flat = [], [], [], [], [], [], []
+        for i, b in enumerate(model.bones):
+            for j, cube in enumerate(b.cubes):
+                turn = around(cube.pivot, rotation_matrix(*cube.rotation)) if cube.rotation else np.eye(4)
+                for face in FACES:
+                    if face in cube.uv:
+                        p = np.array(face_corners(cube.origin, cube.size, cube.inflate, face), float)
+                        corners.append(p @ turn[:3, :3].T + turn[:3, 3])
+                        normals.append(turn[:3, :3] @ np.array(NORMALS[face], float))
+                        bone.append(i)
+                        cube_of.append(j)
+                        names.append(face)
+                        uv.append(cube.uv[face])
+                        flat.append(min(cube.size) + 2 * cube.inflate < 1e-3)
+        self.corners, self.normals = np.array(corners).reshape(-1, 3, 3), np.array(normals).reshape(-1, 3)
+        self.bone, self.cube, self.face, self.uv = np.array(bone, int), np.array(cube_of, int), names, np.array(uv, int).reshape(-1, 4)
+        self.flat = np.array(flat, bool)
+
+    def at(self, clip: Clip | None = None, t: float = 0.0):
+        """(corners, normals) of every face at a moment."""
+        if not len(self.bone):
+            return self.corners, self.normals
+        mats = bone_matrices(self.model, clip, t)
+        m = np.array([mats[b.name] for b in self.model.bones])[self.bone]
+        corners = np.einsum("nij,nkj->nki", m[:, :3, :3], self.corners) + m[:, None, :3, 3]
+        normals = np.einsum("nij,nj->ni", m[:, :3, :3], self.normals)
+        return corners, normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
+
+    def points(self, clip: Clip | None = None, t: float = 0.0) -> np.ndarray:
+        """(n, 4, 3): all four corners of every face at a moment."""
+        c, _ = self.at(clip, t)
+        return np.concatenate([c, (c[:, 1] + c[:, 2] - c[:, 0])[:, None]], axis=1)

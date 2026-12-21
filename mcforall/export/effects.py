@@ -1,0 +1,194 @@
+"""Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
+from ..fx.effect import Effect, Emitter, _rgba, at
+from ..fx.sprites import COVER, Sheet
+from ..project import Mod
+from .files import json_bytes, png_bytes
+from .geometry import number, numbers
+
+NODES = 8           # straight pieces in a Bedrock curve
+FOG_STEPS = 4       # the same number as in FogZones.java
+CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
+
+
+def sheet(mod: Mod) -> "Sheet | None":
+    used = [(e.sprite, e.light) for effect in mod.effects.values() for e in effect.emitters]
+    return Sheet(used) if used else None
+
+
+def sound_id(mod: Mod, name: str) -> str:
+    """One of the mod's own sounds, or a vanilla one."""
+    return f"{mod.id}:{name}" if name in mod.sounds else name if ":" in name else f"minecraft:{name}"
+
+
+def cues(mod: Mod, sounds) -> list:
+    return [[number(t), sound_id(mod, name), number(volume), number(pitch)] for t, name, volume, pitch in sounds]
+
+
+def java_effects(mod: Mod) -> dict[str, bytes]:
+    files, art = java_fogs(mod), sheet(mod)
+    if art:
+        files[f"assets/{mod.id}/textures/effect/sheet.png"] = png_bytes(art.java)
+    for name, effect in mod.effects.items():
+        files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art), compact=True)
+    if mod.sounds:
+        entries = {}
+        for name, s in mod.sounds.items():
+            entries[name] = {"sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
+                                        for i in range(len(s.variants))]}
+            for i, v in enumerate(s.variants):
+                files[f"assets/{mod.id}/sounds/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
+        files[f"assets/{mod.id}/sounds.json"] = json_bytes(entries)
+    return files
+
+
+def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
+    height, width = art.java.shape[:2] if art else (16, 16)
+    b = effect.blast
+    return {
+        "format": 3, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
+        "length": number(effect.length),
+        "emitters": [{
+            "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),
+            "length": None if e.length is None else number(e.length), "spread": number(e.spread), "area": number(e.area), "flat": e.flat,
+            "ahead": number(e.ahead), "speed": numbers(e.speed), "drag": number(e.drag), "gravity": number(e.gravity), "life": numbers(e.life),
+            "size": [number(v) for key in e.size for v in key], "color": [number(v) for t, c in e.color for v in (t, *c)],
+            "spin": number(e.spin), "facing": e.facing, "collide": e.collide, "inherit": number(e.inherit),
+            "height": None if e.height is None else number(e.height), "attach": e.attach,
+            "paths": [[number(v) for p in line for v in p] for line in e.paths], "soft": number(e.soft),
+        } for e in effect.emitters],
+        "sounds": cues(mod, effect.sounds),
+        "glow": [effect.glow[0], *numbers(effect.glow[1:])] if effect.glow else None,
+        "shake": numbers(effect.shake) if effect.shake else None,
+        "blast": {"damage": number(b.damage), "radius": number(b.radius), "knockback": number(b.knockback), "blocks": b.blocks, "fire": b.fire} if b else None,
+        "flash": [*(number(v) for v in _rgba("flash", effect.flash.color)[:3]), number(effect.flash.strength), number(effect.flash.seconds),
+                  number(effect.flash.radius)] if effect.flash else None,
+        "rubble": _rubble(effect.rubble) if effect.rubble else None,
+        "bolt": effect.bolt,
+    }
+
+
+def _rubble(r) -> dict:
+    return {"count": r.count, "size": numbers(r.size), "rough": number(r.rough), "speed": number(r.speed), "spin": number(r.spin),
+            "spread": number(r.spread), "life": number(r.life), "block": r.block if r.block is None or ":" in r.block else f"minecraft:{r.block}",
+            "bounce": number(r.material.bounce), "friction": number(r.material.friction), "density": number(r.material.density), "dust": r.dust}
+
+
+def java_fogs(mod: Mod) -> dict[str, bytes]:
+    return {f"mcforall/fogs/{name}.json": json_bytes({
+        "format": 1, "id": f"{mod.id}:{name}", "color": [number(v) for v in _rgba("fog", f.color)[:3]], "start": number(f.start), "end": number(f.end),
+        "blend": number(f.blend), "mist": f"{mod.id}:{f.mist}" if f.mist else None}, compact=True) for name, f in mod.fogs.items()}
+
+
+def bedrock_fogs(mod: Mod) -> dict[str, bytes]:
+    """Bedrock switches from one fog to the next at once, so there are a few on the way: `<name>_1` is thin, the last is whole."""
+    files = {}
+    for name, f in mod.fogs.items():
+        for k in range(1, FOG_STEPS + 1):
+            u = k / FOG_STEPS
+            air = {"fog_start": number(CLEAR[0] * (1 - u) ** 2 + f.start * u), "fog_end": number(CLEAR[1] * (f.end / CLEAR[1]) ** u),
+                   "fog_color": "#" + "".join(f"{round(v * 255):02X}" for v in _rgba("fog", f.color)[:3]), "render_distance_type": "fixed"}
+            files[f"fogs/{name}_{k}.json"] = json_bytes({"format_version": "1.16.100", "minecraft:fog_settings": {
+                "description": {"identifier": f"{mod.id}:{name}_{k}"}, "distance": {"air": air, "weather": air}}})
+    return files
+
+
+def bedrock_effects(mod: Mod) -> dict[str, bytes]:
+    files, art = bedrock_fogs(mod), sheet(mod)
+    looping = {a.effect for entity in mod.entities.values() for a in entity.attached if a.effect}
+    texture = f"textures/particle/{mod.id}"
+    if art:
+        files[f"{texture}.png"] = png_bytes(art.bedrock)
+    for name, effect in mod.effects.items():
+        for i, e in enumerate(effect.emitters):
+            files[f"particles/{name}_{i}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}", e, effect, art, texture))
+            if name in looping:
+                files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop=True))
+    if mod.sounds:
+        entries = {}
+        for name, s in mod.sounds.items():
+            entries[f"{mod.id}:{name}"] = {"category": "neutral", "max_distance": number(s.distance * 1.5),
+                                           "sounds": [{"name": f"sounds/{mod.id}/{name}_{i}", "volume": number(s.volume)} for i in range(len(s.variants))]}
+            for i, v in enumerate(s.variants):
+                files[f"sounds/{mod.id}/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
+        files["sounds/sound_definitions.json"] = json_bytes({"format_version": "1.20.20", "sound_definitions": entries})
+    return files
+
+
+def _between(low: float, high: float, random: str) -> "str | float":
+    return number(low) if low == high else f"{number(low)} + {number(high - low)} * {random}"
+
+
+def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: str, loop: bool = False) -> dict:
+    """One kind of particle. Whoever starts it may set v.scale, v.time and the way it goes (v.fx, v.fy, v.fz). loop: for
+    what a creature always carries. One of a line (e.paths) is one piece of it; the server starts one for each piece."""
+    x, y, side, step, frames = art.place[e.sprite, e.light]
+    height, width = art.bedrock.shape[:2]
+    spread = number(e.spread)
+    if e.flat:
+        way = ["math.cos(v.particle_random_2 * 360)", 0.06, "math.sin(v.particle_random_2 * 360)"]
+    elif not e.spread:
+        way = ["v.fx", "v.fy", "v.fz"]
+    else:
+        # A cone around (fx, fy, fz): v.s is the side of it and v.u its top
+        cos = f"(1 - v.particle_random_1 * (1 - math.cos({spread})))"
+        sin = f"math.sqrt(math.max(0, 1 - {cos} * {cos}))"
+        a = "v.particle_random_2 * 360"
+        way = [f"v.f{k} * {cos} + (v.s{k} * math.cos({a}) + v.u{k} * math.sin({a})) * {sin}" for k in "xyz"]
+    offset = [f"v.f{k} * {number(e.ahead)} * v.scale" for k in "xyz"] if e.ahead else [0, 0, 0]
+    kind, shape = "point", {"offset": offset, "direction": way}
+    if e.height is not None:
+        kind, half = "box", number(e.height / 2)
+        # Bedrock cuts particles off at the ground, so soft ones begin higher: only their thin edge touches it
+        lift = number(e.height / 2 + e.soft * max(v for _, v in e.size) / 2)
+        shape["offset"] = [offset[0], f"({offset[1]}) + {lift} * v.scale" if e.ahead else f"{lift} * v.scale", offset[2]]
+        shape["half_dimensions"] = [f"{number(e.area)} * v.scale", f"{half} * v.scale", f"{number(e.area)} * v.scale"]
+    elif e.area:
+        kind, shape["radius"] = "sphere", f"{number(e.area)} * v.scale"
+    components = {
+        "minecraft:emitter_initialization": {"creation_expression": " ".join((
+            f"v.scale = v.scale ?? 1; v.time = v.time ?? {number(effect.length)};",
+            "v.fx = v.fx ?? 0; v.fy = v.fy ?? 0; v.fz = v.fz ?? -1;",
+            "t.l = math.sqrt(v.fx * v.fx + v.fz * v.fz);",
+            "v.sx = t.l > 0.001 ? v.fz / t.l : 1; v.sy = 0; v.sz = t.l > 0.001 ? -v.fx / t.l : 0;",
+            "v.ux = v.fy * v.sz; v.uy = v.fz * v.sx - v.fx * v.sz; v.uz = -v.fy * v.sx;"))},
+        "minecraft:emitter_local_space": {"position": e.attach, "rotation": False, "velocity": e.inherit > 0 and not e.attach},
+        **({"minecraft:emitter_lifetime_looping": {"active_time": number(max(0.1, effect.length - e.start)), "sleep_time": number(e.start)}} if loop else
+           {"minecraft:emitter_lifetime_once": {"active_time": 0.1 if e.burst else number(e.length) if e.length is not None else "v.time"}}),
+        f"minecraft:emitter_shape_{kind}": shape,
+        "minecraft:particle_initial_speed": f"({_between(*e.speed, 'v.particle_random_4')}) * v.scale",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": _between(*e.life, "v.particle_random_3")},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, f"{number(-e.gravity)} * v.scale", 0], "linear_drag_coefficient": number(e.drag)},
+        "minecraft:particle_appearance_billboard": {
+            "size": ["v.size * v.scale", "v.size * v.scale"],
+            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction"}[e.facing],
+            "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * math.floor(v.particle_random_1 * {frames} * 0.999)", y]
+                   if frames > 1 else [x, y], "uv_size": [side, side]}},
+        "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
+                                                            "gradient": {f"{t:g}" if t else "0.0": _argb(c) for t, c in e.color}}},
+    }
+    if e.burst:
+        components["minecraft:emitter_rate_instant"] = {"num_particles": e.burst}
+    else:
+        components["minecraft:emitter_rate_steady"] = {"spawn_rate": number(e.rate), "max_particles": int(e.rate * e.life[1]) + 8}
+    if e.facing == "speed":
+        components["minecraft:particle_appearance_billboard"]["direction"] = \
+            {"mode": "custom", "custom_direction": ["v.fx", "v.fy", "v.fz"]} if e.paths else {"mode": "derive_from_velocity", "min_speed_threshold": 0.01}
+    if e.spin:
+        components["minecraft:particle_initial_spin"] = {"rotation": "v.particle_random_2 * 360",
+                                                         "rotation_rate": f"(v.particle_random_4 * 2 - 1) * {number(e.spin)}"}
+    if e.collide:
+        components["minecraft:particle_motion_collision"] = {"collision_radius": 0.05, "collision_drag": 3, "coefficient_of_restitution": 0}
+    if not e.light:
+        components["minecraft:particle_appearance_lighting"] = {}
+    # Bedrock can add a picture or cover with it, not something in between
+    material = "particles_add" if e.light and COVER.get(e.sprite, 0) < 0.5 else "particles_blend"
+    return {"format_version": "1.10.0", "particle_effect": {
+        "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
+        "curves": {"variable.size": {"type": "linear", "input": "v.particle_age", "horizontal_range": "v.particle_lifetime",
+                                     "nodes": [number(at(e.size, i / NODES) / 2) for i in range(NODES + 1)]}},
+        "components": components}}
+
+
+def _argb(c) -> str:
+    r, g, b, a = (round(v * 255) for v in c)
+    return f"#{a:02X}{r:02X}{g:02X}{b:02X}"

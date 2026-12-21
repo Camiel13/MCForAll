@@ -1,0 +1,152 @@
+"""The small pictures that particles are made of. White, so that every effect gives them its own colors."""
+import math
+
+import numpy as np
+
+from ..errors import McfaError
+from ..model.paint import hash01
+
+
+def _grid(size):
+    j, i = np.mgrid[0:size, 0:size]
+    x, y = (i + 0.5) / size * 2 - 1, (j + 0.5) / size * 2 - 1
+    return x, y, np.hypot(x, y), np.arctan2(y, x)
+
+
+def _noise(x, y, cells: float, seed: int):
+    """Smooth noise 0..1 with about `cells` spots per side."""
+    px, py = (x + 1) / 2 * cells + 50, (y + 1) / 2 * cells + 50
+    ix, iy = np.floor(px), np.floor(py)
+    fx, fy = px - ix, py - iy
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    out = 0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            out = out + (fx if dx else 1 - fx) * (fy if dy else 1 - fy) * hash01(ix + dx, iy + dy, np.full(x.shape, seed))
+    return out
+
+
+def _steps(v, n: int):
+    """Few levels instead of a smooth slope, so that it fits the blocky world."""
+    return np.ceil(np.clip(v, 0, 1) * n) / n
+
+
+def _white(mask, shade=None):
+    shade = np.ones_like(mask) if shade is None else shade
+    return np.dstack([shade, shade, shade, np.clip(mask, 0, 1)])
+
+
+def glow(size, k):
+    _, _, r, _ = _grid(size)
+    return _white(np.clip(1 - r, 0, 1) ** 2.2)
+
+
+def flame(size, k):
+    x, y, r, _ = _grid(size)
+    edge = r + (_noise(x, y, 4, 11 + k) - 0.5) * 0.75 + (_noise(x, y, 9, 31 + k) - 0.5) * 0.35
+    inside = np.clip((0.82 - edge) / 0.7, 0, 1)
+    return _white(_steps(inside, 5) ** 1.2 * (r < 0.98))
+
+
+def smoke(size, k):
+    x, y, r, _ = _grid(size)
+    n = _noise(x, y, 3.5, 51 + k) * 0.65 + _noise(x, y, 8, 71 + k) * 0.35
+    inside = np.clip((0.86 - r - (n - 0.5) * 0.8) / 0.45, 0, 1)
+    shade = 0.72 + 0.2 * (0.5 - y / 2) + 0.22 * (_noise(x, y, 5, 91 + k) - 0.5)
+    return _white(_steps(inside, 4) * 0.9 * (r < 0.98), _steps(np.clip(shade, 0, 1), 8))
+
+
+def spark(size, k):
+    x, y, _, _ = _grid(size)
+    across = np.clip(1 - np.abs(x) * size / 2.6, 0, 1)
+    along = np.clip(1 - np.abs(y + 0.25) / 0.75, 0, 1) ** 0.8
+    return _white(across * along)
+
+
+def ember(size, k):
+    x, y, _, _ = _grid(size)
+    far = np.abs(x) + np.abs(y)
+    return _white(np.where(far < 0.45, 1.0, np.where(far < 0.95, 0.45, 0.0)))
+
+
+def ring(size, k):
+    x, y, r, a = _grid(size)
+    wobble = (_noise(np.cos(a), np.sin(a), 12, 7) - 0.5) * 0.05
+    edge = np.clip(1 - np.abs(r - 0.86 + wobble) / 0.1, 0, 1)
+    inner = np.clip(r / 0.86, 0, 1) ** 5 * (r < 0.86) * 0.4
+    return _white(_steps(np.maximum(edge, inner), 6) * (r < 1))
+
+
+def flash(size, k):
+    x, y, r, a = _grid(size)
+    rays = 0.5 + 0.5 * np.cos(a * 5 + 1.1 * np.cos(a * 3 + 1))
+    return _white(np.clip(1.15 - r * (1.15 + 1.5 * (1 - rays)), 0, 1) ** 1.6)
+
+
+def chunk(size, k):
+    x, y, _, a = _grid(size)
+    edge = np.hypot(x, y) + 0.28 * (hash01(np.floor((a + math.pi) * 1.1), np.full(a.shape, 5 + k)) - 0.5)
+    shade = 0.55 + 0.45 * (hash01(*np.mgrid[0:size, 0:size], np.full(x.shape, 17 + k))) * (y < 0.2) + 0.1 * (y < -0.3)
+    return _white((edge < 0.82).astype(float), np.clip(shade, 0, 1))
+
+
+def cloud(size, k):
+    """Fog and steam: no steps and no edge, so that many of them become one soft mass."""
+    x, y, r, _ = _grid(size)
+    n = _noise(x, y, 2.6, 111 + k) * 0.6 + _noise(x, y, 6, 131 + k) * 0.4
+    soft = np.clip(1 - r, 0, 1)
+    soft = soft * soft * (3 - 2 * soft)
+    return _white(np.clip(soft * (0.55 + 0.9 * n), 0, 1), np.clip(0.86 + 0.14 * n - 0.08 * y, 0, 1))
+
+
+def beam(size, k):
+    """A line from bottom to top, for lightning: a narrow core in a wide glow. It ends just past its own piece."""
+    x, y, _, _ = _grid(size)
+    across = np.exp(-(x * size / 1.7) ** 2) + 0.28 * np.exp(-(x * size / 6.5) ** 2)
+    return _white(np.clip(across, 0, 1) * np.clip((1 - np.abs(y)) * 5, 0, 1))
+
+
+# How much a sprite that gives light still covers what is behind it. Pure light turns pink and white against a bright sky.
+COVER = {"flame": 0.7, "ember": 0.6, "spark": 0.3, "ring": 0.25, "beam": 0.35}
+# name: (function, pixels per side, variants)
+SPRITES = {"glow": (glow, 32, 1), "flame": (flame, 32, 4), "smoke": (smoke, 32, 4), "spark": (spark, 16, 1), "ember": (ember, 6, 1),
+           "ring": (ring, 64, 1), "flash": (flash, 48, 1), "chunk": (chunk, 8, 4),
+           "cloud": (cloud, 48, 3), "beam": (beam, 32, 1)}
+
+
+def check_name(where: str, name: str) -> str:
+    if name not in SPRITES:
+        raise McfaError(where, f"unknown sprite {name!r}", f"use one of: {', '.join(SPRITES)}")
+    return name
+
+
+class Sheet:
+    """All sprites of a mod in one texture. `java` adds and mixes in one go: its color is multiplied by its opacity, and a
+    sprite that gives light has little opacity. `bedrock` has ordinary transparency."""
+
+    def __init__(self, used):
+        """used: pairs (sprite name, gives light)."""
+        self.place: dict[tuple[str, bool], tuple[int, int, int, int, int]] = {}   # x, y, size, step, frames
+        used = sorted(set(used), key=lambda u: (-SPRITES[u[0]][1], u))
+        x = y = row = 0
+        width = 64
+        while width * width < sum((SPRITES[n][1] + 2) ** 2 * SPRITES[n][2] for n, _ in used) * 1.3 or width < max([0] + [(SPRITES[n][1] + 2) * SPRITES[n][2] for n, _ in used]):
+            width *= 2
+        for name, light in used:
+            _, size, frames = SPRITES[name]
+            if x + (size + 2) * frames > width:
+                x, y, row = 0, y + row, 0
+            self.place[name, light] = (x + 1, y + 1, size, size + 2, frames)
+            x, row = x + (size + 2) * frames, max(row, size + 2)
+        height = 16
+        while height < y + row:
+            height *= 2
+        self.bedrock = np.zeros((height, width, 4), np.uint8)
+        self.java = np.zeros((height, width, 4), np.uint8)
+        for (name, light), (x, y, size, step, frames) in self.place.items():
+            for k in range(frames):
+                art = SPRITES[name][0](size, k)
+                at = slice(y, y + size), slice(x + k * step, x + k * step + size)
+                self.bedrock[at] = np.round(art * 255)
+                flat = art[..., :3] * art[..., 3:]
+                self.java[at] = np.round(np.dstack([flat, art[..., 3] * (COVER.get(name, 0) if light else 1)]) * 255)

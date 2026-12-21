@@ -1,0 +1,257 @@
+"""Bedrock side: a resource pack that Geyser sends to players. State arrives as entity properties."""
+import hashlib
+import json
+import uuid
+from pathlib import Path
+
+import numpy as np
+
+from ..model import ir
+from ..project import Mod
+from .effects import bedrock_effects
+from .files import json_bytes, png_bytes
+from .gecko import title
+from .geometry import animation_file, geometry_file, glowing_bones, number
+
+LOCK = "bedrock-pack.lock.json"
+BLEND = 0.25
+TURN = "mcfa_turn"  # the bone around all others of something with free physics
+STEPS = 5          # a light that changes in a clip gets this many textures, from off to its brightest
+
+
+def animation_prefix(mod_id: str, entity: str) -> str:
+    return f"animation.{mod_id}.{entity}"
+
+
+def pack_files(mod: Mod) -> dict[str, bytes]:
+    """Every file of the pack except the manifest."""
+    files = bedrock_effects(mod)
+    names = []
+    for e in mod.entities.values():
+        files.update(_entity(mod, e))
+        names.append(f"entity.{mod.id}:{e.name}.name={title(e.name)}")
+    files["texts/languages.json"] = json_bytes(["en_US"])
+    files["texts/en_US.lang"] = ("\n".join(names) + "\n").encode()
+    return files
+
+
+def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
+    files = {}
+    m = e.model
+    prefix, geometry = animation_prefix(mod.id, e.name), f"geometry.{mod.id}.{e.name}"
+    render = f"controller.render.{mod.id}.{e.name}"
+    textures = f"textures/entity/{mod.id}/{e.name}"
+    shape = geometry_file(m, geometry)
+    if e.turns_freely():
+        _around_all(shape, e)
+    files[f"models/entity/{e.name}.geo.json"] = json_bytes(shape)
+    files[f"{textures}.png"] = png_bytes(m.texture)
+    description = {
+        "identifier": f"{mod.id}:{e.name}",
+        "materials": {"default": "entity_alphatest"},
+        "textures": {"default": textures},
+        "geometry": {"default": geometry},
+        "render_controllers": [render],
+    }
+    main_controller = {"geometry": "Geometry.default", "materials": [{"*": "Material.default"}], "textures": ["Texture.default"]}
+    if m.flags:
+        main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
+    controllers = {render: main_controller}
+    bone_map = {b.name: b for b in m.bones}
+    strongest = _lights(m)
+    for light, (bones, top) in strongest.items():
+        # One more pass per light with only its own bones, drawn as added light
+        name, key = f"{render}_glow_{light or 'steady'}", f"glow_{light or 'steady'}"
+        description["materials"]["glow"] = "entity_beam_additive"
+        shows = [{"*": False}, *({b: _vis_expr(mod.id, bone_map[b].visible_when)} for b in bones)]
+        controller = {"geometry": "Geometry.default", "materials": [{"*": "Material.glow"}], "part_visibility": shows, "ignore_lighting": True}
+        if top is None:
+            steps = [1.0]
+            controller["textures"] = ["Texture.glow0"]
+        else:
+            steps = [top * i / (STEPS - 1) for i in range(STEPS)]
+            controller["arrays"] = {"textures": {f"Array.{key}": [f"Texture.{key}_{i}" for i in range(STEPS)]}}
+            controller["textures"] = [f"Array.{key}[math.clamp(math.round(v.light_{light} * {number((STEPS - 1) / top)}), 0, {STEPS - 1})]"]
+        for i, strength in enumerate(steps):
+            short = "glow0" if top is None else f"{key}_{i}"
+            description["textures"][short] = f"{textures}_{short}"
+            files[f"{textures}_{short}.png"] = png_bytes(np.clip(np.round(m.glow * strength), 0, 255).astype(np.uint8))
+        controllers[name] = controller
+        description["render_controllers"].append(name)
+    files[f"render_controllers/{e.name}.render_controllers.json"] = json_bytes({"format_version": "1.8.0", "render_controllers": controllers})
+
+    used = {name for c in m.clips.values() for *_, name, _ in c.effects}
+    carried = sorted({a.effect for a in e.attached if a.effect})
+    if used or carried:
+        description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in range(len(mod.effects[n].emitters))} \
+            | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in range(len(mod.effects[n].emitters))}
+    if m.clips or e.look or carried or e.turns_freely():
+        animations, scripts, machines = _animations(mod, e, prefix, [n for n, (_, top) in strongest.items() if top is not None])
+        description["animations"], description["scripts"] = animations, scripts
+        extra = {}
+        if e.turns_freely():
+            extra[f"{prefix}.turn"] = {"loop": True, "bones": {TURN: {"rotation": [f"q.property('{mod.id}:turn_{k}')" for k in "xyz"]}}}
+        if e.look:
+            extra[f"{prefix}.look"] = {"loop": True, "bones": {
+                bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
+                                    f"math.clamp(q.target_y_rotation, {-e.look.yaw:g}, {e.look.yaw:g}) * {share:g} * v.look", 0]}
+                for bone, share in e.look.bones}}
+        file = animation_file(m, prefix, _clip_fields(mod, e, [n for n, (_, top) in strongest.items() if top is not None]))
+        file["animations"].update(extra)
+        files[f"animations/{e.name}.animation.json"] = json_bytes(file)
+        if machines:
+            files[f"animation_controllers/{e.name}.animation_controllers.json"] = json_bytes(
+                {"format_version": "1.10.0", "animation_controllers": machines})
+    files[f"entity/{e.name}.entity.json"] = json_bytes({"format_version": "1.10.0", "minecraft:client_entity": {"description": description}})
+    return files
+
+
+def _around_all(shape: dict, e: ir.Entity) -> None:
+    """One bone more, in the middle of the hitbox: Bedrock cannot turn an entity over, but it can turn a bone."""
+    geometry = shape["minecraft:geometry"][0]
+    for bone in geometry["bones"]:
+        bone.setdefault("parent", TURN)
+    geometry["bones"].insert(0, {"name": TURN, "pivot": [0, number(e.height * 8), 0]})
+    size = geometry["description"]
+    size["visible_bounds_width"] = size["visible_bounds_height"] = max(size["visible_bounds_width"], size["visible_bounds_height"])
+
+
+def _vis_expr(mod_id: str, condition: str | None):
+    if condition is None:
+        return True
+    if condition.startswith("!"):
+        return f"!q.property('{mod_id}:{condition[1:]}')"
+    return f"q.property('{mod_id}:{condition}')"
+
+
+def _lights(m: ir.Model) -> dict:
+    """Per light: its glowing bones and how strong it gets, or None when no clip changes it."""
+    out = {}
+    glowing = set(glowing_bones(m))
+    for b in m.bones:
+        if b.name in glowing:
+            keys = [v for c in m.clips.values() for _, v in c.lights.get(b.light, [])]
+            light = b.light if keys else None
+            out.setdefault(light, ([], max([1.0, *keys]) if keys else None))[0].append(b.name)
+    return out
+
+
+def _clip_fields(mod: Mod, e: ir.Entity, lights):
+    """Extra fields per clip: its clock, and the strength of every light that changes somewhere."""
+    pose = f"q.property('{mod.id}:pose')"
+
+    def fields(clip: ir.Clip) -> dict:
+        rate = f" * math.clamp(q.ground_speed / {clip.speed:g}, 0, 3)" if clip.speed else ""
+        out = {"anim_time_update": f"({pose} < 0) ? (q.anim_time + q.delta_time{rate}) : {pose}"}
+        if clip.loop != "loop":
+            out["override_previous_animation"] = True
+        timeline = {}
+        for light in lights:
+            keys = clip.lights.get(light)
+            if keys is None and clip.loop != "loop":
+                continue
+            for t, v in _steps(keys or [(0.0, 1.0)]):
+                timeline.setdefault(f"{t:g}" if t else "0.0", []).append(f"v.light_{light} = {number(v)};")
+        if e.look:
+            timeline.setdefault("0.0", []).append(f"v.look = {clip.look:g};")
+        streams = {}
+        for start, end, name, locator in clip.effects:
+            for i, emitter in enumerate(mod.effects[name].emitters):
+                at = min(start + emitter.start, clip.length)
+                streams.setdefault(f"{at:g}" if at else "0.0", []).append(
+                    {"effect": f"{name}_{i}", "locator": locator, "pre_effect_script": f"v.time = {number(max(0.05, end - at))};"})
+        if streams:
+            out["particle_effects"] = dict(sorted(streams.items(), key=lambda kv: float(kv[0])))
+        if timeline:
+            out["timeline"] = dict(sorted(timeline.items(), key=lambda kv: float(kv[0])))
+        return out
+    return fields
+
+
+def _steps(keys):
+    """A light as small steps: Bedrock can only set it at fixed moments."""
+    out = [keys[0]]
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        n = max(1, round(min((t1 - t0) / 0.05, abs(b - a) / 0.08)))
+        out += [(round(t0 + (t1 - t0) * i / n, 4), a + (b - a) * i / n) for i in range(1, n + 1)]
+    return out
+
+
+def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
+    """The two layers: a controller for the looping clip under everything, and one for the action on top of it."""
+    clips = list(e.model.clips.values())
+    base, action, seq, pose = (f"q.property('{mod.id}:{p}')" for p in ("base", "action", "seq", "pose"))
+    animations, machines, animate = {c.name: f"{prefix}.{c.name}" for c in clips}, {}, []
+    name = f"controller.animation.{mod.id}.{e.name}"
+    loops = [(i, c) for i, c in enumerate(clips) if c.loop == "loop"]
+    if loops:
+        states = {"none": {"transitions": [{f"c{i}": f"{base} == {i} && {pose} < 0"} for i, _ in loops], "blend_transition": BLEND}}
+        for i, c in loops:
+            states[f"c{i}"] = {"animations": [c.name], "blend_transition": BLEND,
+                               "transitions": [{"none": f"{pose} >= 0 || {base} < 0"}]
+                               + [{f"c{j}": f"{base} == {j}"} for j, _ in loops if j != i]}
+        machines[f"{name}.base"] = {"initial_state": "none", "states": states}
+        animations["base"] = f"{name}.base"
+        animate.append("base")
+    # Two equal states per clip: a restart (seq changes) blends straight into the other one. Frozen loops play here too.
+    states = {"none": {"transitions": [{f"c{i}a": f"{action} == {i}"} for i in range(len(clips))], "blend_transition": BLEND}}
+    for i, c in enumerate(clips):
+        for side, other in (("a", "b"), ("b", "a")):
+            states[f"c{i}{side}"] = {
+                "animations": [c.name], "on_entry": [f"v.seq = {seq};"], "blend_transition": BLEND,
+                "transitions": [{"none": f"{action} < 0" + (" || q.all_animations_finished" if c.loop == "once" else "")},
+                                {f"c{i}{other}": f"{action} == {i} && {seq} != v.seq"}]
+                + [{f"c{j}{other}": f"{action} == {j}"} for j in range(len(clips)) if j != i]}
+    if clips:
+        machines[f"{name}.action"] = {"initial_state": "none", "states": states}
+        animations["action"] = f"{name}.action"
+        animate.append("action")
+    if e.look:
+        animations["look"] = f"{prefix}.look"
+        animate.append("look")
+    if e.turns_freely():
+        animations["turn"] = f"{prefix}.turn"
+        animate.append("turn")
+    for i, a in enumerate(e.attached):                 # goes on for as long as the state lasts
+        if a.effect:
+            on = _vis_expr(mod.id, a.when) if a.when else "true"
+            machines[f"{name}.has{i}"] = {"initial_state": "off", "states": {
+                "off": {"transitions": [{"on": on}]},
+                "on": {"particle_effects": [{"effect": f"{a.effect}_{k}_loop", "locator": a.at} for k in range(len(mod.effects[a.effect].emitters))],
+                       "transitions": [{"off": f"!({on})"}] if a.when else []}}}
+            if not a.when:
+                del machines[f"{name}.has{i}"]["states"]["on"]["transitions"]
+            animations[f"has{i}"] = f"{name}.has{i}"
+            animate.append(f"has{i}")
+    scripts = {"initialize": [f"v.light_{n} = 1;" for n in lights] + (["v.look = 1;"] if e.look else []), "animate": animate}
+    if not scripts["initialize"]:
+        del scripts["initialize"]
+    return animations, scripts, machines
+
+
+def pack_version(root: Path, files: dict[str, bytes]) -> list[int]:
+    """Bedrock only downloads a pack again when its version changes, so the last number goes up with every
+    change of content. The lock file remembers it; keep that file in git."""
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        digest.update(name.encode() + b"\0" + hashlib.sha256(files[name]).digest())
+    content, lock = digest.hexdigest(), root / LOCK
+    last = json.loads(lock.read_text()) if lock.exists() else {"content": "", "version": [1, 0, 0]}
+    if last["content"] != content:
+        major, minor, patch = last["version"]
+        last = {"content": content, "version": [major, minor, patch + 1]}
+        lock.write_bytes(json_bytes(last))
+    return last["version"]
+
+
+def bedrock_files(mod: Mod) -> tuple[dict[str, bytes], list[int]]:
+    files = pack_files(mod)
+    version = pack_version(mod.root, files)
+    ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"mcforall:{mod.id}:{part}")) for part in ("pack", "resources")]
+    files["manifest.json"] = json_bytes({
+        "format_version": 2,
+        "header": {"name": mod.name, "description": f"{mod.name} for Bedrock players", "uuid": ids[0],
+                   "version": version, "min_engine_version": [1, 21, 0]},
+        "modules": [{"type": "resources", "uuid": ids[1], "version": version}],
+    })
+    return files, version

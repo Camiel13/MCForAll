@@ -1,0 +1,150 @@
+package mcforall.runtime.behavior;
+
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.McForAll;
+import mcforall.runtime.rig.Rig;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
+
+/**
+ * An attack with its own clip. It starts when a target is at the right distance, or when a rider asks for it; what it
+ * hits depends only on where the clip puts the locator {@code at}, at the moments that the clip marks.
+ */
+public abstract class Attack implements Behavior {
+    private static final int MAX_COOLDOWN_TICKS = 20 * 60;
+    private static final int RUN_GRACE_TICKS = 20;
+    private static final int DEFAULT_MAX_RUN_TICKS = 20 * 10;
+
+    protected final String clip, at;
+    protected final float damage;
+    private final int cooldown;
+    private int ready;
+    private int startedAt = -1;
+
+    protected Attack(CarriedMob mob, Behaviors.Params p) {
+        clip = p.text("clip", null);
+        at = p.text("at", null);
+        damage = (float) Behaviors.clampFinite(p.number("damage", 4), 4, 0, 1000);
+        cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 2), 2, 0, MAX_COOLDOWN_TICKS / 20.0) * 20);
+    }
+
+    public String clip() {
+        return clip;
+    }
+
+    /** Distances in blocks from the locator to a target at which it may start. */
+    public abstract double near();
+
+    public abstract double far();
+
+    public boolean ready(CarriedMob mob) {
+        return clip != null
+                && !mob.isDeadOrDying()
+                && mob.tickCount >= ready
+                && mob.action() == null
+                && (mob.flight() == null || mob.flight().state() != Flight.State.RISING);
+    }
+
+    public boolean fits(CarriedMob mob, LivingEntity target) {
+        if (target == null || !target.isAlive() || target.isRemoved()) return false;
+        Vec3 from = origin(mob);
+        Vec3 center = target.getBoundingBox().getCenter();
+        if (!Behaviors.finite(from) || !Behaviors.finite(center)) return false;
+        double distSq = target.getBoundingBox().distanceToSqr(from);
+        if (!Behaviors.finite(distSq) || distSq < 0) return false;
+        double d = Math.sqrt(distSq);
+        return d >= near() && d <= far() && clear(mob, from, center);
+    }
+
+    public void start(CarriedMob mob) {
+        if (clip == null || mob.isDeadOrDying() || mob.isRemoved()) return;
+        int idx = mob.definition().clip(clip);
+        if (idx < 0) {
+            McForAll.LOGGER.warn("[MCForAll] {} attack references missing clip '{}'", mob.definition().id(), clip);
+            return;
+        }
+        if (!mob.play(clip)) return;
+        Rig.Clip c = mob.definition().clips().get(idx);
+        int lengthTicks = Math.max(1, Math.round(c.length() * 20));
+        startedAt = mob.tickCount;
+        ready = mob.tickCount + lengthTicks + cooldown;
+    }
+
+    public boolean running(CarriedMob mob) {
+        return clip != null && clip.equals(mob.action());
+    }
+
+    @Override
+    public void tick(CarriedMob mob) {
+        enforceTimeout(mob);
+    }
+
+    /** Guarantee no attack clip (looping or interrupted) can stay active forever. */
+    protected void enforceTimeout(CarriedMob mob) {
+        if (!running(mob)) {
+            startedAt = -1;
+            return;
+        }
+        if (mob.isDeadOrDying() || mob.isRemoved()) {
+            startedAt = -1;
+            mob.stopAction();
+            return;
+        }
+        if (startedAt < 0 || mob.tickCount < startedAt) {
+            startedAt = mob.tickCount;
+            return;
+        }
+        int maxRun = maxRunTicks(mob);
+        if (mob.tickCount - startedAt > maxRun) {
+            startedAt = -1;
+            mob.stopAction();
+            ready = Math.max(ready, mob.tickCount + Math.max(10, cooldown / 2));
+        }
+    }
+
+    protected int maxRunTicks(CarriedMob mob) {
+        if (clip == null) return DEFAULT_MAX_RUN_TICKS;
+        int idx = mob.definition().clip(clip);
+        if (idx < 0) return DEFAULT_MAX_RUN_TICKS;
+        float length = mob.definition().clips().get(idx).length();
+        if (!Float.isFinite(length) || length <= 0) return DEFAULT_MAX_RUN_TICKS;
+        return Math.max(RUN_GRACE_TICKS, Math.round(length * 20) + RUN_GRACE_TICKS);
+    }
+
+    protected Vec3 origin(CarriedMob mob) {
+        Vec3 p = at == null ? null : mob.locator(at);
+        if (Behaviors.finite(p)) return p;
+        Vec3 eye = mob.getEyePosition();
+        return Behaviors.finite(eye) ? eye : Vec3.ZERO;
+    }
+
+    protected Vec3 direction(CarriedMob mob) {
+        Vec3 d = at == null ? null : mob.locatorDirection(at);
+        if (Behaviors.finite(d) && d.lengthSqr() > 1e-6) return d.normalize();
+        Vec3 view = mob.getViewVector(1f);
+        return Behaviors.finite(view) && view.lengthSqr() > 1e-6 ? view.normalize() : new Vec3(0, 0, 1);
+    }
+
+    /** Living things near a place that this creature may hurt: not itself, its riders or whom it trusts. */
+    protected static List<LivingEntity> victims(CarriedMob mob, Vec3 at, double radius) {
+        if (!Behaviors.finite(at) || !Behaviors.finite(radius) || radius <= 0) return List.of();
+        return mob.level().getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(at, at).inflate(radius),
+                e -> e != mob && e.isAlive() && !mob.hasPassenger(e) && !mob.trusts(e) && !e.isSpectator());
+    }
+
+    protected static boolean clear(CarriedMob mob, Vec3 from, Vec3 to) {
+        if (!Behaviors.finite(from) || !Behaviors.finite(to)) return false;
+        return mob.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
+    }
+
+    protected static void hurt(CarriedMob mob, Entity victim, float damage) {
+        if (!Float.isFinite(damage) || damage <= 0 || victim == null || !victim.isAlive()) return;
+        if (mob.level() instanceof ServerLevel level) victim.hurtServer(level, mob.damageSources().mobAttack(mob), damage);
+    }
+}

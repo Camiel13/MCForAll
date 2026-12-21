@@ -1,0 +1,356 @@
+"""`mcfa lab ...`"""
+import json
+from pathlib import Path
+
+from .. import events
+from ..errors import McfaError
+
+
+def add_parser(sub, project) -> None:
+    p = sub.add_parser("lab", help="test in the real game: server, Geyser and a hidden client")
+    actions = p.add_subparsers(dest="action", required=True, metavar="action")
+
+    def add(name, run, help):
+        s = actions.add_parser(name, help=help, description=help, parents=[project])
+        s.set_defaults(run=run)
+        return s
+
+    s = add("start", _start, "build the project and start the server and the client")
+    s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects to load with it")
+    s.add_argument("--only", choices=["server", "client"])
+    s.add_argument("--fresh", action="store_true", help="begin with a new world")
+    s.add_argument("--accept-eula", action="store_true", help="you accept the Minecraft EULA (needed once)")
+    s.add_argument("--phone-host", metavar="ADDRESS", help="address of this computer on your network, to join with a phone")
+    s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check (test programs)")
+    s = add("showcase", _showcase, "a world to walk through, with signs to click for everything in a mod; starts the server when it is off")
+    s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects to show with it")
+    s.add_argument("--op", nargs="+", default=[], metavar="PLAYER", help="players who may use commands, which the signs need")
+    s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
+    s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
+    s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
+    s.add_argument("entities", nargs="*", help="only these")
+    s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects that the lab was started with")
+    s = add("stress", _stress, "keys, commands, blows and logging out at random, at a creature that can be ridden")
+    s.add_argument("entity", nargs="?")
+    s.add_argument("--seconds", type=float, default=60)
+    s.add_argument("--seed", type=int, default=1, help="the same seed gives the same steps")
+    s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects that the lab was started with")
+    s = add("bot", _bot, "join as a Bedrock player without a screen and check what arrives; needs Node.js and `lab start --raknet`")
+    s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects that the lab was started with")
+    add("stop", _stop, "stop everything the lab started")
+    add("status", _status, "what runs, and how much memory is free")
+    add("cmd", _cmd, "run console commands, each in quotes").add_argument("commands", nargs="+")
+    s = add("shot", _shot, "photo of the client's screen")
+    s.add_argument("name")
+    s.add_argument("--at", type=float, nargs=5, metavar=("X", "Y", "Z", "YAW", "PITCH"), help="first put the viewer here")
+    s = add("film", _film, "film of the client's screen, with a contact sheet")
+    s.add_argument("name")
+    s.add_argument("--seconds", type=float, default=5)
+    s.add_argument("--at", type=float, nargs=5, metavar=("X", "Y", "Z", "YAW", "PITCH"), help="first put the viewer here")
+    s.add_argument("--do", nargs="+", default=[], metavar="SECOND:COMMAND", help='console commands at their time, such as "1.5:mcfa play @e fly"')
+    s.add_argument("--slow", type=float, default=1, help="run the game this much slower and speed the film up again: smooth on a slow computer")
+    s.add_argument("--pictures", type=int, default=12, help="how many pictures the contact sheet has")
+    audio_group = s.add_mutually_exclusive_group()
+    audio_group.add_argument("--audio", action="store_true", help="require sound capture from the lab's virtual audio sink")
+    audio_group.add_argument("--no-audio", action="store_true", help="record video only, without audio")
+    s = add("bench", _bench, "measure server tick time (mspt) with N spawned entities")
+    s.add_argument("entity", nargs="?", help="its name, or its full id such as my_mod:wolf")
+    s.add_argument("--count", type=int, default=5, help="number of entities to spawn (default: 5)")
+    s.add_argument("--seconds", type=float, default=10.0, help="sampling window per measurement (default: 10)")
+    s.add_argument("--fly", type=int, default=0, help="command this many spawned entities to fly up")
+    s.add_argument("--spread", type=float, default=6.0, help="spacing between spawned entities in blocks (default: 6)")
+    s.add_argument("--budget", type=float, default=50.0, help="mspt budget threshold (default: 50)")
+    s.add_argument("--keep", action="store_true", help="keep spawned entities after benchmarking")
+    s.add_argument("--out", type=Path, help="optional path to write JSON benchmark output")
+    bp = actions.add_parser("bedrock", help="optional local Bedrock client via bedrock-on-linux (isolated profile)")
+    bactions = bp.add_subparsers(dest="bedrock_action", required=True, metavar="action")
+    bs = bactions.add_parser("start", help="start an isolated Bedrock client profile", parents=[project])
+    bs.add_argument("--profile", default="mcfa-lab", help="isolated profile name (default: mcfa-lab; never 'default')")
+    bs.add_argument("--visible", action="store_true", help="show the game window instead of hiding it")
+    bs.add_argument("--pack", type=Path, help="optional .mcpack/.mcaddon file to import before starting")
+    bs.set_defaults(run=_bedrock_start)
+    for bname, brun, bhelp in (
+        ("stop", _bedrock_stop, "stop the lab's Bedrock client instance"),
+        ("status", _bedrock_status, "show status of the lab's Bedrock client"),
+    ):
+        bs = bactions.add_parser(bname, help=bhelp, parents=[project])
+        bs.set_defaults(run=brun)
+    s = add("log", _log, "last lines of a log")
+    s.add_argument("which", nargs="?", choices=["server", "client"], default="server")
+    s.add_argument("-n", type=int, default=30)
+    s.add_argument("--errors", action="store_true", help="only errors")
+    add("view", _view, "what the Java client knows about the entities around it")
+    s = add("compare", _compare, "preview and game side by side, from the same camera (clears the entities around 0, 0)")
+    s.add_argument("entity", nargs="?")
+    s.add_argument("--clip")
+    s.add_argument("--times", type=float, nargs="+", default=[0.0])
+    s.add_argument("--from", dest="angle", type=float, nargs=2, default=(145, 18), metavar=("YAW", "PITCH"))
+    s.add_argument("--out", type=Path)
+
+
+def _build(args) -> tuple[list, list]:
+    """The project and those of --also, checked and built."""
+    from ..check.checks import check
+    from ..cli import open_project
+    from ..export.build import build
+    from ..project import find_root, load
+    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail) for p in args.also)]
+    for mod in mods:
+        errors = [i for i in check(mod) if i.level == "error"]
+        if errors:
+            raise McfaError(errors[0].where, errors[0].cause, errors[0].fix)
+    return mods, [build(mod) for mod in mods]
+
+
+def _showcase(args):
+    from . import lab, showcase
+    mods, built = _build(args)
+    lines, missing = [], []
+    if lab.alive(lab.SERVER):
+        there = lab.status()["mods"]
+        missing = [b["server"].name for b in built if b["server"].name not in there]
+        if missing:
+            raise McfaError("showcase", f"the server runs without {', '.join(missing)}", "run `mcfa lab stop` first, and then this again")
+        lines.append("the server was already running: restart it to see changes in the mod")
+    else:
+        lines.append(f"server ready in {lab.start_server([b['server'] for b in built], fresh=True):.0f}s")
+    result = showcase.build(mods)
+    if args.try_all:
+        result["problems"] += showcase.try_all()
+        result["problems"] += showcase.build(mods)["problems"]
+    if args.op:
+        lab.command(*(f"op {name}" for name in args.op))
+    if args.install:
+        result["installed"], result["old"] = showcase.install([b["client"] for b in built], args.install.expanduser())
+        lines.append(f"copied to {args.install}: {', '.join(result['installed'])}")
+        lines += [f"warning: {name} in that folder has another MCForAll runtime inside: build it again, or take it away" for name in result["old"]]
+    lines += [f"{len(result['stands'])} stands with {result['signs']} signs: {', '.join(result['stands'])}", *result["problems"], f"join with Java at localhost:{lab.JAVA_PORT}"]
+    events.emit(args.root, "showcase", "ok" if not result["problems"] else "error", stands=len(result["stands"]))
+    return result, "\n".join(lines), not result["problems"]
+
+
+def _report(args, trial, run):
+    """Run a trial. Its lines go to the screen as they come, and out of the way of --json."""
+    import contextlib
+    import sys
+    with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+        t = run()
+    events.emit(args.root, trial, "ok" if t.ok else "error", failed=t.failed)
+    return {"ok": t.ok, "checks": t.results}, t.summary(), t.ok
+
+
+def _loaded(args) -> list:
+    """The project and those of --also, which the lab must be running."""
+    from ..cli import open_project
+    from ..project import find_root, load
+    from . import lab
+    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail) for p in args.also)]
+    there = lab.status()["mods"]
+    for m in mods:
+        if f"{m.id}-{m.version}-server.jar" not in there or not lab.alive(lab.SERVER):
+            raise McfaError("lab", f"the server does not run {m.id} {m.version}", "run `mcfa lab start`, with the same --also")
+    return mods
+
+
+def _test(args):
+    from . import gametest
+    mods = _loaded(args)
+    unknown = [n for n in args.entities if not any(n in m.entities for m in mods)]
+    if unknown:
+        raise McfaError("lab test", f"there is no entity {unknown[0]!r}", f"use one of: {', '.join(n for m in mods for n in m.entities)}")
+    return _report(args, "test", lambda: gametest.run(mods, args.entities))
+
+
+def _stress(args):
+    from ..cli import pick_entity
+    from . import stress
+    mods = _loaded(args)
+    mod = mods[0]
+    e = pick_entity(mod, args.entity)
+    ride = next((b for b in e.behavior if b.type == "mcforall:ride"), None)
+    if not ride:
+        raise McfaError("lab stress", f"{e.name} cannot be ridden", "choose an entity with behavior.ride(...), or use `mcfa lab test`")
+    return _report(args, "stress", lambda: stress.run(f"{mod.id}:{e.name}", list(e.model.clips), [m.root / "dist" / f"{m.id}-{m.version}-client.jar" for m in mods],
+                                                          ride.params.get("item"), any(b.type == "mcforall:fly" for b in e.behavior), args.seconds, args.seed))
+
+
+def _bot(args):
+    from . import bot
+    mods = _loaded(args)
+    ok, text = bot.run(mods, [m.root / "dist" / f"{m.id}-{m.version}.mcpack" for m in mods])
+    events.emit(args.root, "bot", "ok" if ok else "error")
+    return {"ok": ok, "lines": text.splitlines()}, text, ok
+
+
+def _start(args):
+    from . import lab
+    _, built = _build(args)
+    if args.accept_eula:
+        lab.accept_eula()
+    lines = []
+    for name, run in (("server", lambda: lab.start_server([b["server"] for b in built], args.fresh, args.phone_host, args.raknet)),
+                      ("client", lambda: lab.start_client([b["client"] for b in built]))):
+        if args.only in (None, name):
+            seconds = run()
+            events.emit(args.root, "lab", "ok", started=name, seconds=round(seconds, 1))
+            lines.append(f"{name} ready in {seconds:.0f}s")
+    lines.append(f"Java: localhost:{lab.JAVA_PORT}, Bedrock: UDP {lab.BEDROCK_PORT}, {lab.free_memory()} MB free")
+    return lab.status(), "\n".join(lines), True
+
+
+def _stop(args):
+    from . import lab
+    r = lab.stop()
+    text = f"stopped: {', '.join(r['stopped']) or 'nothing was running'}" + (f"\nstill alive: {r['left']}" if r["left"] else "")
+    return r, text, not r["left"]
+
+
+def _status(args):
+    from . import lab
+    s = lab.status()
+    lines = [f"{n}: " + (f"pid {s[n]['pid']}, {s[n]['memory_mb']} MB" if s[n] else "off") for n in ("server", "client", "display")]
+    return s, "\n".join([*lines, f"free memory: {s['free_memory_mb']} MB", f"mods: {', '.join(s['mods'])}"]), True
+
+
+def _cmd(args):
+    from . import lab
+    answers = lab.command(*args.commands)
+    return {"answers": answers}, "\n".join(a or "(no answer)" for a in answers), True
+
+
+def _root(args) -> Path:
+    from ..project import find_root
+    args.root = find_root(args.project.resolve())
+    return args.root
+
+
+def _shot(args):
+    from PIL import Image
+
+    from . import lab
+    if args.at:
+        lab.place_viewer(*args.at)
+    out = _root(args) / ".mcfa" / "shots" / f"{args.name}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(lab.still_frame(3)).save(out)
+    events.emit(args.root, "shot", "ok", image=out)
+    return {"image": out}, str(out), True
+
+
+def _film(args):
+    from . import lab
+    from .film import SILENT, film
+    steps = []
+    for text in args.do:
+        second, colon, command = text.partition(":")
+        try:
+            steps.append((float(second), command))
+        except ValueError:
+            colon = ""
+        if not colon:
+            raise McfaError("lab film", f"{text!r} does not start with a second", 'write for example --do "1.5:mcfa play @e fly"')
+    if args.at:
+        lab.place_viewer(*args.at)
+    audio_mode = True if args.audio else False if args.no_audio else "auto"
+    r = film(_root(args) / ".mcfa" / "films" / f"{args.name}.mp4", args.seconds, steps, args.slow, args.pictures, audio=audio_mode)
+    events.emit(args.root, "film", "ok", image=r["sheet"], audio=r["audio"])
+    peak = r["audio_peak_db"]
+    heard = "no sound track" if not r["audio"] else f"sound: peak {peak:g} dB" + (" (silent)" if peak < SILENT else "") if peak is not None else "sound: could not be measured"
+    return r, "\n".join([str(r["film"]), str(r["sheet"]), heard, *(a for a in r["answers"] if a)]), True
+
+
+def _bench(args):
+    from ..cli import open_project, pick_entity
+    from ..project import find_root
+    from .bench import bench_entities
+
+    if args.entity and ":" in args.entity:
+        entity_type = args.entity
+        try:
+            args.root = find_root(args.project.resolve())
+        except McfaError:
+            args.root = None
+        slug = entity_type.replace(":", "_")
+        base_dir = args.root if args.root else args.project.resolve()
+    else:
+        mod = open_project(args)
+        entity = pick_entity(mod, args.entity)
+        entity_type = f"{mod.id}:{entity.name}"
+        slug = f"{mod.id}_{entity.name}"
+        base_dir = args.root
+
+    out = args.out or (base_dir / ".mcfa" / "bench" / f"{slug}_{args.count}.json")
+    r = bench_entities(
+        entity_type,
+        args.count,
+        seconds=args.seconds,
+        fly=args.fly,
+        spread=args.spread,
+        budget_ms=args.budget,
+        keep=args.keep,
+        out=out,
+    )
+    if args.root:
+        events.emit(args.root, "bench", "ok" if r["within_budget"] else "warn", entity=entity_type, count=args.count, after_ms=r["after_ms"])
+    before_txt = f"{r['before_ms']:.2f} ms" if r["before_ms"] is not None else "n/a"
+    after_txt = f"{r['after_ms']:.2f} ms" if r["after_ms"] is not None else "n/a"
+    delta_txt = f"{r['delta_ms']:+.2f} ms" if r["delta_ms"] is not None else "n/a"
+    per_txt = f"{r['per_entity_ms']:.2f} ms/entity" if r["per_entity_ms"] is not None else "n/a"
+    lines = [
+        f"{entity_type} x{args.count} (fly {r['fly']}, {args.seconds:g}s window)",
+        f"before: {before_txt}, after: {after_txt} ({delta_txt}, {per_txt})",
+        f"budget: {r['budget_ms']:g} ms — {'ok' if r['within_budget'] else 'OVER BUDGET'}",
+        str(out),
+    ]
+    return r, "\n".join(lines), r["within_budget"]
+
+
+def _bedrock_start(args):
+    from . import bedrock
+    r = bedrock.start(args.profile, hidden=not args.visible, pack=args.pack)
+    try:
+        root = _root(args)
+    except McfaError:
+        root = None
+    if root:
+        events.emit(root, "bedrock", "ok", profile=r["profile"], instance_id=r["instance_id"])
+    return r, f"bedrock ready: profile {r['profile']}, instance {r['instance_id']} (pid {r['pid']})", True
+
+
+def _bedrock_stop(args):
+    from . import bedrock
+    r = bedrock.stop()
+    text = f"closed: {', '.join(r['closed']) or 'nothing was running'}"
+    return r, text, True
+
+
+def _bedrock_status(args):
+    from . import bedrock
+    s = bedrock.status()
+    inst = s["instance"]
+    line = f"bedrock: {inst['profile']} (id {inst['id']}, pid {inst['pid']}, {inst['window']})" if inst else "bedrock: off"
+    return s, f"{line}\navailable: {s['available']}, free memory: {s['free_memory_mb']} MB", True
+
+
+def _log(args):
+    from . import lab
+    lines = lab.log(args.which, args.errors)[-args.n:]
+    return {"lines": lines}, "\n".join(x[:400] for x in lines) or ("no errors" if args.errors else "empty"), True
+
+
+def _view(args):
+    from . import lab
+    v = lab.client_view()
+    return v, json.dumps(v, indent=1), True
+
+
+def _compare(args):
+    from ..cli import open_project, pick_clip, pick_entity
+    from .compare import compare
+    mod = open_project(args)
+    e = pick_entity(mod, args.entity)
+    clip = pick_clip(e, args.clip) if args.clip else None
+    out = args.out or args.root / ".mcfa" / "preview" / f"{e.name}_{args.clip or 'rest'}_compare.png"
+    r = compare(mod.id, e, clip, args.times, out, *args.angle)
+    events.emit(args.root, "compare", "ok", **r)
+    return r, f"{out}\noverlap: {', '.join(f'{o:.1%}' for o in r['overlap'])}", True

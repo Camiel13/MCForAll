@@ -1,0 +1,340 @@
+"""Public helper API for writing in-game lab trials against MCForAll entities.
+
+A trial runs against a live lab started with ``mcfa lab start``. It wraps RCON console commands,
+real mouse/keyboard inputs, entity inspection, and ok/FAIL reporting into a small API so any project
+can write a trial in a few lines::
+
+    from mcforall.lab import trial
+
+    t = trial.Trial("my_mob")
+    e = trial.fresh_entity("my_mod:my_mob", ai=True)
+    trial.look(e["x"] - 3.0, e["y"] + 1.62, e["z"], (e["x"], e["y"] + 1.0, e["z"]))
+    trial.click(1)
+    t.check("entity takes damage", trial.until(lambda: trial.number("@e[tag=t,limit=1]", "Health") < 20, 3) is not None)
+    raise SystemExit(t.finish())
+
+Phase 1 lessons baked into these helpers:
+
+- ``@e`` searches **all dimensions/worlds** unless given a location + distance or dimension scope.
+  Always use :func:`count_entities` / :func:`count_all_dimensions` when counting entities in a world.
+- Integer ``tp`` coordinates land on the **block center (+0.5)** in Minecraft.
+  Use float coordinates (or ``block_center=True`` intentionally) when exact placement matters.
+- Real keyboard and mouse inputs sent over X11 arrive **at least one game tick later**.
+  :func:`click` and :func:`hold` wait ``settle_ticks`` (default 1) after acting so immediate checks
+  do not race ahead of the tick that processes the input.
+"""
+from __future__ import annotations
+
+import math
+import re
+import sys
+import time
+from typing import Any, Callable
+
+from . import lab
+
+DIMENSIONS = ("overworld", "the_nether", "the_end")
+NUMBER = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"          # Minecraft writes small numbers as 1.2E-5
+_barriers: set[tuple[int, int, int]] = set()          # blocks that look() put under the viewer
+
+
+class Trial:
+    """Collects ok/FAIL checks during an in-game trial and prints a clear report."""
+
+    def __init__(self, name: str = "trial") -> None:
+        self.name = name
+        self.results: list[dict[str, Any]] = []
+        self.failed: list[str] = []
+
+    def section(self, title: str) -> None:
+        """Print a section header for a group of related checks."""
+        print(f"-- {title}", flush=True)
+
+    def check(self, what: str, ok: bool, detail: object = "") -> bool:
+        """Record and print a single check result; returns ``bool(ok)``."""
+        passed_check = bool(ok)
+        detail_str = "" if detail == "" else str(detail)
+        self.results.append({"what": what, "ok": passed_check, "detail": detail_str})
+        suffix = f": {detail_str}" if detail_str else ""
+        print(f"{'ok  ' if passed_check else 'FAIL'} {what}{suffix}", flush=True)
+        if not passed_check:
+            self.failed.append(what)
+        return passed_check
+
+    @property
+    def passed_count(self) -> int:
+        """Number of checks that passed so far."""
+        return len(self.results) - len(self.failed)
+
+    @property
+    def failed_count(self) -> int:
+        """Number of checks that failed so far."""
+        return len(self.failed)
+
+    @property
+    def ok(self) -> bool:
+        """True when no recorded checks failed."""
+        return not self.failed
+
+    def summary(self) -> str:
+        """Return a one-line summary of the trial outcome."""
+        total = len(self.results)
+        if self.ok:
+            return f"all passed ({total}/{total})"
+        return f"FAILED ({self.passed_count}/{total}): {self.failed}"
+
+    def finish(self, *, exit_process: bool = False) -> int:
+        """Print the trial summary and return exit code 0 (all ok) or 1 (failures)."""
+        print(self.summary(), flush=True)
+        code = 0 if self.ok else 1
+        if exit_process:
+            sys.exit(code)
+        return code
+
+
+def cmd(*commands: str) -> list[str]:
+    """Run one or more server console commands (without leading ``/``) and return their answers."""
+    return lab.command(*commands)
+
+
+def number(selector: str, path: str) -> float:
+    """Read a numeric NBT field from an entity via ``data get entity``; returns ``nan`` if missing."""
+    answer = cmd(f"data get entity {selector} {path}")[0]
+    found = re.search(rf"data: ({NUMBER})", answer)
+    return float(found[1]) if found else math.nan
+
+
+def place(selector: str) -> list[float]:
+    """Read an entity's ``[x, y, z]`` position from its NBT ``Pos`` list (empty list if missing)."""
+    answer = cmd(f"data get entity {selector} Pos")[0]
+    return [float(x) for x in re.findall(rf"({NUMBER})d\b", answer)]
+
+
+def passed(command: str) -> bool:
+    """Run a conditional command (such as ``execute if ...``) and return whether it passed."""
+    return "passed" in cmd(command)[0].lower()
+
+
+def clip_index(entity_type: str, name: str) -> int:
+    """Look up a clip's numeric index for ``entity_type`` from the server's ``mcfa list`` output."""
+    line = next(a for a in cmd("mcfa list")[0].split("\n") if a.startswith(entity_type))
+    return line.split(": ", 1)[1].split(", ").index(name)
+
+
+def count_entities(entity_type: str, dimension: str = "overworld") -> int:
+    """Count entities of ``entity_type`` strictly inside one Minecraft dimension.
+
+    Phase 1 lesson: bare ``@e[type=...]`` matches entities across **all** dimensions. Providing
+    ``execute in minecraft:<dimension>`` together with ``x=0,y=0,z=0,distance=..30000000`` restricts
+    the query to that single dimension.
+    """
+    dim = dimension.removeprefix("minecraft:")
+    answer = cmd(f"execute in minecraft:{dim} run execute if entity @e[type={entity_type},x=0,y=0,z=0,distance=..30000000]")[0]
+    found = re.search(r"(?i)count: (\d+)", answer)
+    return int(found[1]) if found else 1 if "passed" in answer.lower() else 0
+
+
+def count_all_dimensions(entity_type: str, dimensions: tuple[str, ...] = DIMENSIONS) -> dict[str, int]:
+    """Count entities of ``entity_type`` in each dimension, returning ``{dimension: count}``."""
+    return {dim: count_entities(entity_type, dim) for dim in dimensions}
+
+
+def find_entity(entity_type: str, view: dict | None = None, *, alive_only: bool = True) -> dict | None:
+    """Return the first matching entity in the Java client view (or ``None`` if absent)."""
+    entities = (view if view is not None else lab.client_view())["entities"]
+    for entity in entities:
+        if entity["type"] != entity_type:
+            continue
+        if alive_only and entity.get("health", 1) <= 0:
+            continue
+        return entity
+    return None
+
+
+def until(test: Callable[[], Any], seconds: float, step: float = 0.1) -> Any:
+    """Poll ``test()`` every ``step`` seconds until it returns a truthy value or ``seconds`` elapse."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = test()
+        if value:
+            return value
+        time.sleep(step)
+    return None
+
+
+def wait_for_view(test: Callable[[dict], Any], what: str, seconds: float = 15.0) -> dict:
+    """Wait until the Java client's reported view satisfies ``test(view)``."""
+    return lab.wait_for_view(test, what, seconds)
+
+
+def wait_ticks(ticks: int = 1, timeout: float = 10.0) -> dict:
+    """Wait until the Java client advances by at least ``ticks`` game ticks.
+
+    Useful after keyboard or mouse inputs, which arrive at least one game tick after X11 dispatches them.
+    """
+    if ticks <= 0:
+        return lab.client_view()
+    start_tick = lab.client_view()["tick"]
+    return lab.wait_for_view(lambda v: v["tick"] >= start_tick + ticks, f"{ticks} client tick(s)", timeout)
+
+
+def tp(
+    target: str,
+    x: float,
+    y: float,
+    z: float,
+    yaw: float | None = None,
+    pitch: float | None = None,
+    *,
+    block_center: bool = False,
+) -> list[str]:
+    """Teleport ``target`` to ``(x, y, z)`` (with optional ``yaw`` and ``pitch``).
+
+    Phase 1 lesson: in Minecraft, integer ``tp`` coordinates snap to the **block center (+0.5)**.
+    This helper formats floating-point coordinates explicitly; pass ``block_center=True`` only when
+    you intentionally want ``(floor(x) + 0.5, y, floor(z) + 0.5)``.
+    """
+    if block_center:
+        x = math.floor(x) + 0.5
+        z = math.floor(z) + 0.5
+    coords = f"{x:.4f} {y:.4f} {z:.4f}"
+    if yaw is not None and pitch is not None:
+        coords += f" {yaw:.2f} {pitch:.2f}"
+    return cmd(f"tp {target} {coords}")
+
+
+def look(
+    x: float,
+    y: float,
+    z: float,
+    at: tuple[float, float, float],
+    *,
+    floor: bool = True,
+    settle_ticks: int = 8,
+) -> dict:
+    """Place the viewer's eyes at ``(x, y, z)`` looking at ``at`` and wait until settled.
+
+    When ``floor=True`` and the viewer stands above the flat world ground, a barrier block is placed under the
+    viewer's feet so survival mode does not fall. The next :func:`look` or :func:`clear_barriers` takes it away:
+    creatures land on whatever is the highest block, also when nobody can see it.
+    """
+    clear_barriers()
+    feet = math.floor(y - 1.62 + 0.5) if floor else y - 1.62
+    eye = feet + 1.62
+    dx, dy, dz = at[0] - x, at[1] - eye, at[2] - z
+    yaw = math.degrees(math.atan2(-dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    if floor and feet > lab.GROUND:
+        block = (math.floor(x), feet - 1, math.floor(z))
+        cmd("setblock {} {} {} minecraft:barrier".format(*block))
+        _barriers.add(block)
+    tp(lab.VIEWER, x, feet, z, yaw, pitch)
+    tick = lab.client_view()["tick"]
+    return lab.wait_for_view(
+        lambda v: v["tick"] > tick + settle_ticks and abs(v["player"]["x"] - x) < 0.05,
+        "the viewer at its place",
+    )
+
+
+def clear_barriers() -> None:
+    """Take away the invisible blocks that :func:`look` put under the viewer."""
+    if _barriers:
+        cmd(*(f"fill {x} {y} {z} {x} {y} {z} minecraft:air replace minecraft:barrier" for x, y, z in sorted(_barriers)))
+        _barriers.clear()
+
+
+def click(button: int = 1, *, settle_ticks: int = 1) -> None:
+    """Send a real mouse click in the hidden client (1=left/attack, 3=right/use).
+
+    Phase 1 lesson: inputs arrive at least one game tick later; ``settle_ticks`` waits for the client
+    tick counter to advance before returning.
+    """
+    start_tick = lab.client_view()["tick"] if settle_ticks > 0 else 0
+    lab.click(button)
+    if settle_ticks > 0:
+        lab.wait_for_view(lambda v: v["tick"] >= start_tick + settle_ticks, f"click tick +{settle_ticks}", 5)
+
+
+def hold(key: str, seconds: float, *, settle_ticks: int = 1) -> None:
+    """Hold a key in the hidden client (e.g. ``"w"``, ``"space"``, ``"shift"``, ``"F5"``).
+
+    Phase 1 lesson: key inputs arrive at least one game tick later; ``settle_ticks`` waits after
+    releasing the key so subsequent position/state checks observe the final tick.
+    """
+    lab.hold(key, seconds)
+    if settle_ticks > 0:
+        wait_ticks(settle_ticks, 5)
+
+
+def setup_viewer(
+    *,
+    gamemode: str = "survival",
+    difficulty: str = "normal",
+    attack_damage: float = 10.0,
+    attack_speed: float = 20.0,
+) -> None:
+    """Configure standard lab gamerules and viewer attributes for combat/riding trials."""
+    v = lab.VIEWER
+    cmd(
+        f"gamemode {gamemode} {v}",
+        f"difficulty {difficulty}",
+        "gamerule immediate_respawn true",
+        "time set noon",
+        "weather clear",
+        f"attribute {v} minecraft:attack_damage base set {attack_damage:g}",
+        f"attribute {v} minecraft:attack_speed base set {attack_speed:g}",
+    )
+
+
+def fresh_entity(
+    entity_type: str,
+    *,
+    ai: bool = False,
+    rotation: float = 0.0,
+    at: tuple[float, float, float] | None = None,
+    tag: str = "t",
+    clear_radius: int = 48,
+    require_parts: bool = True,
+) -> dict:
+    """Remove existing entities of ``entity_type``, clear the arena, summon a fresh one, and wait for it."""
+    spawn = at if at is not None else (0.5, lab.GROUND, 0.5)
+    v = lab.VIEWER
+    cmd(f"kill @e[type={entity_type}]", f"tp {v} 0.5 {lab.GROUND} -8.5")
+    lab.wait_for_view(lambda view: find_entity(entity_type, view) is None, f"no {entity_type} left", 15)
+    clear_barriers()
+    lab.clear(radius=clear_radius)
+    ai_nbt = "" if ai else "NoAI:1b,"
+    cmd(
+        "fill -12 -60 -12 12 -50 12 minecraft:air replace minecraft:barrier",
+        f"effect clear {v}",
+        f"clear {v}",
+        f'summon {entity_type} {spawn[0]} {spawn[1]} {spawn[2]} {{{ai_nbt}Rotation:[{rotation}f,0f],Tags:["{tag}"]}}',
+    )
+    return lab.wait_for_view(
+        lambda view: (e := find_entity(entity_type, view)) is not None and (not require_parts or len(e.get("parts", [])) > 0),
+        f"{entity_type} visible in client",
+    )
+
+
+__all__ = [
+    "DIMENSIONS",
+    "Trial",
+    "clear_barriers",
+    "click",
+    "clip_index",
+    "cmd",
+    "count_all_dimensions",
+    "count_entities",
+    "find_entity",
+    "fresh_entity",
+    "hold",
+    "look",
+    "number",
+    "passed",
+    "place",
+    "setup_viewer",
+    "tp",
+    "until",
+    "wait_for_view",
+    "wait_ticks",
+]

@@ -1,0 +1,332 @@
+package mcforall.runtime;
+
+import com.mojang.brigadier.CommandDispatcher;
+import java.util.Collection;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.server.level.ServerLevel;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import mcforall.runtime.behavior.Body;
+import mcforall.runtime.fx.EffectDefinition;
+import mcforall.runtime.fx.Bodies;
+import mcforall.runtime.fx.Effects;
+import mcforall.runtime.fx.FogZones;
+import mcforall.runtime.fx.LightSpots;
+import mcforall.runtime.fx.StandingEffects;
+import mcforall.runtime.rig.Rig;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.Locale;
+import java.util.function.Predicate;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+/**
+ * {@code /mcfa list}, {@code /mcfa play <targets> <clip>}, {@code /mcfa pose <targets> <clip> <seconds>} and
+ * {@code /mcfa go <targets> <place>}, {@code /mcfa fly <targets> up|down}, {@code /mcfa flag <targets> <name> [<value>]}
+ * {@code /mcfa effect <id> [<place>] [<scale>]}, {@code /mcfa fog place|remove|list}, {@code /mcfa ambient place|remove|list},
+ * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}
+ * and {@code /mcfa status}.
+ */
+final class McfaCommand {
+    private static final SuggestionProvider<CommandSourceStack> CLIPS = (c, b) -> SharedSuggestionProvider.suggest(
+            CarriedTypes.all().values().stream().flatMap(d -> d.clips().stream()).map(Rig.Clip::name).distinct(), b);
+    private static final SuggestionProvider<CommandSourceStack> FLAGS = (c, b) -> SharedSuggestionProvider.suggest(
+            CarriedTypes.all().values().stream().flatMap(d -> d.flags().stream()).distinct(), b);
+
+    private McfaCommand() {}
+
+    static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(literal("list").executes(McfaCommand::list))
+                .then(literal("play").then(argument("targets", EntityArgument.entities())
+                        .then(argument("clip", StringArgumentType.word()).suggests(CLIPS)
+                                .executes(c -> each(c, m -> m.play(StringArgumentType.getString(c, "clip")))))))
+                .then(literal("pose").then(argument("targets", EntityArgument.entities())
+                        .then(argument("clip", StringArgumentType.word()).suggests(CLIPS)
+                                .then(argument("seconds", FloatArgumentType.floatArg(0))
+                                        .executes(c -> each(c, m -> m.pose(StringArgumentType.getString(c, "clip"),
+                                                FloatArgumentType.getFloat(c, "seconds"))))))))
+                .then(literal("go").then(argument("targets", EntityArgument.entities())
+                        .then(argument("place", Vec3Argument.vec3()).executes(c -> each(c, m -> m.go(Vec3Argument.getVec3(c, "place")))))))
+                .then(literal("fly").then(argument("targets", EntityArgument.entities())
+                        .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
+                        .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
+                .then(literal("flag").then(argument("targets", EntityArgument.entities())
+                        .then(argument("name", StringArgumentType.word()).suggests(FLAGS)
+                                .executes(McfaCommand::getFlag)
+                                .then(argument("value", BoolArgumentType.bool())
+                                        .executes(c -> each(c, m -> {
+                                            String name = StringArgumentType.getString(c, "name");
+                                            if (!m.knowsFlag(name)) return false;
+                                            m.setFlag(name, BoolArgumentType.getBool(c, "value"));
+                                            return true;
+                                        }))))))
+                .then(literal("fog")
+                        .then(literal("list").executes(McfaCommand::fogs))
+                        .then(literal("remove").then(argument("name", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(FogZones.zones(c.getSource().getLevel()).stream().map(FogZones.Zone::name), b))
+                                .executes(McfaCommand::removeFog)))
+                        .then(literal("place").then(argument("name", StringArgumentType.word()).then(argument("fog", IdentifierArgument.id())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggestResource(FogZones.all().keySet(), b))
+                                .then(argument("from", BlockPosArgument.blockPos()).then(argument("to", BlockPosArgument.blockPos())
+                                        .executes(McfaCommand::placeFog)))))))
+                .then(literal("ambient")
+                        .then(literal("list").executes(McfaCommand::ambients))
+                        .then(literal("remove").then(argument("name", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(StandingEffects.places(c.getSource().getLevel()).stream().map(StandingEffects.Place::name), b))
+                                .executes(McfaCommand::removeAmbient)))
+                        .then(literal("place").then(argument("name", StringArgumentType.word()).then(argument("effect", IdentifierArgument.id())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggestResource(Effects.all().keySet(), b))
+                                .then(argument("place", Vec3Argument.vec3()).executes(c -> ambient(c, 1f, 0f))
+                                        .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f)).executes(c -> ambient(c, FloatArgumentType.getFloat(c, "scale"), 0f))
+                                                .then(argument("every", FloatArgumentType.floatArg(0.1f, 3600f)).executes(c -> ambient(c,
+                                                        FloatArgumentType.getFloat(c, "scale"), FloatArgumentType.getFloat(c, "every"))))))))))
+                .then(literal("physics").then(argument("targets", EntityArgument.entities()).executes(McfaCommand::physics)
+                        .then(argument("setting", StringArgumentType.word()).suggests((c, b) -> SharedSuggestionProvider.suggest(Body.SETTINGS, b))
+                                .then(argument("value", FloatArgumentType.floatArg(0)).executes(McfaCommand::setPhysics)))))
+                .then(literal("push").then(argument("targets", EntityArgument.entities())
+                        .then(argument("x", FloatArgumentType.floatArg(-60, 60)).then(argument("y", FloatArgumentType.floatArg(-60, 60))
+                                .then(argument("z", FloatArgumentType.floatArg(-60, 60)).executes(McfaCommand::push))))))
+                .then(literal("place").then(argument("entity", IdentifierArgument.id())
+                        .suggests((c, b) -> SharedSuggestionProvider.suggestResource(CarriedTypes.all().values().stream().map(EntityDefinition::id), b))
+                        .executes(c -> placeEntity(c, c.getSource().getPosition()))
+                        .then(argument("place", Vec3Argument.vec3()).executes(c -> placeEntity(c, Vec3Argument.getVec3(c, "place"))))))
+                .then(literal("remove").executes(McfaCommand::removeNearest)
+                        .then(argument("targets", EntityArgument.entities()).executes(c -> each(c, m -> {
+                            m.discard();
+                            return true;
+                        }))))
+                .then(literal("status").executes(McfaCommand::status))
+                .then(literal("effect").then(argument("id", IdentifierArgument.id())
+                        .suggests((c, b) -> SharedSuggestionProvider.suggestResource(Effects.all().keySet(), b))
+                        .executes(c -> effect(c, c.getSource().getPosition(), 1f))
+                        .then(argument("place", Vec3Argument.vec3())
+                                .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))
+                                .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f))
+                                        .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "scale"))))))));
+    }
+
+    private static int placeFog(CommandContext<CommandSourceStack> c) {
+        Identifier id = IdentifierArgument.getId(c, "fog");
+        String name = StringArgumentType.getString(c, "name");
+        if (FogZones.get(id) == null) {
+            c.getSource().sendFailure(Component.literal("There is no fog " + id + "; there are: " + FogZones.all().keySet()));
+            return 0;
+        }
+        FogZones.place(c.getSource().getLevel(), name, id, BlockPosArgument.getBlockPos(c, "from"), BlockPosArgument.getBlockPos(c, "to"));
+        c.getSource().sendSuccess(() -> Component.literal("Fog zone " + name + " is " + id), true);
+        return 1;
+    }
+
+    private static int removeFog(CommandContext<CommandSourceStack> c) {
+        String name = StringArgumentType.getString(c, "name");
+        if (!FogZones.remove(c.getSource().getLevel(), name)) {
+            c.getSource().sendFailure(Component.literal("There is no fog zone " + name + " in this world; see /mcfa fog list"));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Fog zone " + name + " removed"), true);
+        return 1;
+    }
+
+    private static int fogs(CommandContext<CommandSourceStack> c) {
+        Collection<FogZones.Zone> zones = FogZones.zones(c.getSource().getLevel());
+        c.getSource().sendSuccess(() -> Component.literal(zones.isEmpty() ? "No fog zones in this world" : String.join("\n", zones.stream()
+                .map(z -> z.name() + ": " + z.fog() + " from " + z.from().toShortString() + " to " + z.to().toShortString()).toList())), false);
+        return zones.size();
+    }
+
+    private static int ambient(CommandContext<CommandSourceStack> c, float scale, float every) {
+        Identifier id = IdentifierArgument.getId(c, "effect");
+        String name = StringArgumentType.getString(c, "name");
+        if (Effects.get(id) == null) {
+            c.getSource().sendFailure(Component.literal("There is no effect " + id + "; there are: " + Effects.all().keySet()));
+            return 0;
+        }
+        StandingEffects.place(c.getSource().getLevel(), name, id, Vec3Argument.getVec3(c, "place"), new Vec3(0, 1, 0), scale, every);
+        c.getSource().sendSuccess(() -> Component.literal("Effect " + id + " goes on as " + name), true);
+        return 1;
+    }
+
+    private static int removeAmbient(CommandContext<CommandSourceStack> c) {
+        String name = StringArgumentType.getString(c, "name");
+        if (!StandingEffects.remove(c.getSource().getLevel(), name)) {
+            c.getSource().sendFailure(Component.literal("No effect goes on as " + name + " in this world; see /mcfa ambient list"));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Effect " + name + " stopped"), true);
+        return 1;
+    }
+
+    private static int ambients(CommandContext<CommandSourceStack> c) {
+        Collection<StandingEffects.Place> all = StandingEffects.places(c.getSource().getLevel());
+        c.getSource().sendSuccess(() -> Component.literal(all.isEmpty() ? "No effects go on in this world" : String.join("\n", all.stream()
+                .map(p -> String.format(Locale.ROOT, "%s: %s at %.1f %.1f %.1f", p.name(), p.effect(), p.at().x, p.at().y, p.at().z)).toList())), false);
+        return all.size();
+    }
+
+    /** The settings as they can go into {@code behavior.body(...)}. */
+    private static int physics(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        int n = 0;
+        for (Entity e : EntityArgument.getEntities(c, "targets")) {
+            if (!(e instanceof CarriedMob m) || m.body() == null) continue;
+            c.getSource().sendSuccess(() -> Component.literal(m.definition().id() + ": body(" + m.body().describe() + ")"), false);
+            n++;
+        }
+        if (n == 0) c.getSource().sendFailure(Component.literal("Nothing here has physics: that takes the behavior body()"));
+        return n;
+    }
+
+    private static int setPhysics(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(c, "setting");
+        if (!Body.SETTINGS.contains(name)) {
+            c.getSource().sendFailure(Component.literal("There is no setting " + name + "; there are: " + String.join(", ", Body.SETTINGS)));
+            return 0;
+        }
+        float value = FloatArgumentType.getFloat(c, "value");
+        for (Entity e : EntityArgument.getEntities(c, "targets")) if (e instanceof CarriedMob m && m.body() != null) m.body().set(name, value);
+        return physics(c);
+    }
+
+    /** A blow, in blocks per second for something as heavy as stone. Works on anything that moves. */
+    private static int push(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        Vec3 v = new Vec3(FloatArgumentType.getFloat(c, "x"), FloatArgumentType.getFloat(c, "y"), FloatArgumentType.getFloat(c, "z")).scale(0.05);
+        int n = 0;
+        for (Entity e : EntityArgument.getEntities(c, "targets")) {
+            if (e instanceof CarriedMob m && m.definition().scenery()) continue;
+            e.push(v);
+            e.hurtMarked = true;
+            n++;
+        }
+        int done = n;
+        if (n > 0) c.getSource().sendSuccess(() -> Component.literal(done + " pushed"), false);
+        else c.getSource().sendFailure(Component.literal("Nothing here can be pushed"));
+        return n;
+    }
+
+    /** Put one in the world as you would a piece of furniture: in the middle of a block, with its front to whoever asks. */
+    private static int placeEntity(CommandContext<CommandSourceStack> c, Vec3 at) {
+        Identifier id = IdentifierArgument.getId(c, "entity");
+        ServerLevel level = c.getSource().getLevel();
+        EntityType<?> type = CarriedTypes.all().entrySet().stream().filter(e -> e.getValue().id().equals(id)).map(java.util.Map.Entry::getKey).findFirst().orElse(null);
+        if (type == null) {
+            c.getSource().sendFailure(Component.literal("There is no MCForAll entity " + id + "; see /mcfa list"));
+            return 0;
+        }
+        Entity e = type.create(level, EntitySpawnReason.COMMAND);
+        if (e == null) return 0;
+        float yaw = Math.round(Mth.wrapDegrees(c.getSource().getRotation().y + 180) / 90f) * 90f;
+        int[] solid = CarriedTypes.definition(type).solid();
+        boolean across = Math.round(yaw / 90f) % 2 != 0;
+        // One of an even number of blocks wide stands on the line between two blocks
+        double x = solid != null && (across ? solid[2] : solid[0]) % 2 == 0 ? Math.round(at.x) : Math.floor(at.x) + 0.5;
+        double z = solid != null && (across ? solid[0] : solid[2]) % 2 == 0 ? Math.round(at.z) : Math.floor(at.z) + 0.5;
+        e.snapTo(x, at.y, z, yaw, 0);
+        e.setYBodyRot(yaw);
+        e.setYHeadRot(yaw);
+        level.addFreshEntity(e);
+        c.getSource().sendSuccess(() -> Component.literal("Placed " + id), true);
+        return 1;
+    }
+
+    /** Scenery cannot be hit, so this takes away the MCForAll entity that is closest to you. */
+    private static int removeNearest(CommandContext<CommandSourceStack> c) {
+        Vec3 at = c.getSource().getPosition();
+        CarriedMob found = c.getSource().getLevel().getEntitiesOfClass(CarriedMob.class, AABB.ofSize(at, 16, 16, 16)).stream()
+                .min(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(at))).orElse(null);
+        if (found == null) {
+            c.getSource().sendFailure(Component.literal("There is no MCForAll entity within 8 blocks"));
+            return 0;
+        }
+        found.discard();
+        c.getSource().sendSuccess(() -> Component.literal("Removed " + found.definition().id()), true);
+        return 1;
+    }
+
+    /** What the effects of this world cost at this moment. */
+    private static int status(CommandContext<CommandSourceStack> c) {
+        ServerLevel level = c.getSource().getLevel();
+        int[] light = LightSpots.state(level);
+        c.getSource().sendSuccess(() -> Component.literal("lights " + light[0] + ", light changes last tick " + light[1] + " (most " + light[2] + " of "
+                + LightSpots.BUDGET + "), waiting " + light[3] + "; bodies " + Bodies.count(level) + " of " + Bodies.MOST + "; rubble " + Bodies.rubble(level) + " of " + Bodies.MOST_RUBBLE
+                + "; fog zones " + FogZones.zones(level).size() + "; ambient effects " + StandingEffects.places(level).size()), false);
+        return 1;
+    }
+
+    /** Take off, or land on dry ground nearby. */
+    private static boolean fly(CarriedMob m, boolean up) {
+        if (up) {
+            m.flight().takeOff();
+            return true;
+        }
+        return m.flight().land();
+    }
+
+    /** A blast goes up; anything else goes the way that whoever asks looks. */
+    private static int effect(CommandContext<CommandSourceStack> c, Vec3 at, float scale) {
+        Identifier id = IdentifierArgument.getId(c, "id");
+        EffectDefinition d = Effects.get(id);
+        if (d == null) {
+            c.getSource().sendFailure(Component.literal("There is no effect " + id + "; there are: " + Effects.all().keySet()));
+            return 0;
+        }
+        Vec3 way = d.blast() != null ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
+        Effects.play(c.getSource().getLevel(), id, at, way, scale, c.getSource().getEntity());
+        c.getSource().sendSuccess(() -> Component.literal("Playing " + id), false);
+        return 1;
+    }
+
+    private static int getFlag(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(c, "name");
+        int count = 0;
+        for (Entity e : EntityArgument.getEntities(c, "targets")) {
+            if (e instanceof CarriedMob m) {
+                boolean value = m.flag(name);
+                c.getSource().sendSuccess(() -> Component.literal(m.definition().id() + " " + name + "=" + value), false);
+                count++;
+            }
+        }
+        if (count == 0) c.getSource().sendFailure(Component.literal("No MCForAll entity found"));
+        return count;
+    }
+
+    private static int list(CommandContext<CommandSourceStack> c) {
+        for (EntityDefinition d : CarriedTypes.all().values()) {
+            c.getSource().sendSuccess(() -> Component.literal(d.id() + ": "
+                    + String.join(", ", d.clips().stream().map(Rig.Clip::name).toList())), false);
+        }
+        return CarriedTypes.all().size();
+    }
+
+    private static int each(CommandContext<CommandSourceStack> c, Predicate<CarriedMob> action) throws CommandSyntaxException {
+        int done = 0;
+        for (Entity e : EntityArgument.getEntities(c, "targets")) {
+            if (e instanceof CarriedMob m && action.test(m)) done++;
+        }
+        if (done == 0) {
+            c.getSource().sendFailure(Component.literal("No MCForAll entity here can do that; see /mcfa list"));
+        } else {
+            int n = done;
+            c.getSource().sendSuccess(() -> Component.literal(n + " changed"), false);
+        }
+        return done;
+    }
+}

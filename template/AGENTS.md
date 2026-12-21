@@ -1,0 +1,14 @@
+# {{name}}
+
+A Minecraft mod made with MCForAll. Everything is in `content/*.py`; `mcfa.toml` holds the id, version and detail level.
+
+1. Change a file in `content/`.
+2. `mcfa check` finds mistakes.
+3. `mcfa preview` draws the model and its clips in `.mcfa/preview/`. Open those images and improve what you see. Repeat until the shape is recognizable,
+   nothing flickers, loops do not jump, feet do not slide, and attacks wind up, hit and recover.
+4. `mcfa build` writes the mod to `dist/`.
+5. `mcfa lab start` opens a test world; `mcfa lab compare <entity>` puts preview and game next to each other,
+   and `mcfa lab test` tries everything in the mod.
+
+`mcfa list` shows the API and `mcfa describe <name>` explains one part. Keep `bedrock-pack.lock.json` in git: without it
+Bedrock players keep an old pack.

@@ -1,0 +1,216 @@
+"""The authoring side of a model: bones, boxes, locators and clips."""
+import math
+import re
+from dataclasses import dataclass
+
+from ..anim.clip import ClipBuilder
+from ..errors import McfaError
+from . import ir
+from .bake import MIRROR, bake
+
+
+def vec(value, where: str) -> tuple[float, float, float]:
+    try:
+        x, y, z = (round(float(v), 4) + 0.0 for v in value)
+    except (TypeError, ValueError):
+        raise McfaError(where, f"expected three numbers, got {value!r}", "write it as (x, y, z)") from None
+    return x, y, z
+
+
+def flip(v, turn: bool = False):
+    """The same place, or the same turn, on the other side of the body."""
+    if v is None:
+        return None
+    return (v[0], -v[1] + 0.0, -v[2] + 0.0) if turn else (-v[0] + 0.0, v[1], v[2])
+
+
+def swap_side(name: str) -> str:
+    """left_leg <-> right_leg."""
+    return name.replace("left", "\0").replace("right", "left").replace("\0", "right")
+
+
+def aim(direction, axis: str) -> tuple[float, float, float]:
+    """Rotation that turns an axis of a box towards a direction: "z" its front (-Z), "y" its top (+Y), "x" its +X side."""
+    n = math.sqrt(sum(v * v for v in direction))
+    x, y, z = (v / n for v in direction)
+    if axis == "z":
+        return -math.degrees(math.asin(y)), math.degrees(math.atan2(-x, -z)), 0.0
+    if axis == "y":
+        return -math.degrees(math.asin(z)), 0.0, -math.degrees(math.atan2(-x, y))
+    return 0.0, -math.degrees(math.asin(z)), -math.degrees(math.atan2(y, x))
+
+
+@dataclass(eq=False)
+class Box:
+    origin: tuple
+    size: tuple
+    faces: dict
+    inflate: float
+    rotation: tuple | None
+    pivot: tuple | None
+    share: str | None = None
+    mirror_of: "Box | None" = None
+
+
+class Bone:
+    """Part of the skeleton. Boxes and child bones turn with it around its pivot."""
+
+    def __init__(self, model: "Model", name: str, pivot, parent: "Bone | None", rotation, density=None, light=None, foot=False,
+                 visible_when=None):
+        self.model, self.name, self.parent = model, name, parent
+        self.pivot = vec(pivot, f"bone {name!r} pivot")
+        self.rotation = vec(rotation, f"bone {name!r} rotation")
+        self.density = density if density is not None else (parent.density if parent else None)
+        self.light = light if light is not None else (parent.light if parent else None)
+        self.foot = foot
+        self.visible_when = visible_when if visible_when is not None else (parent.visible_when if parent else None)
+        self.cubes: list[Box] = []
+        self.locators: dict[str, tuple] = {}
+
+    def bone(self, name: str, pivot, rotation=(0, 0, 0), density: "float | None" = None, light: "str | None" = None,
+             foot: bool = False, visible_when: "str | None" = None) -> "Bone":
+        """Add a child bone. Pivots are model coordinates, not relative to the parent. More in Model.bone."""
+        return self.model.bone(name, pivot, rotation, self, density, light, foot, visible_when)
+
+    def box(self, size, material, center=None, inflate: float = 0.0, rotation=None, pivot=None, share: "str | None" = None) -> "Bone":
+        """Add a box of size (x, y, z) pixels around `center` (default: the pivot of the bone).
+
+        material: one material for all faces, or {"north": ..., "up": ...} per face (other faces stay open).
+        rotation: own rotation in degrees around `pivot` (default: the center of the box).
+        share: boxes of the same size with the same share name use one piece of texture.
+        """
+        where = f"box on bone {self.name!r}"
+        size, center = vec(size, where + " size"), vec(center if center is not None else self.pivot, where + " center")
+        if not isinstance(material, dict):
+            material = {f: material for f in ir.FACES}
+        for face, m in material.items():
+            if face not in ir.FACES:
+                raise McfaError(where, f"unknown face {face!r}", f"use {', '.join(ir.FACES)}")
+            if not callable(m):
+                raise McfaError(where, f"material of the {face} face is not a material: {m!r}", 'for example mat.color("#8a6")')
+        if rotation is not None:
+            rotation, pivot = vec(rotation, where + " rotation"), vec(pivot if pivot is not None else center, where + " pivot")
+        origin = tuple(round(c - s / 2, 4) for c, s in zip(center, size))
+        faces = {f: material[f] for f in ir.FACES if f in material}
+        self.cubes.append(Box(origin, size, faces, float(inflate), rotation, pivot if rotation is not None else None, share))
+        return self
+
+    def beam(self, start, end, thickness, material, axis: str = "z", extend: float = 0.0, inflate: float = 0.0,
+             share: "str | None" = None) -> "Bone":
+        """Add a box that runs from one point to another: necks, legs, horns, fingers.
+
+        thickness: (first, second) size across. axis: which side of the box lies along the line, so you know where its
+        faces are: "z" front/back (thickness is width, height), "y" top/bottom (width, depth), "x" sides (height, depth).
+        extend: pixels that it sticks out at both ends.
+        """
+        where = f"beam on bone {self.name!r}"
+        a, b = vec(start, where + " start"), vec(end, where + " end")
+        length = math.dist(a, b)
+        if length < 1e-3:
+            raise McfaError(where, "start and end are the same point", "give it a length")
+        if axis not in ("x", "y", "z"):
+            raise McfaError(where, f"unknown axis {axis!r}", 'use "x", "y" or "z"')
+        d = [q - p for p, q in zip(a, b)]
+        # The box keeps its own top up: take the line in the direction that its axis normally looks
+        if (axis == "y" and d[1] < 0) or (axis == "x" and d[0] < 0) or (axis == "z" and d[2] > 0):
+            d = [-v for v in d]
+        long, (t0, t1) = length + 2 * extend, thickness
+        size = {"z": (t0, t1, long), "y": (t0, long, t1), "x": (long, t0, t1)}[axis]
+        turn = tuple(round(v, 3) + 0.0 for v in aim(d, axis))
+        center = [(p + q) / 2 for p, q in zip(a, b)]
+        return self.box(size, material, center, inflate, turn if any(turn) else None, share=share)
+
+    def locator(self, name: str, at) -> "Bone":
+        """Mark a point that moves with this bone, for seats and effects."""
+        self.locators[name] = vec(at, f"locator {name!r}")
+        return self
+
+
+RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z")     # Bedrock properties that carry clips and turns
+
+
+class Model:
+    """A model made of bones with boxes, plus its animation clips.
+
+    Units are pixels (16 = one block), +Y is up, the model looks towards -Z and its own right hand is at -X.
+    `model.detail` tells which detail level is being built, so a model can add boxes on higher levels:
+    `model.detail.pick(lite, standard, epic)`. density: texels per pixel, default 1, 2 or 4 by detail level.
+    """
+
+    def __init__(self, name: str, detail: "ir.Detail | None" = None, density: "float | None" = None):
+        from ..project import active_detail
+        self.name = name
+        self.detail = detail if detail is not None else active_detail()
+        self.density = density if density is not None else self.detail.density
+        self._bones: list[Bone] = []
+        self._clips: list[ClipBuilder] = []
+
+    def bone(self, name: str, pivot=(0, 0, 0), rotation=(0, 0, 0), parent: "Bone | None" = None, density: "float | None" = None,
+             light: "str | None" = None, foot: bool = False, visible_when: "str | None" = None) -> Bone:
+        """Add a bone. rotation is its rest pose in degrees. Child bones take over density, light and visible_when.
+
+        density: texels per pixel for its boxes. light: name of the light that clips use to change how strong it glows.
+        foot: this bone stands on the ground; `mcfa check` then warns when it slides or sinks.
+        visible_when: entity flag name (or "!flag" for negated) that controls whether this bone is visible.
+        """
+        if any(b.name == name for b in self._bones):
+            raise McfaError(f"model {self.name!r}", f"there are two bones called {name!r}", "give every bone its own name")
+        if density is not None and not 0 < density <= 16:
+            raise McfaError(f"bone {name!r}", f"density {density!r} is not possible", "use 0.25 to 8 texels per pixel")
+        if visible_when is not None and not re.fullmatch(r"!?[a-z][a-z0-9_]*", visible_when):
+            raise McfaError(f"bone {name!r}", f"flag condition {visible_when!r} is not allowed",
+                            'use lowercase letters, digits and _, optionally starting with "!"')
+        if visible_when is not None and visible_when.lstrip("!") in RESERVED_FLAGS:
+            raise McfaError(f"bone {name!r}", f"the flag name {visible_when.lstrip('!')!r} is taken: Bedrock gets the clips under it",
+                            'use another name, such as "is_' + visible_when.lstrip("!") + '"')
+        b = Bone(self, name, pivot, parent, rotation, density, light, foot, visible_when)
+        self._bones.append(b)
+        return b
+
+    def mirror(self, bone: Bone) -> Bone:
+        """Copy a finished bone with everything below it to the other side of the body. "left" and "right" in names
+        swap. The copy uses the same texture, mirrored, so it costs nothing extra."""
+        if swap_side(bone.name) == bone.name:
+            raise McfaError(f"bone {bone.name!r}", "its name does not say which side it is on", 'call it for example "left_leg"')
+        copies: dict[Bone, Bone] = {}
+        for b in [b for b in self._bones if _below(b, bone)]:
+            copy = self.bone(swap_side(b.name), flip(b.pivot), flip(b.rotation, True), copies.get(b.parent, b.parent), b.density,
+                             swap_side(b.light) if b.light else None, b.foot, b.visible_when)
+            for c in b.cubes:
+                origin = (-c.origin[0] - c.size[0] + 0.0, *c.origin[1:])
+                copy.cubes.append(Box(origin, c.size, {MIRROR[f]: m for f, m in c.faces.items()}, c.inflate, flip(c.rotation, True),
+                                      flip(c.pivot), None, c))
+            copy.locators = {swap_side(n): flip(p) for n, p in b.locators.items()}
+            copies[b] = copy
+        return copies[bone]
+
+    def find(self, name: str) -> Bone:
+        """The bone with this name."""
+        for b in self._bones:
+            if b.name == name:
+                return b
+        raise McfaError(f"model {self.name!r}", f"it has no bone {name!r}", f"use one of: {', '.join(b.name for b in self._bones)}")
+
+    def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0) -> ClipBuilder:
+        """Add an animation clip of `length` seconds. loop: True, False, or "hold" to stay on the last frame.
+
+        speed: for walking: the speed in blocks per second at which the feet stand still on the ground. The game plays
+        the clip faster or slower with the real speed. look: how much the head still follows a target meanwhile, 0 to 1.
+        """
+        if any(c.name == name for c in self._clips):
+            raise McfaError(f"model {self.name!r}", f"there are two clips called {name!r}", "give every clip its own name")
+        c = ClipBuilder(name, length, loop, speed, look, self)
+        self._clips.append(c)
+        return c
+
+    def bake(self) -> ir.Model:
+        """Paint and pack the texture and return the finished intermediate model."""
+        return bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips})
+
+
+def _below(bone: Bone, top: Bone) -> bool:
+    while bone is not None:
+        if bone is top:
+            return True
+        bone = bone.parent
+    return False

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcforall"
+description = "Build complete Fabric mods for Java and Bedrock players from Python"
+requires-python = ">=3.13"
+dependencies = ["numpy>=2", "pillow>=11"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+mcfa = "mcforall.cli:main"
+
+[tool.setuptools]
+packages = { find = { include = ["mcforall*"] } }
+package-data = { mcforall = ["VERSION", "versions.json", "lab/bot.js"] }
+
+[tool.setuptools.dynamic]
+version = { file = "mcforall/VERSION" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

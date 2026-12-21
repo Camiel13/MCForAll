@@ -1,0 +1,5 @@
+[project]
+id = "probe"
+name = "MCForAll probe"
+version = "0.1.0"
+detail = "standard"

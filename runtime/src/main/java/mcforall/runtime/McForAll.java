@@ -1,0 +1,55 @@
+package mcforall.runtime;
+
+import com.mojang.serialization.Codec;
+import mcforall.runtime.fx.Effects;
+import mcforall.runtime.fx.FogZones;
+import mcforall.runtime.geyser.GeyserBridge;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ExtraCodecs;
+import org.joml.Quaternionfc;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.List;
+
+public final class McForAll implements ModInitializer {
+    public static final Logger LOGGER = LoggerFactory.getLogger("mcforall");
+
+    /** The clip an entity plays: saved with the world and sent to Java clients that have this mod. */
+    public static final AttachmentType<ClipState> CLIP = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "clip"),
+            b -> b.persistent(ClipState.CODEC).syncWith(ClipState.STREAM_CODEC, AttachmentSyncPredicate.all()));
+
+    /** Active entity visibility flags (sorted): saved with the world and sent to Java clients that have this mod. */
+    public static final AttachmentType<List<String>> FLAGS = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "flags"),
+            b -> b.persistent(Codec.STRING.listOf())
+                    .syncWith(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), AttachmentSyncPredicate.all()));
+
+    /** How a creature with free physics lies: saved with the world and sent to Java clients that have this mod. */
+    public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "turn"),
+            b -> b.persistent(ExtraCodecs.QUATERNIONF_COMPONENTS).syncWith(ByteBufCodecs.QUATERNIONF, AttachmentSyncPredicate.all()));
+
+    @Override
+    public void onInitialize() {
+        CarriedTypes.registerAll();
+        Effects.register();
+        FogZones.register();
+        LOGGER.info("[MCForAll] {} entities: {}, {} effects: {}", CarriedTypes.all().size(),
+                CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), Effects.all().size(), Effects.all().keySet());
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            CarriedTypes.allowClientsWithoutFabric();
+            if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) GeyserBridge.start();
+        });
+    }
+}

@@ -1,0 +1,194 @@
+"""Authoring clips. Easing and functions are sampled here, so every platform plays the same straight lines."""
+import math
+
+from ..errors import McfaError
+from ..model.ir import REST, Clip
+from ..model.pose import sample
+from .motion import flow
+
+RATE = 20  # samples per second for eased keys and functions
+TOLERANCE = {"rotation": 0.06, "position": 0.012, "scale": 0.002, "light": 0.01}  # keys this close to a straight line go
+EASE = {
+    "linear": None,
+    "smooth": lambda u: u * u * (3 - 2 * u),
+    "in": lambda u: u * u,
+    "out": lambda u: u * (2 - u),
+    "flow": "flow",  # through all keys in one movement, without stopping at each
+}
+
+
+class ClipBuilder:
+    """An animation. Each track moves one bone; values are added to the rest pose.
+
+    A looping clip is a base: walking, standing, flying. Any other clip plays on top of the base and only takes over the
+    bones that it moves, so a bite without leg tracks also works while walking.
+    """
+
+    def __init__(self, name: str, length: float, loop, speed: float = 0.0, look: float = 1.0, model=None):
+        if not length > 0:
+            raise McfaError(f"clip {name!r}", f"length is {length}", "give a length in seconds above 0")
+        if loop not in (True, False, "hold"):
+            raise McfaError(f"clip {name!r}", f"loop is {loop!r}", 'use True, False or "hold"')
+        self.name, self.length, self.model = name, float(length), model
+        self.loop = {True: "loop", False: "once", "hold": "hold"}[loop]
+        self.speed, self.look = float(speed), float(look)
+        self._tracks: dict[str, dict[str, list]] = {}
+        self._layers: dict[tuple[str, str], list] = {}
+        self._solvers: list = []
+        self._lights: dict[str, list] = {}
+        self._marks: dict[str, float] = {}
+        self._sounds: list = []
+        self._effects: list = []
+
+    def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
+        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, or a function seconds -> (x, y, z)."""
+        return self._track(bone, "rotation", keys, ease)
+
+    def move(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
+        """Shift a bone in pixels. Same keys as rotate."""
+        return self._track(bone, "position", keys, ease)
+
+    def scale(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
+        """Scale a bone and its children; (1, 1, 1) is normal. Same keys as rotate."""
+        return self._track(bone, "scale", keys, ease)
+
+    def add(self, bone: str, rotate=None, move=None, scale=None, ease: str = "smooth") -> "ClipBuilder":
+        """Put movement on top of what the bone already does in this clip. Same keys as rotate, as often as you like.
+        Rotations and shifts add up, scales multiply."""
+        bone = getattr(bone, "name", bone)
+        for channel, keys in (("rotation", rotate), ("position", move), ("scale", scale)):
+            if keys is not None:
+                track = self._keys(f"clip {self.name!r}, bone {bone!r} {channel}", keys, ease)
+                self._layers.setdefault((bone, channel), []).append(track)
+        return self
+
+    def light(self, name: str, keys, ease: str = "smooth") -> "ClipBuilder":
+        """Change how strong a light glows. keys: {seconds: strength} or a function seconds -> strength.
+        1 is as painted, 0 is off, 2 is twice as bright. A light belongs to bones: model.bone(..., light="throat")."""
+        where = f"clip {self.name!r}, light {name!r}"
+        if name in self._lights:
+            raise McfaError(where, "this light is set twice", "put all keys in one call")
+        keys = (lambda t, f=keys: (f(t),) * 3) if callable(keys) else {t: (v,) * 3 for t, v in dict(keys).items()}
+        self._lights[name] = [(t, max(0.0, v[0])) for t, v in _reduced(self._keys(where, keys, ease), TOLERANCE["light"])]
+        return self
+
+    def mark(self, name: str, at: float) -> "ClipBuilder":
+        """Name a moment, for example "hit": behaviors do their damage exactly then."""
+        self._marks[name] = self._moment(f"mark {name!r}", at)
+        return self
+
+    def sound(self, sound: str, at: float = 0.0, volume: float = 1.0, pitch: float = 1.0) -> "ClipBuilder":
+        """Play a sound at a moment in the clip: one of your own (mod.sound) or a vanilla id such as "entity.wolf.growl"."""
+        self._sounds.append((self._moment(f"sound {sound!r}", at), sound, float(volume), float(pitch)))
+        return self
+
+    def effect(self, effect: str, locator: str, start: float = 0.0, end: "float | None" = None) -> "ClipBuilder":
+        """Let an effect (mod.effect) come out of a locator, from start to end. It follows the locator while it moves."""
+        start = self._moment(f"effect {effect!r}", start)
+        self._effects.append((start, self._moment(f"effect {effect!r}", self.length if end is None else end), effect, locator))
+        return self
+
+    def _moment(self, what: str, at: float) -> float:
+        if not 0 <= at <= self.length + 1e-9:
+            raise McfaError(f"clip {self.name!r}, {what}", f"{at:g}s is outside the clip", f"use 0 to {self.length:g}")
+        return round(float(at), 4)
+
+    def solve(self, solver) -> "ClipBuilder":
+        """Add movement that depends on the rest of the clip. solver: function Scene -> {(bone, channel): values per
+        sample}, called when the clip is finished, in the order they were added. See anim/solve.py."""
+        self._solvers.append(solver)
+        return self
+
+    def _track(self, bone, channel, keys, ease):
+        bone = getattr(bone, "name", bone)
+        where = f"clip {self.name!r}, bone {bone!r} {channel}"
+        if channel in self._tracks.get(bone, {}):
+            raise McfaError(where, "this track is set twice", "put all keys in one call, or use clip.add for movement on top")
+        self._tracks.setdefault(bone, {})[channel] = self._keys(where, keys, ease)
+        return self
+
+    def _keys(self, where, keys, ease):
+        if ease not in EASE:
+            raise McfaError(where, f"unknown easing {ease!r}", f"use {', '.join(EASE)}")
+        if callable(keys):
+            points = [(t, keys(t)) for t in self.times()]
+        else:
+            points = sorted((float(t), v) for t, v in dict(keys).items())
+        if not points:
+            raise McfaError(where, "it has no keys", "add at least one key, for example {0: (0, 0, 0)}")
+        out = []
+        for t, value in points:
+            try:
+                x, y, z = (float(v) for v in value)
+            except (TypeError, ValueError):
+                raise McfaError(f"{where} at {t:g}s", f"expected three numbers, got {value!r}", "write it as (x, y, z)") from None
+            if not 0 <= t <= self.length + 1e-9:
+                raise McfaError(f"{where} at {t:g}s", f"the clip runs from 0 to {self.length:g}s", "move the key or make the clip longer")
+            out.append((t, (x, y, z)))
+        return _sampled(out, EASE[ease])
+
+    def times(self) -> list[float]:
+        """The moments at which functions are sampled, from 0 up to and including the end."""
+        n = max(1, math.ceil(self.length * RATE - 1e-6))
+        return [self.length * i / n for i in range(n + 1)]
+
+    def build(self) -> Clip:
+        tracks = {b: dict(channels) for b, channels in self._tracks.items()}
+        times = self.times()
+
+        def put(bone, channel, values):
+            """Add values per sample to whatever the track already does."""
+            old = tracks.setdefault(bone, {}).get(channel, [(0.0, REST[channel])])
+            mix = (lambda a, b: a * b) if channel == "scale" else (lambda a, b: a + b)
+            tracks[bone][channel] = [(round(t, 4), tuple(round(mix(a, b), 4) + 0.0 for a, b in zip(sample(old, t), v)))
+                                     for t, v in zip(times, values)]
+        for (bone, channel), layers in self._layers.items():
+            for keys in layers:
+                put(bone, channel, [sample(keys, t) for t in times])
+        if self._solvers:
+            from .solve import Scene
+            for solver in self._solvers:
+                for (bone, channel), values in solver(Scene(self, tracks, times)).items():
+                    put(bone, channel, values)
+        tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
+        return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
+                    sorted(self._sounds), sorted(self._effects))
+
+
+def _reduced(keys, tolerance: float):
+    """Leave out keys that lie on the straight line between their neighbours."""
+    keep, start = [keys[0]], 0
+    while start < len(keys) - 1:
+        end = start + 1
+        while end + 1 < len(keys) and _straight(keys, start, end + 1, tolerance):
+            end += 1
+        keep.append(keys[end])
+        start = end
+    return keep
+
+
+def _straight(keys, i: int, j: int, tolerance: float) -> bool:
+    (t0, a), (t1, b) = keys[i], keys[j]
+    for t, v in keys[i + 1:j]:
+        u = (t - t0) / max(t1 - t0, 1e-9)
+        if any(abs(p + (q - p) * u - x) > tolerance for p, q, x in zip(a, b, v)):
+            return False
+    return True
+
+
+def _sampled(keys, curve):
+    if curve == "flow":
+        line = flow(keys)
+        start, end = keys[0][0], keys[-1][0]
+        n = max(1, math.ceil((end - start) * RATE)) if len(keys) > 1 else 0
+        moments = sorted({start + (end - start) * i / n for i in range(n + 1)} | {t for t, _ in keys}) if n else [start]
+        return [(round(t, 4), tuple(round(v, 4) + 0.0 for v in line(t))) for t in moments]
+    out = []
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        n = 1 if curve is None or a == b else max(1, math.ceil((t1 - t0) * RATE))
+        for i in range(n):
+            u = i / n
+            w = curve(u) if curve else u
+            out.append((t0 + (t1 - t0) * u, tuple(p + (q - p) * w for p, q in zip(a, b))))
+    out.append(keys[-1])
+    return [(round(t, 4), tuple(round(v, 4) + 0.0 for v in value)) for t, value in out]

@@ -1,0 +1,207 @@
+"""What ends up in the jar and the Bedrock pack."""
+import io
+import json
+import zipfile
+
+import pytest
+
+from mcforall import paths, project
+from mcforall.export.bedrock import LOCK, pack_files
+from mcforall.export.build import build
+from mcforall.export.gecko import java_files
+
+FILES = ("client", "server", "mcpack")
+
+
+def opened(data: bytes) -> dict[str, bytes]:
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert z.testzip() is None
+    return {n: z.read(n) for n in z.namelist()}
+
+
+def test_building_twice_gives_the_same_bytes(probe_root):
+    first = build(project.load(probe_root))
+    data = [first[k].read_bytes() for k in FILES]
+    for k in FILES:
+        first[k].unlink()
+    second = build(project.load(probe_root))
+    assert [second[k].read_bytes() for k in FILES] == data
+    assert first["pack_version"] == second["pack_version"] == [1, 0, 1]
+
+
+def test_pack_version_goes_up_with_every_change(probe_root):
+    content = probe_root / "content" / "probe.py"
+    original = content.read_text()
+    versions = [build(project.load(probe_root))["pack_version"]]
+    for text in (original.replace("#d8443c", "#d8443d"), original, original):
+        content.write_text(text)
+        versions.append(build(project.load(probe_root))["pack_version"])
+    assert versions == [[1, 0, 1], [1, 0, 2], [1, 0, 3], [1, 0, 3]]  # also up when a change is undone
+    pack = opened(build(project.load(probe_root))["mcpack"].read_bytes())
+    manifest = json.loads(pack["manifest.json"])
+    assert manifest["header"]["version"] == manifest["modules"][0]["version"] == [1, 0, 3]
+    assert json.loads((probe_root / LOCK).read_text())["version"] == [1, 0, 3]
+
+
+def test_java_and_bedrock_get_the_same_model(probe):
+    java, bedrock = java_files(probe), pack_files(probe)
+    assert java["assets/probe/geckolib/models/probe.geo.json"] == bedrock["models/entity/probe.geo.json"]
+    assert java["assets/probe/textures/entity/probe.png"] == bedrock["textures/entity/probe/probe.png"]
+    rig = json.loads(java["mcforall/entities/probe.json"])["rig"]
+    clip = json.loads(bedrock["animations/probe.animation.json"])["animations"]["animation.probe.probe.turn"]
+    assert "q.property('probe:pose')" in clip["anim_time_update"]
+    names = [b[0] for b in rig["bones"]]
+    for bone, channel, flat in rig["clips"][0]["tracks"]:
+        keys = clip["bones"][names[bone]][("rotation", "position", "scale")[channel]]
+        assert {float(t): v for t, v in keys.items()} == {flat[i]: flat[i + 1:i + 4] for i in range(0, len(flat), 4)}
+
+
+def test_client_and_server_files(probe_root):
+    out = build(project.load(probe_root))
+    client, server = (opened(out[k].read_bytes()) for k in ("client", "server"))
+    about = {k: json.loads(jar["fabric.mod.json"]) for k, jar in (("client", client), ("server", server))}
+    for side, nested in (("client", ["geckolib", "runtime"]), ("server", ["runtime"])):
+        jar = client if side == "client" else server
+        assert about[side]["environment"] == side
+        assert [n["file"] for n in about[side]["jars"]] == [f"META-INF/jars/{n}.jar" for n in nested]
+        assert sorted(n for n in jar if n.endswith(".jar")) == [f"META-INF/jars/{n}.jar" for n in nested]
+        assert ("geckolib" in about[side]["depends"]) == (side == "client") and about[side]["depends"]["mcforall"]
+    assert client["META-INF/licenses/geckolib.txt"] == b"license of geckolib"
+    assert server["mcforall/bedrock/probe.mcpack"] == out["mcpack"].read_bytes()
+    assert not any(n.endswith(".mcpack") for n in client)
+    assert client["mcforall/entities/probe.json"] == server["mcforall/entities/probe.json"]
+
+
+def test_definition(probe):
+    d = json.loads(java_files(probe)["mcforall/entities/probe.json"])
+    assert (d["id"], d["width"], d["height"], d["default_clip"]) == ("probe:probe", 1, 1.25, "turn")
+    assert d["seats"] == ["seat"] and d["rig"]["locators"]["seat"] == ["body", [0, 20, 0]]
+    assert [(c["name"], c["length"], c["loop"]) for c in d["rig"]["clips"]] == [("turn", 6, "loop")]
+    assert [b[:2] for b in d["rig"]["bones"]] == [["body", -1], ["arm", 0]]
+    assert d["reach"] > 0.3 and d["glowing"] == [] and d["flags"] == [] and d["visible_when"] == {}
+
+
+def test_visibility_flags_exported_to_java_and_bedrock(make):
+    src = """
+m = Model('m')
+body = m.bone('body')
+body.box((4, 4, 4), STONE)
+saddle = body.bone('left_saddle', (2, 2, 0), visible_when='saddled')
+saddle.box((1, 2, 2), mat.glow(STONE), center=(2, 2, 0))
+saddle.bone('left_stirrup', (2, 1, 0)).box((1, 1, 1), STONE, center=(2, 1, 0))
+m.mirror(saddle)
+body.bone('mane', (0, 3, 0), visible_when='!saddled').box((2, 1, 2), STONE, center=(0, 3, 0))
+mod.entity('m', m)
+"""
+    mod = make(src)
+    d = json.loads(java_files(mod)["mcforall/entities/m.json"])
+    assert d["flags"] == ["saddled"]
+    assert d["visible_when"] == {
+        "left_saddle": "saddled",
+        "left_stirrup": "saddled",
+        "right_saddle": "saddled",
+        "right_stirrup": "saddled",
+        "mane": "!saddled",
+    }
+    pack = pack_files(mod)
+    rc = json.loads(pack["render_controllers/m.render_controllers.json"])["render_controllers"]
+    assert rc["controller.render.made.m"]["part_visibility"] == [
+        {"*": True},
+        {"left_saddle": "q.property('made:saddled')"},
+        {"left_stirrup": "q.property('made:saddled')"},
+        {"right_saddle": "q.property('made:saddled')"},
+        {"right_stirrup": "q.property('made:saddled')"},
+        {"mane": "!q.property('made:saddled')"},
+    ]
+    assert rc["controller.render.made.m_glow_steady"]["part_visibility"] == [
+        {"*": False},
+        {"left_saddle": "q.property('made:saddled')"},
+        {"right_saddle": "q.property('made:saddled')"},
+    ]
+
+
+CREATURE = """
+m = Model('m')
+a = m.bone('a', light='heart')
+a.box((1, 1, 1), mat.glow(STONE))
+b = a.bone('b', (0, 1, 0))
+b.box((1, 1, 1), STONE, center=(0, 2, 0))
+eye = m.bone('eye')
+eye.box((1, 1, 1), mat.glow(STONE), center=(0, 4, 0))
+m.clip('idle', 1, loop=True).rotate('a', {0: (0, 0, 0)}).light('heart', {0: 0.5, 0.5: 2, 1: 0.5})
+m.clip('walk', 1, loop=True, speed=2).rotate('a', {0: (0, 0, 0)})
+m.clip('hit', 1, look=0.2).rotate('a', {0: (0, 0, 0)})
+mod.entity('m', m, look=[a, b])
+mod.entity('still', Model('x').bone('a').box((1, 1, 1), STONE).model)
+"""
+
+
+def test_movement_look_and_light(make):
+    d = json.loads(java_files(make(CREATURE))["mcforall/entities/m.json"])
+    assert d["moves"] == {"idle": "idle", "walk": "walk"} and d["default_clip"] == "idle"
+    assert d["look"]["bones"] == [["a", 0.3333], ["b", 0.6667]]
+    assert d["glowing"] == ["a", "eye"]
+    assert d["rig"]["clips"][0]["lights"]["heart"][:2] == [0, 0.5]
+    assert [c["speed"] for c in d["rig"]["clips"]] == [0, 2, 0] and d["rig"]["clips"][2]["look"] == 0.2
+
+
+def test_bedrock_references_exist(make):
+    pack = pack_files(make(CREATURE))
+    files = {n: json.loads(d) for n, d in pack.items() if n.endswith(".json")}
+    for name in ("m", "still"):
+        d = files[f"entity/{name}.entity.json"]["minecraft:client_entity"]["description"]
+        assert d["identifier"] == f"made:{name}"
+        assert d["geometry"]["default"] == files[f"models/entity/{name}.geo.json"]["minecraft:geometry"][0]["description"]["identifier"]
+        made = files[f"render_controllers/{name}.render_controllers.json"]["render_controllers"]
+        assert set(d["render_controllers"]) == set(made)
+        for c in made.values():
+            wanted = [t for a in c.get("arrays", {}).get("textures", {}).values() for t in a] or c["textures"]
+            assert all(t.removeprefix("Texture.") in d["textures"] for t in wanted)
+            assert all(m.removeprefix("Material.") in d["materials"] for row in c["materials"] for m in row.values())
+        assert all(f"{t}.png" in pack for t in d["textures"].values())
+    d = files["entity/m.entity.json"]["minecraft:client_entity"]["description"]
+    assert len(d["render_controllers"]) == 3                    # the body, the changing light and the steady one
+    controllers = files["animation_controllers/m.animation_controllers.json"]["animation_controllers"]
+    assert set(d["animations"].values()) == {*files["animations/m.animation.json"]["animations"], *controllers}
+    assert set(d["scripts"]["animate"]) <= set(d["animations"])
+    for machine in controllers.values():
+        for s in machine["states"].values():
+            assert all(a in d["animations"] for a in s.get("animations", []))
+            assert all(target in machine["states"] for t in s["transitions"] for target in t)
+    still = files["entity/still.entity.json"]["minecraft:client_entity"]["description"]
+    assert "animations" not in still and still["render_controllers"] == ["controller.render.made.still"]
+
+
+def test_mirrored_faces_run_backwards(make):
+    """A negative width in the geometry file reads the same texels from the other side."""
+    m = make("m = Model('m')\nl = m.bone('left_a', (4, 0, 0))\nl.box((2, 3, 1), STONE, center=(5, 2, 0))\nm.mirror(l)\nmod.entity('m', m)")
+    left, right = json.loads(java_files(m)["assets/made/geckolib/models/m.geo.json"])["minecraft:geometry"][0]["bones"]
+    (u, v), (w, h) = left["cubes"][0]["uv"]["north"].values()
+    assert right["cubes"][0]["uv"]["north"] == {"uv": [u + w, v], "uv_size": [-w, h]}
+
+
+def test_build_needs_the_runtime(probe, monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "runtime_jar", lambda: tmp_path / "none.jar")
+    with pytest.raises(project.McfaError, match="gradlew build"):
+        build(probe)
+
+
+def test_old_versions_leave_dist(probe_root):
+    build(project.load(probe_root))
+    toml = probe_root / "mcfa.toml"
+    toml.write_text(toml.read_text().replace("0.1.0", "0.2.0"))
+    build(project.load(probe_root))
+    assert sorted(p.name for p in (probe_root / "dist").iterdir()) == ["probe-0.2.0-client.jar", "probe-0.2.0-server.jar", "probe-0.2.0.mcpack"]
+
+
+@pytest.mark.parametrize("old, new, text", [
+    ('id = "probe"', 'id = "Pro be"', "is not allowed"),
+    ('id = "probe"', "", "'id' is missing"),
+    ('"standard"', '"huge"', "unknown level"),
+    ("[project]", "[project", "mcfa.toml"),
+])
+def test_mistakes_in_the_project_file(probe_root, old, new, text):
+    toml = probe_root / "mcfa.toml"
+    toml.write_text(toml.read_text().replace(old, new))
+    with pytest.raises(project.McfaError, match=text.replace("[", r"\[")):
+        project.load(probe_root)

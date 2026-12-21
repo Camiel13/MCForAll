@@ -1,0 +1,184 @@
+package mcforall.runtime;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import mcforall.runtime.rig.Animator;
+import mcforall.runtime.rig.Rig;
+import net.minecraft.resources.Identifier;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * One entity as written by {@code mcfa build} in {@code mcforall/entities/<name>.json}. {@code seats}: locator names.
+ * {@code moves}: clip index per way of moving (idle, walk, fly, hover). {@code reach}: how far its picture goes outside
+ * its hitbox, in blocks. {@code glowing}: bones with light of their own. {@code flags}: entity flag names that control
+ * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
+ * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
+ */
+public record EntityDefinition(Identifier id, float width, float height, double health, double speed, List<String> seats,
+                               int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
+                               Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
+                               Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
+                               int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
+                               boolean scenery, int[] solid) {
+    public static final int FORMAT = 7;
+
+    /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
+    public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
+
+    /** A light or effect that it always has on a locator. {@code effect}: or null. {@code when}: a flag, "!flag" or null. */
+    public record Attached(String at, Identifier effect, int level, float flicker, String when) {}
+
+    /** A ball of fog around it. */
+    public record Fog(Identifier fog, float radius, String when) {}
+
+    /** Whether a condition ("flag", "!flag" or null for always) holds for these flags. */
+    public static boolean holds(String when, Set<String> flags) {
+        return when == null || (when.startsWith("!") ? !flags.contains(when.substring(1)) : flags.contains(when));
+    }
+
+    public static EntityDefinition parse(JsonObject json) {
+        int format = json.get("format").getAsInt();
+        if (format != FORMAT) {
+            throw new IllegalArgumentException("definition format " + format + " does not fit this runtime (" + FORMAT
+                    + "): rebuild the mod, or install the matching MCForAll version");
+        }
+        Rig rig = Rig.parse(json.getAsJsonObject("rig"));
+        Map<String, Integer> moves = new HashMap<>();
+        json.getAsJsonObject("moves").entrySet().forEach(e -> moves.put(e.getKey(), rig.clip(e.getValue().getAsString())));
+        JsonElement first = json.get("default_clip");
+        return new EntityDefinition(Identifier.parse(json.get("id").getAsString()), json.get("width").getAsFloat(),
+                json.get("height").getAsFloat(), json.get("health").getAsDouble(), json.get("speed").getAsDouble(),
+                strings(json.getAsJsonArray("seats")), first == null || first.isJsonNull() ? -1 : rig.clip(first.getAsString()),
+                Map.copyOf(moves), look(json.getAsJsonObject("look"), rig), json.get("reach").getAsFloat(),
+                Set.copyOf(new HashSet<>(strings(json.getAsJsonArray("glowing")))),
+                json.has("flags") ? strings(json.getAsJsonArray("flags")) : List.of(),
+                stringMap(json.getAsJsonObject("visible_when")),
+                rig, behavior(json), parts(json, rig),
+                json.get("on_death").isJsonNull() ? null : Identifier.parse(json.get("on_death").getAsString()),
+                clipOrNone(json, "hurt_clip", rig), clipOrNone(json, "death_clip", rig),
+                attached(json), json.get("light_every").getAsInt(), fogs(json),
+                json.get("scenery").getAsBoolean(), solid(json));
+    }
+
+    /** Whether this bone should be drawn for the given set of active entity flags. */
+    public boolean isBoneVisible(String boneName, Set<String> activeFlags) {
+        String condition = visibleWhen.get(boneName);
+        if (condition == null) return true;
+        if (condition.startsWith("!")) return !activeFlags.contains(condition.substring(1));
+        return activeFlags.contains(condition);
+    }
+
+    private static Map<String, String> stringMap(JsonObject json) {
+        if (json == null || json.isEmpty()) return Map.of();
+        Map<String, String> out = new HashMap<>();
+        json.entrySet().forEach(e -> out.put(e.getKey(), e.getValue().getAsString()));
+        return Map.copyOf(out);
+    }
+
+    private static String textOrNull(JsonObject o, String name) {
+        return o.get(name).isJsonNull() ? null : o.get(name).getAsString();
+    }
+
+    private static List<Attached> attached(JsonObject json) {
+        List<Attached> out = new ArrayList<>();
+        for (JsonElement e : json.getAsJsonArray("attached")) {
+            JsonObject o = e.getAsJsonObject();
+            String effect = textOrNull(o, "effect");
+            out.add(new Attached(o.get("at").getAsString(), effect == null ? null : Identifier.parse(effect), o.get("level").getAsInt(),
+                    o.get("flicker").getAsFloat(), textOrNull(o, "when")));
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<Fog> fogs(JsonObject json) {
+        List<Fog> out = new ArrayList<>();
+        for (JsonElement e : json.getAsJsonArray("fogs")) {
+            JsonObject o = e.getAsJsonObject();
+            out.add(new Fog(Identifier.parse(o.get("fog").getAsString()), o.get("radius").getAsFloat(), textOrNull(o, "when")));
+        }
+        return List.copyOf(out);
+    }
+
+    private static int[] solid(JsonObject json) {
+        if (json.get("solid").isJsonNull()) return null;
+        JsonArray a = json.getAsJsonArray("solid");
+        return new int[]{a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()};
+    }
+
+    /** Whether it has physics that turn it freely: the behavior body with a shape. */
+    public boolean turnsFreely() {
+        return behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:body") && b.has("shape") && !b.get("shape").isJsonNull());
+    }
+
+    private static int clipOrNone(JsonObject json, String name, Rig rig) {
+        JsonElement e = json.get(name);
+        return e == null || e.isJsonNull() ? -1 : rig.clip(e.getAsString());
+    }
+
+    private static List<JsonObject> behavior(JsonObject json) {
+        List<JsonObject> out = new ArrayList<>();
+        json.getAsJsonArray("behavior").forEach(e -> out.add(e.getAsJsonObject()));
+        return List.copyOf(out);
+    }
+
+    private static List<Part> parts(JsonObject json, Rig rig) {
+        List<Part> out = new ArrayList<>();
+        for (JsonElement e : json.getAsJsonArray("parts")) {
+            JsonObject p = e.getAsJsonObject();
+            JsonArray c = p.getAsJsonArray("center");
+            out.add(new Part(p.get("name").getAsString(), rig.bone(p.get("bone").getAsString()), c.get(0).getAsFloat(), c.get(1).getAsFloat(),
+                    c.get(2).getAsFloat(), p.get("width").getAsFloat(), p.get("height").getAsFloat(), p.get("damage").getAsFloat()));
+        }
+        return List.copyOf(out);
+    }
+
+    private static Animator.Look look(JsonObject json, Rig rig) {
+        JsonArray bones = json.getAsJsonArray("bones");
+        int[] index = new int[bones.size()];
+        float[] weight = new float[index.length];
+        for (int i = 0; i < index.length; i++) {
+            index[i] = rig.bone(bones.get(i).getAsJsonArray().get(0).getAsString());
+            weight[i] = bones.get(i).getAsJsonArray().get(1).getAsFloat();
+        }
+        return new Animator.Look(index, weight, json.get("yaw").getAsFloat(), json.get("pitch").getAsFloat());
+    }
+
+    private static List<String> strings(JsonArray a) {
+        List<String> out = new ArrayList<>();
+        a.forEach(e -> out.add(e.getAsString()));
+        return List.copyOf(out);
+    }
+
+    /** Whether it has a behavior of this type. */
+    public boolean has(String type) {
+        return behavior.stream().anyMatch(b -> b.has("type") && type.equals(b.get("type").getAsString()));
+    }
+
+    public List<Rig.Clip> clips() {
+        return rig.clips;
+    }
+
+    /** Index of a clip, or -1. */
+    public int clip(String name) {
+        return rig.clip(name);
+    }
+
+    /** Clip for a way of moving; without one of its own it looks like the nearest other. */
+    public int move(String name) {
+        Integer i = moves.get(name);
+        if (i != null) return i;
+        return switch (name) {
+            case "fly" -> move("hover");
+            case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
+            case "walk" -> move("idle");
+            default -> defaultClip;
+        };
+    }
+}

@@ -1,0 +1,290 @@
+"""Finds mistakes in a loaded mod before they show up in the game."""
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from ..errors import McfaError
+from ..model import ir
+from ..model.pose import Surface
+from ..project import Mod
+from ..sound import loudness
+from .motion import FOOT_SLIP, sinks, slips
+from .planes import describe_box, flicker
+
+PARTICLES = 400   # at once, for one effect
+MAX_TURN = 1200  # degrees per second; faster reads as a glitch
+MAX_FLAGS = 25   # Bedrock allows 32 properties per entity; the clips take four and free physics three
+FASTEST = 3.0    # the runtime plays a walking clip at most this many times faster (Animator.java, export/bedrock.py)
+
+
+@dataclass
+class Issue:
+    level: str                                         # "error" stops a build, "warn" does not
+    where: str
+    cause: str
+    fix: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def check(mod: Mod) -> list[Issue]:
+    """All issues of a mod, errors first."""
+    if not (mod.entities or mod.effects or mod.fogs or mod.sounds):
+        return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.effect(...) or mod.fog(...) in a content file")]
+    out = [i for e in mod.entities.values() for i in (*_entity(e), *_cues(mod, e), *_behavior(mod, e), *_attached(mod, e))]
+    out += list(_sounds(mod))
+    for name, effect in mod.effects.items():
+        out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
+        live = sum(e.burst or e.rate * e.life[1] for e in effect.emitters)
+        if live > PARTICLES:
+            out.append(Issue("warn", f"effect {name!r}", f"it has about {live:.0f} particles at once", f"stay under {PARTICLES}: fewer, larger ones look the same"))
+    return sorted(out, key=lambda i: i.level != "error")
+
+
+def _sounds(mod: Mod):
+    """Check every packaged sound variant for validity, mono layout, clipping and loudness."""
+    cache = mod.cache("sounds")
+    for name, entry in mod.sounds.items():
+        multi = len(entry.variants) > 1
+        for i, variant in enumerate(entry.variants):
+            where = f"sound {name!r} variant {i}" if multi else f"sound {name!r}"
+            try:
+                stats = loudness.measure(variant, cache=cache)
+            except McfaError as e:
+                level = "warn" if "not installed" in e.cause else "error"
+                yield Issue(level, where, e.cause, e.fix)
+                continue
+            if not stats.finite:
+                yield Issue("error", where, "it contains invalid (NaN or infinite) samples", "check the synthesis math or re-export the .ogg file")
+                continue
+            if stats.duration == 0.0:
+                yield Issue("error", where, "it has no audio samples", "provide a non-empty mono Ogg Vorbis file or synthesis function")
+                continue
+            if stats.channels != 1:
+                yield Issue("warn", where, f"it has {stats.channels} channels (expected mono)",
+                            "mix down to one channel so the game places the sound in 3D, for example: ffmpeg -i in.ogg -ac 1 -c:a libvorbis out.ogg")
+            if stats.peak < loudness.SILENT_PEAK:
+                yield Issue("warn", where, f"it is silent (peak {stats.peak_dbfs:.1f} dBFS, RMS {stats.rms_dbfs:.1f} dBFS)",
+                            "check the recording or synthesis parameters and export an audible mono Ogg Vorbis file")
+                continue
+            if stats.clipped > 0 or stats.peak >= 1.0:
+                after = " after Ogg Vorbis encoding" if stats.overshoot else ""
+                unit = "sample" if stats.clipped == 1 else "samples"
+                yield Issue("warn", where,
+                            f"it clips ({stats.clipped} {unit} >= 0 dBFS, peak {stats.peak_dbfs:+.1f} dBFS, RMS {stats.rms_dbfs:.1f} dBFS){after}",
+                            "lower the gain to keep peak below -1.0 dBFS (about 0.89 amplitude) so Ogg Vorbis encoding does not clip")
+            elif stats.rms_dbfs > loudness.MAX_RMS_DBFS:
+                yield Issue("warn", where,
+                            f"it is very loud (RMS {stats.rms_dbfs:.1f} dBFS, peak {stats.peak_dbfs:+.1f} dBFS)",
+                            "lower the level towards -18 to -12 dBFS RMS and adjust in-game reach with volume=...")
+            elif stats.rms_dbfs < loudness.MIN_RMS_DBFS or stats.peak_dbfs < loudness.MIN_PEAK_DBFS:
+                yield Issue("warn", where,
+                            f"it is too quiet (peak {stats.peak_dbfs:.1f} dBFS, RMS {stats.rms_dbfs:.1f} dBFS)",
+                            "normalize the sound towards -3 to -1 dBFS peak (about -18 to -12 dBFS RMS) and lower it in-game with volume=...")
+
+
+def _sound(mod: Mod, name: str):
+    """What is wrong with the name of a sound, or None."""
+    if name in mod.sounds or ":" in name or "." in name:
+        return None
+    return f"there is no sound {name!r}", f'add it with mod.sound({name!r}, ...), or use a vanilla one such as "entity.wolf.growl"'
+
+
+def _cues(mod: Mod, e: ir.Entity):
+    locators = {n for b in e.model.bones for n in b.locators}
+    for c in e.model.clips.values():
+        where = f"entity {e.name!r}, clip {c.name!r}"
+        for s in c.sounds:
+            if problem := _sound(mod, s[1]):
+                yield Issue("error", where, *problem)
+        for _, _, name, locator in c.effects:
+            if name not in mod.effects:
+                yield Issue("error", where, f"there is no effect {name!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
+            elif any(x.paths for x in mod.effects[name].emitters):
+                yield Issue("error", where, f"effect {name!r} draws lines, and Bedrock cannot play those from a clip",
+                            "play it from the server: on_hit, on_death, `/mcfa effect` or Effects.play")
+            if locator not in locators:
+                yield Issue("error", where, f"effect {name!r} comes out of {locator!r}, which is not a locator", "add it with bone.locator(name, (x, y, z))")
+
+
+def _behavior(mod: Mod, e: ir.Entity):
+    from ..behavior import Behavior
+    where = f"entity {e.name!r}"
+    locators = {n for b in e.model.bones for n in b.locators}
+    types = [getattr(b, "type", None) for b in e.behavior]
+    for b in e.behavior:
+        if not isinstance(b, Behavior):
+            yield Issue("error", where, f"{b!r} is not a behavior", "use mcforall.behavior: wander(), melee(...), fly(...)")
+            continue
+        for clip in b.clips:
+            if clip not in e.model.clips:
+                yield Issue("error", where, f"{b.type} plays clip {clip!r}, which the model does not have", f"use one of: {', '.join(e.model.clips)}")
+        for loc in b.locators:
+            if loc not in locators:
+                yield Issue("error", where, f"{b.type} works from {loc!r}, which is not a locator", "add it with bone.locator(name, (x, y, z))")
+        p, clips = b.params, e.model.clips
+        if b.type == "mcforall:melee" and p["clip"] in clips and "hit" not in clips[p["clip"]].marks:
+            yield Issue("error", where, f"clip {p['clip']!r} has no mark 'hit', so it never hurts", 'add clip.mark("hit", at=...) or use attack.Strike')
+        if b.type == "mcforall:breath" and p["clip"] in clips and p["from"] not in clips[p["clip"]].marks:
+            yield Issue("warn", where, f"clip {p['clip']!r} has no mark {p['from']!r}", "it hurts for the whole clip; add the marks to limit it")
+        if b.type == "mcforall:fly":
+            if not {"fly", "hover"} & set(e.moves):
+                yield Issue("error", where, "it flies but has no looping clip fly or hover", "add one, or give moves={'fly': ...}")
+            for clip, mark in ((p["takeoff"], "lift"), (p["land"], "touch")):
+                if clip in clips and mark not in clips[clip].marks:
+                    yield Issue("warn", where, f"clip {clip!r} has no mark {mark!r}", f"add clip.mark({mark!r}, at=...) where the feet leave or touch the ground")
+        for key in b.entities:
+            owner, _, short = p[key].partition(":")
+            if owner == mod.id and (short not in mod.entities or "mcforall:body" not in [getattr(x, "type", None) for x in mod.entities[short].behavior]):
+                yield Issue("error", where, f"{b.type} uses {short!r}, which is not an entity with the behavior body()",
+                            f"add mod.entity({short!r}, ..., behavior=[behavior.body(...)])")
+        for key in b.effects:
+            owner, _, short = (p[key] or "").partition(":")
+            if owner == mod.id and short not in mod.effects:
+                yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
+        if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
+            yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
+        if b.type == "mcforall:body" and len(types) > 1:
+            yield Issue("error", where, "body() leaves no room for other behaviors", "use only body(), and let another creature throw it")
+        if e.turns_freely() and e.model.bones:
+            p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
+            middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))
+            if abs(middle - (0, e.height / 2, 0)).max() > off:
+                yield Issue("warn", where, f"physics turn it around the middle of its hitbox (0, {e.height * 8:g}, 0), but the middle of the model is "
+                            f"({', '.join(f'{v * 16:.1f}' for v in middle)})", "move the boxes, or change width and height, so that they are the same")
+        if b.type == "mcforall:ride" and not e.seats:
+            yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
+        if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
+            yield Issue("error", where, "wander(fly=...) needs fly() as well", "add behavior.fly(...)")
+    if e.on_death and e.on_death not in mod.effects:
+        yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
+
+
+def _attached(mod: Mod, e: ir.Entity):
+    """What it always carries: lights, effects and fog."""
+    from ..model.builder import RESERVED_FLAGS
+    where, locators = f"entity {e.name!r}", {n for b in e.model.bones for n in b.locators}
+    for a in e.attached:
+        if a.at not in locators:
+            yield Issue("error", where, f"effects: {a.at!r} is not a locator", "add it with bone.locator(name, (x, y, z))")
+        if a.effect and a.effect not in mod.effects:
+            yield Issue("error", where, f"effects: there is no effect {a.effect!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
+        elif a.effect and any(p.paths for p in mod.effects[a.effect].emitters):
+            yield Issue("error", where, f"effects: {a.effect!r} has lines, such as a bolt, and those cannot be carried",
+                        "play it from on_hit, on_death or `/mcfa effect`")
+    for f in e.fogs:
+        if ":" not in f.fog and f.fog not in mod.fogs:
+            yield Issue("error", where, f"effects: there is no fog {f.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
+    lamps, most, level = sum(1 for a in e.attached if a.level or a.effect in mod.effects and mod.effects[a.effect].glow), e.model.detail.pick(1, 3, 6), e.model.detail.name.lower()
+    if lamps > most:
+        yield Issue("warn", where, f"it carries {lamps} lights; {level} does well with up to {most}", "leave some out on this level, or use level=0 for only the glow")
+    for flag in ir.flags(e):
+        if flag in RESERVED_FLAGS:
+            yield Issue("error", where, f"the flag name {flag!r} is taken: Bedrock gets the clips under it", f'use another name, such as "is_{flag}"')
+
+
+def walking_speed(attribute: float) -> float:
+    """Blocks per second over flat ground of a creature that strolls with this `speed`: vanilla squares it."""
+    return 43.0 * attribute * attribute
+
+
+def _walk(where: str, e: ir.Entity):
+    """The feet can only stand still when the clip keeps up with the creature."""
+    clip = e.model.clips.get(e.moves.get("walk", ""))
+    if clip is None or not clip.speed or not any(b.type in ("mcforall:wander", "mcforall:hunt") for b in e.behavior if hasattr(b, "type")):
+        return
+    real = walking_speed(e.speed)
+    if real > clip.speed * FASTEST:
+        yield Issue("warn", f"{where}, clip {clip.name!r}",
+                    f"its feet slide: speed={e.speed:g} walks {real:.1f} blocks per second, and the clip is made for {clip.speed:g} and plays at most {FASTEST:g} times faster",
+                    f"make the clip for about {real:.1f} blocks per second, or lower the speed of the entity to {(clip.speed * 1.5 / 43) ** 0.5:.2f}")
+
+
+def _entity(e: ir.Entity):
+    where, m = f"entity {e.name!r}", e.model
+    if len(ir.flags(e)) > MAX_FLAGS:
+        yield Issue("error", where, f"it has {len(ir.flags(e))} flags; Bedrock has room for {MAX_FLAGS}", "let bones share a flag")
+    yield from _walk(where, e)
+    if not (0 < e.width <= 32 and 0 < e.height <= 32):
+        yield Issue("error", where, f"hitbox {e.width} x {e.height} blocks is not possible", "use sizes between 0 and 32 blocks")
+    if not 0 < e.health <= 1024:
+        yield Issue("error", where, f"health {e.health} is not possible", "use 1 to 1024 (20 is a player)")
+    if e.default_clip is not None and e.default_clip not in m.clips:
+        yield Issue("error", where, f"default clip {e.default_clip!r} does not exist", f"use one of: {', '.join(m.clips) or 'no clips yet'}")
+    locators = {n for b in m.bones for n in b.locators}
+    for seat in e.seats:
+        if seat not in locators:
+            yield Issue("error", where, f"seat {seat!r} is not a locator", "add it with bone.locator(name, (x, y, z))")
+    surface = Surface(m)
+    yield from _budget(where, m, surface)
+    for a, b, face, clip in flicker(m, surface):
+        da, db = describe_box(m, a), describe_box(m, b)
+        place = f"box {da} of bone {a[0]!r} and box {db} of bone {b[0]!r}" if a[0] != b[0] else \
+            f"boxes {da} and {db} of bone {a[0]!r}"
+        yield Issue("warn", where + (f", clip {clip!r}" if clip else ""), f"{place} share a plane ({face} side) and will flicker",
+                    "move one a little, or give it inflate=0.02")
+    for c in m.clips.values():
+        yield from _clip(where, m, c)
+        if not any(b not in {x.name for x in m.bones} for b in c.tracks):
+            yield from _feet(where, m, c, surface)
+            for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
+                yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
+                            "raise the body or bend the part up")
+
+
+def budget(m: ir.Model, surface: Surface | None = None) -> tuple[int, int, str]:
+    """Guideline for this model: boxes, longest side of the texture, and what kind of creature it is."""
+    points = (surface or Surface(m)).points().reshape(-1, 3)
+    # A creature over four blocks fills more of the screen and may use twice as much
+    large = len(points) and np.ptp(points, axis=0).max() / 16 > 4
+    factor = 2 if large else 1
+    return m.detail.cube_budget * factor, min(m.detail.texture_budget * factor, 2048), "a large creature" if large else "a creature"
+
+
+def _budget(where: str, m: ir.Model, surface: Surface):
+    boxes, limit, kind = budget(m, surface)
+    level = m.detail.name.lower()
+    if m.cube_count > boxes:
+        yield Issue("warn", where, f"{m.cube_count} boxes is over the {level} budget of {boxes} for {kind}", "use fewer boxes on this level")
+    h, w = m.texture.shape[:2]
+    if w * h > limit * limit:
+        yield Issue("warn", where, f"its texture is {w}x{h}; phones do well up to {limit}x{limit} for {kind} on {level}",
+                    "lower the density of large parts, mirror left and right, or use share=...")
+
+
+def _clip(where: str, m: ir.Model, c: ir.Clip):
+    names = {b.name for b in m.bones}
+    for bone, tracks in c.tracks.items():
+        place = f"{where}, clip {c.name!r}, bone {bone!r}"
+        if bone not in names:
+            yield Issue("error", place, "this bone does not exist", f"use one of: {', '.join(sorted(names))}")
+            continue
+        for channel, keys in tracks.items():
+            first, last = keys[0][1], keys[-1][1]
+            if c.loop == "loop" and max(abs(a - b) for a, b in zip(first, last)) > (0.01 if channel == "scale" else 0.1):
+                turns = channel == "rotation" and all(abs((a - b) % 360) < 0.1 or abs((a - b) % 360 - 360) < 0.1 for a, b in zip(first, last))
+                if not turns:
+                    yield Issue("warn", place, f"the {channel} jumps when the loop starts over ({_fmt(last)} to {_fmt(first)})",
+                                "end with the same value as the start")
+            if channel == "scale" and any(v <= 0 for _, value in keys for v in value):
+                yield Issue("warn", place, "the scale reaches 0 or less", "stay above 0.001")
+            if channel == "rotation":
+                for (t0, a), (t1, b) in zip(keys, keys[1:]):
+                    if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * max(t1 - t0, 1e-6):
+                        yield Issue("warn", f"{place} at {t0:g}s", f"it snaps from {_fmt(a)} to {_fmt(b)}", "spread the turn over more time")
+                        break
+
+
+def _feet(where: str, m: ir.Model, c: ir.Clip, surface: Surface):
+    for bone, t, error, deepest in slips(c, surface):
+        place = f"{where}, clip {c.name!r}, bone {bone!r}"
+        if error > FOOT_SLIP:
+            yield Issue("warn", f"{place} at {t:.2f}s", f"it slides {error:.0f} pixels per second over the ground",
+                        f"move the planted foot back at the clip's own speed ({c.speed:g} blocks per second)")
+        if deepest < -1.0:
+            yield Issue("warn", place, f"it goes {-deepest:.1f} pixels into the ground", "lift the foot or the body")
+
+
+def _fmt(v) -> str:
+    return "(" + ", ".join(f"{x:g}" for x in v) + ")"

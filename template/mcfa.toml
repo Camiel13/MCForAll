@@ -1,0 +1,5 @@
+[project]
+id = "{{id}}"
+name = "{{name}}"
+version = "0.1.0"
+detail = "standard"   # lite, standard or epic

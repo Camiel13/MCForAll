@@ -1,0 +1,171 @@
+"""The `mcfa` command."""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+from . import events
+from .errors import McfaError
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        result, text, ok = args.run(args)
+    except McfaError as e:
+        if getattr(args, "root", None):
+            events.emit(args.root, args.command, "error", **e.to_dict())
+        print(json.dumps({"ok": False, "error": e.to_dict()}) if args.json else f"error: {e}", file=sys.stdout if args.json else sys.stderr)
+        return 1
+    print(json.dumps({"ok": ok, **result}, default=str) if args.json else text)
+    return 0 if ok else 1
+
+
+def _parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", help="machine-readable output")
+    project = argparse.ArgumentParser(add_help=False, parents=[common])
+    project.add_argument("--project", type=Path, default=Path.cwd(), help="project folder (default: here)")
+    project.add_argument("--detail", help="lite, standard or epic instead of the level in mcfa.toml")
+    p = argparse.ArgumentParser(prog="mcfa", description="Build Fabric mods for Java and Bedrock players from Python.")
+    sub = p.add_subparsers(dest="command", required=True, metavar="command")
+
+    def add(name, run, help, parent):
+        s = sub.add_parser(name, help=help, description=help, parents=[parent])
+        s.set_defaults(run=run)
+        return s
+
+    add("new", _new, "start a project in a new folder", common).add_argument("name", type=Path)
+    add("check", _check, "find mistakes in the project", project)
+    s = add("preview", _preview, "draw models and clips as PNG, without Minecraft", project)
+    s.add_argument("entity", nargs="?")
+    s.add_argument("--clip")
+    s.add_argument("--effect", help="draw an effect, by day and by night")
+    s.add_argument("--times", type=float, nargs="+", help="seconds in the clip or effect (needs --clip or --effect)")
+    add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/", project)
+    add("list", _list, "show the API", common)
+    add("describe", _describe, "explain one part of the API", common).add_argument("name")
+    from .lab.commands import add_parser
+    add_parser(sub, project)
+    return p
+
+
+def open_project(args):
+    """Load the project of a command and remember its root for the event log."""
+    from . import project
+    args.root = project.find_root(args.project.resolve())
+    events.emit(args.root, args.command, "start")
+    return project.load(args.root, args.detail)
+
+
+def _new(args):
+    from . import paths
+    target: Path = args.name.resolve()
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise McfaError(str(target), "this folder already has files in it", "choose another name")
+    if not paths.TEMPLATE.is_dir():
+        raise McfaError("template", f"{paths.TEMPLATE} is missing", "run mcfa from a complete checkout of MCForAll")
+    id = re.sub(r"[^a-z0-9_]+", "_", target.name.lower()).strip("_")
+    from .project import Mod
+    values = {"id": id, "name": re.sub(r"[_-]+", " ", target.name).strip().title()}
+    Mod(id, values["name"], "0.1.0")  # refuses an id that Minecraft would refuse
+    for source in sorted(paths.TEMPLATE.rglob("*")):
+        if source.is_file() and "__pycache__" not in source.parts:
+            text = source.read_text(encoding="utf-8")
+            for key, value in values.items():
+                text = text.replace("{{" + key + "}}", value)
+            out = target / source.relative_to(paths.TEMPLATE)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(text, encoding="utf-8")
+    events.emit(target, "new", "ok", id=id)
+    return {"path": target, "id": id}, f"created {target}\nnext: cd {args.name} && mcfa preview && mcfa build", True
+
+
+def _issues(mod, args):
+    from .check.checks import check
+    issues = check(mod)
+    errors = [i for i in issues if i.level == "error"]
+    events.emit(args.root, "check", "error" if errors else "warn" if issues else "ok", issues=[i.to_dict() for i in issues])
+    return issues, errors
+
+
+def _issue_lines(issues):
+    return [f"{i.level}: {i.where}: {i.cause}\n  fix: {i.fix}" for i in issues]
+
+
+def _check(args):
+    from .check.checks import budget
+    mod = open_project(args)
+    issues, errors = _issues(mod, args)
+    counts = {e.name: {"boxes": e.model.cube_count, "budget": budget(e.model)[0], "bones": len(e.model.bones),
+                       "clips": list(e.model.clips), "texture": list(e.model.texture.shape[1::-1])} for e in mod.entities.values()}
+    lines = _issue_lines(issues) + [f"{n}: {c['boxes']}/{c['budget']} boxes, {c['bones']} bones, {len(c['clips'])} clips, "
+                                    f"texture {c['texture'][0]}x{c['texture'][1]}" for n, c in counts.items()]
+    lines.append(f"check: {len(errors)} errors, {len(issues) - len(errors)} warnings ({mod.detail.name.lower()})")
+    return {"issues": [i.to_dict() for i in issues], "entities": counts}, "\n".join(lines), not errors
+
+
+def pick_entity(mod, name: str | None):
+    if name is None and len(mod.entities) == 1:
+        return next(iter(mod.entities.values()))
+    if name not in mod.entities:
+        raise McfaError(f"entity {name!r}" if name else "entity", "not found" if name else "this project has more than one",
+                        f"use one of: {', '.join(mod.entities) or 'none yet'}")
+    return mod.entities[name]
+
+
+def pick_clip(entity, name: str):
+    if name not in entity.model.clips:
+        raise McfaError(f"entity {entity.name!r}", f"clip {name!r} does not exist", f"use one of: {', '.join(entity.model.clips) or 'no clips yet'}")
+    return entity.model.clips[name]
+
+
+def _preview(args):
+    from .preview.make import preview
+    mod = open_project(args)
+    if args.times and not (args.clip or args.effect):
+        raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
+    if args.effect and args.effect not in mod.effects:
+        raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
+    written = []
+    if not (args.entity or args.clip):
+        from .preview.make import preview_effect
+        written = [preview_effect(n, mod.effects[n], args.root, args.times) for n in ([args.effect] if args.effect else mod.effects)]
+        written = [w for w in written if w]
+    for e in [] if args.effect else [pick_entity(mod, args.entity)] if args.entity or args.clip else mod.entities.values():
+        if args.clip:
+            pick_clip(e, args.clip)
+        written += preview(e, args.root, args.clip, args.times)
+    events.emit(args.root, "preview", "ok", images=written)
+    return {"images": written}, "\n".join(map(str, written)), True
+
+
+def _build(args):
+    from .export.build import build
+    mod = open_project(args)
+    issues, errors = _issues(mod, args)
+    if errors:
+        return {"issues": [i.to_dict() for i in issues]}, "\n".join(_issue_lines(issues) + ["build: stopped, fix the errors first"]), False
+    out = build(mod)
+    version = ".".join(map(str, out["pack_version"]))
+    events.emit(args.root, "build", "ok", **out)
+    lines = _issue_lines(issues) + [f"Java players:  {out['client']}", f"server:        {out['server']}",
+                                    f"Bedrock pack:  {out['mcpack']} (version {version}, also inside the server file)"]
+    return {**out, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+
+
+def _list(args):
+    from .describe import catalog, summary
+    items = {k: summary(v) for k, v in catalog().items()}
+    return {"items": items}, "\n".join(f"{k} - {v}" for k, v in items.items()), True
+
+
+def _describe(args):
+    from .describe import describe
+    text = describe(args.name)
+    return {"text": text}, text, True
+
+
+if __name__ == "__main__":
+    sys.exit(main())

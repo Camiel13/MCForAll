@@ -1,0 +1,42 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+}
+
+def versions = new groovy.json.JsonSlurper().parse(file('../mcforall/versions.json'))
+version = file('../mcforall/VERSION').text.trim()
+group = 'mcforall'
+base.archivesName = 'mcforall'
+
+repositories {
+	mavenCentral()
+	maven { url = 'https://repo.opencollab.dev/main/' } // Geyser API
+	exclusiveContent {
+		forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+		filter { includeGroup 'maven.modrinth' }
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${versions.minecraft}"
+	implementation "net.fabricmc:fabric-loader:${versions.fabric_loader}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${versions.fabric_api}"
+	// Optional at run time: Geyser only on servers, GeckoLib only on clients
+	compileOnly "org.geysermc.geyser:api:${versions.geyser_api}"
+	compileOnly "maven.modrinth:geckolib:${versions.geckolib_modrinth}"
+
+	testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+	def values = [version: project.version, minecraft: versions.minecraft, loader: versions.fabric_loader, java: versions.java]
+	inputs.properties values
+	filesMatching('fabric.mod.json') { expand values }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = versions.java }
+tasks.withType(AbstractArchiveTask).configureEach {
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+}
+test { useJUnitPlatform() }
