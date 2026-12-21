@@ -10,8 +10,9 @@ from ..model.pose import around, bone_matrices, rotation_matrix
 class Scene:
     """The skeleton of a clip that is being finished, at every sample. `matrices[i][bone name]` is the world matrix."""
 
-    def __init__(self, clip, tracks, times):
+    def __init__(self, clip, tracks, times, missed=None):
         self.times, self.loop = times, clip.loop == "loop"
+        self.missed: dict[str, list[float]] = {} if missed is None else missed     # per foot or hand and sample: pixels from its place
         bones = [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation) for b in clip.model._bones]
         self.bones = {b.name: b for b in bones}
         self._model = ir.Model("", clip.model.detail, bones, {}, None)
@@ -21,7 +22,7 @@ class Scene:
     def still(self, bone: str) -> "Scene":
         """The same moments with this bone in its rest place."""
         other = object.__new__(Scene)
-        other.times, other.loop, other.bones = self.times, self.loop, self.bones
+        other.times, other.loop, other.bones, other.missed = self.times, self.loop, self.bones, self.missed
         other.matrices = [{bone: np.eye(4)}] * len(self.times)
         return other
 
@@ -34,6 +35,10 @@ def euler(m: np.ndarray) -> tuple[float, float, float]:
     return -math.degrees(math.atan2(m[2, 1], m[2, 2])), math.degrees(y), -math.degrees(math.atan2(m[1, 0], m[0, 0]))
 
 
+HIP = 120.0         # degrees that a hip or shoulder turns from its rest pose
+FOLDED = (4.0, 168.0)   # degrees that a knee is bent: never quite straight, and never flat against the bone above it
+
+
 def plant(leg, path):
     """Solver: bend a rig.Leg so that its foot follows a path while the body moves freely.
 
@@ -41,71 +46,124 @@ def plant(leg, path):
     point down in degrees. The foot itself stays level with the ground, and its boxes never go into it.
 
     A leg under the body (dog, horse) swings forward and back in its own plane. A leg that stands out sideways (spider,
-    crab, lizard) turns around its hip instead, and bends in the plane from its hip to its foot.
+    crab, lizard) turns around its hip instead, and bends in the plane from its hip to its foot. Where a foot cannot go, it
+    comes as near as it can, and `Scene.missed` remembers by how much, for `mcfa check`.
     """
     names = [b.name for b in leg.bones]
     joints = [np.array(j, float) for j in leg.joints]
-    hock = len(joints) == 4
     sole = _corners(leg.bones[-1]) - joints[-1]
-
-    out = sideways(joints)
-    axis = None if out is None else np.cross((0.0, 1.0, 0.0), out)        # what a leg that stands out bends around
-
-    # A knee bends to one side only: between straight and folded up
-    upper, lower = joints[1] - joints[0], joints[2] - joints[1]
-    if out is None:
-        (_, uy, uz), (_, ly, lz) = upper, lower
-        straight = (math.degrees(math.atan2(lz, ly) - math.atan2(uz, uy)) + 180) % 360 - 180
-    else:
-        straight = (math.degrees(math.atan2(upper @ out, upper[1]) - math.atan2(lower @ out, lower[1])) + 180) % 360 - 180
-    knee = sorted((straight - math.copysign(4, straight), straight - math.copysign(168, straight)))
 
     def lowest(pitch):
         return (sole @ rotation_matrix(pitch, 0, 0).T)[:, 1].min() if len(sole) else 0.0
+    bend = limb(joints)
 
     def solver(scene):
-        turned = {(n, "rotation"): [] for n in names}
-        guess = np.zeros(3)                            # hip in the plane of the leg, hip out of it, knee
         parent = scene.bones[names[0]].parent
-        frames = list(zip(scene.times, scene.matrices))
-        if scene.loop:                                 # come in from the end of the loop, so that both ends are the same
-            frames = frames[len(frames) // 2:-1] + frames
-        for t, mats in frames:
+        turned, last, missed = {(n, "rotation"): [] for n in names}, None, []
+        for t, mats in zip(scene.times, scene.matrices):
             body = mats[parent]
             x, y, z, pitch = path(t)
             y += lowest(0) - lowest(pitch)
             target = np.linalg.solve(body, np.append(joints[-1] + (x, y, z), 1.0))[:3]
-
-            def place(v, joints=joints, pitch=pitch):
-                """Where the foot joint ends up, and the turns of the bones above it."""
-                if out is None:
-                    turns = [rotation_matrix(v[0], 0, v[1]), rotation_matrix(v[2], 0, 0)]
-                    if hock:                           # the part above the foot keeps its own slope, and lifts with the toes
-                        turns.append(rotation_matrix(-(v[0] + v[2]) + pitch * 0.6, 0, 0))
-                else:
-                    turns = [rotation_matrix(0, v[1], 0) @ about(axis, v[0]), about(axis, v[2])]
-                    if hock:
-                        turns.append(about(axis, -(v[0] + v[2])))
-                at, turn = joints[0].copy(), np.eye(3)
-                for k, r in enumerate(turns):
-                    turn = turn @ r
-                    at = at + turn @ (joints[k + 1] - joints[k])
-                return at, turns, turn
-            for _ in range(12):
-                at, turns, turn = place(guess)
-                miss = target - at
-                if np.abs(miss).max() < 1e-3:
-                    break
-                slope = np.column_stack([(place(guess + d)[0] - at) / 0.01 for d in np.eye(3) * 0.01])
-                step = np.linalg.solve(slope.T @ slope + np.eye(3) * 2e-5, slope.T @ miss)
-                guess = guess + np.clip(step, -25, 25)
-                guess[0], guess[2] = np.clip(guess[0], -120, 120), np.clip(guess[2], *knee)
-            at, turns, turn = place(guess)
+            turns, turn, miss = bend(target, pitch * 0.6, last)
             level = np.linalg.solve(body[:3, :3] @ turn, rotation_matrix(pitch, 0, 0))
-            for name, r in zip(names, [*turns, level]):
-                turned[name, "rotation"].append(euler(r))
-        return {k: v[-len(scene.times):] for k, v in turned.items()}
+            last = [nearest(euler(r), last[k] if last else np.zeros(3)) for k, r in enumerate([*turns, level])]
+            missed.append(miss)
+            for name, angles in zip(names, last):
+                turned[name, "rotation"].append(tuple(angles))
+        scene.missed[names[-1]] = missed
+        return turned
     return solver
+
+
+def limb(joints):
+    """How two bones, with an optional third one that keeps its slope, bring their end to a point. Worked out from the triangle
+    that they make, so the same point always gives the same pose, and a point that moves smoothly gives a smooth turn.
+
+    Returns a function (target in the space of the parent, degrees that the third bone tips, the angles before this) ->
+    (matrix per bone, their product, pixels that the end stays away from the target).
+    """
+    joints = [np.array(j, float) for j in joints]
+    hip, end = joints[0], joints[-1]
+    out = sideways(joints)
+    # The plane in which it bends: `up` and `ahead` lie in it and `axis` is square to it. A leg under the body tilts that
+    # plane around Z, one that stands out sideways turns it around Y. sign: which way the angles of the file run
+    up, ahead, axis, sign = (np.array([0.0, 1, 0]), np.array([0.0, 0, 1]), np.array([1.0, 0, 0]), -1.0) if out is None else \
+        (np.array([0.0, 1, 0]), out, np.cross((0.0, 1.0, 0.0), out), 1.0)
+
+    def turn(degrees):
+        return rotation_matrix(degrees, 0, 0) if out is None else about(axis, degrees)
+
+    def flat(v):
+        return np.array([v @ up, v @ ahead])
+    upper, lower = flat(joints[1] - hip), flat(joints[2] - joints[1])
+    third = joints[3] - joints[2] if len(joints) == 4 else None
+    beside = (joints[2] - hip) @ axis                  # how far the foot stands next to the plane through the hip
+    a, b = float(np.hypot(*upper)), float(np.hypot(*lower))
+    slope = math.atan2(upper[1], upper[0])
+    rest = _wrap(math.degrees(math.atan2(lower[1], lower[0]) - slope))
+    side = math.copysign(1.0, rest)                    # a knee bends to one side only
+    longest, shortest = (math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(k))) for k in FOLDED)
+
+    def solve(target, tip=0.0, last=None):
+        more = turn(tip) @ third if third is not None and out is None else third if third is not None else np.zeros(3)
+        away, wide = target - hip, beside + more @ axis
+        # First the plane: tilt it until the point lies in it
+        if out is None:
+            level = np.array([away[0], away[1]])
+            size = math.sqrt(max(0.0, level @ level - wide * wide))
+            tilt = _wrap(math.degrees(math.atan2(away[1], away[0]) - math.atan2(-size, wide)))
+            # Above the hip there is no such tilt; let it go to 0 on the way there
+            tilt *= _soft_step(-away[1] / (0.25 * (a + b)))
+            plane = rotation_matrix(0, 0, -tilt)
+        else:
+            level = np.array([away @ ahead, away @ axis])
+            size = math.sqrt(max(0.0, level @ level - wide * wide))
+            tilt = _wrap(math.degrees(math.atan2(level[1], level[0]) - math.atan2(wide, size)))
+            tilt = max(-HIP, min(HIP, tilt))
+            plane = rotation_matrix(0, tilt, 0)
+        # Then the triangle of the two bones in it
+        point = flat(plane.T @ away - more)
+        far = float(np.hypot(*point))
+        reach = min(longest, max(shortest, far))
+        knee = math.acos(max(-1.0, min(1.0, (reach * reach - a * a - b * b) / (2 * a * b))))
+        ahead_of = math.atan2(b * math.sin(knee), a + b * math.cos(knee))
+        first = _wrap(math.degrees(math.atan2(point[1], point[0]) - side * ahead_of - slope))
+        if last is not None:                           # go on from where it was, instead of around the other way
+            before = sign * last[0][0 if out is None else 2] if out is None else first
+            first += 360 * round((before - first) / 360)
+        if abs(first) > HIP:                           # the hip stops here; the knee comes as near as it can
+            first = math.copysign(HIP, first)
+            at = point - a * np.array([math.cos(math.radians(first) + slope), math.sin(math.radians(first) + slope)])
+            bent = side * _wrap(math.degrees(math.atan2(at[1], at[0]) - slope) - first)
+            knee = math.radians(max(FOLDED[0], min(FOLDED[1], bent if bent > -90 else bent + 360)))
+        second = side * math.degrees(knee) - rest
+        turns = [plane @ turn(sign * first), turn(sign * second)]
+        if third is not None:
+            turns.append(turn(-sign * (first + second) + (tip if out is None else 0.0)))
+        whole, place = np.eye(3), hip.copy()
+        for k, r in enumerate(turns):
+            whole = whole @ r
+            place = place + whole @ (joints[k + 1] - joints[k])
+        return turns, whole, float(np.linalg.norm(target - place))
+    return solve
+
+
+def _wrap(degrees: float) -> float:
+    return (degrees + 180.0) % 360.0 - 180.0
+
+
+def _soft_step(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def nearest(angles, last) -> np.ndarray:
+    """The same rotation as other numbers, so that it goes on smoothly from the last one."""
+    x, y, z = angles
+    options = [np.array(o, float) for o in ((x, y, z), (x + 180, 180 - y, z + 180))]
+    options = [o - 360 * np.round((o - last) / 360) for o in options]
+    return min(options, key=lambda o: float(np.abs(o - last).sum()))
 
 
 def sideways(joints) -> "np.ndarray | None":

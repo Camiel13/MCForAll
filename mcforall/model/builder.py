@@ -66,6 +66,7 @@ class Bone:
         self.visible_when = visible_when if visible_when is not None else (parent.visible_when if parent else None)
         self.cubes: list[Box] = []
         self.locators: dict[str, tuple] = {}
+        self.others: list[str] = []                    # bones that it may go through, see touches
 
     def bone(self, name: str, pivot, rotation=(0, 0, 0), density: "float | None" = None, light: "str | None" = None,
              foot: bool = False, visible_when: "str | None" = None) -> "Bone":
@@ -125,6 +126,12 @@ class Bone:
         self.locators[name] = vec(at, f"locator {name!r}")
         return self
 
+    def touches(self, *bones) -> "Bone":
+        """Say that this bone, and everything that hangs on it, goes through these other bones on purpose: a hand in a pocket, a
+        sword in its sheath. `mcfa check` is then silent about it. bones: bones or their names."""
+        self.others += [n for b in bones if (n := getattr(b, "name", b)) not in self.others]
+        return self
+
 
 RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z")     # Bedrock properties that carry clips and turns
 
@@ -181,6 +188,7 @@ class Model:
                 copy.cubes.append(Box(origin, c.size, {MIRROR[f]: m for f, m in c.faces.items()}, c.inflate, flip(c.rotation, True),
                                       flip(c.pivot), None, c))
             copy.locators = {swap_side(n): flip(p) for n, p in b.locators.items()}
+            copy.others = [swap_side(n) for n in b.others]
             copies[b] = copy
         return copies[bone]
 

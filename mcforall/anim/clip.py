@@ -39,6 +39,7 @@ class ClipBuilder:
         self._marks: dict[str, float] = {}
         self._sounds: list = []
         self._effects: list = []
+        self._loose: list[str] = []                    # bones that physics lets fall
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
         """Turn a bone. keys: {seconds: (x, y, z)} in degrees, or a function seconds -> (x, y, z)."""
@@ -134,7 +135,7 @@ class ClipBuilder:
 
     def build(self) -> Clip:
         tracks = {b: dict(channels) for b, channels in self._tracks.items()}
-        times = self.times()
+        times, missed = self.times(), {}
 
         def put(bone, channel, values):
             """Add values per sample to whatever the track already does."""
@@ -148,11 +149,12 @@ class ClipBuilder:
         if self._solvers:
             from .solve import Scene
             for solver in self._solvers:
-                for (bone, channel), values in solver(Scene(self, tracks, times)).items():
+                for (bone, channel), values in solver(Scene(self, tracks, times, missed)).items():
                     put(bone, channel, values)
         tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
+        short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.5}
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds), sorted(self._effects))
+                    sorted(self._sounds), sorted(self._effects), list(self._loose), short)
 
 
 def _reduced(keys, tolerance: float):

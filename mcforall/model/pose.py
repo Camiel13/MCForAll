@@ -97,6 +97,34 @@ def bone_matrices(model: Model, clip: Clip | None = None, t: float = 0.0) -> dic
     return out
 
 
+def bone_poses(model: Model, clip: Clip | None, times) -> np.ndarray:
+    """(times, bones, 4, 4): the same as bone_matrices for many moments at once, in the order of model.bones."""
+    at = np.array([clip_time(clip, float(t)) if clip else 0.0 for t in times])
+    index = {b.name: i for i, b in enumerate(model.bones)}
+    out = np.zeros((len(at), len(model.bones), 4, 4))
+    for i, bone in enumerate(model.bones):
+        tracks = clip.tracks.get(bone.name, {}) if clip else {}
+
+        def value(channel):
+            keys = tracks.get(channel)
+            if keys is None:
+                return np.broadcast_to(np.array(REST[channel]), (len(at), 3))
+            when, what = np.array([t for t, _ in keys]), np.array([v for _, v in keys], float)
+            return np.column_stack([np.interp(at, when, what[:, k]) for k in range(3)])
+        turn, move, scale = (value(c) for c in ("rotation", "position", "scale"))
+        a, b, c = (np.radians(v) * s for v, s in zip((turn + bone.rotation).T, (-1, 1, -1)))
+        zero, one = np.zeros_like(a), np.ones_like(a)
+        x = np.array([[one, zero, zero], [zero, np.cos(a), -np.sin(a)], [zero, np.sin(a), np.cos(a)]])
+        y = np.array([[np.cos(b), zero, np.sin(b)], [zero, one, zero], [-np.sin(b), zero, np.cos(b)]])
+        z = np.array([[np.cos(c), -np.sin(c), zero], [np.sin(c), np.cos(c), zero], [zero, zero, one]])
+        local = np.zeros((len(at), 4, 4))
+        local[:, :3, :3] = np.einsum("ijt,jkt,klt,tl->til", z, y, x, scale)
+        local[:, :3, 3] = np.array(bone.pivot) + move - local[:, :3, :3] @ np.array(bone.pivot, float)
+        local[:, 3, 3] = 1
+        out[:, i] = out[:, index[bone.parent]] @ local if bone.parent else local
+    return out
+
+
 class Surface:
     """All visible faces of a model as arrays, so that posing them at many moments is fast.
 

@@ -25,6 +25,7 @@ BOX = "m = Model('m')\na = m.bone('a')\na.box((4, 4, 4), STONE)\n"
      "boxes 1 (4x4x4 at 0,0,0) and 2 (2x4x2 at 0,0,0) of bone 'a' share a plane (up side) and will flicker"),
     (BOX + "m.clip('c', 1, loop=True).rotate('a', {0: (0, 0, 0), 1: (20, 0, 0)})\nmod.entity('m', m)", "warn", "jumps when the loop"),
     (BOX + "m.clip('c', 1).rotate('a', {0: (0, 0, 0), 0.05: (90, 0, 0)})\nmod.entity('m', m)", "warn", "snaps"),
+    (BOX + "m.clip('c', 1, loop=True).rotate('a', lambda t: (40 * (round(t * 20) % 2), 0, 0))\nmod.entity('m', m)", "warn", "it trembles"),
     (BOX + "m.clip('c', 1).scale('a', {0: (0, 1, 1)})\nmod.entity('m', m)", "warn", "scale reaches 0"),
     (BOX + "for i in range(60): a.box((1, 1, 1), STONE, center=(9 + 1.5 * (i % 8), 1.5 * (i // 8), 9))\nmod.entity('m', m)", "warn", "budget of 60"),
     (BOX + "m.bone('b').box((2, 4, 2), STONE, center=(0, 0, 1))\nmod.entity('m', m)", "warn",
@@ -40,6 +41,12 @@ def test_finds(make, source, level, text):
     issues = check(make(source, "lite"))
     assert [i.level for i in issues if text in i.cause] == [level], issues
     assert all(i.where and i.fix for i in issues)
+
+
+def test_trembling_is_told_once_instead_of_as_jumps(make):
+    issues = check(make(BOX + "m.clip('c', 1.05, loop=True).rotate('a', lambda t: (90 * (round(t * 20) % 2), 0, 0))\nmod.entity('m', m)"))
+    assert len(issues) == 1 and "trembles" in issues[0].cause and "90 degrees" in issues[0].cause
+    assert check(make(BOX + "m.clip('c', 1, loop=True).rotate('a', lambda t: (5 * (round(t * 20) % 2), 0, 0))\nmod.entity('m', m)")) == []
 
 
 def test_a_full_turn_is_a_closed_loop(make):

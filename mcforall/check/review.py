@@ -5,6 +5,7 @@ from ..model import ir
 from ..model.parts import branches, one_side
 from ..model.pose import Surface
 from ..model.solid import Solids
+from . import overlap
 from .checks import budget
 from .planes import describe_box
 
@@ -47,7 +48,8 @@ def review(e: ir.Entity) -> dict:
     loose = [[describe_box(m, (m.bones[solids.bone[k]].name, int(solids.cube[k]))) + f" of bone {m.bones[solids.bone[k]].name!r}" for k in g]
              for g in solids.groups()[1:]]
     return {"entity": e.name, "detail": m.detail.name.lower(), "boxes": m.cube_count, "budget": budget(m, surface)[0], "parts": parts,
-            "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose}
+            "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose,
+            "overlap": [{"bone": h.bone, "into": h.into, "clip": h.clip, "time": h.time, "depth": h.depth, "area": h.area} for h in overlap.find(e)]}
 
 
 def lines(r: dict) -> list[str]:
@@ -61,4 +63,6 @@ def lines(r: dict) -> list[str]:
         out.append(f"  touches nothing: box {group[0]}" + (f" and {len(group) - 1} more that hang together" if len(group) > 1 else ""))
     if len(r["loose"]) > WORST:
         out.append(f"  and {len(r['loose']) - WORST} more loose groups")
+    if r["overlap"]:
+        out.append(f"  parts that go through each other: {len(r['overlap'])}, the worst in red at the end of the sheet; `mcfa check` says what to do")
     return out

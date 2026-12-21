@@ -5,14 +5,18 @@ import numpy as np
 
 from ..errors import McfaError
 from ..model import ir
-from ..model.pose import Surface
+from ..model.builder import swap_side
+from ..model.pose import Surface, sample
 from ..project import Mod
 from ..sound import loudness
+from . import overlap
 from .motion import FOOT_SLIP, sinks, slips
 from .planes import describe_box, flicker
 
 PARTICLES = 400   # at once, for one effect
 MAX_TURN = 1200  # degrees per second; faster reads as a glitch
+SHAKE, TIMES = 12.0, 3   # degrees from one sample to the next, and turns back in a row, that make a bone tremble
+FAR = 1.5        # pixels that a foot or hand may stay away from its place
 MAX_FLAGS = 25   # Bedrock allows 32 properties per entity; the clips take four and free physics three
 FASTEST = 3.0    # the runtime plays a walking clip at most this many times faster (Animator.java, export/bedrock.py)
 
@@ -224,6 +228,7 @@ def _entity(e: ir.Entity):
             f"boxes {da} and {db} of bone {a[0]!r}"
         yield Issue("warn", where + (f", clip {clip!r}" if clip else ""), f"{place} share a plane ({face} side) and will flicker",
                     "move one a little, or give it inflate=0.02")
+    yield from _overlaps(where, e)
     for c in m.clips.values():
         yield from _clip(where, m, c)
         if not any(b not in {x.name for x in m.bones} for b in c.tracks):
@@ -231,6 +236,33 @@ def _entity(e: ir.Entity):
             for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
                 yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
                             "raise the body or bend the part up")
+
+
+def _overlaps(where: str, e: ir.Entity):
+    """Parts that go through each other in a clip, the worst first."""
+    hits = overlap.find(e)
+    for h in hits[:overlap.SHOWN]:
+        head = f" with the head turned ({h.look[0]:g}, {h.look[1]:g})" if h.look else ""
+        more = [f"also {_some(h.also)}"] if h.also else []
+        more += ["the other side too"] if h.both else []
+        more += [f"also in {_some(h.clips)}"] if h.clips else []
+        yield Issue("warn", f"{where}, clip {h.clip!r} at {h.time:.2f}s{head}",
+                    f"bone {h.bone!r} goes {h.depth:g} pixels into {h.into!r}, over {h.area:g} square pixels" + (f" ({'; '.join(more)})" if more else ""),
+                    _way_out(e, h))
+    if len(hits) > overlap.SHOWN:
+        yield Issue("warn", where, f"{len(hits) - overlap.SHOWN} more pairs of parts go through each other", "`mcfa preview --overlap` draws them all")
+
+
+def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
+    """What to do about it, with a number when there is one."""
+    share, on_purpose = overlap.free_share(e, h), f"; when it is meant to be so: bone.touches({h.into!r})"
+    if h.look:
+        return f"turn the head less: {share:.0%} of it stays free, so give this clip look={share:.1f}" + on_purpose
+    return (f"turn it less far, about {share:.0%} of this turn stays free" if share >= 0.2 else "move it further out, or give it another pose") + on_purpose
+
+
+def _some(names: list[str], most: int = 3) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
 def budget(m: ir.Model, surface: Surface | None = None) -> tuple[int, int, str]:
@@ -253,14 +285,48 @@ def _budget(where: str, m: ir.Model, surface: Surface):
                     "lower the density of large parts, mirror left and right, or use share=...")
 
 
+def _trembles(c: ir.Clip, keys) -> tuple[int, float]:
+    """How often in a row a turn goes back on the next sample, and by how much at most."""
+    times = np.arange(0.0, c.length + 1e-6, 0.05)
+    steps = np.diff(np.array([sample(keys, float(t)) for t in times]), axis=0)
+    most = 0, 0.0
+    for d in steps.T:
+        back = (d[1:] * d[:-1] < 0) & (np.minimum(np.abs(d[1:]), np.abs(d[:-1])) > SHAKE)
+        run = 0
+        for i, b in enumerate(back):
+            run = run + 1 if b else 0
+            most = max(most, (run, float(np.abs(d[max(0, i + 1 - run):i + 2]).max())))
+    return most
+
+
+def _reach(where: str, c: ir.Clip):
+    """Feet and hands that could not come where they should, left and right in one line."""
+    done = set()
+    for bone, (miss, t) in c.short.items():
+        twin = swap_side(bone)
+        if miss < FAR or bone in done:
+            continue
+        done |= {bone, twin}
+        yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s",
+                    f"it stays {miss:.1f} pixels away from its place{' (the other side too)' if twin != bone and c.short.get(twin, (0,))[0] >= FAR else ''}: "
+                    "the bones above it are too short for that, or cannot bend so far",
+                    "take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
+                    "bring it less far: a smaller back and up in gait.tuck, a nearer point in a reach, or a body that moves less over planted feet")
+
+
 def _clip(where: str, m: ir.Model, c: ir.Clip):
     names = {b.name for b in m.bones}
+    yield from _reach(where, c)
     for bone, tracks in c.tracks.items():
         place = f"{where}, clip {c.name!r}, bone {bone!r}"
         if bone not in names:
             yield Issue("error", place, "this bone does not exist", f"use one of: {', '.join(sorted(names))}")
             continue
         for channel, keys in tracks.items():
+            if channel == "rotation" and (shaken := _trembles(c, keys))[0] >= TIMES:
+                yield Issue("warn", place, f"it trembles: it turns back on every sample, {shaken[0]} times in a row, by up to {shaken[1]:.0f} degrees",
+                            "a movement that jumps between two answers does this: keep what it follows within reach, or give the bone keys of its own")
+                continue
             first, last = keys[0][1], keys[-1][1]
             if c.loop == "loop" and max(abs(a - b) for a, b in zip(first, last)) > (0.01 if channel == "scale" else 0.1):
                 turns = channel == "rotation" and all(abs((a - b) % 360) < 0.1 or abs((a - b) % 360 - 360) < 0.1 for a, b in zip(first, last))

@@ -10,7 +10,7 @@ import numpy as np
 from ..errors import McfaError
 from ..materials import MATERIALS, Material, material
 from ..model.pose import rotation_matrix
-from .solve import _corners, euler
+from .solve import _corners, euler, nearest
 
 __all__ = ["MATERIALS", "Material", "collapse", "hang", "material", "ragdoll"]
 PIXELS = 16.0
@@ -26,6 +26,7 @@ def collapse(clip, bones, start: float = 0.0, push=(0.0, 0.0, 0.0), burst: float
     how hard they fly away from the middle. spin: most degrees per second. bounce, friction: 0 to 1. gravity: blocks per
     second per second. The movement of the clip up to `start` goes on in the pieces. Call it last. For "once" or "hold" clips.
     """
+    clip._loose += _names(clip, bones, "collapse")
     return clip.solve(_fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, None))
 
 
@@ -36,6 +37,7 @@ def ragdoll(clip, bones, start: float = 0.0, push=(0.0, 0.0, 0.0), bend: float =
     bones: the ones that move by themselves, such as the body, the neck, the head and the parts of the legs. bend: degrees
     that a joint can turn away from how it was at `start`.
     """
+    clip._loose += _names(clip, bones, "ragdoll")
     return clip.solve(_fall(clip, bones, start, push, 0.0, spin, bounce, friction, gravity, seed, bend))
 
 
@@ -270,11 +272,11 @@ def _tracks(scene, bones, order, first, world, boxes):
                 continue
             target = world[b.name][i - first]
             local = np.linalg.solve(base, target)
-            angles = _nearest(np.array(euler(_rigid(local))), last)
+            angles = nearest(np.array(euler(_rigid(local))), last)
             # Near a turn of 90 degrees sideways these numbers can run away; then it takes a moment longer to catch up
             angles = last + np.clip(angles - last, -MOST_TURN, MOST_TURN)
             last = angles
-            own = _nearest(np.array(euler(_rigid(here))), zero)
+            own = nearest(np.array(euler(_rigid(here))), zero)
             pivot = np.append(np.asarray(b.pivot, float), 1)
             placed = base @ _placed(b, angles, local)
             low = (boxes[b.name] @ placed[:3, :3].T + placed[:3, 3])[:, 1].min()
@@ -293,14 +295,6 @@ def _placed(bone, angles, local):
     m[:3, :3] = rotation_matrix(*angles) @ (_rigid(local).T @ local[:3, :3])
     m[:3, 3] = (local @ np.append(pivot, 1))[:3] - m[:3, :3] @ pivot
     return m
-
-
-def _nearest(angles, last):
-    """The same rotation as other numbers, so that it goes on smoothly from the last one."""
-    x, y, z = angles
-    options = [np.array(o, float) for o in ((x, y, z), (x + 180, 180 - y, z + 180))]
-    options = [o - 360 * np.round((o - last) / 360) for o in options]
-    return min(options, key=lambda o: float(np.abs(o - last).sum()))
 
 
 def _hang(clip, chain, stiffness, damping, wind, gusts, gravity, floor, seed):
@@ -363,12 +357,12 @@ def _hang(clip, chain, stiffness, damping, wind, gusts, gravity, floor, seed):
                 own = _rigid(here)
                 target = _between(rel[:3], goal) @ own
                 angles = np.array(euler(target))
-                angles = _nearest(angles, previous.get(name, np.zeros(3)))
+                angles = nearest(angles, previous.get(name, np.zeros(3)))
                 if name in previous:
                     angles = previous[name] + np.clip(angles - previous[name], -MOST_TURN, MOST_TURN)
                     target = rotation_matrix(*angles)
                 previous[name] = angles
-                out[name, "rotation"].append(tuple(angles - _nearest(np.array(euler(own)), np.zeros(3))))
+                out[name, "rotation"].append(tuple(angles - nearest(np.array(euler(own)), np.zeros(3))))
                 step = np.eye(4)
                 step[:3, :3] = target
                 pivot = here @ np.append(model[name].pivot, 1)

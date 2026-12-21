@@ -79,7 +79,10 @@ def _tucked(leg, amount, back, up, toes):
         high = plant(leg, lambda t: shift)(scene.still(scene.bones[leg.bones[0].name].parent))
         if all(amount(t) >= 1 for t in scene.times):
             return high
+        foot = leg.bones[-1].name
+        up_there = scene.missed[foot]
         ground = plant(leg, lambda t: (0.0, 0.0, 0.0, 0.0))(scene)
+        scene.missed[foot] = [h * amount(t) if amount(t) > 0.5 else g * (1 - amount(t)) for t, h, g in zip(scene.times, up_there, scene.missed[foot])]
         return {k: [tuple(g + (h - g) * amount(t) for g, h in zip(a, b)) for t, a, b in zip(scene.times, ground[k], high[k])] for k in high}
     return solver
 

@@ -63,6 +63,7 @@ class Bone:
     light: str | None = None                           # name of the light that sets the strength of its glow
     foot: bool = False                                 # stands on the ground; the checker watches it for sliding
     visible_when: str | None = None                    # entity flag condition ("flag" or "!flag") that shows this bone
+    touches: list[str] = field(default_factory=list)   # bones that this one, and what hangs on it, may go through on purpose
 
 
 def is_visible(visible_when: str | None, flags=None) -> bool:
@@ -96,6 +97,8 @@ class Clip:
     marks: dict[str, float] = field(default_factory=dict)                         # named moments, such as "hit"
     sounds: list[tuple[float, str, float, float]] = field(default_factory=list)  # time, sound, volume, pitch
     effects: list[tuple[float, float, str, str]] = field(default_factory=list)   # start, end, effect, locator
+    loose: list[str] = field(default_factory=list)     # bones that physics lets fall, so they may end up in each other
+    short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
 
 
 @dataclass

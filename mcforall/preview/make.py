@@ -5,11 +5,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from ..check.overlap import buried, find, moments
 from ..export.files import json_bytes, png_bytes
 from ..model import ir
 from ..model.parts import branches, one_side
-from ..model.pose import looking, on_base
-from .render import Camera, fit, render, sheet, skeleton, visible_bones
+from ..model.pose import Surface, looking, on_base
+from .render import Camera, dots, fit, render, sheet, skeleton, to_world, visible_bones
 
 # The entity looks south, so a camera that looks north (yaw 180) sees its front.
 SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side", 90, 8), ("above", 145, 40), ("below", -35, -40)]
@@ -18,12 +19,13 @@ SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side"
 @dataclass
 class Shot:
     """How to draw a model. close: only these bones and what is below them (`only`: without what is below). view: yaw and pitch of the camera instead of every
-    side. plain: grey. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. They combine."""
+    side. plain: grey. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. overlap: red where a part is inside another. They combine."""
     close: tuple = ()
     view: "tuple[float, float] | None" = None
     plain: bool = False
     bones: bool = False
     look: "tuple[float, float] | None" = None
+    overlap: bool = False
     flags: "set | None" = None
     only: bool = False
 
@@ -31,7 +33,7 @@ class Shot:
     def name(self) -> str:
         """What sets its files apart from those without options."""
         words = [*self.close, *(["view"] if self.view else []), *(["plain"] if self.plain else []), *(["bones"] if self.bones else []),
-                 *(["look"] if self.look else [])]
+                 *(["look"] if self.look else []), *(["overlap"] if self.overlap else [])]
         return "".join(f"_{w}" for w in words)
 
     def focus(self, model: ir.Model) -> "set | None":
@@ -46,6 +48,8 @@ class Shot:
         moments = [(self.pose(entity, c), at) for c, at in moments] if moments else [(clip, t)]
         camera = fit(m, yaw, pitch, moments, bones=focus)
         image = render(m, camera, (size, size), clip, t, ground=pitch > 0, flags=self.flags, plain=self.plain, focus=focus)
+        if self.overlap:
+            image = dots(image, camera, to_world(buried(entity, clip, [t], focus if self.only else None)[0]))
         return skeleton(image, m, camera, clip, t, focus) if self.bones else image
 
 
@@ -69,6 +73,10 @@ def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, 
     (scene / f"{entity.name}.json").write_bytes(json_bytes(ir.scene_dict(entity, f"{entity.name}.png", f"{entity.name}_glow.png")))
     m, written = entity.model, []
     if clip is None and times is None:
+        if shot.overlap and not (shot.close or shot.view):
+            path = overlap_sheet(entity, out / f"{entity.name}{shot.name}.png", shot)
+            return [path] if path else []
+
         def sides(shot, label=""):
             if shot.view:
                 return shot.draw(entity, *shot.view, 720)
@@ -94,8 +102,29 @@ CORNERS = [(145, 18), (-35, 18), (-145, 18), (35, 18)]     # front left, back ri
 STRAIGHT = [(90, 8), (-90, 8), (180, 8), (0, 8)]           # its left, its right, front and back
 
 
+def overlap_sheet(entity: ir.Entity, path: Path, shot: Shot = Shot()) -> "Path | None":
+    """Every pair of parts that goes through each other, at its worst moment, with that place in red."""
+    images, labels = worst_moments(entity, replace(shot, overlap=True))
+    return _save(sheet(images, labels, min(4, len(images))), path) if images else None
+
+
+def worst_moments(entity: ir.Entity, shot: Shot, most: int = 12):
+    images, labels = [], []
+    clips = {(name, head): clip for clip, name, head in moments(entity)}
+    for h in find(entity)[:most]:
+        clip, bones = clips[h.clip, h.look], (h.bone, h.into, *h.also)
+        middle = buried(entity, clip, [h.time], bones)[0].mean(0)
+        whole = Surface(entity.model).points(clip, h.time).reshape(-1, 3)
+        away = to_world((middle - (whole.min(0) + whole.max(0)) / 2)[None])[0]          # look at it from the side where it is
+        view = max((*CORNERS, *STRAIGHT, (145, -25), (-35, -25)), key=lambda v: -float(away @ Camera((0, 0, 0), *v).axes()[2]))
+        images.append(replace(shot, close=bones, only=True).draw(entity, *view, 360, clip, h.time))
+        labels.append(f"{h.clip} {h.time:.2f}s{' head turned' if h.look else ''}: {h.bone} in {h.into}")
+    return images, labels
+
+
 def review_sheet(entity: ir.Entity, root: Path) -> Path:
-    """Shape and surface from two corners, and every part of the model from where most of it shows."""
+    """Shape and surface from two corners, and every part of the model from where most of it shows, and the worst places where parts
+    go through each other."""
     m, plain, painted = entity.model, Shot(plain=True), Shot()
     images = [s.draw(entity, *CORNERS[k], 360) for s in (plain, painted) for k in (0, 1)]
     labels = ["shape, front", "shape, back", "front", "back"]
@@ -105,6 +134,9 @@ def review_sheet(entity: ir.Entity, root: Path) -> Path:
         view = max(views, key=lambda v: v[1] * sum(v[2][b] for b in part.bones))[0]
         images.append(Shot(close=tuple(part.bones), only=True).draw(entity, *view, 360))
         labels.append(part.name + (f" and {part.twin}" if part.twin else ""))
+    for image, label in zip(*worst_moments(entity, Shot(overlap=True), 4)):
+        images.append(image)
+        labels.append(label)
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
     return _save(sheet(images, labels, 4), out / f"{entity.name}_review.png")

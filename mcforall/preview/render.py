@@ -191,6 +191,19 @@ def skeleton(image: Image.Image, model: ir.Model, camera: Camera, clip: ir.Clip 
     return image
 
 
+def dots(image: Image.Image, camera: Camera, points, color=(255, 30, 30)) -> Image.Image:
+    """Mark places, in blocks, over a picture. What is in front of them does not hide them."""
+    if len(points):
+        layer = Image.new("L", image.size)
+        draw = ImageDraw.Draw(layer)
+        k = image.height / 2 / math.tan(math.radians(camera.fov) / 2) / 16       # pixels of the picture per model pixel at one block
+        for x, y, z in camera.project(points, image.size):
+            r = max(1.0, 0.45 * k / z)
+            draw.ellipse([x - r, y - r, x + r, y + r], fill=200)
+        image.paste(color, (0, 0), layer)
+    return image
+
+
 def visible_bones(model: ir.Model, camera: Camera, size) -> dict[str, int]:
     """How many pixels of every bone are in sight, roughly: far faces first, near ones over them."""
     color = {b.name: ((i + 1) & 255, (i + 1) >> 8, 0) for i, b in enumerate(model.bones)}

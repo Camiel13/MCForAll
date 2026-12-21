@@ -145,3 +145,57 @@ def test_legs_that_stand_out_sideways_walk_on_planted_feet(count):
         for leg in legs:
             knee, foot = ((at[b.name] @ (*b.pivot, 1))[1] for b in leg.bones[1:])
             assert knee > foot + 2
+
+
+def _steps(model, clip, bones):
+    """The largest turn in one sample, in degrees, per bone."""
+    c = model.clips[clip]
+    times = np.arange(0, c.length + 1e-6, 0.05)
+    return [np.abs(np.diff([sample(c.tracks[b.name]["rotation"], t) for t in times], axis=0)).max() for b in bones]
+
+
+@pytest.mark.parametrize("out", [0, 3], ids=["straight legs", "knees outward"])
+def test_legs_that_are_pulled_up_do_not_tremble(out):
+    """The hips move a little with the body. The foot comes to its place, or as near as it can, without jumping between two answers."""
+    m = Model("m")
+    body = m.bone("body", (0, 20, 0))
+    body.box((10, 10, 20), mat.color("#888"), center=(0, 22, 0))
+    legs = []
+    for z, name in ((-10, "front"), (11, "back")):
+        leg = rig.leg(body, f"left_{name}", [(6, 19, z), (6 + out, 11, z + 3), (6 + out, 2, z - 1)])
+        leg.foot.box((6, 2, 8), mat.color("#888"), center=(6 + out, 1, z - 3))
+        legs += [leg, leg.mirrored()]
+    fly = m.clip("fly", 1, loop=True)
+    fly.add(body, rotate=lambda t: (3 * np.sin(6.2832 * t), 0, 2 * np.cos(6.2832 * t)), move=lambda t: (0, 3 * np.sin(6.2832 * t), 0))
+    gait.tuck(fly, legs)
+    start = m.clip("start", 1, loop="hold")
+    gait.tuck(start, legs, amount=motion.step(0, 1))
+    built = m.bake()
+    assert max(_steps(built, "fly", [b for leg in legs for b in leg.bones])) < 1
+    assert max(_steps(built, "start", [b for leg in legs for b in leg.bones[:-1]])) < 20
+    assert all(miss < 1.5 for miss, _ in built.clips["fly"].short.values())
+
+
+def test_a_foot_out_of_reach_is_told(beast):
+    from mcforall.check.checks import _clip
+    c = beast.clip("jump", 1.0)
+    c.add(beast.body, move={0: (0, 0, 0), 0.5: (0, 14, 0), 1: (0, 0, 0)})
+    gait.stand(c, beast.legs)
+    built = beast.bake()
+    miss, when = built.clips["jump"].short["left_front_foot"]
+    assert 10 < miss < 14.5 and when == pytest.approx(0.5)
+    issues = [i for i in _clip("m", built, built.clips["jump"]) if "away from its place" in i.cause]
+    assert len(issues) == 2 and "the other side too" in issues[0].cause and "0.50s" in issues[0].where
+
+
+def test_a_leg_takes_the_same_pose_for_the_same_place():
+    """Whatever it did before: that is what keeps a loop closed. A hock and legs that stand out sideways too."""
+    from mcforall.anim.solve import limb
+    for joints in ([(4, 18, 8), (5, 11, 4), (5, 6, 9), (5, 2, 7)], [(4, 4, 0), (8, 8, 2), (12, 0.7, 3)], [(5, 20, 0), (5, 11, 2), (5, 2, 0)]):
+        bend, end = limb(joints), np.array(joints[-1], float)
+        for shift in ((0, 1, 2), (1, 2, -3), (-1, 0.5, 1)):
+            turns, whole, miss = bend(end + shift)
+            again, _, _ = bend(end + shift, 0.0, [(100.0, 0.0, 0.0)] * 4)
+            assert miss < 1e-6 and np.allclose(turns, again)
+        turns, whole, miss = bend(end)
+        assert miss < 1e-6 and np.allclose(whole, np.eye(3), atol=1e-6)
