@@ -44,6 +44,8 @@ public final class McForAll implements ModInitializer {
     @Override
     public void onInitialize() {
         CarriedTypes.registerAll();
+        Spawns.register();
+        PlacingItem.register();
         Effects.register();
         FogZones.register();
         LOGGER.info("[MCForAll] {} entities: {}, {} effects: {}", CarriedTypes.all().size(),
@@ -51,6 +53,7 @@ public final class McForAll implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             CarriedTypes.allowClientsWithoutFabric();
+            Spawns.check(server);
             if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) startGeyser();
         });
     }

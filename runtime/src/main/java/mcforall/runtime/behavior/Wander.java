@@ -11,10 +11,12 @@ import java.util.EnumSet;
 /** Walks around and looks about. With {@code fly}, it sometimes flies a few rounds as well: that share of its time. */
 final class Wander implements Behavior {
     private final double speed, fly;
+    private final String when;
 
     Wander(CarriedMob mob, Behaviors.Params p) {
         speed = Behaviors.clampFinite(p.number("speed", 1), 1, 0, 10);
         fly = Behaviors.clampFinite(p.number("fly", 0), 0, 0, 1);
+        when = p.text("when", null);
     }
 
     @Override
@@ -23,7 +25,7 @@ final class Wander implements Behavior {
         mob.goal(5, new WaterAvoidingRandomStrollGoal(mob, speed) {
             @Override
             public boolean canUse() {
-                return !self.busy() && !self.isDeadOrDying()
+                return !self.busy() && !self.isDeadOrDying() && self.holds(when)
                         && (self.flight() == null || self.flight().state() == Flight.State.GROUND)
                         && super.canUse();
             }
@@ -47,7 +49,7 @@ final class Wander implements Behavior {
         public boolean canUse() {
             Flight f = mob.flight();
             if (f == null || mob.busy() || mob.isDeadOrDying()) return false;
-            return f.airborne() || fly > 0 && mob.getRandom().nextFloat() < fly / 300;
+            return f.airborne() || fly > 0 && mob.holds(when) && mob.getRandom().nextFloat() < fly / 300;
         }
 
         @Override

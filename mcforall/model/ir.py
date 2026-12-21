@@ -153,6 +153,13 @@ class Entity:
     fogs: list = field(default_factory=list)           # fx.attached.Around
     scenery: bool = False                              # nobody can hit, push or aim at it
     solid: "tuple[int, int, int] | None" = None        # blocks that scenery fills: wide, high, deep
+    title: dict = field(default_factory=dict)          # its name per language, such as {"en_us": "Fire fox"}
+    voice: "Voice | None" = None
+    drops: list = field(default_factory=list)          # Drop
+    xp: int = 0
+    wild: "Wild | None" = None
+    attributes: dict = field(default_factory=dict)     # such as armor -> 4
+    takes: dict = field(default_factory=dict)          # kind of damage -> what it counts for
 
     def turns_freely(self) -> bool:
         """Physics turn the whole of it, whatever its clips do."""
@@ -163,6 +170,48 @@ def flags(entity: Entity) -> list[str]:
     """Every flag that changes something about this entity: its bones, and the lights, effects and fog that it carries."""
     more = [a.when.lstrip("!") for a in (*entity.attached, *entity.fogs) if a.when]
     return list(dict.fromkeys([*entity.model.flags, *more]))
+
+
+def states(entity: Entity) -> list[str]:
+    """Flags that only its behavior uses. Nothing in the picture depends on them, so clients do not hear of them."""
+    used = [n.lstrip("!") for b in entity.behavior for n in (getattr(b, "params", {}).get("when"), *getattr(b, "sets", ())) if n]
+    return [n for n in dict.fromkeys(used) if n not in flags(entity)]
+
+
+@dataclass
+class Voice:
+    """Names of its sounds, or None for what vanilla does. quiet: no steps. every: seconds between two calls, about."""
+    ambient: "str | None" = None
+    hurt: "str | None" = None
+    death: "str | None" = None
+    step: "str | None" = None
+    quiet: bool = False
+    every: float = 8.0
+    volume: float = 1.0
+    pitch: float = 1.0
+
+
+@dataclass
+class Drop:
+    """looting: how many more at most for every level of that enchantment."""
+    item: str
+    least: int = 1
+    most: int = 1
+    chance: float = 1.0
+    looting: int = 0
+
+
+@dataclass
+class Wild:
+    """Where it appears by itself. biomes: ids, or tags with "#". light: any, dark or bright. low, high: the heights between which it lives."""
+    biomes: list[str]
+    weight: int
+    least: int
+    most: int
+    monster: bool
+    light: str
+    low: int
+    high: int
 
 
 @dataclass

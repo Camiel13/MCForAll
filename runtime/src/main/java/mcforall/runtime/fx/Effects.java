@@ -205,10 +205,11 @@ public final class Effects {
     /** A sound for players whose own client does not play it. */
     public static void sound(ServerLevel level, EffectDefinition.Cue cue, Vec3 at) {
         ClientboundSoundPacket packet = null;
-        for (ServerPlayer player : PlayerLookup.around(level, at, 16.0 * Math.max(1, cue.volume()))) {
+        SoundEvent sound = cue.range() > 0 ? SoundEvent.createFixedRangeEvent(cue.sound(), cue.range()) : SoundEvent.createVariableRangeEvent(cue.sound());
+        for (ServerPlayer player : PlayerLookup.around(level, at, sound.getRange(cue.volume()))) {
             if (plays(player)) continue;
             if (packet == null) {
-                packet = new ClientboundSoundPacket(Holder.direct(SoundEvent.createVariableRangeEvent(cue.sound())), SoundSource.NEUTRAL,
+                packet = new ClientboundSoundPacket(Holder.direct(sound), SoundSource.NEUTRAL,
                         at.x, at.y, at.z, cue.volume(), cue.pitch(), level.getRandom().nextLong());
             }
             player.connection.send(packet);

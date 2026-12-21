@@ -21,7 +21,8 @@ def sound_id(mod: Mod, name: str) -> str:
 
 
 def cues(mod: Mod, sounds) -> list:
-    return [[number(t), sound_id(mod, name), number(volume), number(pitch)] for t, name, volume, pitch in sounds]
+    """Moment, sound, volume, pitch, and how many blocks it carries, or 0 for a sound of the game."""
+    return [[number(t), sound_id(mod, name), number(volume), number(pitch), mod.sounds[name].distance if name in mod.sounds else 0] for t, name, volume, pitch in sounds]
 
 
 def java_effects(mod: Mod) -> dict[str, bytes]:
@@ -33,7 +34,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
     if mod.sounds:
         entries = {}
         for name, s in mod.sounds.items():
-            entries[name] = {"sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
+            entries[name] = {"subtitle": f"subtitles.{mod.id}.{name}", "sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
                                         for i in range(len(s.variants))]}
             for i, v in enumerate(s.variants):
                 files[f"assets/{mod.id}/sounds/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
@@ -45,7 +46,7 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
     height, width = art.java.shape[:2] if art else (16, 16)
     b = effect.blast
     return {
-        "format": 3, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
+        "format": 4, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
         "length": number(effect.length),
         "emitters": [{
             "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),

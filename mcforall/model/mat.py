@@ -470,7 +470,9 @@ def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
 
 
 def glow(material, strength: float = 1.0, where=None):
-    """Let a material give light in its own color. where: function patch -> array 0..1 that says how much."""
+    """Let a material, or a color, give light in its own color. where: function patch -> array 0..1 that says how much."""
+    material = _material(material)
+
     def paint(p):
         color, light = _split(material(p))
         color = np.asarray(color, np.float32)
@@ -481,6 +483,8 @@ def glow(material, strength: float = 1.0, where=None):
 
 def cut(material, shape):
     """Cut a shape out of a face, for membranes, fins and leaves. shape: function patch -> array, True where it stays."""
+    material = _material(material)
+
     def paint(p):
         color, light = _split(material(p))
         color = np.asarray(color, np.float32)[..., :3]

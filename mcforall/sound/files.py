@@ -9,25 +9,190 @@ import numpy as np
 from ..errors import McfaError
 
 RATE = 44100
+_SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+
+
+def _limits(what: str, value, least, most) -> None:
+    if not isinstance(value, (int, float)) or not least <= value <= most:
+        raise McfaError(f"sound.{what}", f"{value!r} is not possible", f"use {least:g} to {most:g}")
+
+
+def level(x) -> np.ndarray:
+    """As loud as every other sound: the peak at 0.85, and lower for a tone that goes on, which an ear takes as louder than a tick."""
+    x = _soft_ends(_only(np.asarray(x, float), 25, RATE)) if len(x) else x          # nobody hears lower, and it costs loudness
+    top = np.abs(x).max() if len(x) else 0
+    if top <= 1e-9 or not np.isfinite(top):
+        return x
+    x = np.tanh(x / top * 1.4) / np.tanh(1.4) * 0.85
+    x = _soft_ends(x - x.mean())
+    size = min(len(x), int(0.4 * RATE))
+    power = np.concatenate([[0.0], np.cumsum(x * x)])
+    return x * min(1.0, 0.24 / (np.sqrt((power[size:] - power[:-size]).max() / size) + 1e-9))
+
+
+def _only(x, low: float, high: float) -> np.ndarray:
+    """What lies between two frequencies. The silence behind it keeps the end from coming back at the start."""
+    n = len(x) + 4096
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    gain = 1 / np.sqrt((1 + (low / np.maximum(f, 1)) ** 6) * (1 + (f / high) ** 6))
+    return np.fft.irfft(np.fft.rfft(x, n) * gain, n)[:len(x)]
+
+
+def _soft_ends(x) -> np.ndarray:
+    n = min(len(x) // 2, int(0.004 * RATE))
+    x = x.copy()
+    x[:n] *= np.linspace(0, 1, n)
+    x[len(x) - n:] *= np.linspace(1, 0, n)
+    return x
 
 
 class Sound:
     """One sound: mono samples from -1 to 1, or the bytes of an .ogg file. One channel, so that the game can place it.
-    make: a function that returns the samples, called when they are needed. key: text that changes when the sound does."""
+    make: a function that returns the samples, called when they are needed. key: text that changes when the sound does.
 
-    def __init__(self, samples: "np.ndarray | None" = None, ogg: "bytes | None" = None, make=None, key: "str | None" = None):
-        self.ogg, self.key = ogg, key
+    Every sound can be changed, and mixed with others: `sound.hit("metal") + sound.noise(0.4).volume(0.3).after(0.05)`. What comes out is made as
+    loud as every other sound; give `volume` to mod.sound for something quiet."""
+
+    def __init__(self, samples: "np.ndarray | None" = None, ogg: "bytes | None" = None, make=None, key: "str | None" = None, mixed: bool = False):
+        self.ogg, self.key, self.mixed = ogg, key, mixed
         self._samples, self._make = samples, make
 
     @property
-    def samples(self) -> "np.ndarray | None":
-        if self._samples is None and self._make:
-            self._samples = self._make()
+    def samples(self) -> np.ndarray:
+        if self._samples is None:
+            if self._make:
+                self._samples = self._make()
+            else:
+                from .loudness import decode_ogg
+                x, rate, channels = decode_ogg(self.ogg)
+                x = x.reshape(-1, channels).mean(axis=1)
+                self._samples = np.interp(np.arange(int(len(x) * RATE / rate)) * rate / RATE, np.arange(len(x)), x)
         return self._samples
 
     @property
     def length(self) -> float:
-        return 0.0 if self.samples is None else len(self.samples) / RATE
+        """Seconds."""
+        return len(self.samples) / RATE
+
+    @property
+    def finished(self) -> np.ndarray:
+        """The samples as they are shipped: a mix is made as loud as every other sound."""
+        return level(self.samples) if self.mixed else self.samples
+
+    # ---- what every sound can do ----
+
+    def _changed(self, what: str, make) -> "Sound":
+        if self.key is None:
+            self.key = hashlib.sha256(self.ogg if self.ogg is not None else np.asarray(self.samples).tobytes()).hexdigest()
+        return Sound(make=lambda: make(self.samples), key=f"{_SELF}({self.key}).{what}", mixed=True)
+
+    def __add__(self, other: "Sound") -> "Sound":
+        """Both at once."""
+        if not isinstance(other, Sound):
+            return NotImplemented
+        second = other._changed("", lambda x: x)
+
+        def mix(x):
+            y = second.samples
+            out = np.zeros(max(len(x), len(y)))
+            out[:len(x)] += x
+            out[:len(y)] += y
+            return out
+        return self._changed(f"+{second.key}", mix)
+
+    def after(self, seconds: float) -> "Sound":
+        """The same, so many seconds later, to put it behind another sound: `a + b.after(0.2)`."""
+        _limits("after", seconds, 0, 30)
+        return self._changed(f"after {seconds}", lambda x: np.concatenate([np.zeros(int(seconds * RATE)), x]))
+
+    def volume(self, times: float) -> "Sound":
+        """Quieter or louder than what it is mixed with. On its own it changes nothing: mod.sound has a volume of its own."""
+        _limits("volume", times, 0, 20)
+        return self._changed(f"volume {times}", lambda x: x * times)
+
+    def pitch(self, times: float) -> "Sound":
+        """Higher and shorter, or below 1 lower and longer, as a tape that runs faster or slower. 2 is one octave up."""
+        _limits("pitch", times, 0.1, 10)
+        return self._changed(f"pitch {times}", lambda x: np.interp(np.arange(0, len(x) - 1, times), np.arange(len(x)), _only(x, 0, RATE / 2.2 / times)))
+
+    def only(self, low: float = 0, high: float = 22050) -> "Sound":
+        """Keep what lies between two frequencies in Hz. `only(high=500)` is behind a wall or under water, `only(low=1500)` is thin and small."""
+        if not 0 <= low < high:
+            raise McfaError("sound.only", f"low={low}, high={high} is not possible", "low has to be below high, both in Hz")
+        return self._changed(f"only {low} {high}", lambda x: _only(x, low, high))
+
+    def fade(self, begin: float = 0.0, end: float = 0.0) -> "Sound":
+        """Come up in the first `begin` seconds, and go away in the last `end`."""
+        _limits("fade", begin, 0, 30)
+        _limits("fade", end, 0, 30)
+
+        def make(x):
+            t = np.arange(len(x)) / RATE
+            return x * np.clip(t / begin if begin else 1, 0, 1) * np.clip((len(x) / RATE - t) / end if end else 1, 0, 1)
+        return self._changed(f"fade {begin} {end}", make)
+
+    def cut(self, start: float = 0.0, end: "float | None" = None) -> "Sound":
+        """Only a piece of it, from `start` to `end` in seconds."""
+        if start < 0 or end is not None and end <= start:
+            raise McfaError("sound.cut", f"start={start}, end={end} is not possible", "end has to be after start")
+        return self._changed(f"cut {start} {end}", lambda x: _soft_ends(x[int(start * RATE):None if end is None else int(end * RATE)]))
+
+    def echo(self, amount: float = 0.35, length: float = 0.8) -> "Sound":
+        """The place where it sounds. length: seconds: 0.3 is a room, 0.8 a hall or a wood, 2.5 a cave. amount: 0 to 1."""
+        _limits("echo", amount, 0, 1)
+        _limits("echo", length, 0.05, 6)
+
+        def make(x):
+            rng, t = np.random.default_rng(7), np.arange(int(length * RATE)) / RATE
+            tail = _only(rng.normal(size=len(t)), 120, 3200) * np.exp(-t / (length / 5)) * (t > 0.012)
+            n = len(x) + len(t)
+            wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail / (np.sqrt((tail ** 2).sum()) + 1e-9), n), n)
+            return np.concatenate([x, np.zeros(len(t))]) * (1 - amount * 0.4) + wet * amount * 1.3
+        return self._changed(f"echo {amount} {length}", make)
+
+    def repeat(self, times: int, every: float, vary: float = 0.15, seed: int = 1) -> "Sound":
+        """Again and again, `every` so many seconds. vary: 0 to 1, how much each one differs in pitch, loudness and moment: 0 is a machine."""
+        _limits("repeat", times, 1, 200)
+        _limits("repeat", every, 0.005, 10)
+        _limits("repeat", vary, 0, 1)
+
+        def make(x):
+            rng, out = np.random.default_rng(seed), np.zeros(int((times * every + vary * every) * RATE) + int(len(x) * (1 + vary)) + 2)
+            for i in range(times):
+                a, b, c = rng.uniform(-1, 1, 3) * vary
+                one = np.interp(np.arange(0, len(x) - 1, 2 ** (a * 0.6)), np.arange(len(x)), x) * (1 + 0.6 * b)
+                at = int(max(0, i + 0.5 * c) * every * RATE)
+                one = one[:len(out) - at]
+                out[at:at + len(one)] += one
+            return out[:np.flatnonzero(np.abs(out) > 1e-5)[-1] + 1] if np.abs(out).max() > 1e-5 else out
+        return self._changed(f"repeat {times} {every} {vary} {seed}", make)
+
+    def rough(self, amount: float = 0.5) -> "Sound":
+        """Overdriven, as something too loud for its throat or its speaker. amount: 0 to 1."""
+        _limits("rough", amount, 0, 1)
+        return self._changed(f"rough {amount}", lambda x: np.tanh(x / (np.abs(x).max() + 1e-9) * (1 + 9 * amount)) * np.abs(x).max())
+
+    def shake(self, rate: float = 8, depth: float = 0.5) -> "Sound":
+        """Louder and quieter so many times per second: a helicopter, a purr, a charm that hums. depth: 0 to 1."""
+        _limits("shake", rate, 0.1, 200)
+        _limits("shake", depth, 0, 1)
+        return self._changed(f"shake {rate} {depth}", lambda x: x * (1 - depth * (0.5 - 0.5 * np.cos(2 * np.pi * rate * np.arange(len(x)) / RATE))))
+
+    def reverse(self) -> "Sound":
+        """From the end to the start: something that gathers strength."""
+        return self._changed("reverse", lambda x: x[::-1].copy())
+
+    def looped(self, blend: float = 0.3) -> "Sound":
+        """Without a seam when it starts again, for a sound that goes on: its last `blend` seconds flow into its start, so it gets that much shorter."""
+        _limits("looped", blend, 0.01, 5)
+
+        def make(x):
+            n = min(int(blend * RATE), len(x) // 3)
+            w = np.sqrt(np.linspace(0, 1, n))
+            out = x[:len(x) - n].copy()
+            out[:n] = out[:n] * w + x[len(x) - n:] * w[::-1]
+            return out
+        return self._changed(f"looped {blend}", make)
 
     def encoded(self, cache: "Path | None" = None) -> bytes:
         """The .ogg file. cache: folder that remembers earlier results, because encoding is slow."""
@@ -52,7 +217,7 @@ class Sound:
         return run.stdout
 
     def _raw(self) -> bytes:
-        return np.clip(np.round(self.samples * 32767), -32768, 32767).astype("<i2").tobytes()
+        return np.clip(np.round(self.finished * 32767), -32768, 32767).astype("<i2").tobytes()
 
 
 def from_file(path) -> Sound:

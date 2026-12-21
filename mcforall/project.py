@@ -18,10 +18,11 @@ _active: list["Mod"] = []
 
 @dataclass
 class SoundEntry:
-    """Variants of one sound, of which the game picks one each time. distance: how far it carries, in blocks."""
+    """Variants of one sound, of which the game picks one each time. distance: how far it carries, in blocks. subtitle: per language."""
     variants: list
     distance: int
     volume: float
+    subtitle: dict
 
 
 @dataclass
@@ -57,15 +58,19 @@ class Mod:
         """A folder for results that are slow to make again."""
         return self.root / ".mcfa" / name if self.root else None
 
-    def sound(self, name: str, *variants, distance: int = 32, volume: float = 1.0) -> str:
-        """Add a sound, made with `sound.roar(...)` and others or read with `sound.from_file`. With more variants the game
-        picks one each time. distance: how far it carries in blocks. Returns the name, to use in clips and effects."""
+    def sound(self, name: str, *variants, distance: int = 32, volume: float = 1.0, subtitle=None) -> str:
+        """Add a sound, made with `sound.voice(...)`, `sound.hit(...)` and others or read with `sound.from_file`. With more variants the game
+        picks one each time. distance: how far it carries in blocks. volume: 0 to 1. subtitle: the text for players on Java who
+        turned subtitles on, "Dragon roars", or one per language as for `title` of an entity (default: its name). Returns the
+        name, to use in clips, effects, voices and `behavior.on`. `mcfa preview --sound <name>` draws it."""
         from .sound import Sound
         where = f"sound {name!r}"
         self._name(where, name, self.sounds)
         if not variants or not all(isinstance(v, Sound) for v in variants):
             raise McfaError(where, "it needs at least one sound", 'write for example mod.sound("roar", sound.roar())')
-        self.sounds[name] = SoundEntry(list(variants), int(distance), float(volume))
+        if not 1 <= distance <= 256 or not 0 < volume <= 1:
+            raise McfaError(where, f"distance={distance}, volume={volume} is not possible", "use a distance of 1 to 256 blocks, and a volume above 0, up to 1")
+        self.sounds[name] = SoundEntry(list(variants), int(distance), float(volume), _title(where, name, subtitle, "subtitle"))
         return name
 
     def effect(self, name: str, effect) -> str:
@@ -109,23 +114,30 @@ class Mod:
 
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: float = 20, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=()) -> Entity:
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None) -> Entity:
         """Add a living entity that players can summon as `<mod id>:<name>`.
 
         width, height: hitbox in blocks. speed: walking speed (0.25 is a pig). default_clip: plays when nothing else does
-        (default: the first looping clip). seats: names of locators where passengers sit. moves: clips for "idle", "walk",
+        (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit. moves: clips for "idle", "walk",
         "fly" and "hover" (default: the looping clips with those names). look: bones that turn the head towards a target,
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
         or fx.explosion(...)) when it is gone. effects: lights, effects and fog that it always has, such as
         `[fx.light("lantern"), fx.loop("steam", "vent"), fx.fog_around("smoke")]`. Clips called "hurt" and "death" play by themselves.
+
+        Its place in the world: title: its name for players, or one per language, `{"en_us": "Fire fox", "nl_nl": "Vuurvos"}`. voice:
+        `behavior.voice(...)`. drops: a list of `behavior.drop(...)` or names of items. xp: experience for who kills it. wild:
+        `behavior.wild(...)` to let it appear by itself. attributes: numbers of the game such as `{"armor": 8, "knockback_resistance": 1}`.
+        takes: what damage counts for, `{"fire": 0, "projectile": 0.5, "freezing": 2}`; also "explosion", "fall", "drowning", "lightning", or
+        an id such as "minecraft:cactus". Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached
         where = f"entity {name!r}"
         self._name(where, name, self.entities)
         baked = model.bake()
+        moves = self._moves(where, baked, moves)
         if default_clip is None:
-            default_clip = next((c.name for c in baked.clips.values() if c.loop == "loop"), None)
+            default_clip = moves.get("idle") or next((c.name for c in baked.clips.values() if c.loop == "loop"), None)
         if on_death is not None and not isinstance(on_death, str):
             on_death = self._inner_effect(f"{name}_death", on_death)
         attached, fogs = [], []
@@ -140,26 +152,34 @@ class Mod:
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
         self.entities[name] = Entity(name, baked, float(width), float(height), float(health), float(speed), default_clip,
                                      [seats] if isinstance(seats, str) else list(seats),
-                                     self._moves(where, baked, moves), _look(where, baked, look), list(behavior),
+                                     moves, _look(where, baked, look), list(behavior),
                                      _parts(where, baked, hitboxes), on_death,
-                                     "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs)
+                                     "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
+                                     title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes or {}), takes=_takes(where, takes or {}))
         return self.entities[name]
 
-    def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=()) -> Entity:
+    def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),
+                behavior=(), title=None) -> Entity:
         """Add something that only stands there: a furnace, a lamp, a statue, a floating rune. It has clips, flags, lights,
         effects and fog like an entity, but nobody can hit it, push it, aim at it or set it on fire; it has no health and does
         not move. Put it in the world with `/mcfa place <mod id>:<name>`, and take it away with `/mcfa remove`.
 
         width, height: of the picture, in blocks. solid: False to walk through it, True to fill the blocks of width x height
         with invisible barriers, or (wide, high, deep) in blocks; wide is from left to right as you look at its front.
-        default_clip, effects: as in mod.entity.
+        default_clip, effects, title: as in mod.entity. behavior: only `behavior.on(...)`, with the events used, near, away, spawn, every,
+        day and night: `on("used", toggle="lit")` makes a lamp that players switch. `/mcfa give` gives an item that places it.
         """
         where = f"scenery {name!r}"
         if solid is True:
             solid = (max(1, round(width)), max(1, round(height)), max(1, round(width)))
         if solid and (len(solid) != 3 or not all(isinstance(v, int) and 1 <= v <= 8 for v in solid)):
             raise McfaError(where, f"solid={solid!r} is not possible", "use True, False or (wide, high, deep) in whole blocks, 1 to 8 each")
-        e = self.entity(name, model, width, height, health=1, speed=0, default_clip=default_clip, effects=effects)
+        for b in behavior:
+            if getattr(b, "type", None) != "mcforall:on" or b.params["event"] not in ("used", "near", "away", "spawn", "every", "day", "night"):
+                raise McfaError(where, f"{getattr(b, 'type', b)!r} is not for scenery, which has no will and no health",
+                                "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
+        e = self.entity(name, model, width, height, health=1, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title)
         e.scenery, e.solid, e.hurt_clip, e.death_clip = True, tuple(solid) if solid else None, None, None
         return e
 
@@ -167,12 +187,32 @@ class Mod:
         self.inner.add(name)
         return self.effect(name, effect)
 
+    def _inner_sound(self, where: str, name: str, sound) -> "str | None":
+        """The name of a sound that was given as a name, as a sound, or as a list of sounds."""
+        from .sound import Sound
+        if sound is None or isinstance(sound, str):
+            return sound
+        variants = [sound] if isinstance(sound, Sound) else list(sound) if isinstance(sound, (list, tuple)) else [sound]
+        if not variants or not all(isinstance(v, Sound) for v in variants):
+            raise McfaError(where, f"{sound!r} is not a sound", 'use a name, a sound such as sound.roar(), or a list of those sounds')
+        return self.sound(name, *variants)
+
+    def _voice(self, where, name, voice):
+        from .model.ir import Voice
+        if voice is None:
+            return None
+        if not isinstance(voice, Voice):
+            raise McfaError(where, f"voice={voice!r} is not a voice", "use behavior.voice(ambient=..., hurt=..., death=...)")
+        return replace(voice, **{k: self._inner_sound(where, f"{name}_{k}", getattr(voice, k)) for k in ("ambient", "hurt", "death", "step")})
+
     def _behavior(self, entity: str, i: int, b):
-        """Effects that a behavior was given get a name, and names of this mod get its id."""
+        """Effects and sounds that a behavior was given get a name, and names of this mod get its id."""
         params = dict(getattr(b, "params", {}))
         for key in getattr(b, "effects", ()):
             if params.get(key) is not None and not isinstance(params[key], str):
                 params[key] = self._inner_effect(f"{entity}_{key}_{i}", params[key])
+        for key in getattr(b, "sounds", ()):
+            params[key] = self._inner_sound(f"entity {entity!r}", f"{entity}_{key}_{i}", params.get(key))
         for key in (*getattr(b, "effects", ()), *getattr(b, "entities", ())):
             if params.get(key) and ":" not in params[key]:
                 params[key] = f"{self.id}:{params[key]}"
@@ -187,6 +227,59 @@ class Mod:
             if clip not in model.clips or model.clips[clip].loop != "loop":
                 raise McfaError(where, f"{clip!r} for {name!r} is not a looping clip of the model", "make it with loop=True")
         return out
+
+
+LANGUAGE = r"[a-z]{2,3}_[a-z]{2,4}"
+ATTRIBUTES = ("armor", "armor_toughness", "knockback_resistance", "explosion_knockback_resistance", "follow_range", "step_height", "gravity",
+              "jump_strength", "burning_time", "movement_efficiency", "water_movement_efficiency", "oxygen_bonus", "safe_fall_distance",
+              "fall_damage_multiplier")
+DAMAGE = ("fire", "projectile", "explosion", "fall", "drowning", "freezing", "lightning")
+
+
+def _title(where, name: str, title, what: str = "title") -> dict:
+    """The name for players per language. English is always there: clients without a translation read it."""
+    plain = name.replace("_", " ").capitalize()
+    out = {"en_us": plain} | (dict(title) if isinstance(title, dict) else {"en_us": title} if title is not None else {})
+    for language, text in out.items():
+        if not re.fullmatch(LANGUAGE, str(language)) or not isinstance(text, str) or not text.strip() or "\n" in text:
+            raise McfaError(where, f"{what}: {language!r}: {text!r} is not possible", 'use one line of text, or one per language such as {"en_us": "Fire fox", "nl_nl": "Vuurvos"}')
+    return out
+
+
+def _drops(where, drops) -> list:
+    from .behavior import drop
+    from .model.ir import Drop
+    out = [drop(d) if isinstance(d, str) else d for d in ([drops] if isinstance(drops, (str, Drop)) else drops)]
+    for d in out:
+        if not isinstance(d, Drop):
+            raise McfaError(where, f"drops: {d!r} is not something to drop", 'use names of items, or behavior.drop("bone", (0, 2))')
+    return out
+
+
+def _wild(where, wild):
+    from .model.ir import Wild
+    if wild is not None and not isinstance(wild, Wild):
+        raise McfaError(where, f"wild={wild!r} is not possible", 'use behavior.wild(["plains", "#is_forest"])')
+    return wild
+
+
+def _attributes(where, attributes: dict) -> dict:
+    out = {}
+    for name, value in attributes.items():
+        short = name.removeprefix("minecraft:")
+        if short not in ATTRIBUTES:
+            raise McfaError(where, f"attributes: {name!r} is not possible", f"use {', '.join(ATTRIBUTES)}; health, speed, width and height have their own place")
+        out[short] = float(value)
+    return out
+
+
+def _takes(where, takes: dict) -> dict:
+    out = {}
+    for name, value in takes.items():
+        if name not in DAMAGE and ":" not in name or not 0 <= value <= 100:
+            raise McfaError(where, f"takes: {name!r}: {value!r} is not possible", f'use {", ".join(DAMAGE)}, or an id such as "minecraft:cactus", with a number from 0 to 100')
+        out[f"#minecraft:is_{name}" if name in DAMAGE else name] = float(value)
+    return out
 
 
 def _look(where, model, look) -> Look | None:

@@ -33,16 +33,23 @@ def _sees(flash) -> bool:
 def spec(mods: list, packs: list[Path]) -> dict:
     """What the bot should see."""
     return {
-        "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND,
+        "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND, "viewer": lab.VIEWER,
         "mcfa": [sys.executable, "-m", "mcforall"],
-        # scenery has no hitbox there, so that nobody can aim at it
-        "entities": [{"id": f"{m.id}:{e.name}", "width": 0 if e.scenery else e.width, "height": 0 if e.scenery else e.height, "clip": next(iter(e.model.clips), None)}
-                     for m in mods for e in m.entities.values()],
+        "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
         "flashes": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.flash and _sees(x.flash)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
     }
+
+
+def _entity(m, e) -> dict:
+    """What it should look like, its sound when it is hurt when that is one of the mod, and the flag for its bar."""
+    aim = not e.scenery or any(b.params.get("event") == "used" for b in e.behavior)          # nobody can aim at other scenery
+    more = 0.1 if e.solid else 0
+    bar = next((b for b in e.behavior if b.type == "mcforall:boss"), None)
+    return {"id": f"{m.id}:{e.name}", "title": e.title["en_us"], "width": aim and e.width + more, "height": aim and e.height, "clip": next(iter(e.model.clips), None),
+            "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "bar": bar is not None, "when": bar and bar.params["when"]}
 
 
 def run(mods: list, packs: list[Path]) -> tuple[bool, str]:

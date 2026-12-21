@@ -15,10 +15,10 @@ import java.util.List;
 public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth, float sheetHeight, float length,
                                List<Emitter> emitters, List<Cue> sounds, Glow glow, Shake shake, Blast blast,
                                Flash flash, Rubble rubble, boolean bolt) {
-    public static final int FORMAT = 3;
+    public static final int FORMAT = 4;
 
     /** A sound at a second. */
-    public record Cue(float at, Identifier sound, float volume, float pitch) {}
+    public record Cue(float at, Identifier sound, float volume, float pitch, float range) {}
 
     /** Real light on the blocks around it. {@code ahead}: how far in front of the effect. */
     public record Glow(int level, float seconds, float ahead) {}
@@ -130,7 +130,7 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         List<Cue> out = new ArrayList<>();
         for (JsonElement e : list) {
             JsonArray a = e.getAsJsonArray();
-            out.add(new Cue(a.get(0).getAsFloat(), Identifier.parse(a.get(1).getAsString()), a.get(2).getAsFloat(), a.get(3).getAsFloat()));
+            out.add(new Cue(a.get(0).getAsFloat(), Identifier.parse(a.get(1).getAsString()), a.get(2).getAsFloat(), a.get(3).getAsFloat(), a.get(4).getAsFloat()));
         }
         return List.copyOf(out);
     }

@@ -48,6 +48,24 @@ def test_feet_stand_still_while_the_body_walks_over_them(beast):
     assert found and all(error < FOOT_SLIP and low > -1 for _, _, error, low in found)
 
 
+def test_a_leg_without_a_knee_stays_on_the_ground_and_under_the_body():
+    m = Model("pig")
+    skin = mat.color("#c08080")
+    body = m.bone("body", (0, 8, 0))
+    body.box((8, 7, 14), skin, center=(0, 9.5, 0))
+    legs = []
+    for z in (-5, 5):
+        leg = rig.leg(body, f"left_{z + 5}", [(2.5, 7, z), (2.5, 1, z)]).dress(3, skin)
+        leg.foot.box((3, 1, 3), skin, center=(2.5, 0.5, z))
+        legs += [leg, leg.mirrored()]
+    c = m.clip("walk", 0.6, loop=True, speed=1)
+    gait.body(c, body, bob=0.4)
+    gait.walk(c, legs, lift=1.5)
+    built = m.bake()
+    found = list(slips(built.clips["walk"], Surface(built)))
+    assert len(found) == 4 and all(error < FOOT_SLIP and low > -0.3 for _, _, error, low in found) and not built.clips["walk"].short
+
+
 def test_walking_needs_a_speed(beast):
     with pytest.raises(McfaError, match="speed"):
         gait.walk(beast.clip("walk", 1.0, loop=True), beast.legs)

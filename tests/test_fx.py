@@ -36,12 +36,12 @@ def test_both_platforms_get_every_effect_and_sound(loud):
     java, bedrock = java_files(loud), pack_files(loud)
     flames = json.loads(java["mcforall/effects/flames.json"])
     n = len(flames["emitters"])
-    assert flames["sounds"] == [[0, "test:puff", 1.6, 1]] and n >= 4
+    assert flames["sounds"] == [[0, "test:puff", 1.6, 1, 20]] and n >= 4
     assert [f"particles/flames_{i}.particle.json" in bedrock for i in range(n)] == [True] * n
     assert java["assets/test/sounds/puff_0.ogg"] == bedrock["sounds/test/puff_0.ogg"] and java["assets/test/sounds/puff_0.ogg"][:4] == b"OggS"
     assert "test:puff" in json.loads(bedrock["sounds/sound_definitions.json"])["sound_definitions"]
     clip = json.loads(java["mcforall/entities/toad.json"])["rig"]["clips"][0]
-    assert clip["effects"] == [[0.2, 0.8, "test:flames", "mouth"]] and clip["sounds"] == [[0.1, "minecraft:entity.frog.eat", 1, 1]]
+    assert clip["effects"] == [[0.2, 0.8, "test:flames", "mouth"]] and clip["sounds"] == [[0.1, "minecraft:entity.frog.eat", 1, 1, 0]]
     animation = json.loads(bedrock["animations/toad.animation.json"])["animations"]["animation.test.toad.spit"]
     assert sum(len(v) for v in animation["particle_effects"].values()) == n
     entity = json.loads(bedrock["entity/toad.entity.json"])["minecraft:client_entity"]["description"]

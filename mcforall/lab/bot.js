@@ -1,7 +1,7 @@
 // A program that joins the lab as a Bedrock player and checks what it receives. It cannot show how it looks.
 // Started by bot.py with one argument, a JSON file:
-//   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60,
-//    "entities": [{"id", "width", "height", "clip"}], "effects": [ids], "flashes": [ids], "fogs": [ids]}
+//   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60, "viewer": name,
+//    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when"}], "effects": [ids], "flashes": [ids], "fogs": [ids]}
 const { createHash } = require('crypto')
 const { execFileSync } = require('child_process')
 const fs = require('fs')
@@ -15,7 +15,7 @@ camera.find(x => x.name === 'fade').type = ['option', ['container', [
   { name: 'time', type: ['option', ['container', [f32('fade_in'), f32('hold'), f32('fade_out')]]] }, { name: 'color', type: ['option', 'vec3f'] }]]]
 const cmd = (...c) => execFileSync(spec.mcfa[0], [...spec.mcfa.slice(1), 'lab', 'cmd', ...c], { encoding: 'utf8' }).trim()
 const sha = b => createHash('sha256').update(b).digest('hex')
-const G = spec.ground
+const G = spec.ground, ME = `@a[name=!${spec.viewer}]`     // Floodgate puts a dot before its name
 let failed = 0
 const show = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail === '' ? '' : ': ' + detail}`) }
 const plain = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? Number(x) : x)
@@ -64,12 +64,13 @@ client.init()
 
 async function main () {
   const ids = until('available_entity_identifiers', 'entity list')
+  const registry = until('item_registry', 'list of items').catch(() => null)
   await until('start_game', 'world')
   show('a Bedrock player gets into the world', true, `protocol ${client.options.version}`)
   const list = plain((await ids).nbt)
   const got = [...packs.values()].map(p => sha(p.data))
   for (const path of spec.packs) show(`${path.split('/').pop()} arrives byte for byte`, got.includes(sha(fs.readFileSync(path))))
-  cmd('gamemode spectator BedrockBot', `tp BedrockBot 0.5 ${G + 4} -8`, 'kill @e[type=!minecraft:player]')
+  cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`, 'kill @e[type=!minecraft:player]')
   await wait(2000)
 
   let came = []
@@ -93,9 +94,28 @@ async function main () {
       cmd(`mcfa pose @e[tag=bot] ${e.clip} 0.1`)
       await comes(`  and takes a pose of ${e.clip}`, change)
     }
+    if (e.hurt) {
+      const cry = until('play_sound', 'sound', p => p.name === e.hurt, 6000)
+      cmd('damage @e[tag=bot,limit=1] 1 minecraft:generic')
+      await comes(`  and cries ${e.hurt}`, cry)
+    }
+    if (e.bar) {
+      const bar = until('boss_event', 'bar', p => p.type === 'show_bar', 6000)
+      if (e.when) cmd(`mcfa flag @e[tag=bot] ${e.when.replace('!', '')} ${!e.when.startsWith('!')}`)
+      const p = await comes('  and has a bar', bar, p => p.title)
+      if (p) show('  with its name', plain(p.title).includes(e.title), p.title)
+    }
     const gone = until('remove_entity', 'removal', () => true, 8000)
     cmd('mcfa remove @e[tag=bot]')
     await comes('  and goes away', gone)
+  }
+  const items = spec.entities.length ? plain((await registry)?.itemstates || []) : ''
+  for (const e of spec.entities) {
+    show(`the item of ${e.id} is known`, items.includes(`"${e.id}_item"`))
+    const slot = until('inventory_slot', 'item', p => p.item?.network_id > 0, 6000)
+    cmd(`mcfa give ${e.id} ${ME}`)
+    await comes('  and arrives', slot, p => `number ${p.item.network_id}`)
+    cmd(`clear ${ME}`)
   }
   for (const id of spec.effects) {
     const space = id.split(':')[0] + ':'

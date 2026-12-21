@@ -5,6 +5,7 @@ import mcforall.runtime.behavior.Behavior;
 import mcforall.runtime.behavior.Behaviors;
 import mcforall.runtime.behavior.Fight;
 import mcforall.runtime.behavior.Flight;
+import mcforall.runtime.behavior.Names;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.LightSpots;
@@ -12,14 +13,21 @@ import mcforall.runtime.fx.Rubble;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Pose;
 import mcforall.runtime.rig.Rig;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.InteractionHand;
@@ -27,10 +35,18 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.SpawnGroupData;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
@@ -48,6 +64,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -69,12 +86,16 @@ public class CarriedMob extends PathfinderMob {
     private List<Behavior> behaviors;
     private List<Attack> attacks;
     private Flight flight;
-    private Behavior ride;
+    private mcforall.runtime.behavior.Ride ride;
     private mcforall.runtime.behavior.Body body;
     private BodyPart[] parts;
     private boolean hitPart;
     private Scenery scenery;
     private Quaternionf turnOld, turnNow;                  // how it lies, on the client
+    private UUID owner;
+    private boolean wild;                                  // it appeared by itself
+    private UUID served;                                   // the player whose main hand just did something here
+    private String resting;                                // a looping clip while it stands still
 
     /** An effect of a clip that throws light until a tick. */
     private record Shining(EffectDefinition effect, String locator, int run, int until) {}
@@ -96,9 +117,9 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
+        behaviors = Behaviors.create(this, definition().behavior());
         if (definition().scenery()) return;
         if (!definition().has("mcforall:body")) goalSelector.addGoal(0, new FloatGoal(this));
-        behaviors = Behaviors.create(this, definition().behavior());
         if (behaviors.isEmpty()) {
             goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0));
             goalSelector.addGoal(6, new RandomLookAroundGoal(this));
@@ -127,7 +148,7 @@ public class CarriedMob extends PathfinderMob {
         flight = f;
     }
 
-    public void ride(Behavior r) {
+    public void ride(mcforall.runtime.behavior.Ride r) {
         ride = r;
     }
 
@@ -149,7 +170,13 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean isPickable() {
-        return !still() && super.isPickable();
+        return (!still() || definition().clickable()) && super.isPickable();
+    }
+
+    /** Solid scenery stands in its own barriers: a little larger, and players still aim at it. */
+    @Override
+    public float getPickRadius() {
+        return still() && definition().solid() != null ? 0.05f : super.getPickRadius();
     }
 
     @Override
@@ -189,7 +216,7 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean fireImmune() {
-        return still() || super.fireImmune();
+        return still() || definition().life().takes().getOrDefault("#minecraft:is_fire", 1.0) <= 0 || super.fireImmune();
     }
 
     @Override
@@ -255,7 +282,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** Ridden, fighting, sent somewhere or dying: wandering waits. */
     public boolean busy() {
-        return isVehicle() || getTarget() != null || isDeadOrDying() || order != null;
+        return isVehicle() || getTarget() != null || isDeadOrDying() || order != null || resting != null;
     }
 
     /** Walk there, or fly there when it is in the air. Wandering waits until it arrives. */
@@ -279,9 +306,141 @@ public class CarriedMob extends PathfinderMob {
         }
     }
 
-    /** Whether it would never attack this one: its owner. */
+    /** Whose it is, or null. */
+    public UUID owner() {
+        return owner;
+    }
+
+    public void owner(UUID player) {
+        owner = player;
+    }
+
+    /** Whether it would never attack this one: its owner, and who has the same owner. */
     public boolean trusts(LivingEntity e) {
-        return ride instanceof mcforall.runtime.behavior.Ride r && r.trusts(e);
+        return e != null && owner != null && (owner.equals(e.getUUID()) || e instanceof CarriedMob m && owner.equals(m.owner));
+    }
+
+    /** Whether players can ride it. */
+    public boolean rideable() {
+        return ride != null;
+    }
+
+    /** Whether it has attacks. */
+    public boolean fights() {
+        return attacks != null && !attacks.isEmpty();
+    }
+
+    /** Whether a condition on its flags holds: "flag", "!flag", or null for always. */
+    public boolean holds(String when) {
+        return when == null || (when.startsWith("!") ? !flag(when.substring(1)) : flag(when));
+    }
+
+    /** Stay where it is with this looping clip, until this is called with null. */
+    public void rest(String clip) {
+        if (java.util.Objects.equals(clip, resting)) return;
+        resting = clip;
+        base = clip == null ? -1 : definition().clip(clip);
+    }
+
+    // ---- its place in the world ----
+
+    @Override
+    protected Component getTypeName() {
+        return PlacingItem.name(definition());
+    }
+
+    private Life.Voice voice() {
+        return definition().life().voice();
+    }
+
+    @Override
+    protected SoundEvent getAmbientSound() {
+        return voice() == null ? super.getAmbientSound() : voice().ambient();
+    }
+
+    @Override
+    protected SoundEvent getHurtSound(DamageSource source) {
+        return voice() == null || voice().hurt() == null ? super.getHurtSound(source) : voice().hurt();
+    }
+
+    @Override
+    protected SoundEvent getDeathSound() {
+        return voice() == null || voice().death() == null ? super.getDeathSound() : voice().death();
+    }
+
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {
+        if (voice() == null || !voice().quiet() && voice().step() == null) super.playStepSound(pos, state);
+        else if (!voice().quiet()) playSound(voice().step(), voice().volume(), getVoicePitch());
+    }
+
+    @Override
+    public int getAmbientSoundInterval() {
+        return voice() == null ? super.getAmbientSoundInterval() : voice().every();
+    }
+
+    @Override
+    protected float getSoundVolume() {
+        return voice() == null ? super.getSoundVolume() : voice().volume();
+    }
+
+    @Override
+    public float getVoicePitch() {
+        return super.getVoicePitch() * (voice() == null ? 1 : voice().pitch());
+    }
+
+    /** What it leaves behind. This is not a loot table, because the format of those differs between versions of the game. */
+    @Override
+    protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean byPlayer) {
+        super.dropCustomDeathLoot(level, source, byPlayer);
+        int looting = source.getEntity() instanceof LivingEntity killer ? EnchantmentHelper.getEnchantmentLevel(
+                level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.LOOTING), killer) : 0;
+        for (Life.Drop d : definition().life().drops()) drop(level, d, looting);
+    }
+
+    public void drop(ServerLevel level, Life.Drop d, int looting) {
+        if (getRandom().nextFloat() >= d.chance()) return;
+        Item item = Names.value(BuiltInRegistries.ITEM, d.item(), "item");
+        int n = d.least() + getRandom().nextInt(d.most() - d.least() + 1) + (looting > 0 && d.looting() > 0 ? getRandom().nextInt(looting * d.looting() + 1) : 0);
+        for (; item != null && n > 0; n -= 64) spawnAtLocation(level, new ItemStack(item, Math.min(n, 64)));
+    }
+
+    @Override
+    protected int getBaseExperienceReward(ServerLevel level) {
+        return definition().life().xp();
+    }
+
+    @Override
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason reason, SpawnGroupData group) {
+        wild = reason == EntitySpawnReason.NATURAL || reason == EntitySpawnReason.CHUNK_GENERATION;
+        return super.finalizeSpawn(level, difficulty, reason, group);
+    }
+
+    /** A monster that came by itself also goes by itself. All others stay. */
+    private boolean passing() {
+        Life.Wild w = definition().life().wild();
+        return wild && w != null && w.monster() && owner == null;
+    }
+
+    @Override
+    public ItemStack getPickResult() {
+        return PlacingItem.of(definition());
+    }
+
+    /** Turn into another creature, at the same place and with the same owner and name. */
+    public void become(ServerLevel level, Identifier other) {
+        EntityType<?> type = CarriedTypes.type(other);
+        if (type == null || !(type.create(level, EntitySpawnReason.CONVERSION) instanceof CarriedMob m)) return;
+        m.snapTo(getX(), getY(), getZ(), getYRot(), getXRot());
+        m.setYBodyRot(yBodyRot);
+        m.setYHeadRot(getYHeadRot());
+        m.owner = owner;
+        m.wild = wild;
+        if (owner != null) m.setFlag("tame", true);
+        m.setCustomName(getCustomName());
+        m.setTarget(getTarget());
+        discard();
+        level.addFreshEntity(m);
     }
 
     /** Start the attack that uses this clip, or else only the clip. */
@@ -306,7 +465,7 @@ public class CarriedMob extends PathfinderMob {
                 body.travel(this);
                 return;
             }
-            if (ride instanceof mcforall.runtime.behavior.Ride r && r.travel(this)) return;
+            if (ride != null && ride.travel(this)) return;
             if (flight != null && flight.airborne()) {
                 flight.travel();
                 return;
@@ -322,8 +481,22 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (ride instanceof mcforall.runtime.behavior.Ride r) {
-            InteractionResult result = r.interact(this, player, hand);
+        // The game of the player does not know that this creature does something, so it offers the other hand as well
+        if (hand == InteractionHand.OFF_HAND && player.getUUID().equals(served)) return InteractionResult.PASS;
+        InteractionResult result = answer(player, hand);
+        if (hand == InteractionHand.MAIN_HAND) served = result.consumesAction() ? player.getUUID() : null;
+        return result;
+    }
+
+    private InteractionResult answer(Player player, InteractionHand hand) {
+        if (behaviors != null && !player.isSpectator() && !isDeadOrDying()) {
+            ItemStack stack = player.getItemInHand(hand);
+            for (Behavior b : behaviors) {
+                if (b.used(this, player, hand, stack)) return InteractionResult.SUCCESS_SERVER;   // the client did not know that this does something
+            }
+        }
+        if (ride != null) {
+            InteractionResult result = ride.interact(this, player, hand);
             if (result != InteractionResult.PASS) return result;
         }
         return super.mobInteract(player, hand);
@@ -341,7 +514,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
-        if (!level().isClientSide() && ride instanceof mcforall.runtime.behavior.Ride r && passenger instanceof LivingEntity l) r.gotOff(this, l);
+        if (!level().isClientSide() && ride != null && passenger instanceof LivingEntity l) ride.gotOff(this, l);
     }
 
     @Override
@@ -353,6 +526,9 @@ public class CarriedMob extends PathfinderMob {
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
         if (still()) return false;
         if (source.getEntity() != null && (hasPassenger(source.getEntity()) || source.getEntity() == this)) return false;
+        double share = definition().life().share(source);
+        if (share <= 0) return false;
+        amount *= (float) share;
         if (!hitPart && parts != null) {
             BodyPart p = partHitBy(source);
             if (p != null) amount *= p.damage;
@@ -360,8 +536,23 @@ public class CarriedMob extends PathfinderMob {
         boolean hurt = super.hurtServer(level, source, amount);
         EntityDefinition d = definition();
         if (hurt && isAlive() && d.hurtClip() >= 0 && action() == null) play(d.clips().get(d.hurtClip()).name());
+        if (hurt && isAlive() && behaviors != null) for (Behavior b : behaviors) b.hurt(this, source, amount);
         return hurt;
     }
+
+    //? if >=1.21.10
+    @Override
+    public boolean killedEntity(ServerLevel level, LivingEntity victim, DamageSource source) {
+        if (behaviors != null) for (Behavior b : behaviors) b.killed(this, victim);
+        return super.killedEntity(level, victim, source);
+    }
+    //? else
+    //~ @Override
+    //~ public boolean killedEntity(ServerLevel level, LivingEntity victim) {
+    //~     if (behaviors != null) for (Behavior b : behaviors) b.killed(this, victim);
+    //~     return super.killedEntity(level, victim);
+    //~ }
+    //? end
 
     /** A hit on a body part: the same hit, times the damage of that part. */
     boolean hurtPart(ServerLevel level, BodyPart part, DamageSource source, float amount) {
@@ -426,6 +617,8 @@ public class CarriedMob extends PathfinderMob {
         super.addAdditionalSaveData(out);
         if (behaviors != null) behaviors.forEach(b -> b.save(out));
         if (scenery != null) scenery.save(out);
+        if (owner != null) out.putString("mcforall_owner", owner.toString());
+        if (wild) out.putBoolean("mcforall_wild", true);
     }
 
     @Override
@@ -433,6 +626,15 @@ public class CarriedMob extends PathfinderMob {
         super.readAdditionalSaveData(in);
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
+        wild = in.getBooleanOr("mcforall_wild", false);
+        owner = in.getString("mcforall_owner").map(raw -> {
+            try {
+                return UUID.fromString(raw);
+            } catch (IllegalArgumentException e) {
+                McForAll.LOGGER.warn("[MCForAll] Ignoring invalid mcforall_owner UUID '{}'", raw);
+                return null;
+            }
+        }).orElse(null);
     }
 
     /** Body parts follow the bones that they belong to, on server and client. */
@@ -465,6 +667,7 @@ public class CarriedMob extends PathfinderMob {
     public void onRemoval(RemovalReason reason) {
         super.onRemoval(reason);
         if (scenery != null && reason.shouldDestroy() && level() instanceof ServerLevel level) scenery.gone(level);
+        if (behaviors != null) for (Behavior b : behaviors) b.removed(this);
         if (parts != null) for (BodyPart p : parts) Parts.remove(p);
         parts = null;
     }
@@ -544,9 +747,9 @@ public class CarriedMob extends PathfinderMob {
         return list != null && list.contains(name);
     }
 
-    /** Whether this creature does anything with a flag: a bone that it shows or hides, or its saddle. */
+    /** Whether this creature does anything with a flag: a bone that it shows or hides, or something in its behavior. */
     public boolean knowsFlag(String name) {
-        return definition().flags().contains(name) || ride != null && name.equals("saddled");
+        return definition().flags().contains(name) || definition().life().states().contains(name);
     }
 
     /** Set a named entity visibility flag, persisting and syncing it to Java clients and Bedrock players. */
@@ -567,6 +770,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
+        if (passing() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
         if (level().isClientSide()) followTurn();
         else chooseClips();
         if (still() && level() instanceof ServerLevel level) {
@@ -704,6 +908,6 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean removeWhenFarAway(double distance) {
-        return false;
+        return passing();
     }
 }

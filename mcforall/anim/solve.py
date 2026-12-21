@@ -49,6 +49,8 @@ def plant(leg, path):
     """
     names = [b.name for b in leg.bones]
     joints = [np.array(j, float) for j in leg.joints]
+    if len(joints) == 2:
+        return _post(names, joints, path, _corners(leg.bones[-1]) - joints[-1])
     sole = _corners(leg.bones[-1]) - joints[-1]
 
     def lowest(pitch):
@@ -71,6 +73,42 @@ def plant(leg, path):
                 turned[name, "rotation"].append(tuple(angles))
         scene.missed[names[-1]] = missed
         return turned
+    return solver
+
+
+SHRINK, STRETCH = 0.55, 0.12     # shares of its length that a leg without a knee goes up into the body, and comes out of it
+
+
+def _post(names, joints, path, sole):
+    """Solver for a leg without a knee, as most animals of the game have: it turns at the hip, and slides up into the body as
+    far as the foot comes nearer. Its top is out of sight there."""
+    rest = joints[1] - joints[0]
+    size = float(np.linalg.norm(rest))
+
+    def lowest(pitch):
+        return (sole @ rotation_matrix(pitch, 0, 0).T)[:, 1].min() if len(sole) else 0.0
+
+    def solver(scene):
+        parent = scene.bones[names[0]].parent
+        out, last, missed = {(names[0], "rotation"): [], (names[0], "position"): [], (names[1], "rotation"): []}, None, []
+        for t, mats in zip(scene.times, scene.matrices):
+            body = mats[parent]
+            x, y, z, pitch = path(t)
+            y += lowest(0) - lowest(pitch)
+            away = np.linalg.solve(body, np.append(joints[1] + (x, y, z), 1.0))[:3] - joints[0]
+            far = float(np.linalg.norm(away)) or 1e-6
+            axis = np.cross(rest, away)
+            sine = float(np.linalg.norm(axis))
+            turn = about(axis / sine, math.degrees(math.atan2(sine, float(rest @ away)))) if sine > 1e-9 else np.eye(3)
+            slide = min(STRETCH, max(-SHRINK, far / size - 1)) * size
+            level = np.linalg.solve(body[:3, :3] @ turn, rotation_matrix(pitch, 0, 0))
+            last = [nearest(euler(r), last[k] if last else np.zeros(3)) for k, r in enumerate((turn, level))]
+            out[names[0], "rotation"].append(tuple(last[0]))
+            out[names[0], "position"].append(tuple(away / far * slide))
+            out[names[1], "rotation"].append(tuple(last[1]))
+            missed.append(abs(far - size - slide))
+        scene.missed[names[-1]] = missed
+        return out
     return solver
 
 

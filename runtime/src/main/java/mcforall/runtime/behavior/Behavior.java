@@ -2,6 +2,11 @@ package mcforall.runtime.behavior;
 
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.rig.Rig;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
@@ -19,6 +24,20 @@ public interface Behavior {
 
     /** A clip passed a mark, such as "hit". */
     default void mark(CarriedMob mob, Rig.Clip clip, String name) {}
+
+    /** A player uses what is in their hand on it, which may be nothing. True when that did something: then the others are not asked. */
+    default boolean used(CarriedMob mob, Player player, InteractionHand hand, ItemStack stack) {
+        return false;
+    }
+
+    /** It lost health, and lives. */
+    default void hurt(CarriedMob mob, DamageSource source, float amount) {}
+
+    /** It killed someone. */
+    default void killed(CarriedMob mob, LivingEntity victim) {}
+
+    /** It leaves the world: dead, taken away, or stored with the land that it stands on. */
+    default void removed(CarriedMob mob) {}
 
     default void save(ValueOutput out) {}
 

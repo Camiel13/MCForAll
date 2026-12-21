@@ -3,9 +3,11 @@
 It knows nothing about the mod but its definition, so it holds for any mod: everything appears with the right size, plays its
 clips, falls, flies, lands, dies and leaves nothing behind. How it looks is for somebody's eyes: see `mcfa lab film`.
 """
+import math
 import re
 import time
 
+from ..export.java import kind as kind_of
 from ..model import ir
 from ..project import Mod
 from . import lab, trial
@@ -56,12 +58,192 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         old = "true" in trial.cmd(f"mcfa flag {ME} {flag}")[0].lower()
         trial.cmd(f"mcfa flag {ME} {flag} {str(not old).lower()}")
         t.check(f"flag {flag} changes", ("true" in trial.cmd(f"mcfa flag {ME} {flag}")[0].lower()) != old)
+    _item(t, kind, e)
+    _reacts(t, mod, kind, e, middle)
     if e.scenery:
+        _summon(kind, at=middle)
         _scenery(t, e, middle)
     elif body:
         _body(t, mod, kind, e)
     else:
         _creature(t, kind, e, types)
+        _dies(t, mod, kind, e)
+        _with_players(t, mod, kind, e)
+
+
+def _item(t, kind, e):
+    """Put one in the world as a player does: with its item, on the ground."""
+    trial.cmd(f"mcfa remove {ME}", f"gamemode creative {lab.VIEWER}", f"clear {lab.VIEWER}", f"item replace entity {lab.VIEWER} weapon.mainhand with minecraft:air")
+    trial.look(0.5, G + 1.62, -2.0, (0.5, G, 1.5), floor=False)
+    trial.cmd(f"mcfa give {kind} {lab.VIEWER}")
+    time.sleep(0.3)
+    trial.click(3)
+    there = trial.until(lambda: trial.find_entity(kind), 3)
+    t.check("its item puts one in the world", bool(there), f"{there['x']:.1f} {there['y']:.1f} {there['z']:.1f}" if there else "")
+    trial.cmd(f"mcfa remove @e[type={kind}]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}")
+
+
+def _reacts(t, mod, kind, e, at):
+    """Everything in behavior.on that always happens: let it happen, and see whether it does what it says."""
+    for b in (b for b in e.behavior if b.type == "mcforall:on" and b.params["chance"] >= 1):
+        p, event = b.params, b.params["event"]
+        if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20:
+            continue
+        lab.clear()
+        trial.cmd("kill @e[type=item]", f"gamemode {'creative' if event == 'used' else 'spectator'} {lab.VIEWER}", "time set " + ("noon" if event == "night" else "midnight" if event == "day" else "noon"))
+        far = max(2.0, e.width / 2 + 1.5)
+        trial.look(at[0], G + 1.62, at[2] - (far if event in ("used", "away") else max(12, p["within"] + 6)), (at[0], G + e.height / 2, at[2]), floor=False)
+        still = "" if e.scenery or event in ("every", "target") else ",NoAI:1b"
+        _summon(kind, still, at)
+        if not trial.until(lambda: trial.find_entity(kind), 5):
+            t.check(f"on {event}", False, "it did not come")
+            continue
+        when = p["when"]
+        if when:
+            trial.cmd(f"mcfa flag {ME} {when.lstrip('!')} {str(not when.startswith('!')).lower()}")
+        for f in (p["flag"],) if p["flag"] and p["flag"].lstrip("!") != (when or "").lstrip("!") and event != "spawn" else ():
+            trial.cmd(f"mcfa flag {ME} {f.lstrip('!')} {str(f.startswith('!')).lower()}")
+        flags = {f: _flag(f) for f in b.sets}
+        time.sleep(0.3)
+        _happens(event, p, e, at)
+        said = {
+            "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
+            "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
+            "drop": p["drop"] and p["drop"][1] and (lambda: trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{id:"{p["drop"][0]}"}}}}]')),
+            "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test]")),
+            "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])}]")),
+            "clip": p["clip"] and not p["become"] and (lambda: (v := trial.find_entity(kind)) and list(e.model.clips).index(p["clip"]) in (v["action"], v["base"])),
+        }
+        for what, test in said.items():
+            if test:
+                t.check(f"on {event}: {what} {p[what] if isinstance(p[what], str) else p[what][0]}", bool(trial.until(test, 6 + (p["every"] if event == "every" else 0), 0.05)))
+    trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "time set noon")
+
+
+def _flag(name: str) -> bool:
+    return "true" in trial.cmd(f"mcfa flag {ME} {name}")[0].lower()
+
+
+def _happens(event, p, e, at):
+    if event == "used":
+        item = next((i for i in p["item"] if not i.startswith("#")), "empty")
+        if item != "empty":
+            trial.cmd(f"item replace entity {lab.VIEWER} weapon.mainhand with {item}")
+            time.sleep(0.3)
+        trial.click(3)
+    elif event in ("hurt", "target"):
+        trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {lab.VIEWER}")
+    elif event == "low":
+        trial.cmd(f"data merge entity {ME} {{Health:{max(0.5, e.health * p['below'] - 0.5)}f}}")
+    elif event == "near":
+        trial.tp(lab.VIEWER, at[0], G, at[2] - max(1.0, min(e.width / 2 + 1, p["within"] - 0.5)))
+    elif event == "away":
+        trial.tp(lab.VIEWER, at[0], G, at[2] - p["within"] - 12)
+    elif event in ("day", "night"):
+        trial.cmd("time set " + ("noon" if event == "day" else "midnight"))
+
+
+def _apart() -> float:
+    a, b = trial.place(ME), trial.place(lab.VIEWER)
+    return math.dist(a, b) if len(a) == len(b) == 3 else math.inf
+
+
+def _with_players(t, mod, kind, e):
+    """Comes to food, runs away, and belongs to somebody: with a real player who holds something and walks around."""
+    for b in (b for b in e.behavior if b.type in ("mcforall:lure", "mcforall:flee", "mcforall:tame")):
+        p, what = b.params, b.type.split(":")[1]
+        item, when = next((i for i in p.get("item", ()) if not i.startswith("#")), None), p.get("when")
+        others = [k for k in p.get("of", ()) if not k.startswith("#")]
+        if what == "flee" and not (p["hurt"] or others) or what != "flee" and not item:
+            continue
+        lab.clear()
+        near = 1.6 + e.width / 2 if what == "tame" else min(p["within"] - 1, 4 + e.width / 2) if what == "flee" and others else 7 + e.width / 2
+        trial.cmd("time set noon", f"clear {lab.VIEWER}", f"gamemode survival {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 60 4 true",
+                  f"item replace entity {lab.VIEWER} weapon.mainhand with {item or 'minecraft:air'} {64 if item else 1}")
+        trial.look(0.5, G + 1.62, 0.5 - near, (0.5, G + min(1.4, e.height / 2), 0.5), floor=False)
+        _summon(kind, ",NoAI:1b" if what == "tame" else "")
+        if when:
+            trial.cmd(f"mcfa flag {ME} {when.lstrip('!')} {str(not when.startswith('!')).lower()}")
+        if what == "lure":
+            t.check(f"comes to who holds {item}", trial.until(lambda: _apart() < near - 2.5, 12) is not None, f"{near:.1f} to {_apart():.1f} blocks")
+        elif what == "flee":
+            if "players" not in others and others:
+                other = kind_of(mod, others[0])
+                trial.cmd(f"tp {lab.VIEWER} 0.5 {G + 20} 0.5", f"gamemode spectator {lab.VIEWER}", f"summon {other} 0.5 {G} {0.5 - near:.1f} {{Tags:[\"mcfa_other\"],NoAI:1b}}")
+            elif not others:
+                trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
+            start = trial.place(ME) or [0.5, G, 0.5]
+            away = trial.until(lambda: (q := trial.place(ME)) and math.dist((q[0], q[2]), (start[0], start[2])) > 4, 8)
+            t.check(f"runs from {others[0] if others else 'who hurts it'}", away is not None, [round(v, 1) for v in trial.place(ME)])
+            trial.cmd("kill @e[tag=mcfa_other]")
+        else:
+            _tamed(t, kind, e, p)
+    trial.cmd(f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}")
+
+
+def _tamed(t, kind, e, p):
+    if p["chance"] <= 0:
+        return
+    for _ in range(min(60, math.ceil(5 / p["chance"]))):
+        trial.click(3)
+        if trial.until(lambda: _flag("tame"), 0.25, 0.05):
+            break
+    if not t.check("a player makes it theirs", _flag("tame")):
+        return
+    trial.cmd(f"clear {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 60 4 true")
+    if p["sit"]:
+        sneak = any(b.type == "mcforall:ride" for b in e.behavior)
+        if not sneak:
+            time.sleep(0.3)
+            trial.click(3)
+            t.check("sits when its owner says so", trial.until(lambda: _flag("sitting"), 2) is not None)
+        else:
+            trial.cmd(f"mcfa flag {ME} sitting true")
+        trial.cmd(f"data merge entity {ME} {{NoAI:0b}}")
+        clip = list(e.model.clips).index(p["sit"])
+        t.check(f"  with {p['sit']}", trial.until(lambda: (v := trial.find_entity(kind)) and v["base"] == clip, 3) is not None)
+        trial.tp(lab.VIEWER, 0.5, G, 14.5)
+        before = trial.place(ME)
+        time.sleep(2)
+        t.check("  and stays there", math.dist(before, trial.place(ME)) < 0.3)
+        trial.cmd(f"mcfa flag {ME} sitting false")
+    trial.cmd(f"data merge entity {ME} {{NoAI:0b}}")
+    if p["follow"] > 0:
+        trial.tp(lab.VIEWER, 0.5, G, 14.5)
+        t.check("follows its owner", trial.until(lambda: _apart() < 6 + e.width / 2, 15) is not None, f"{_apart():.1f} blocks")
+        trial.tp(lab.VIEWER, 0.5, G, 60.5)
+        t.check("  also far away", trial.until(lambda: _apart() < 9 + e.width / 2, 20) is not None, f"{_apart():.1f} blocks")
+
+
+def _dies(t, mod, kind, e):
+    """What it leaves behind for the player who kills it, and what does not hurt it."""
+    for damage, share in e.takes.items():
+        name = {"#minecraft:is_fire": "minecraft:in_fire", "#minecraft:is_projectile": "minecraft:arrow", "#minecraft:is_explosion": "minecraft:explosion",
+                "#minecraft:is_fall": "minecraft:fall", "#minecraft:is_drowning": "minecraft:drown", "#minecraft:is_freezing": "minecraft:freeze",
+                "#minecraft:is_lightning": "minecraft:lightning_bolt"}.get(damage, damage)
+        if share > 0 or name.startswith("#"):
+            continue
+        _summon(kind, ",NoAI:1b")
+        time.sleep(0.2)
+        before = trial.number(ME, "Health")
+        trial.cmd(f"damage {ME} 2 {name}")
+        t.check(f"takes nothing from {name}", trial.number(ME, "Health") == before)
+    sure = [d for d in e.drops if d.chance >= 1 and d.least > 0]
+    if e.wild:
+        said = trial.cmd(f"mcfa wild {kind}")[0]
+        t.check("lives in biomes of this world", bool(re.search(r"lives in [1-9]", said)), said[:120])
+    if not sure and not e.xp:
+        return
+    trial.cmd("kill @e[type=item]", "kill @e[type=experience_orb]")
+    _summon(kind, ",NoAI:1b")
+    time.sleep(0.2)
+    trial.cmd(f"damage {ME} 100000 minecraft:player_attack by {lab.VIEWER}")
+    trial.until(lambda: not _there(), 8)
+    for d in sure:
+        t.check(f"leaves {d.item}", trial.until(lambda: trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{id:"{d.item}"}}}}]'), 3, 0.05) is not None)
+    if e.xp:
+        t.check("gives experience", trial.until(lambda: trial.passed("execute if entity @e[type=experience_orb]"), 2, 0.05) is not None)
+    trial.cmd("kill @e[type=item]", "kill @e[type=experience_orb]")
 
 
 def _scenery(t, e, middle):
@@ -101,6 +283,8 @@ def _body(t, mod, kind, e):
 
 
 def _creature(t, kind, e, types):
+    _summon(kind, ",NoAI:1b")
+    trial.until(_there, 3)
     before = trial.number(ME, "Health")
     trial.cmd(f"damage {ME} 1 minecraft:generic")
     t.check("feels a blow", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None, f"{before:g} to {trial.number(ME, 'Health'):g}")

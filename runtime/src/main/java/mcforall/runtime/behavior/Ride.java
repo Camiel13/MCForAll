@@ -1,7 +1,6 @@
 package mcforall.runtime.behavior;
 
 import mcforall.runtime.CarriedMob;
-import mcforall.runtime.McForAll;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,8 +18,6 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.UUID;
-
 /**
  * Riding. With {@code item} (such as a saddle) in hand a player makes it theirs; then anyone it trusts climbs on with an
  * empty hand. The server moves it from the rider's keys: forward and back walk, the creature turns where the rider looks
@@ -35,7 +32,6 @@ public final class Ride implements Behavior {
     private final String attack;
     private boolean saddled;
     private boolean flagSynced;
-    private UUID owner;
     private boolean swung;
 
     Ride(CarriedMob mob, Behaviors.Params p) {
@@ -48,10 +44,6 @@ public final class Ride implements Behavior {
         mob.ride(this);
     }
 
-    public boolean trusts(LivingEntity e) {
-        return e != null && e.getUUID().equals(owner);
-    }
-
     public InteractionResult interact(CarriedMob mob, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (player.isSecondaryUseActive() || player.isSpectator() || mob.isDeadOrDying() || mob.isRemoved()) return InteractionResult.PASS;
@@ -59,7 +51,7 @@ public final class Ride implements Behavior {
             if (!player.level().isClientSide()) {
                 saddled = true;
                 flagSynced = true;
-                owner = player.getUUID();
+                mob.owner(player.getUUID());
                 mob.setFlag("saddled", true);
                 mob.setTarget(null);
                 stack.consume(1, player);
@@ -155,20 +147,11 @@ public final class Ride implements Behavior {
     @Override
     public void save(ValueOutput out) {
         out.putBoolean("mcforall_saddled", saddled);
-        if (owner != null) out.putString("mcforall_owner", owner.toString());
     }
 
     @Override
     public void load(ValueInput in) {
         saddled = in.getBooleanOr("mcforall_saddled", false);
         flagSynced = false;
-        owner = in.getString("mcforall_owner").map(raw -> {
-            try {
-                return UUID.fromString(raw);
-            } catch (IllegalArgumentException e) {
-                McForAll.LOGGER.warn("[MCForAll] Ignoring invalid mcforall_owner UUID '{}'", raw);
-                return null;
-            }
-        }).orElse(null);
     }
 }

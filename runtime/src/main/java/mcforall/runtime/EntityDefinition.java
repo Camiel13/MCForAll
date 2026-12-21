@@ -20,14 +20,15 @@ import java.util.Set;
  * its hitbox, in blocks. {@code glowing}: bones with light of their own. {@code flags}: entity flag names that control
  * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
+ * {@code life}: how it takes part in the world.
  */
 public record EntityDefinition(Identifier id, float width, float height, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
-                               boolean scenery, int[] solid) {
-    public static final int FORMAT = 7;
+                               boolean scenery, int[] solid, Life life) {
+    public static final int FORMAT = 8;
 
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
@@ -64,7 +65,7 @@ public record EntityDefinition(Identifier id, float width, float height, double 
                 json.get("on_death").isJsonNull() ? null : Identifier.parse(json.get("on_death").getAsString()),
                 clipOrNone(json, "hurt_clip", rig), clipOrNone(json, "death_clip", rig),
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
-                json.get("scenery").getAsBoolean(), solid(json));
+                json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")));
     }
 
     /** Whether this bone should be drawn for the given set of active entity flags. */
@@ -154,6 +155,11 @@ public record EntityDefinition(Identifier id, float width, float height, double 
         List<String> out = new ArrayList<>();
         a.forEach(e -> out.add(e.getAsString()));
         return List.copyOf(out);
+    }
+
+    /** Whether something happens when a player uses their hand on it. */
+    public boolean clickable() {
+        return behavior.stream().anyMatch(b -> b.has("event") && b.get("event").getAsString().equals("used"));
     }
 
     /** Whether it has a behavior of this type. */

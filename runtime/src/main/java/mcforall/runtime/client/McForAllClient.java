@@ -3,12 +3,14 @@ package mcforall.runtime.client;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.FogPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 //? if >=26.4
 //~ import net.minecraft.client.core.registries.BuiltInClientRegistries;
 //~ import net.minecraft.client.renderer.entity.EntityRenderers;
@@ -16,6 +18,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 //? end
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.CreativeModeTabs;
 
 import java.util.Map;
 
@@ -35,6 +38,7 @@ public final class McForAllClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(FogPayload.TYPE, (payload, context) -> Haze.set(payload.fog().orElse(null)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Haze.clear());
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
+        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
         Glare.register();
         //? if <1.21.3
         //~ Shaders.register();

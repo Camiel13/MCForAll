@@ -112,7 +112,7 @@ def measure(sound: Sound, cache: "Path | None" = None, encoded: bool = True) -> 
     """Measure one Sound. When encoded=True and ffmpeg is available, measures the shipped .ogg output."""
     if sound.ogg is not None:
         return measure_ogg(sound.ogg)
-    raw = _stats_from_samples(sound.samples, RATE, 1, source="samples")
+    raw = _stats_from_samples(sound.finished, RATE, 1, source="samples")
     if not raw.finite or raw.duration == 0.0 or not encoded or not shutil.which("ffmpeg"):
         return raw
     ogg_stats = measure_ogg(sound.encoded(cache))

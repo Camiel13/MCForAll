@@ -19,12 +19,19 @@ class EntityDefinitionTest {
              "attached": [{"at": "back", "effect": "demo:halo", "level": 12, "flicker": 0.2, "when": "!saddled"}],
              "fogs": [{"fog": "demo:haze", "radius": 8, "when": null}],
              "scenery": true, "solid": [1, 2, 3],
+             "life": {"title": "Cat", "xp": 5, "attributes": {"armor": 4}, "states": ["angry"],
+                      "voice": {"ambient": ["demo:purr", 24], "hurt": ["minecraft:entity.cat.hurt", 0], "death": null, "step": null, "quiet": true,
+                                "every": 160, "volume": 0.8, "pitch": 1.2},
+                      "takes": {"#minecraft:is_fire": 0, "minecraft:cactus": 2},
+                      "drops": [["minecraft:string", 1, 3, 0.5, 1]],
+                      "wild": {"biomes": ["minecraft:plains", "#minecraft:is_forest"], "weight": 8, "least": 1, "most": 3, "monster": false,
+                               "light": "bright", "low": -64, "high": 320}},
              "rig": {"bones": [["body", -1, [0, 8, 0], [0, 0, 0], null], ["head", 0, [0, 12, -4], [0, 0, 0], "eyes"]],
                      "locators": {"back": ["body", [0, 12, 4]]},
                      "clips": [{"name": "idle", "length": 2, "loop": "loop", "speed": 0, "look": 1, "tracks": [], "lights": {"eyes": [0, 1, 2, 0]},
                                 "marks": {}, "sounds": [], "effects": []},
                                {"name": "walk", "length": 1.5, "loop": "loop", "speed": 2, "look": 1, "tracks": [[1, 0, [0, 0, 0, 0]]], "lights": {},
-                                "marks": {"hit": 0.6}, "sounds": [[0.2, "demo:step", 1, 1]], "effects": [[0.1, 0.9, "demo:dust", "back"]]},
+                                "marks": {"hit": 0.6}, "sounds": [[0.2, "demo:step", 1, 1, 0]], "effects": [[0.1, 0.9, "demo:dust", "back"]]},
                                {"name": "glide", "length": 1, "loop": "loop", "speed": 0, "look": 1, "tracks": [], "lights": {},
                                 "marks": {}, "sounds": [], "effects": []}]}}""";
 
@@ -56,6 +63,14 @@ class EntityDefinitionTest {
         assertEquals("demo:halo 12", lamp.effect() + " " + lamp.level());
         assertTrue(EntityDefinition.holds(lamp.when(), java.util.Set.of()) && !EntityDefinition.holds(lamp.when(), java.util.Set.of("saddled")));
         assertTrue(EntityDefinition.holds(d.fogs().getFirst().when(), java.util.Set.of()));
+        Life life = d.life();
+        assertEquals(24, life.voice().ambient().getRange(1));
+        assertEquals(16, life.voice().hurt().getRange(1));
+        assertTrue(life.voice().death() == null && life.voice().quiet());
+        assertEquals("minecraft:string 1 3", life.drops().getFirst().item() + " " + life.drops().getFirst().least() + " " + life.drops().getFirst().most());
+        assertEquals(java.util.List.of("minecraft:plains", "#minecraft:is_forest"), life.wild().biomes());
+        assertEquals(4, life.attributes().get("armor"));
+        assertEquals(0, life.takes().get("#minecraft:is_fire"));
     }
 
     @Test

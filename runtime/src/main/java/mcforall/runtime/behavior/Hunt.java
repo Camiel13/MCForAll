@@ -6,12 +6,15 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.player.Player;
 
-/** Whom it fights. {@code players}: "always", "hurt" (only those who hurt it) or "never". */
+/** Whom it fights. {@code players}: "always", "hurt" (only those who hurt it) or "never". {@code also}: kinds that it attacks when it sees them. */
 final class Hunt implements Behavior {
-    private final String players;
+    private final String players, when;
+    private final Names.Kinds also;
 
     Hunt(CarriedMob mob, Behaviors.Params p) {
         players = p.text("players", "hurt");
+        also = Names.kinds(p.json(), "also");
+        when = p.text("when", null);
     }
 
     @Override
@@ -23,6 +26,7 @@ final class Hunt implements Behavior {
                 LivingEntity attacker = self.getLastHurtByMob();
                 return !self.isVehicle()
                         && !self.isDeadOrDying()
+                        && self.holds(when)
                         && attacker != null
                         && !self.trusts(attacker)
                         && !(players.equals("never") && attacker instanceof Player)
@@ -31,7 +35,11 @@ final class Hunt implements Behavior {
         });
         if (players.equals("always")) {
             mob.targetGoal(2, new NearestAttackableTargetGoal<>(mob, Player.class, true,
-                    (target, level) -> !self.isVehicle() && !self.isDeadOrDying() && !self.trusts(target)));
+                    (target, level) -> !self.isVehicle() && !self.isDeadOrDying() && self.holds(when) && !self.trusts(target)));
+        }
+        if (!also.none()) {
+            mob.targetGoal(3, new NearestAttackableTargetGoal<>(mob, LivingEntity.class, true,
+                    (target, level) -> !self.isVehicle() && !self.isDeadOrDying() && self.holds(when) && also.has(target) && !self.trusts(target)));
         }
     }
 

@@ -24,6 +24,11 @@ public final class Behaviors {
         register("mcforall:ride", Ride::new);
         register("mcforall:body", Body::new);
         register("mcforall:throw", Throw::new);
+        register("mcforall:on", On::new);
+        register("mcforall:flee", Flee::new);
+        register("mcforall:lure", Lure::new);
+        register("mcforall:tame", Tame::new);
+        register("mcforall:boss", Boss::new);
     }
 
     private Behaviors() {}
@@ -48,7 +53,8 @@ public final class Behaviors {
 
     public static List<Behavior> create(CarriedMob mob, List<JsonObject> list) {
         List<Behavior> out = new ArrayList<>();
-        for (JsonObject json : list) {
+        for (int i = 0; i < list.size(); i++) {
+            JsonObject json = list.get(i);
             JsonElement typeEl = json.get("type");
             if (typeEl == null || typeEl.isJsonNull()) {
                 throw new IllegalStateException("[MCForAll] " + mob.definition().id() + " has a behavior entry without a type");
@@ -59,13 +65,13 @@ public final class Behaviors {
                 throw new IllegalStateException("[MCForAll] " + mob.definition().id() + " uses behavior " + type
                         + ", which no installed mod registers. Known: " + ALL.keySet());
             }
-            out.add(factory.apply(mob, new Params(json)));
+            out.add(factory.apply(mob, new Params(json, i)));
         }
         return out;
     }
 
-    /** The settings of one behavior, as Python wrote them. */
-    public record Params(JsonObject json) {
+    /** The settings of one behavior, as Python wrote them. {@code index}: which one of its creature it is. */
+    public record Params(JsonObject json, int index) {
         public double number(String name, double otherwise) {
             JsonElement e = json.get(name);
             if (e == null || e.isJsonNull()) return otherwise;

@@ -10,8 +10,9 @@ from ..model import ir
 from ..project import Mod
 from .effects import bedrock_effects
 from .files import json_bytes, png_bytes
-from .java import title
 from .geometry import animation_file, geometry_file, glowing_bones, number
+from .icon import picture
+from .java import titles
 
 LOCK = "bedrock-pack.lock.json"
 BLEND = 0.25
@@ -26,12 +27,17 @@ def animation_prefix(mod_id: str, entity: str) -> str:
 def pack_files(mod: Mod) -> dict[str, bytes]:
     """Every file of the pack except the manifest."""
     files = bedrock_effects(mod)
-    names = []
+    icons = {}
     for e in mod.entities.values():
         files.update(_entity(mod, e))
-        names.append(f"entity.{mod.id}:{e.name}.name={title(e.name)}")
-    files["texts/languages.json"] = json_bytes(["en_US"])
-    files["texts/en_US.lang"] = ("\n".join(names) + "\n").encode()
+        files[f"textures/items/{mod.id}/{e.name}.png"] = png_bytes(picture(e))
+        icons[f"{mod.id}.{e.name}"] = {"textures": f"textures/items/{mod.id}/{e.name}"}
+    if icons:
+        files["textures/item_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.items", "texture_data": icons})
+    languages = {f"{n[:-2]}{n[-2:].upper()}" if n[-3] == "_" else n: t for n, t in titles(mod).items()}
+    files["texts/languages.json"] = json_bytes(list(languages))
+    for language, names in languages.items():
+        files[f"texts/{language}.lang"] = ("\n".join(f"entity.{mod.id}:{name}.name={text}" for name, text in names.items()) + "\n").encode()
     return files
 
 

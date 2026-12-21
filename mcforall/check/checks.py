@@ -36,7 +36,7 @@ def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
     if not (mod.entities or mod.effects or mod.fogs or mod.sounds):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.effect(...) or mod.fog(...) in a content file")]
-    out = [i for e in mod.entities.values() for i in (*_entity(e), *_cues(mod, e), *_behavior(mod, e), *_attached(mod, e))]
+    out = [i for e in mod.entities.values() for i in (*_entity(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_attached(mod, e))]
     out += list(_sounds(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
@@ -149,8 +149,8 @@ def _behavior(mod: Mod, e: ir.Entity):
                 yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
-        if b.type == "mcforall:body" and len(types) > 1:
-            yield Issue("error", where, "body() leaves no room for other behaviors", "use only body(), and let another creature throw it")
+        if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on"}:
+            yield Issue("error", where, "body() leaves no room for other behaviors but on()", "use only body(), and let another creature throw it")
         if e.turns_freely() and e.model.bones:
             p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
             middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))
@@ -163,6 +163,33 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "wander(fly=...) needs fly() as well", "add behavior.fly(...)")
     if e.on_death and e.on_death not in mod.effects:
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
+
+
+def _life(mod: Mod, e: ir.Entity):
+    """Its voice, moods and place in the world."""
+    where, behaviors = f"entity {e.name!r}", [b for b in e.behavior if hasattr(b, "params")]
+    names = [("voice", n) for n in (e.voice.ambient, e.voice.hurt, e.voice.death, e.voice.step)] if e.voice else []
+    for what, name in names + [(b.type, b.params[k]) for b in behaviors for k in b.sounds]:
+        if name and (problem := _sound(mod, name)):
+            yield Issue("error", f"{where}, {what}", *problem)
+    types = {b.type for b in behaviors}
+    if e.wild and "mcforall:body" in types:
+        yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
+    changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
+    for b in behaviors:
+        when, p = b.params.get("when"), b.params
+        if when and when.lstrip("!") not in changed:
+            yield Issue("warn", where, f"{b.type} waits for the flag {when.lstrip('!')!r}, and nothing here turns that on or off",
+                        f"add behavior.on(..., flag={when.lstrip('!')!r}), or do it with `/mcfa flag`")
+        if b.type == "mcforall:tame" and p["sit"] in e.model.clips and e.model.clips[p["sit"]].loop != "loop":
+            yield Issue("error", where, f"clip {p['sit']!r} does not loop, so it cannot sit with it", "make it with loop=True")
+        if b.type == "mcforall:on" and p["become"]:
+            other = p["become"].removeprefix(f"{mod.id}:")
+            if other not in mod.entities or mod.entities[other].scenery:
+                yield Issue("error", where, f"it becomes {other!r}, which is not a creature of this mod", f"use one of: {', '.join(n for n, x in mod.entities.items() if not x.scenery)}")
+    attacks = [b for b in behaviors if b.type in ("mcforall:melee", "mcforall:breath", "mcforall:throw")]
+    if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
+        yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
 
 
 def _attached(mod: Mod, e: ir.Entity):

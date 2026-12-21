@@ -10,6 +10,7 @@
 >=26.4 | \b(String|Float)ArgumentType\b | $1Argument
 >=26.4 | \bBoolArgumentType\b | BooleanArgument
 >=26.4 | \bgetFluidInCamera\(\) | getFogType()
+>=26.3 | \bgetVisibilityPercent\(mob\) | getVisibilityPercent((net.minecraft.server.level.ServerLevel) mob.level(), mob)
 >=26.3 | (submitModel\(.*, -1), null, 0, null\) | $1)
 >=26.3 | \bPushReaction\.IGNORE\b | PushReaction.IGNORE_ENTITY
 >=26.3 | #moj_import | #include
@@ -35,6 +36,9 @@
 <=1.21.11 | \bLightCoordsUtil\b | LightTexture
 <=1.21.11 | \bgetLightCoords\( | getLightColor(
 <=1.21.11 | \bEND_LEVEL_TICK\b | END_WORLD_TICK
+<=1.21.11 | \bnet\.fabricmc\.fabric\.api\.creativetab\.v1\.CreativeModeTabEvents\b | net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents
+<=1.21.11 | \bgetBiomeHolder\(\) | getBiomeRegistryEntry()
+<=1.21.11 | \bCreativeModeTabEvents\.modifyOutputEvent\( | ItemGroupEvents.modifyEntriesEvent(
 <=1.21.11 | \bPayloadTypeRegistry\.clientboundPlay\(\) | PayloadTypeRegistry.playS2C()
 <=1.21.11 | new SavedDataType<>\(Identifier\.fromNamespaceAndPath\("mcforall", "(\w+)"\) | new SavedDataType<>("mcforall_$1"
 <=1.21.11 | sample_lightmap\(Sampler2, UV2 & 255\) | texelFetch(Sampler2, (UV2 & 255) / 16, 0)
@@ -61,7 +65,9 @@
 <=1.21.5 | \bcamera\.position\(\) | camera.getPosition()
 <=1.21.5 | \bCommands\.hasPermission\(Commands\.LEVEL_GAMEMASTERS\) | s -> s.hasPermission(2)
 <=1.21.4 | \bin\.getBooleanOr\(("\w+"), false\) | in.getBoolean($1)
-<=1.21.4 | \bin\.getIntOr\(("\w+"), (\w+)\) | (in.contains($1) ? in.getInt($1) : $2)
+<=1.21.4 | \bisBrightOutside\(\) | isDay()
+<=1.21.4 | \bin\.getStringOr\((\w+), ""\) | in.getString($1)
+<=1.21.4 | \bin\.getIntOr\(("?\w+"?), (-?\w+)\) | (in.contains($1) ? in.getInt($1) : $2)
 <=1.21.4 | \bin\.getString\(("\w+")\)\. | java.util.Optional.of(in.getString($1)).filter(t -> !t.isEmpty()).
 <=1.21.4 | \bout\.store\( | mcforall.runtime.fx.SavedDataType.store(out,
 <=1.21.4 | \bin\.read\( | mcforall.runtime.fx.SavedDataType.read(in,
@@ -79,6 +85,10 @@
 <=1.21.1 | \bboolean hurtServer\(ServerLevel level, DamageSource source, float amount\) \{ | boolean hurt(DamageSource source, float amount) { if (!(level() instanceof ServerLevel level)) return false;
 <=1.21.1 | \bhurtServer\(level, | hurt(
 <=1.21.1 | \bisInvulnerableToBase\( | isInvulnerableTo(
+<=1.21.1 | \bspawnAtLocation\(level, | spawnAtLocation(
+<=1.21.1 | \bgetBaseExperienceReward\(ServerLevel level\) | getBaseExperienceReward()
+<=1.21.1 | \bEntitySpawnReason\.SPAWN_ITEM_USE\b | net.minecraft.world.entity.MobSpawnType.SPAWN_EGG
+<=1.21.1 | \.create\(level, why\) | .create(level)
 <=1.21.1 | \bvoid kill\(ServerLevel level\) | void kill()
 <=1.21.1 | \bsuper\.kill\(level\) | super.kill()
 <=1.21.1 | ^\s*super\.onRemoval\(reason\);$ |
@@ -88,7 +98,10 @@
 <=1.21.1 | \.noLootTable\(\) |
 <=1.21.1 | \bbuilder\.build\(key\) | builder.build()
 <=1.21.1 | \.create\(level, EntitySpawnReason\.\w+\) | .create(level)
+<=1.21.1 | (?<!\.)\bEntitySpawnReason\b | net.minecraft.world.entity.MobSpawnType
 <=1.21.1 | \(target, level\) -> | target ->
+<=1.21.1 | \bInteractionResult\.SUCCESS_SERVER\b | InteractionResult.SUCCESS
+<=1.21.1 | \bregistry\.getValue\( | registry.get(
 <=1.21.1 | \bBuiltInRegistries\.(\w+)\.getValue\( | BuiltInRegistries.$1.get(
 <=1.21.1 | \brider\.getLastClientInput\(\) | Input.of(rider)
 <=1.21.1 | \bnet\.minecraft\.util\.ARGB\b | net.minecraft.util.FastColor

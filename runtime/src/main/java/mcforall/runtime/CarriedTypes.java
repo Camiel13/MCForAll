@@ -15,7 +15,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 
@@ -55,6 +56,12 @@ public final class CarriedTypes {
         return d;
     }
 
+    /** The type with this id, or null. */
+    public static EntityType<?> type(Identifier id) {
+        for (Map.Entry<EntityType<?>, EntityDefinition> e : DEFINITIONS.entrySet()) if (e.getValue().id().equals(id)) return e.getKey();
+        return null;
+    }
+
     /** The real type behind a spawn packet, or null when it is an ordinary vanilla entity. */
     public static EntityType<?> unpack(EntityType<?> sent, int data) {
         if (sent != CARRIER || data == 0) return null;
@@ -82,7 +89,7 @@ public final class CarriedTypes {
 
     private static void register(EntityDefinition d) {
         ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, d.id());
-        EntityType.Builder<CarriedMob> builder = EntityType.Builder.<CarriedMob>of(CarriedMob::new, MobCategory.CREATURE)
+        EntityType.Builder<CarriedMob> builder = EntityType.Builder.<CarriedMob>of(CarriedMob::new, Spawns.category(d.life().wild()))
                 .sized(d.width(), d.height()).clientTrackingRange(10).updateInterval(2).noLootTable();
         if (!d.seats().isEmpty()) {
             Pose rest = new Pose(d.rig());
@@ -90,9 +97,24 @@ public final class CarriedTypes {
         }
         EntityType<CarriedMob> type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key, builder.build(key));
         DEFINITIONS.put(type, d);
-        FabricDefaultAttributeRegistry.register(type, Mob.createMobAttributes()
+        AttributeSupplier.Builder attributes = Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, d.health()).add(Attributes.MOVEMENT_SPEED, d.speed()).add(Attributes.FOLLOW_RANGE, 32)
-                .add(Attributes.STEP_HEIGHT, d.has("mcforall:body") ? 0 : d.width() >= 1.5f ? 1.05 : 0.6));
+                .add(Attributes.STEP_HEIGHT, d.has("mcforall:body") ? 0 : d.width() >= 1.5f ? 1.05 : 0.6);
+        d.life().attributes().forEach((name, value) -> {
+            Attribute a = attribute(name);
+            if (a == null) throw new IllegalArgumentException(d.id() + ": this version of the game has no attribute " + name);
+            attributes.add(BuiltInRegistries.ATTRIBUTE.wrapAsHolder(a), value);
+        });
+        FabricDefaultAttributeRegistry.register(type, attributes);
+    }
+
+    /** By its name of today; older versions of the game have a word before it. */
+    private static Attribute attribute(String name) {
+        for (String before : new String[]{"", "generic."}) {
+            Identifier id = Identifier.fromNamespaceAndPath("minecraft", before + name);
+            if (BuiltInRegistries.ATTRIBUTE.containsKey(id)) return BuiltInRegistries.ATTRIBUTE.getValue(id);
+        }
+        return null;
     }
 
     /**

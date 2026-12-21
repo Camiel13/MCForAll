@@ -6,14 +6,15 @@ from .motion import wave
 from .solve import plant
 
 
-def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0):
+def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4):
     """Let legs walk at the speed of the clip: model.clip("walk", 1.2, loop=True, speed=2.5).
 
     legs: rig.Leg parts. lift: how high a foot comes, in pixels. stand: share of the cycle that a foot is on the ground.
     phases: moment in the cycle at which every foot lands, 0..1. Give the legs in pairs from front to back: front left,
     front right, ... Default for four legs: left back, left front, right back, right front. For six and more: neighbours
     take turns, as insects and spiders do. toes: how far they point down when a foot leaves the ground; for legs that
-    stand out sideways 0 is best. Those turn around the hip by themselves, see anim/solve.py.
+    stand out sideways 0 is best. Those turn around the hip by themselves, see anim/solve.py. step: a sound (mod.sound, or one of the game) at
+    the moment that each foot lands, as loud as `loud`; give the entity `voice=behavior.voice(step=False)` then, or it has the steps of the game too.
     """
     if clip.loop != "loop" or not clip.speed:
         raise McfaError(f"clip {clip.name!r}", "walking needs a looping clip with a speed", "use model.clip(name, length, loop=True, speed=2.5)")
@@ -22,6 +23,8 @@ def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: 
     stride = clip.speed * 16 * clip.length * stand     # how far the ground passes while a foot stands on it
     for leg, phase in zip(legs, phases):
         clip.solve(plant(leg, _step(clip.length, stride, stand, phase, lift, toes)))
+        if step:                                       # no two feet sound quite the same
+            clip.sound(step, at=phase % 1.0 * clip.length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
     return clip
 
 

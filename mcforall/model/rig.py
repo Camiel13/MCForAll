@@ -81,7 +81,7 @@ class Chain:
 
 @dataclass
 class Limb:
-    """Two or three bones with a foot or a hand at the end. joints: where each bone starts."""
+    """One to three bones with a foot or a hand at the end. joints: where each bone starts."""
     name: str
     bones: list[Bone]
     joints: list[tuple]
@@ -186,17 +186,18 @@ def curve(*points, count: int) -> list[tuple]:
 
 
 def leg(parent: Bone, name: str, joints, light: "str | None" = None, density: "float | None" = None) -> Leg:
-    """A leg through its joints: `(hip, knee, foot)` or `(hip, knee, hock, foot)`. The foot joint is where the foot turns.
+    """A leg through its joints: `(hip, knee, foot)` or `(hip, knee, hock, foot)`, or without a knee `(hip, foot)` for something short. The foot
+    joint is where the foot turns.
 
-    Returns a `Leg` with `.bones` (`[upper, lower, (hock,) foot]`), `.joints`, `.foot` (the last bone, marked as a foot, for
+    Returns a `Leg` with `.bones` (`[upper, (lower, (hock,)) foot]`), `.joints`, `.foot` (the last bone, marked as a foot, for
     your own boxes), `.dress(sizes, material)` (boxes for the bones above it, with a rounded knee), `.part(i)` (the `(start, end)` coordinate pair for bone `i` above the foot), and `.mirrored()` (mirrors the leg and
     all its boxes to the opposite side of the body).
     """
     joints = [vec(j, f"leg {name!r}") for j in joints]
-    if len(joints) not in (3, 4):
-        raise McfaError(f"leg {name!r}", f"it has {len(joints)} joints", "give hip, knee and foot, or hip, knee, hock and foot")
+    if len(joints) not in (2, 3, 4):
+        raise McfaError(f"leg {name!r}", f"it has {len(joints)} joints", "give hip, knee and foot, or hip, knee, hock and foot, or only hip and foot")
     bones = []
-    for part, at in zip(("upper", "lower", "hock") if len(joints) == 4 else ("upper", "lower"), joints):
+    for part, at in zip(("upper", "lower", "hock"), joints[:-1]):
         parent = parent.bone(f"{name}_{part}", at, light=light, density=density)
         bones.append(parent)
     bones.append(parent.bone(f"{name}_foot", joints[-1], foot=True))

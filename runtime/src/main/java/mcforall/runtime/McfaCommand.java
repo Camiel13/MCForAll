@@ -3,7 +3,9 @@ package mcforall.runtime;
 import com.mojang.brigadier.CommandDispatcher;
 import java.util.Collection;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -31,13 +33,14 @@ import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -51,14 +54,15 @@ import static net.minecraft.commands.Commands.literal;
  * {@code /mcfa list}, {@code /mcfa play <targets> <clip>}, {@code /mcfa pose <targets> <clip> <seconds>} and
  * {@code /mcfa go <targets> <place>}, {@code /mcfa fly <targets> up|down}, {@code /mcfa flag <targets> <name> [<value>]}
  * {@code /mcfa effect <id> [<place>] [<scale>]}, {@code /mcfa fog place|remove|list}, {@code /mcfa ambient place|remove|list},
- * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}
+ * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}, {@code /mcfa give <entity> [<players>]},
+ * {@code /mcfa wild <entity> [<place>]}
  * and {@code /mcfa status}.
  */
 final class McfaCommand {
     private static final SuggestionProvider<CommandSourceStack> CLIPS = names(
             c -> CarriedTypes.all().values().stream().flatMap(d -> d.clips().stream()).map(Rig.Clip::name).distinct());
     private static final SuggestionProvider<CommandSourceStack> FLAGS = names(
-            c -> CarriedTypes.all().values().stream().flatMap(d -> d.flags().stream()).distinct());
+            c -> CarriedTypes.all().values().stream().flatMap(d -> Stream.concat(d.flags().stream(), d.life().states().stream())).distinct());
 
     private McfaCommand() {}
 
@@ -134,6 +138,14 @@ final class McfaCommand {
                         .suggests(ids(() -> CarriedTypes.all().values().stream().map(EntityDefinition::id)))
                         .executes(c -> placeEntity(c, c.getSource().getPosition()))
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> placeEntity(c, Vec3Argument.getVec3(c, "place"))))))
+                .then(literal("give").then(argument("entity", IdentifierArgument.id())
+                        .suggests(ids(() -> CarriedTypes.all().values().stream().map(EntityDefinition::id)))
+                        .executes(c -> give(c, List.of(c.getSource().getPlayerOrException())))
+                        .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"))))))
+                .then(literal("wild").then(argument("entity", IdentifierArgument.id())
+                        .suggests(ids(() -> CarriedTypes.all().values().stream().filter(d -> d.life().wild() != null).map(EntityDefinition::id)))
+                        .executes(c -> wild(c, c.getSource().getPosition()))
+                        .then(argument("place", Vec3Argument.vec3()).executes(c -> wild(c, Vec3Argument.getVec3(c, "place"))))))
                 .then(literal("remove").executes(McfaCommand::removeNearest)
                         .then(argument("targets", EntityArgument.entities()).executes(c -> each(c, m -> {
                             m.discard();
@@ -246,27 +258,39 @@ final class McfaCommand {
         return n;
     }
 
+    private static EntityType<?> known(CommandContext<CommandSourceStack> c, Identifier id) {
+        EntityType<?> type = CarriedTypes.type(id);
+        if (type == null) c.getSource().sendFailure(Component.literal("There is no MCForAll entity " + id + "; see /mcfa list"));
+        return type;
+    }
+
+    /** The item that puts one in the world. */
+    private static int give(CommandContext<CommandSourceStack> c, Collection<ServerPlayer> players) {
+        Identifier id = IdentifierArgument.getId(c, "entity");
+        EntityType<?> type = known(c, id);
+        if (type == null) return 0;
+        for (ServerPlayer p : players) {
+            ItemStack stack = PlacingItem.of(CarriedTypes.definition(type));
+            ServerLevel level = (ServerLevel) p.level();
+            if (!p.getInventory().add(stack)) p.spawnAtLocation(level, stack);
+        }
+        c.getSource().sendSuccess(() -> Component.literal(players.size() + " got " + id), true);
+        return players.size();
+    }
+
+    private static int wild(CommandContext<CommandSourceStack> c, Vec3 at) {
+        EntityType<?> type = known(c, IdentifierArgument.getId(c, "entity"));
+        if (type == null) return 0;
+        c.getSource().sendSuccess(() -> Component.literal(Spawns.describe(CarriedTypes.definition(type), c.getSource().getLevel(), BlockPos.containing(at))), false);
+        return 1;
+    }
+
     /** Put one in the world as you would a piece of furniture: in the middle of a block, with its front to whoever asks. */
     private static int placeEntity(CommandContext<CommandSourceStack> c, Vec3 at) {
         Identifier id = IdentifierArgument.getId(c, "entity");
         ServerLevel level = c.getSource().getLevel();
-        EntityType<?> type = CarriedTypes.all().entrySet().stream().filter(e -> e.getValue().id().equals(id)).map(java.util.Map.Entry::getKey).findFirst().orElse(null);
-        if (type == null) {
-            c.getSource().sendFailure(Component.literal("There is no MCForAll entity " + id + "; see /mcfa list"));
-            return 0;
-        }
-        Entity e = type.create(level, EntitySpawnReason.COMMAND);
-        if (e == null) return 0;
-        float yaw = Math.round(Mth.wrapDegrees(c.getSource().getRotation().y + 180) / 90f) * 90f;
-        int[] solid = CarriedTypes.definition(type).solid();
-        boolean across = Math.round(yaw / 90f) % 2 != 0;
-        // One of an even number of blocks wide stands on the line between two blocks
-        double x = solid != null && (across ? solid[2] : solid[0]) % 2 == 0 ? Math.round(at.x) : Math.floor(at.x) + 0.5;
-        double z = solid != null && (across ? solid[0] : solid[2]) % 2 == 0 ? Math.round(at.z) : Math.floor(at.z) + 0.5;
-        e.snapTo(x, at.y, z, yaw, 0);
-        e.setYBodyRot(yaw);
-        e.setYHeadRot(yaw);
-        level.addFreshEntity(e);
+        EntityType<?> type = known(c, id);
+        if (type == null || PlacingItem.put(level, type, at, c.getSource().getRotation().y, EntitySpawnReason.COMMAND) == null) return 0;
         c.getSource().sendSuccess(() -> Component.literal("Placed " + id), true);
         return 1;
     }

@@ -23,9 +23,12 @@ import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.entity.type.GeyserEntity;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomItemsEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
+import org.geysermc.geyser.api.item.custom.v2.CustomItemBedrockOptions;
+import org.geysermc.geyser.api.item.custom.v2.CustomItemDefinition;
 import org.geysermc.geyser.api.pack.PackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
 import org.joml.Quaternionfc;
@@ -76,6 +79,7 @@ public final class GeyserBridge implements EventRegistrar {
         GeyserBridge bridge = new GeyserBridge();
         api.eventBus().subscribe(bridge, GeyserDefineEntitiesEvent.class, bridge::defineEntities);
         api.eventBus().subscribe(bridge, GeyserDefineEntityPropertiesEvent.class, bridge::defineProperties);
+        api.eventBus().subscribe(bridge, GeyserDefineCustomItemsEvent.class, bridge::defineItems);
         api.eventBus().subscribe(bridge, GeyserDefineResourcePacksEvent.class, bridge::definePacks);
         api.eventBus().subscribe(bridge, ServerSpawnEntityEvent.class, bridge::spawn);
         Effects.others(new BedrockEffects());
@@ -126,6 +130,19 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
+    /** The items that put our entities in the world, with their own name and picture. */
+    private void defineItems(GeyserDefineCustomItemsEvent event) {
+        for (EntityDefinition d : CarriedTypes.all().values()) {
+            try {
+                event.register(org.geysermc.geyser.api.util.Identifier.of("minecraft", "vex_spawn_egg"), CustomItemDefinition
+                        .builder(id(d.id(), d.id().getPath() + "_item"), id(d.id(), d.id().getPath())).displayName(d.life().title())
+                        .bedrockOptions(CustomItemBedrockOptions.builder().icon(d.id().getNamespace() + "." + d.id().getPath())).build());
+            } catch (RuntimeException e) {
+                McForAll.LOGGER.error("[MCForAll] Geyser did not accept the item of {}, so Bedrock players go without it", d.id(), e);
+            }
+        }
+    }
+
     private static GeyserFloatEntityProperty turn(GeyserDefineEntityPropertiesEvent event, org.geysermc.geyser.api.util.Identifier entity, EntityDefinition d, String name) {
         return event.registerFloatProperty(entity, id(d.id(), name), -180f, 180f, 0f);
     }
@@ -168,8 +185,9 @@ public final class GeyserBridge implements EventRegistrar {
         }
         event.definition(kind.definition());
         event.preSpawnConsumer(entity -> {
-            boolean aim = !e.definition().scenery(); // nothing to aim at
-            entity.override(GeyserEntityDataTypes.WIDTH, aim ? e.definition().width() : 0f);
+            boolean aim = !e.definition().scenery() || e.definition().clickable(); // else there is nothing to aim at
+            float more = e.definition().solid() == null ? 0 : 0.1f;                // it stands in its own barriers
+            entity.override(GeyserEntityDataTypes.WIDTH, aim ? e.definition().width() + more : 0f);
             entity.override(GeyserEntityDataTypes.HEIGHT, aim ? e.definition().height() : 0f);
             if (!e.definition().parts().isEmpty()) entity.override(GeyserEntityDataTypes.HITBOXES, hitboxes(e.definition()));
             apply(entity, kind, e);

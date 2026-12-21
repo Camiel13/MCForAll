@@ -39,16 +39,18 @@ def _parser() -> argparse.ArgumentParser:
 
     add("new", _new, "start a project in a new folder", common).add_argument("name", type=Path)
     add("check", _check, "find mistakes in the project", project)
-    s = add("preview", _preview, "draw models and clips as PNG, without Minecraft", project)
+    s = add("preview", _preview, "draw models, clips, effects and sounds as PNG, without Minecraft", project)
     s.add_argument("entity", nargs="?")
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
+    s.add_argument("--sound", help="draw a sound: how loud it is over time and which tones it has; also writes a file to listen to")
     s.add_argument("--times", type=float, nargs="+", help="seconds in the clip or effect (needs --clip or --effect)")
     s.add_argument("--close", metavar="BONE", action="append", default=[], help="only this bone and everything below it; may be given more than once")
     s.add_argument("--view", type=float, nargs=2, metavar=("YAW", "PITCH"), help="one direction instead of every side: 180 0 looks at its front, 90 0 at its left side, 0 40 at its back from above")
     s.add_argument("--plain", action="store_true", help="in grey, so that only shape and light are left")
     s.add_argument("--bones", action="store_true", help="with the pivots and names of the bones on top")
     s.add_argument("--look", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with the head turned: degrees to its right and down (needs look=... in mod.entity)")
+    s.add_argument("--flag", action="append", default=[], help="with this flag on, such as 'angry'; may be given more than once")
     s.add_argument("--overlap", action="store_true", help="red where parts go through each other: the worst moment of every pair, or with --clip that clip")
     s.add_argument("--trail", metavar="BONE", action="append", default=[],
                    help="with --clip: the path of this bone or locator through the clip, in one picture; may be given more than once")
@@ -135,7 +137,8 @@ def pick_clip(entity, name: str):
 def _preview(args):
     from .preview.make import Shot, preview
     mod = open_project(args)
-    shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None, args.overlap)
+    shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None, args.overlap,
+                set(args.flag) or None)
     if args.times and not (args.clip or args.effect):
         raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
     if args.trail:
@@ -149,17 +152,24 @@ def _preview(args):
         return {"images": written}, str(written[0]), True
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
+    if args.sound and args.sound not in mod.sounds:
+        raise McfaError("preview", f"there is no sound {args.sound!r}", f"use one of: {', '.join(mod.sounds) or 'none yet'}")
     written = []
-    if not (args.entity or args.clip or shot.name):
+    if args.sound or not (args.entity or args.clip or args.effect or shot.name):
+        from .preview.sounds import preview_sound
+        written = [w for n in ([args.sound] if args.sound else mod.sounds) for w in preview_sound(n, mod.sounds[n], args.root, mod.cache("sounds"))]
+    if not (args.entity or args.clip or args.sound or shot.name):
         from .preview.make import preview_effect
-        written = [preview_effect(n, mod.effects[n], args.root, args.times) for n in ([args.effect] if args.effect else mod.effects)]
-        written = [w for w in written if w]
-    for e in [] if args.effect else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look else mod.entities.values():
+        written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := preview_effect(n, mod.effects[n], args.root, args.times))]
+    for e in [] if args.effect or args.sound else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look or args.flag else mod.entities.values():
         if args.clip:
             pick_clip(e, args.clip)
         for bone in args.close:
             if bone not in {b.name for b in e.model.bones}:
                 raise McfaError(f"entity {e.name!r}", f"it has no bone {bone!r}", f"use one of: {', '.join(b.name for b in e.model.bones)}")
+        for flag in args.flag:
+            if flag not in e.model.flags:
+                raise McfaError(f"entity {e.name!r}", f"no bone shows or hides with a flag {flag!r}", f"use one of: {', '.join(e.model.flags) or 'none yet'}")
         if args.look and not e.look:
             raise McfaError(f"entity {e.name!r}", "it does not turn its head", "give look=[*neck, head] to mod.entity")
         written += preview(e, args.root, args.clip, args.times, shot=shot)
