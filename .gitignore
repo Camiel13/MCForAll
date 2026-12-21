@@ -8,7 +8,12 @@ dist/
 build/
 .gradle/
 runtime/run/
+logs/
 *.log
+*.png
+*.jpg
+*.mp4
+*.ogg
 
 # Instructions for working on the tool: kept on the computer only
 /docs/

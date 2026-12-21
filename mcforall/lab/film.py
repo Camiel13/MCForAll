@@ -132,6 +132,7 @@ def film(
     if slow != 1:
         lab.command(f"tick rate {20 / slow:g}")
     ffmpeg_cmd = build_ffmpeg_command(out, seconds, slow, audio_source=audio_source)
+    lab.wake(seconds * slow + lab.WATCHED, fps=30)
     p = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
     began, answers = time.monotonic(), []
     try:

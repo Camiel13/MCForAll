@@ -23,7 +23,11 @@ from .rcon import rcon
 
 JAVA_PORT, RCON_PORT, BEDROCK_PORT, DISPLAY, VIEWER = 25610, 25611, 19142, ":88", "Viewer"
 SIZE = (960, 720)
-NEED = {"server": 1100, "client": 1300, "bedrock": 1800}  # MB that must be free before a start
+WATCHED = 8                                            # seconds that the client keeps drawing at full speed after the last look
+# The lab shares one computer with everything else: small heaps that shrink again, and few threads
+JAVA = ["-Xmn48M", "-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:TieredStopAtLevel=1", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25",
+        "-Xss512k", "-XX:MaxMetaspaceSize=320M", "--enable-native-access=ALL-UNNAMED"]
+NEED = {"server": 900, "client": 1100, "bedrock": 1800}  # MB that must be free before a start
 GROUND = -60                                           # feet height on the flat world
 
 FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("dirt", 2), ("grass_block", 1))],
@@ -82,6 +86,17 @@ def _state() -> dict:
 def _save(state: dict) -> None:
     home().mkdir(parents=True, exist_ok=True)
     (home() / "state.json").write_text(json.dumps(state, indent=1))
+
+
+def remember(options: dict) -> None:
+    """How the lab was started, for `mcfa lab restart`."""
+    home().mkdir(parents=True, exist_ok=True)
+    (home() / "last.json").write_text(json.dumps(options, indent=1))
+
+
+def remembered() -> "dict | None":
+    f = home() / "last.json"
+    return json.loads(f.read_text()) if f.is_file() else None
 
 
 def _born(pid: int) -> str | None:
@@ -316,6 +331,22 @@ def _java() -> str:
     return java
 
 
+FEW_ARENAS = {"MALLOC_ARENA_MAX": "2"}                 # glibc otherwise keeps memory apart for every thread
+
+
+def _flags() -> list[str]:
+    """Java options for server and client. MCFA_LAB_JAVA replaces them, to try others."""
+    own = os.environ.get("MCFA_LAB_JAVA")
+    return JAVA if own is None else own.split()
+
+
+def _tidy(name: str) -> None:
+    """Starting leaves a lot of rubbish. Give that memory back, when Java brought the program for it."""
+    jcmd = Path(_java()).resolve().with_name("jcmd")
+    if jcmd.is_file():
+        subprocess.run([str(jcmd), str(alive(name)), "GC.run"], capture_output=True, timeout=30)
+
+
 def _log(name: str) -> str:
     return _read(home() / LOGS[name]).decode(errors="replace")
 
@@ -341,14 +372,16 @@ def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
             "advanced": {"bedrock": {"validate-bedrock-login": not raknet}}, "config-version": 8}
 
 
-def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False) -> float:
+def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False) -> float:
     """Start the server with these server jars; returns the seconds it took.
 
+    bedrock: with Geyser, which takes more memory. phone_host and raknet need it, so they switch it on.
     phone_host: the address a phone uses to reach this computer. raknet: also accept the older Bedrock connection,
     without a login check, for test programs.
     """
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
+    bedrock = bedrock or raknet or bool(phone_host)
     if not (home() / "eula-accepted").is_file():
         raise McfaError("lab server", "the Minecraft EULA is not accepted yet", "read https://aka.ms/MinecraftEULA and, if you agree, add --accept-eula once")
     for kind, port in ((socket.SOCK_STREAM, JAVA_PORT), (socket.SOCK_STREAM, RCON_PORT), (socket.SOCK_DGRAM, BEDROCK_PORT)):
@@ -360,7 +393,9 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
                 raise McfaError("lab server", f"port {port} is in use by another program", "stop that program") from None
     java, folder = _java(), home() / "server"
     launcher = download.server_launcher()
-    mods = [*(download.modrinth(paths.VERSIONS[k]) for k in ("fabric_api_modrinth", "viafabric_modrinth")), download.geyser(), *jars]
+    mods = [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
+    if bedrock:
+        mods += [download.modrinth(paths.VERSIONS["viafabric_modrinth"]), download.geyser()]
     _room_for(SERVER)
     if fresh:
         shutil.rmtree(folder / "world", ignore_errors=True)
@@ -375,9 +410,8 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
     _save({**_state(), "rcon": password})
-    p = _spawn(SERVER, [java, "-Xmx900M", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=320M", "--enable-native-access=ALL-UNNAMED",
-                        "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER])
-    if not _until(lambda: "Run /geyser help" in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
+    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
+    if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")
     refused = re.search(r"signaling will not start! (.*)", _log(SERVER))
@@ -386,6 +420,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         raise McfaError("lab server", f"phones cannot connect: {refused[1]}", "give this computer's own Wi-Fi address to --phone-host")
     if new_world:
         command(*RULES)
+    _tidy(SERVER)
     return time.monotonic() - began
 
 
@@ -439,7 +474,7 @@ def start_client(jars: list[Path], *, audio: bool = True) -> float:
             remove_audio_sink(sink)
             raise McfaError("lab client", "the hidden display did not start", f"see {folder / 'display.log'}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("WAYLAND_DISPLAY")}
-    env |= {"DISPLAY": DISPLAY, "XDG_SESSION_TYPE": "x11", "LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe",
+    env |= FEW_ARENAS | {"DISPLAY": DISPLAY, "XDG_SESSION_TYPE": "x11", "LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe",
             "LP_NUM_THREADS": str(max(2, (os.cpu_count() or 4) // 2)), "ALSOFT_CONF": str(folder / "alsoft.conf")}
     if sink:
         env["PULSE_SINK"] = sink["name"]
@@ -448,8 +483,7 @@ def start_client(jars: list[Path], *, audio: bool = True) -> float:
         env["PULSE_PROP"] = "application.name=mcfa-lab-client"
         _save({**_state(), "audio_sink": sink})
     began = time.monotonic()
-    p = _spawn(CLIENT, [java, "-Xmx1000M", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=320M", "--sun-misc-unsafe-memory-access=allow",
-                        "--enable-native-access=ALL-UNNAMED", f"-Dmcforall.lab={report()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
+    p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(), "--sun-misc-unsafe-memory-access=allow", f"-Dmcforall.lab={report()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
                         f"-Dio.netty.native.workdir={folder}", f"-Djna.tmpdir={folder}", "-DFabricMcEmu= net.minecraft.client.main.Main ",
                         "-cp", ":".join(game["classpath"]), game["main"],
                         "--username", VIEWER, "--uuid", offline_id(VIEWER), "--accessToken", "0", "--version", paths.VERSIONS["minecraft"],
@@ -460,6 +494,7 @@ def start_client(jars: list[Path], *, audio: bool = True) -> float:
         _end(CLIENT, 5)
         _end("display", 5)
         raise _failed(CLIENT, "the client did not get into the world")
+    _tidy(CLIENT)
     if sink:
         _until(lambda: move_client_audio(p.pid, sink["name"]) > 0, 2.0, 0.1)
     return time.monotonic() - began
@@ -513,10 +548,27 @@ def report() -> Path:
     return home() / "client" / "report.json"
 
 
+def wake(seconds: float = WATCHED, fps: int = 15) -> None:
+    """Let the client draw for so long; otherwise it nearly stands still. Everything here that looks or touches does it by itself."""
+    f, now = report().with_name("report.json.awake"), time.time()
+    until = f.stat().st_mtime if f.is_file() else 0
+    asleep = until < now
+    if asleep or until < now + seconds:
+        if not asleep:
+            fps = max(fps, int(f.read_text()))         # somebody is filming
+        tmp = f.with_name("awake.tmp")
+        tmp.write_text(str(fps))
+        os.utime(tmp, (now + seconds,) * 2)
+        tmp.replace(f)
+    if asleep:
+        time.sleep(0.5)                                # its next frame may take a third of a second
+
+
 def client_view() -> dict:
     """What the Java client itself knows: every entity near it, with its class, place, hitbox and vehicle."""
     if not alive(CLIENT):
         raise McfaError("lab", "the client is not running", "run `mcfa lab start`")
+    wake()
     return json.loads(report().read_text())
 
 
@@ -547,6 +599,7 @@ def click(button: int = 1) -> None:
     """A real mouse click in the client: 1 hits, 3 uses."""
     if not shutil.which("xdotool"):
         raise McfaError("lab click", "xdotool is not installed", "install it, on Debian with `sudo apt install xdotool`")
+    wake()
     subprocess.run(["xdotool", "click", str(button)], env={**os.environ, "DISPLAY": DISPLAY}, check=True, capture_output=True)
 
 
@@ -556,6 +609,7 @@ def hold(key: str, seconds: float) -> None:
         raise McfaError("lab key", "xdotool is not installed", "install it, on Debian with `sudo apt install xdotool`")
     env = {**os.environ, "DISPLAY": DISPLAY}
     names = {"shift": "shift", "space": "space", "ctrl": "ctrl"}
+    wake(seconds + WATCHED)
     subprocess.run(["xdotool", "keydown", names.get(key, key)], env=env, check=True, capture_output=True)
     try:
         time.sleep(seconds)
@@ -566,6 +620,7 @@ def hold(key: str, seconds: float) -> None:
 def frame():
     if not alive("display"):
         raise McfaError("lab", "the client is not running", "run `mcfa lab start`")
+    wake()
     return screen.grab(home() / "client" / "Xvfb_screen0")
 
 

@@ -14,12 +14,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** For the test lab (-Dmcforall.lab=file): writes what this client itself knows about nearby entities, four times a second. */
+/**
+ * For the test lab (-Dmcforall.lab=file): writes what this client itself knows about nearby entities, four times a second.
+ * Without a graphics card drawing takes whole processor cores. So it only draws as many frames as the file beside it (.awake)
+ * says, until the time of that file; the lab puts that forward while somebody looks.
+ */
 final class LabReport {
+    private static final int ASLEEP = 3;                   // frames per second
+    private static long until;
+    private static int frames = ASLEEP;
+
     private LabReport() {}
 
     static void start(String file) {
-        Path out = Path.of(file);
+        Path out = Path.of(file), awake = Path.of(file + ".awake");
+        ClientTickEvents.END_CLIENT_TICK.register(client -> client.getFramerateLimitTracker().setFramerateLimit(speed(awake)));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null || client.player == null || client.player.tickCount % 5 != 0) return;
             try {
@@ -30,6 +39,19 @@ final class LabReport {
                 McForAll.LOGGER.warn("[MCForAll] lab report: {}", e.toString());
             }
         });
+    }
+
+    private static int speed(Path awake) {
+        long time = awake.toFile().lastModified();
+        if (time != until) {
+            until = time;
+            try {
+                frames = Integer.parseInt(Files.readString(awake).trim());
+            } catch (IOException | NumberFormatException e) {
+                frames = 30;
+            }
+        }
+        return until > System.currentTimeMillis() ? frames : ASLEEP;
     }
 
     private static JsonObject report(Minecraft client) {

@@ -20,8 +20,10 @@ def add_parser(sub, project) -> None:
     s.add_argument("--only", choices=["server", "client"])
     s.add_argument("--fresh", action="store_true", help="begin with a new world")
     s.add_argument("--accept-eula", action="store_true", help="you accept the Minecraft EULA (needed once)")
-    s.add_argument("--phone-host", metavar="ADDRESS", help="address of this computer on your network, to join with a phone")
-    s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check (test programs)")
+    s.add_argument("--bedrock", action="store_true", help="with Geyser, so that Bedrock players can join; takes more memory")
+    s.add_argument("--phone-host", metavar="ADDRESS", help="address of this computer on your network, to join with a phone; also does --bedrock")
+    s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check, for `lab bot`; also does --bedrock")
+    add("restart", _restart, "build again and start what was running again, with the same projects and options; the world stays")
     s = add("showcase", _showcase, "a world to walk through, with signs to click for everything in a mod; starts the server when it is off")
     s.add_argument("--also", type=Path, nargs="+", default=[], metavar="PROJECT", help="other projects to show with it")
     s.add_argument("--op", nargs="+", default=[], metavar="PLAYER", help="players who may use commands, which the signs need")
@@ -40,8 +42,16 @@ def add_parser(sub, project) -> None:
     add("stop", _stop, "stop everything the lab started")
     add("status", _status, "what runs, and how much memory is free")
     add("cmd", _cmd, "run console commands, each in quotes").add_argument("commands", nargs="+")
-    s = add("shot", _shot, "photo of the client's screen")
+    s = add("press", _press, "hold a key in the client, such as w, space, shift or ctrl")
+    s.add_argument("key")
+    s.add_argument("--seconds", type=float, default=0.2)
+    add("click", _click, "click in the client: left hits, right uses").add_argument("button", choices=["left", "right"])
+    s = add("shot", _shot, "photo of the client's screen, or with --of a portrait of one entity")
     s.add_argument("name")
+    s.add_argument("--of", metavar="ENTITY", help="put this one at 0, 0 (which clears the entities there) and aim the camera at it")
+    s.add_argument("--clip", help="with --of: freeze this clip")
+    s.add_argument("--times", type=float, nargs="+", default=[0.0], help="with --clip: at these seconds, side by side")
+    s.add_argument("--from", dest="angle", type=float, nargs=2, default=(145, 18), metavar=("YAW", "PITCH"), help="with --of: where the camera looks")
     s.add_argument("--at", type=float, nargs=5, metavar=("X", "Y", "Z", "YAW", "PITCH"), help="first put the viewer here")
     s = add("film", _film, "film of the client's screen, with a contact sheet")
     s.add_argument("name")
@@ -185,17 +195,35 @@ def _bot(args):
 def _start(args):
     from . import lab
     _, built = _build(args)
+    lab.remember({"project": str(args.root), "detail": args.detail, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
+                  "phone_host": args.phone_host, "raknet": args.raknet})
     if args.accept_eula:
         lab.accept_eula()
     lines = []
-    for name, run in (("server", lambda: lab.start_server([b["server"] for b in built], args.fresh, args.phone_host, args.raknet)),
+    for name, run in (("server", lambda: lab.start_server([b["server"] for b in built], args.fresh, args.phone_host, args.raknet, args.bedrock)),
                       ("client", lambda: lab.start_client([b["client"] for b in built]))):
         if args.only in (None, name):
             seconds = run()
             events.emit(args.root, "lab", "ok", started=name, seconds=round(seconds, 1))
             lines.append(f"{name} ready in {seconds:.0f}s")
-    lines.append(f"Java: localhost:{lab.JAVA_PORT}, Bedrock: UDP {lab.BEDROCK_PORT}, {lab.free_memory()} MB free")
+    bedrock = f"Bedrock: UDP {lab.BEDROCK_PORT}" if args.bedrock or args.raknet or args.phone_host else "no Bedrock (--bedrock)"
+    lines.append(f"Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
     return lab.status(), "\n".join(lines), True
+
+
+def _restart(args):
+    from . import lab
+    last = lab.remembered()
+    running = [n for n in (lab.SERVER, lab.CLIENT) if lab.alive(n)]
+    if not last or not running:
+        raise McfaError("lab restart", "nothing is running", "run `mcfa lab start`")
+    args.project, args.detail, args.also = Path(last["project"]), last["detail"], [Path(p) for p in last["also"]]
+    _build(args)                                       # a mistake in the project must not stop a lab that works
+    lab.stop()
+    args.only = running[0] if len(running) == 1 else None
+    args.fresh = args.accept_eula = False
+    args.bedrock, args.phone_host, args.raknet = last["bedrock"], last["phone_host"], last["raknet"]
+    return _start(args)
 
 
 def _stop(args):
@@ -224,15 +252,38 @@ def _root(args) -> Path:
     return args.root
 
 
+def _press(args):
+    from . import lab
+    lab.hold(args.key, args.seconds)
+    me = lab.client_view()["player"]
+    return {"player": me}, f"the viewer is at {me['x']:.2f} {me['y']:.2f} {me['z']:.2f}", True
+
+
+def _click(args):
+    from . import lab
+    lab.client_view()
+    lab.click({"left": 1, "right": 3}[args.button])
+    aims_at = lab.client_view()["aims_at"]
+    return {"aims_at": aims_at}, f"clicked {args.button}, " + (f"aiming at entity {aims_at}" if aims_at else "not aiming at an entity"), True
+
+
 def _shot(args):
     from PIL import Image
 
     from . import lab
-    if args.at:
-        lab.place_viewer(*args.at)
+    if args.of:
+        from ..cli import open_project, pick_clip, pick_entity
+        from .compare import portrait
+        mod = open_project(args)
+        e = pick_entity(mod, args.of)
+        image = portrait(mod.id, e, pick_clip(e, args.clip) if args.clip else None, args.times, *args.angle)
+    else:
+        if args.at:
+            lab.place_viewer(*args.at)
+        image = Image.fromarray(lab.still_frame(3))
     out = _root(args) / ".mcfa" / "shots" / f"{args.name}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(lab.still_frame(3)).save(out)
+    image.save(out)
     events.emit(args.root, "shot", "ok", image=out)
     return {"image": out}, str(out), True
 
