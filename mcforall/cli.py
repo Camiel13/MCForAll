@@ -44,6 +44,12 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
     s.add_argument("--times", type=float, nargs="+", help="seconds in the clip or effect (needs --clip or --effect)")
+    s.add_argument("--close", metavar="BONE", action="append", default=[], help="only this bone and everything below it; may be given more than once")
+    s.add_argument("--view", type=float, nargs=2, metavar=("YAW", "PITCH"), help="one direction instead of every side: 180 0 looks at its front, 90 0 at its left side, 0 40 at its back from above")
+    s.add_argument("--plain", action="store_true", help="in grey, so that only shape and light are left")
+    s.add_argument("--bones", action="store_true", help="with the pivots and names of the bones on top")
+    s.add_argument("--look", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with the head turned: degrees to its right and down (needs look=... in mod.entity)")
+    add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers about it", project).add_argument("entity", nargs="?")
     add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
@@ -124,23 +130,40 @@ def pick_clip(entity, name: str):
 
 
 def _preview(args):
-    from .preview.make import preview
+    from .preview.make import Shot, preview
     mod = open_project(args)
+    shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None)
     if args.times and not (args.clip or args.effect):
         raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
     written = []
-    if not (args.entity or args.clip):
+    if not (args.entity or args.clip or shot.name):
         from .preview.make import preview_effect
         written = [preview_effect(n, mod.effects[n], args.root, args.times) for n in ([args.effect] if args.effect else mod.effects)]
         written = [w for w in written if w]
-    for e in [] if args.effect else [pick_entity(mod, args.entity)] if args.entity or args.clip else mod.entities.values():
+    for e in [] if args.effect else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look else mod.entities.values():
         if args.clip:
             pick_clip(e, args.clip)
-        written += preview(e, args.root, args.clip, args.times)
+        for bone in args.close:
+            if bone not in {b.name for b in e.model.bones}:
+                raise McfaError(f"entity {e.name!r}", f"it has no bone {bone!r}", f"use one of: {', '.join(b.name for b in e.model.bones)}")
+        if args.look and not e.look:
+            raise McfaError(f"entity {e.name!r}", "it does not turn its head", "give look=[*neck, head] to mod.entity")
+        written += preview(e, args.root, args.clip, args.times, shot=shot)
     events.emit(args.root, "preview", "ok", images=written)
     return {"images": written}, "\n".join(map(str, written)), True
+
+
+def _review(args):
+    from .check.review import lines, review
+    from .preview.make import review_sheet
+    mod = open_project(args)
+    found = []
+    for e in [pick_entity(mod, args.entity)] if args.entity else mod.entities.values():
+        found.append({**review(e), "sheet": review_sheet(e, args.root)})
+    events.emit(args.root, "review", "ok", images=[r["sheet"] for r in found])
+    return {"entities": found}, "\n".join(x for r in found for x in (*lines(r), f"  open {r['sheet']}")) or "this project has no entities", True
 
 
 def _build(args):

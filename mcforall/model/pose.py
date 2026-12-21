@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from .geometry import FACES, NORMALS, face_corners
-from .ir import REST, Clip, Model
+from .ir import REST, Clip, Look, Model
 
 
 def rotation_matrix(rx: float, ry: float, rz: float) -> np.ndarray:
@@ -69,6 +69,19 @@ def on_base(clip: Clip | None, base: Clip | None) -> Clip | None:
              for b, tracks in base.tracks.items() if b not in clip.tracks}
     lights = {n: [(t, light_strength(base, n, t)) for t in times] for n in base.lights if n not in clip.lights}
     return dataclasses.replace(clip, tracks={**under, **clip.tracks}, lights={**lights, **clip.lights})
+
+
+def looking(clip: Clip | None, look: Look, yaw: float, pitch: float) -> Clip:
+    """A clip with the head turned as well, as the game does with `look`: yaw to its right and pitch down, in degrees from the body.
+    The same shares and limits as Animator.turnHead of the runtime and the look animation of the Bedrock pack."""
+    clip = clip or Clip("rest", 1.0, "hold", {})
+    yaw, pitch = max(-look.yaw, min(look.yaw, yaw)), max(-look.pitch, min(look.pitch, pitch))
+    tracks = dict(clip.tracks)
+    for bone, share in look.bones:
+        more = (pitch * share * clip.look, yaw * share * clip.look, 0.0)
+        keys = tracks.get(bone, {}).get("rotation", [(0.0, REST["rotation"])])
+        tracks[bone] = {**tracks.get(bone, {}), "rotation": [(t, tuple(a + b for a, b in zip(v, more))) for t, v in keys]}
+    return dataclasses.replace(clip, tracks=tracks)
 
 
 def bone_matrices(model: Model, clip: Clip | None = None, t: float = 0.0) -> dict[str, np.ndarray]:

@@ -1,0 +1,100 @@
+"""The boxes of a model as solid things: which points lie inside them, and which of them touch.
+
+Works for bones of the builder and of the IR alike: both have `cubes` with an origin, size, inflate, rotation and pivot.
+"""
+import numpy as np
+
+from .geometry import NORMALS, face_corners
+from .pose import around, rotation_matrix
+
+THIN = 0.05        # pixels from the middle to a side below which a box is a skin
+
+
+class Solids:
+    """Every box as arrays. bone, cube (n): which one it is. center (n, 3), turn (n, 3, 3), half (n, 3): its place at rest."""
+
+    def __init__(self, bones):
+        bone, cube, center, turn, half = [], [], [], [], []
+        for i, b in enumerate(bones):
+            for j, c in enumerate(b.cubes):
+                m = around(c.pivot, rotation_matrix(*c.rotation)) if c.rotation else np.eye(4)
+                bone.append(i)
+                cube.append(j)
+                center.append(m[:3, :3] @ (np.array(c.origin) + np.array(c.size) / 2) + m[:3, 3])
+                turn.append(m[:3, :3])
+                half.append(np.array(c.size) / 2 + c.inflate)
+        self.bones = list(bones)
+        self.bone, self.cube = np.array(bone, int), np.array(cube, int)
+        self.center, self.half = np.array(center, float).reshape(-1, 3), np.array(half, float).reshape(-1, 3)
+        self.turn = np.array(turn, float).reshape(-1, 3, 3)
+
+    def __len__(self):
+        return len(self.bone)
+
+    def depth(self, points, which=None) -> np.ndarray:
+        """(points, boxes): how far every point lies inside every box, in pixels; negative is outside."""
+        k = np.arange(len(self)) if which is None else np.asarray(which)
+        q = np.einsum("pki,kij->pkj", np.asarray(points, float)[:, None] - self.center[k], self.turn[k])
+        return (self.half[k] - np.abs(q)).min(-1)
+
+    def corners(self) -> np.ndarray:
+        """(n, 8, 3): the corners of every box."""
+        signs = np.array([[1 if i >> a & 1 else -1 for a in range(3)] for i in range(8)], float)
+        return self.center[:, None] + np.einsum("nij,nkj->nki", self.turn, signs * self.half[:, None])
+
+    def touching(self, gap: float = 0.3) -> np.ndarray:
+        """(n, n): which boxes touch or come within `gap` pixels of each other (separating axes)."""
+        n = len(self)
+        near = np.ones((n, n), bool)
+        between = self.center[None] - self.center[:, None]
+        axes = self.turn.transpose(0, 2, 1)                # (n, axis, xyz)
+
+        def split(direction, size=None):
+            """Is there room between two boxes along these directions? direction: (n, n, 3)."""
+            reach = sum(np.abs(np.einsum("ijk,ik->ij", direction, axes[:, a])) * self.half[:, a, None]
+                        + np.abs(np.einsum("ijk,jk->ij", direction, axes[:, a])) * self.half[None, :, a] for a in range(3))
+            return np.abs((direction * between).sum(-1)) > reach + gap * (1 if size is None else size)
+        for a in range(3):
+            near &= ~split(np.broadcast_to(axes[:, None, a], (n, n, 3)))
+            near &= ~split(np.broadcast_to(axes[None, :, a], (n, n, 3)))
+        for a in range(3):
+            for b in range(3):
+                cross = np.cross(axes[:, None, a], axes[None, :, b])
+                size = np.linalg.norm(cross, axis=-1)
+                near &= ~(split(cross, size) & (size > 1e-6))
+        return near
+
+    def groups(self, gap: float = 0.3) -> list[list[int]]:
+        """Boxes that hang together, the largest group first."""
+        near, left, out = self.touching(gap), set(range(len(self))), []
+        while left:
+            todo, group = [min(left)], []
+            while todo:
+                k = todo.pop()
+                if k in left:
+                    left.discard(k)
+                    group.append(k)
+                    todo += [int(j) for j in np.nonzero(near[k])[0] if int(j) in left]
+            out.append(sorted(group))
+        return sorted(out, key=lambda g: (-len(g), g[0]))
+
+
+def closed(cube, others) -> bool:
+    """Is a box solid? A missing face means a bowl or a mouth, unless it lies inside one of the other boxes, which is why
+    the texture left it out."""
+    faces = getattr(cube, "uv", None) or getattr(cube, "faces", {})
+    if min(cube.size) / 2 + cube.inflate < THIN:
+        return False
+    for face in NORMALS:
+        if face in faces:
+            continue
+        a, b, c = np.array(face_corners(cube.origin, cube.size, cube.inflate, face), float)
+        corners = np.array([a, b, c, b + c - a])
+        for o in others:
+            if o is not cube and (o.rotation, o.pivot if o.rotation else None) == (cube.rotation, cube.pivot if cube.rotation else None):
+                low = np.array(o.origin) - o.inflate - 1e-3
+                if (corners >= low).all() and (corners <= low + np.array(o.size) + 2 * o.inflate + 2e-3).all():
+                    break
+        else:
+            return False
+    return True

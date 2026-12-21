@@ -20,15 +20,16 @@ def _mask(image: np.ndarray, empty: np.ndarray) -> np.ndarray:
 class Studio:
     """One entity at 0, 0, frozen, with the camera at the place where all of it is in the picture."""
 
-    def __init__(self, mod_id: str, entity: ir.Entity, clip: "ir.Clip | None", times: list[float], yaw: float, pitch: float, size=(480, 480)):
+    def __init__(self, mod_id: str, entity: ir.Entity, clip: "ir.Clip | None", times: list[float], yaw: float, pitch: float, size=(480, 480),
+                 high: bool = False):
         m, w = entity.model, lab.SIZE
         self.kind, self.clip, self.size = f"{mod_id}:{entity.name}", clip, size
         self.shown = on_base(clip, m.clips.get(entity.default_clip))
         self.camera = fit(m, yaw, pitch, [(self.shown, t) for t in times], fov=70)
         self.crop = ((w[0] - w[1]) // 2, 0, (w[0] + w[1]) // 2, w[1])
-        self.low = pitch < 0                           # from below: lift everything, or the ground is in the way
+        self.high = high or pitch < 0                  # from below the ground is in the way, and in the air there is no shadow
         x, y, z = self.camera.position
-        floor = lab.GROUND + (8 if self.low else 0)
+        floor = lab.GROUND + (8 if self.high else 0)
         lab.command(f"gamemode spectator {lab.VIEWER}",
                     f"tp {lab.VIEWER} {x + 0.5:.5f} {y + floor - EYE:.5f} {z + 0.5:.5f} {yaw} {pitch}")
         lab.wait_for_view(lambda v: abs(v["player"]["x"] - x - 0.5) < 0.01, "the viewer at its place")
@@ -60,13 +61,13 @@ def portrait(mod_id: str, entity: ir.Entity, clip: "ir.Clip | None", times: list
 
 def compare(mod_id: str, entity: ir.Entity, clip: ir.Clip | None, times: list[float], out: Path, yaw: float = 145, pitch: float = 18) -> dict:
     """Pose one entity in the lab at each time, photograph it, and measure how well preview and game overlap."""
-    m, s = entity.model, Studio(mod_id, entity, clip, times, yaw, pitch)
+    m, s = entity.model, Studio(mod_id, entity, clip, times, yaw, pitch, high=True)
     empty, bare = np.asarray(s.empty), ir.Model("none", m.detail, [], {}, m.texture)
     images, labels, overlap = [], [], []
     for t in times:
-        game, drawn = s.at(t), render(m, s.camera, s.size, s.shown, t, ground=not s.low)
+        game, drawn = s.at(t), render(m, s.camera, s.size, s.shown, t, ground=False)
         a = _mask(np.asarray(game), empty)
-        b = _mask(np.asarray(drawn), np.asarray(render(bare, s.camera, s.size, ground=not s.low)))
+        b = _mask(np.asarray(drawn), np.asarray(render(bare, s.camera, s.size, ground=False)))
         overlap.append(round(float((a & b).sum() / max(1, (a | b).sum())), 3))
         images += [drawn, game]
         name = f"{clip.name} {t:g}s" if clip else "rest"

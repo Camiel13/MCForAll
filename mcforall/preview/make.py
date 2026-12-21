@@ -1,19 +1,65 @@
 """The images and scene files that `mcfa preview` writes."""
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from ..export.files import json_bytes, png_bytes
 from ..model import ir
-from ..model.pose import on_base
-from .render import Camera, fit, render, sheet
+from ..model.parts import branches, one_side
+from ..model.pose import looking, on_base
+from .render import Camera, fit, render, sheet, skeleton, visible_bones
 
 # The entity looks south, so a camera that looks north (yaw 180) sees its front.
 SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side", 90, 8), ("above", 145, 40), ("below", -35, -40)]
 
 
-def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, frames: int = 8, flags=None) -> list[Path]:
-    """Write the scene export, a sheet with every side, and a contact sheet per clip."""
+@dataclass
+class Shot:
+    """How to draw a model. close: only these bones and what is below them (`only`: without what is below). view: yaw and pitch of the camera instead of every
+    side. plain: grey. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. They combine."""
+    close: tuple = ()
+    view: "tuple[float, float] | None" = None
+    plain: bool = False
+    bones: bool = False
+    look: "tuple[float, float] | None" = None
+    flags: "set | None" = None
+    only: bool = False
+
+    @property
+    def name(self) -> str:
+        """What sets its files apart from those without options."""
+        words = [*self.close, *(["view"] if self.view else []), *(["plain"] if self.plain else []), *(["bones"] if self.bones else []),
+                 *(["look"] if self.look else [])]
+        return "".join(f"_{w}" for w in words)
+
+    def focus(self, model: ir.Model) -> "set | None":
+        return (set(self.close) if self.only else below(model, self.close)) if self.close else None
+
+    def pose(self, entity: ir.Entity, clip: "ir.Clip | None") -> "ir.Clip | None":
+        return looking(clip, entity.look, *self.look) if self.look else clip
+
+    def draw(self, entity: ir.Entity, yaw: float, pitch: float, size: int, clip=None, t: float = 0.0, moments=None) -> Image.Image:
+        """moments: other (clip, time) moments that the same camera has to hold."""
+        m, focus, clip = entity.model, self.focus(entity.model), self.pose(entity, clip)
+        moments = [(self.pose(entity, c), at) for c, at in moments] if moments else [(clip, t)]
+        camera = fit(m, yaw, pitch, moments, bones=focus)
+        image = render(m, camera, (size, size), clip, t, ground=pitch > 0, flags=self.flags, plain=self.plain, focus=focus)
+        return skeleton(image, m, camera, clip, t, focus) if self.bones else image
+
+
+def below(model: ir.Model, names) -> set[str]:
+    """These bones and everything that hangs on them."""
+    out = set(names)
+    for b in model.bones:                              # parents come first
+        if b.parent in out:
+            out.add(b.name)
+    return out
+
+
+def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, frames: int = 8, shot: Shot = Shot()) -> list[Path]:
+    """Write the scene export, a sheet with every side, and a contact sheet per clip. With options in `shot` and no clip: only the sides."""
     out, scene = root / ".mcfa" / "preview", root / ".mcfa" / "scene"
     out.mkdir(parents=True, exist_ok=True)
     scene.mkdir(parents=True, exist_ok=True)
@@ -23,21 +69,45 @@ def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, 
     (scene / f"{entity.name}.json").write_bytes(json_bytes(ir.scene_dict(entity, f"{entity.name}.png", f"{entity.name}_glow.png")))
     m, written = entity.model, []
     if clip is None and times is None:
-        images = [render(m, fit(m, yaw, pitch), (360, 360), ground=pitch > 0, flags=flags) for _, yaw, pitch in SIDES]
-        written.append(_save(sheet(images, [s[0] for s in SIDES], 3), out / f"{entity.name}_sides.png"))
-        if flags is None:
-            for flag in m.flags:
-                flag_images = [render(m, fit(m, yaw, pitch), (360, 360), ground=pitch > 0, flags={flag}) for _, yaw, pitch in SIDES]
-                written.append(_save(sheet(flag_images, [f"{s[0]} ({flag})" for s in SIDES], 3), out / f"{entity.name}_{flag}.png"))
-    base = m.clips.get(entity.default_clip)
+        def sides(shot, label=""):
+            if shot.view:
+                return shot.draw(entity, *shot.view, 720)
+            size = 480 if shot.bones else 360
+            return sheet([shot.draw(entity, yaw, pitch, size) for _, yaw, pitch in SIDES], [s[0] + label for s in SIDES], 3)
+        written.append(_save(sides(shot), out / f"{entity.name}{shot.name or '_sides'}.png"))
+        for flag in m.flags if not shot.name else []:
+            written.append(_save(sides(replace(shot, flags={flag}), f" ({flag})"), out / f"{entity.name}_{flag}.png"))
+        if shot.name:
+            return written
+    base, view = m.clips.get(entity.default_clip), shot.view or (145, 18)
     for c in [m.clips[clip]] if clip else m.clips.values():
         c = on_base(c, base)
         at = list(times) if times else [c.length * i / frames for i in range(frames)]
         # One camera that holds the whole clip, so movement between frames is real movement
-        camera = fit(m, 145, 18, [(c, float(t)) for t in (*at, *np.linspace(0, c.length, 9))])
-        images = [render(m, camera, (300, 300), c, t, flags=flags) for t in at]
-        written.append(_save(sheet(images, [f"{c.name} {t:.2f}s" for t in at], min(4, len(at))), out / f"{entity.name}_{c.name}.png"))
+        moments = [(c, float(t)) for t in (*at, *np.linspace(0, c.length, 9))]
+        images = [shot.draw(entity, *view, 480 if shot.bones else 300, c, t, moments) for t in at]
+        written.append(_save(sheet(images, [f"{c.name} {t:.2f}s" for t in at], min(4, len(at))), out / f"{entity.name}_{c.name}{shot.name}.png"))
     return written
+
+
+CORNERS = [(145, 18), (-35, 18), (-145, 18), (35, 18)]     # front left, back right, front right, back left
+STRAIGHT = [(90, 8), (-90, 8), (180, 8), (0, 8)]           # its left, its right, front and back
+
+
+def review_sheet(entity: ir.Entity, root: Path) -> Path:
+    """Shape and surface from two corners, and every part of the model from where most of it shows."""
+    m, plain, painted = entity.model, Shot(plain=True), Shot()
+    images = [s.draw(entity, *CORNERS[k], 360) for s in (plain, painted) for k in (0, 1)]
+    labels = ["shape, front", "shape, back", "front", "back"]
+    # A corner shows more of a shape than a side; a side only wins when something is in the way of the corners
+    views = [(v, w, visible_bones(m, fit(m, *v), (160, 160))) for v, w in [*((c, 1.6) for c in CORNERS), *((s, 1.0) for s in STRAIGHT)]]
+    for part in one_side(branches(m)):
+        view = max(views, key=lambda v: v[1] * sum(v[2][b] for b in part.bones))[0]
+        images.append(Shot(close=tuple(part.bones), only=True).draw(entity, *view, 360))
+        labels.append(part.name + (f" and {part.twin}" if part.twin else ""))
+    out = root / ".mcfa" / "preview"
+    out.mkdir(parents=True, exist_ok=True)
+    return _save(sheet(images, labels, 4), out / f"{entity.name}_review.png")
 
 
 def preview_effect(name: str, effect, root: Path, times=None) -> Path:
