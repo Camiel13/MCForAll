@@ -56,15 +56,22 @@ public final class BodyPart extends Entity {
 
     /** Using an item on a part, or climbing on, is the same as on the creature. */
     @Override
+    //? if >=26.1
     public net.minecraft.world.InteractionResult interact(net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand,
                                                           net.minecraft.world.phys.Vec3 at) {
         return parent.interact(player, hand, at);
+    //? else
+    //~ public net.minecraft.world.InteractionResult interact(net.minecraft.world.entity.player.Player player, net.minecraft.world.InteractionHand hand) {
+        //~ return parent.interact(player, hand);
+    //? end
     }
 
+    //? if <26.4
     @Override
     public boolean is(Entity other) {
         return this == other || parent == other;
     }
+    //? end
 
     @Override
     public ItemStack getPickResult() {

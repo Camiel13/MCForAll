@@ -6,13 +6,30 @@ import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.CompareOp;
+//? if >=26.4
+//~ import com.mojang.blaze3d.PrimitiveTopology;
+//~ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+//~ import net.minecraft.client.renderer.BindGroupLayouts;
+//? end
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.EffectDefinition.Emitter;
+//? if >=26.4
+//~ import net.minecraft.client.renderer.pipeline.RenderPipelines;
+//? else
 import mcforall.runtime.mixin.client.RenderPipelinesAccessor;
+//? end
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.SingleQuadParticle;
+//? if >=1.21.9
 import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
+//? else
+//~ import com.mojang.blaze3d.vertex.PoseStack;
+//~ import com.mojang.blaze3d.vertex.VertexConsumer;
+//~ import net.minecraft.client.particle.ParticleRenderType;
+//~ import net.minecraft.client.renderer.MultiBufferSource;
+//~ import net.minecraft.client.renderer.RenderType;
+//? end
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
@@ -26,8 +43,26 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** One particle of an effect. Vanilla keeps and draws it; its picture, color and movement come from the effect file. */
+//? if >=1.21.9
 final class EffectParticle extends SingleQuadParticle {
+//? else
+//~ final class EffectParticle extends net.minecraft.client.particle.Particle {
+//? end
     private static final float TICK = 0.05f;
+    //? if >=26.4
+    //~ /** Colors are already multiplied by their opacity, so light (opacity 0) and smoke (1) can be drawn in one go, in order. */
+    //~ private static RenderPipeline pipeline(net.minecraft.client.renderer.oit.OitStage stage) {
+        //~ return RenderPipelines.dynamicPipeline(stage, "mcforall_effect", s -> RenderPipelines.finishDynamicPipeline(
+                //~ RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+                        //~ .withVertexShader(Identifier.fromNamespaceAndPath("mcforall", "core/effect"))
+                        //~ .withFragmentShader(Identifier.fromNamespaceAndPath("mcforall", "core/effect"))
+                        //~ .withBindGroupLayout(BindGroupLayouts.SAMPLER0).withBindGroupLayout(BindGroupLayouts.SAMPLER2)
+                        //~ .withBindGroupLayout(SoftDepth.LAYOUT).withCull(false)
+                        //~ .withVertexBinding(0, DefaultVertexFormat.PARTICLE).withPrimitiveTopology(PrimitiveTopology.QUADS),
+                //~ "mcforall_effect", true, s, plain -> plain.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+                        //~ .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false))));
+    //~ }
+    //? else if >=1.21.5
     /** Colors are already multiplied by their opacity, so light (opacity 0) and smoke (1) can be drawn in one go, in order. */
     static final RenderPipeline PIPELINE = RenderPipeline.builder(RenderPipelinesAccessor.mcforall$particle())
             .withLocation(Identifier.fromNamespaceAndPath("mcforall", "pipeline/effect"))
@@ -38,11 +73,35 @@ final class EffectParticle extends SingleQuadParticle {
             .withCull(false)
             .withBindGroupLayout(BindGroupLayout.builder().withSampler(SoftDepth.SAMPLER).build())
             .build();
+    //? end
+    //? if >=26.3 <26.4
+    //~ /** The same for the option "improved transparency", which sorts everything see-through per pixel. */
+    //~ private static final net.minecraft.client.renderer.oit.OitPipelineSet SORTED = net.minecraft.client.renderer.oit.OitPipelineSet.builder("mcforall_effect",
+            //~ RenderPipeline.builder(RenderPipelinesAccessor.mcforall$sortedParticle())
+                    //~ .withVertexShader(Identifier.fromNamespaceAndPath("mcforall", "core/effect"))
+                    //~ .withFragmentShader(Identifier.fromNamespaceAndPath("mcforall", "core/effect"))
+                    //~ .withBindGroupLayout(SoftDepth.LAYOUT).withCull(false)).build();
+    //? end
+    //? if >=1.21.9
     private static final Map<Identifier, Layer> LAYERS = new ConcurrentHashMap<>();
+
+    /** The game loads a picture when it first draws it, but in some versions that is halfway a render pass, where it cannot. */
+    private static Identifier loaded(Identifier sheet) {
+        net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(sheet);
+        return sheet;
+    }
+
+    //? else
+    //~ private static final Map<Identifier, RenderType> LAYERS = new ConcurrentHashMap<>();
+    //? end
 
     private final EffectDefinition effect;
     private final Emitter emitter;
+    //? if >=1.21.9
     private final Layer layer;
+    //? else
+    //~ private final RenderType layer;
+    //? end
     private final float scale, life, turn, u0, v0, u1, v1;
     private final Vector3f way;                          // for a piece of a line: how it lies
     private final EffectPlayer.Source source;            // what it stays with, or null
@@ -51,11 +110,23 @@ final class EffectParticle extends SingleQuadParticle {
 
     EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 speed, float scale, float late, Vector3f way,
                    EffectPlayer.Source source) {
+        //? if >=1.21.9
         super(level, at.x, at.y, at.z, null);
+        //? else
+        //~ super(level, at.x, at.y, at.z);
+        //? end
         this.effect = effect;
         this.emitter = e;
         this.scale = scale;
-        this.layer = LAYERS.computeIfAbsent(effect.sheet(), s -> new Layer(true, s, PIPELINE));
+        //? if >=26.4
+        //~ this.layer = LAYERS.computeIfAbsent(effect.sheet(), s -> new Layer(true, loaded(s), EffectParticle::pipeline));
+        //? else if >=26.3
+        //~ this.layer = LAYERS.computeIfAbsent(effect.sheet(), s -> new Layer(true, loaded(s), PIPELINE, SORTED));
+        //? else if >=1.21.9
+        this.layer = LAYERS.computeIfAbsent(effect.sheet(), s -> new Layer(true, loaded(s), PIPELINE));
+        //? else
+        //~ this.layer = LAYERS.computeIfAbsent(effect.sheet(), SoftDepth::layer);
+        //? end
         this.life = Mth.lerp(random.nextFloat(), e.lifeLow(), e.lifeHigh());
         this.lifetime = Math.max(1, Mth.ceil(life / TICK));
         this.seconds = late;
@@ -114,6 +185,7 @@ final class EffectParticle extends SingleQuadParticle {
         }
     }
 
+    //? if >=1.21.9
     @Override
     protected Layer getLayer() {
         return layer;
@@ -121,6 +193,28 @@ final class EffectParticle extends SingleQuadParticle {
 
     @Override
     public void extract(QuadParticleRenderState state, Camera camera, float partialTick) {
+    //? else if <1.21.4
+    //~ @Override
+    //~ public ParticleRenderType getRenderType() {
+        //~ return ParticleRenderType.CUSTOM;
+    //~ }
+
+    //~ /** ParticleEngineMixin draws what is in these buffers after the last particle. */
+    //~ @Override
+    //~ public void render(VertexConsumer none, Camera camera, float partialTick) {
+        //~ MultiBufferSource buffers = net.minecraft.client.Minecraft.getInstance().renderBuffers().bufferSource();
+    //? else
+    //~ @Override
+    //~ public ParticleRenderType getRenderType() {
+        //~ return ParticleRenderType.CUSTOM;
+    //~ }
+
+    //~ @Override
+    //~ public void render(VertexConsumer out, Camera camera, float partialTick) {}
+
+    //~ @Override
+    //~ public void renderCustom(PoseStack stack, MultiBufferSource buffers, Camera camera, float partialTick) {
+    //? end
         float u = Math.clamp((seconds + partialTick * TICK) / life, 0f, 1f);
         float half = Emitter.at(emitter.size(), 1, 0, u) * scale / 2;
         float alpha = Emitter.at(emitter.color(), 4, 3, u);
@@ -135,8 +229,18 @@ final class EffectParticle extends SingleQuadParticle {
         };
         int color = ARGB.colorFromFloat(alpha, Emitter.at(emitter.color(), 4, 0, u), Emitter.at(emitter.color(), 4, 1, u), Emitter.at(emitter.color(), 4, 2, u));
         int soft = Math.min(127, Math.round(emitter.soft() * half * 2 * 16)) << 8; // unused bits of the light, see effect.vsh
-        state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u0, u1, v0, v1, color,
-                (emitter.light() ? LightCoordsUtil.FULL_BRIGHT : getLightCoords(partialTick)) | soft);
+        if (soft > 0) SoftDepth.want();
+        int light = (emitter.light() ? LightCoordsUtil.FULL_BRIGHT : getLightCoords(partialTick)) | soft;
+        //? if >=1.21.9
+        state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u0, u1, v0, v1, color, light);
+        //? else
+        //~ VertexConsumer out = buffers.getBuffer(layer);
+        //~ for (int i = 0; i < 4; i++) {
+            //~ boolean right = i < 2, top = i == 1 || i == 2;
+            //~ Vector3f at = new Vector3f(right ? half : -half, top ? half : -half, 0).rotate(q).add(px, py, pz);
+            //~ out.addVertex(at.x, at.y, at.z).setUv(right ? u1 : u0, top ? v0 : v1).setColor(color).setLight(light);
+        //~ }
+        //? end
     }
 
     /** Its top points where it goes, and its face to the camera. */

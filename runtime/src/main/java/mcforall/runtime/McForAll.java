@@ -14,6 +14,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ExtraCodecs;
+import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +38,8 @@ public final class McForAll implements ModInitializer {
     /** How a creature with free physics lies: saved with the world and sent to Java clients that have this mod. */
     public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "turn"),
-            b -> b.persistent(ExtraCodecs.QUATERNIONF_COMPONENTS).syncWith(ByteBufCodecs.QUATERNIONF, AttachmentSyncPredicate.all()));
+            b -> b.persistent(ExtraCodecs.QUATERNIONF_COMPONENTS.xmap(q -> q, Quaternionf::new))
+                    .syncWith(ByteBufCodecs.QUATERNIONF.map(q -> q, Quaternionf::new), AttachmentSyncPredicate.all()));
 
     @Override
     public void onInitialize() {
@@ -49,7 +51,17 @@ public final class McForAll implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             CarriedTypes.allowClientsWithoutFabric();
-            if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) GeyserBridge.start();
+            if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) startGeyser();
         });
+    }
+
+    private static void startGeyser() {
+        try {
+            Class.forName("org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent");
+        } catch (ClassNotFoundException e) {
+            LOGGER.warn("[MCForAll] This Geyser cannot show entities of mods, which needs Geyser 2.12 or newer: Bedrock players will not see them.");
+            return;
+        }
+        GeyserBridge.start();
     }
 }

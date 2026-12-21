@@ -10,7 +10,7 @@ from ..model import ir
 from ..project import Mod
 from .effects import bedrock_effects
 from .files import json_bytes, png_bytes
-from .gecko import title
+from .java import title
 from .geometry import animation_file, geometry_file, glowing_bones, number
 
 LOCK = "bedrock-pack.lock.json"

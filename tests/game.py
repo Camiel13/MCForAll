@@ -1,8 +1,10 @@
 """Tries the tool in the real game, with every example of the docs as a mod: `.venv/bin/python tests/game.py`.
 
-Give names of docs pages to try only those, which is much faster: `tests/game.py physics riding`. It shows only what is wrong;
+Give names of docs pages to try only those, which is much faster: `tests/game.py physics riding`. With `--minecraft 1.21.4` it
+does so in another version of the game, or with `--minecraft all` in every version, one after the other. It shows only what is wrong;
 all of it is in .cache/game.log. It starts the lab by itself and always stops it.
 """
+import argparse
 import re
 import shutil
 import subprocess
@@ -32,14 +34,14 @@ def write(folder: Path, pages=()) -> list[Path]:
     return out
 
 
-def mcfa(roots: list[Path], *words: str) -> bool:
+def mcfa(roots: list[Path], version: str, *words: str) -> bool:
     """Run a command of the lab on these projects, and show what went wrong."""
     also = ["--also", *map(str, roots[1:])] if len(roots) > 1 and words[0] != "stop" else []
     began = time.monotonic()
-    done = subprocess.run([sys.executable, "-m", "mcforall", "lab", *words, *also, "--project", str(roots[0])], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-m", "mcforall", "lab", *words, *also, "--project", str(roots[0]), "--minecraft", version], capture_output=True, text=True)
     text = done.stdout + done.stderr
     with LOG.open("a") as f:
-        f.write(f"== {' '.join(words)}\n{text}\n")
+        f.write(f"== {version}: {' '.join(words)}\n{text}\n")
     where = ""
     for line in text.splitlines():
         if line.startswith("--"):
@@ -51,7 +53,24 @@ def mcfa(roots: list[Path], *words: str) -> bool:
     return done.returncode == 0
 
 
-def main(pages: list[str]) -> int:
+def play(roots: list[Path], version: str) -> bool:
+    """Every trial in one version of the game."""
+    bedrock = "geyser" in paths.PINNED["minecraft"][version] and bool(shutil.which("node"))
+    print(f"Minecraft {version}", flush=True)
+    try:
+        ok = mcfa(roots, version, "start", "--fresh", *(["--raknet"] if bedrock else []))
+        if ok:
+            ok = all([mcfa(roots, version, "test"), *([mcfa(roots, version, "bot")] if bedrock else [])])
+            for r in (r for r in roots if "b.ride(" in (r / "content" / "main.py").read_text()):
+                ok = mcfa([r, *(x for x in roots if x != r)], version, "stress") and ok
+    finally:
+        stopped = mcfa(roots, version, "stop")
+    if not bedrock:
+        print("not checked: what a Bedrock player receives" + ("" if shutil.which("node") else ", which needs Node.js"))
+    return ok and stopped
+
+
+def main(pages: list[str], version: str) -> int:
     if not (paths.TOOL_ROOT / "docs").is_dir():
         print("error: there is no docs folder, and its examples are the mods to try")
         return 1
@@ -63,20 +82,14 @@ def main(pages: list[str]) -> int:
         print("error: the lab is in use\n  fix: `mcfa lab stop`, when nobody needs it any more")
         return 1
     LOG.unlink(missing_ok=True)
-    try:
-        ok = mcfa(roots, "start", "--fresh", "--raknet")
-        if ok:
-            ok = all([mcfa(roots, "test"), *([mcfa(roots, "bot")] if shutil.which("node") else [])])
-            ridden = [r for r in roots if "b.ride(" in (r / "content" / "main.py").read_text()]
-            for r in ridden:
-                ok = mcfa([r, *(x for x in roots if x != r)], "stress") and ok
-    finally:
-        stopped = mcfa(roots, "stop")
-    if not shutil.which("node"):
-        print("not checked: what a Bedrock player receives, which needs Node.js")
-    print("all passed" if ok and stopped else f"FAILED, see {LOG}")
-    return 0 if ok and stopped else 1
+    wrong = [v for v in (paths.PINNED["minecraft"] if version == "all" else [version]) if not play(roots, v)]
+    print(f"FAILED: {', '.join(wrong)}, see {LOG}" if wrong else "all passed")
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    p = argparse.ArgumentParser()
+    p.add_argument("pages", nargs="*")
+    p.add_argument("--minecraft", default=paths.PINNED["default"], choices=[*paths.PINNED["minecraft"], "all"], metavar="VERSION")
+    a = p.parse_args()
+    sys.exit(main(a.pages, a.minecraft))

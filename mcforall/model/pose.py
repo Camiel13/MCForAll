@@ -1,4 +1,4 @@
-"""Skeleton maths: bone matrices of a model at a moment in a clip, as GeckoLib and Bedrock compute them.
+"""Skeleton maths: bone matrices of a model at a moment in a clip, as the runtime and Bedrock compute them.
 
 File convention for rotations: X and Z turn clockwise, Y counter-clockwise (seen along the positive axis
 in this right-to-left mirrored space). Order: X first, then Y, then Z. Verified against in-game photos.

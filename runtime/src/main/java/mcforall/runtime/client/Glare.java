@@ -2,7 +2,11 @@ package mcforall.runtime.client;
 
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
+//? if >=1.21.6
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+//? else
+//~ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+//? end
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.Identifier;
@@ -20,7 +24,13 @@ final class Glare {
     private Glare() {}
 
     static void register() {
+        //? if >=26.4
+        //~ HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("mcforall", "flash"), graphics -> {
+        //? else if >=1.21.6
         HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("mcforall", "flash"), (graphics, time) -> {
+        //? else
+        //~ HudRenderCallback.EVENT.register((graphics, time) -> {
+        //? end
             int color = color();
             if (color != 0) graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color);
         });

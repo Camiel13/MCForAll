@@ -1,7 +1,6 @@
 package mcforall.runtime.fx;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
@@ -11,14 +10,21 @@ import net.minecraft.world.phys.Vec3;
  * {@code seed}: which shape, for effects that have a few. */
 public record EffectPayload(Identifier effect, Vec3 at, Vec3 forward, float scale, float length, int seed, boolean whole) implements CustomPacketPayload {
     public static final Type<EffectPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("mcforall", "effect"));
-    public static final StreamCodec<RegistryFriendlyByteBuf, EffectPayload> CODEC = StreamCodec.composite(
-            Identifier.STREAM_CODEC, EffectPayload::effect,
-            Vec3.STREAM_CODEC, EffectPayload::at,
-            Vec3.STREAM_CODEC, EffectPayload::forward,
-            ByteBufCodecs.FLOAT, EffectPayload::scale,
-            ByteBufCodecs.FLOAT, EffectPayload::length,
-            ByteBufCodecs.VAR_INT, EffectPayload::seed,
-            ByteBufCodecs.BOOL, EffectPayload::whole, EffectPayload::new);
+    public static final StreamCodec<RegistryFriendlyByteBuf, EffectPayload> CODEC = StreamCodec.of((out, p) -> {
+        out.writeIdentifier(p.effect);
+        write(out, p.at);
+        write(out, p.forward);
+        out.writeFloat(p.scale).writeFloat(p.length);
+        out.writeVarInt(p.seed).writeBoolean(p.whole);
+    }, in -> new EffectPayload(in.readIdentifier(), read(in), read(in), in.readFloat(), in.readFloat(), in.readVarInt(), in.readBoolean()));
+
+    private static void write(RegistryFriendlyByteBuf out, Vec3 v) {
+        out.writeDouble(v.x).writeDouble(v.y).writeDouble(v.z);
+    }
+
+    private static Vec3 read(RegistryFriendlyByteBuf in) {
+        return new Vec3(in.readDouble(), in.readDouble(), in.readDouble());
+    }
 
     @Override
     public Type<EffectPayload> type() {

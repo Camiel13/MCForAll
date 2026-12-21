@@ -2,7 +2,6 @@ package mcforall.runtime.rig;
 
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 
@@ -59,8 +58,22 @@ public final class Pose {
 
     /** The transform of a bone and everything above it, in model pixels. */
     public Matrix4f matrix(int bone) {
+        int parent = rig.bones.get(bone).parent();
+        return step(parent >= 0 ? matrix(parent) : new Matrix4f(), bone);
+    }
+
+    /** {@link #matrix} of every bone at once. */
+    public Matrix4f[] matrices() {
+        Matrix4f[] out = new Matrix4f[rig.bones.size()];
+        for (int i = 0; i < out.length; i++) {
+            int parent = rig.bones.get(i).parent();
+            out[i] = step(parent >= 0 ? new Matrix4f(out[parent]) : new Matrix4f(), i);
+        }
+        return out;
+    }
+
+    private Matrix4f step(Matrix4f m, int bone) {
         Rig.Bone b = rig.bones.get(bone);
-        Matrix4f m = b.parent() >= 0 ? matrix(b.parent()) : new Matrix4f();
         int v = bone * Rig.CHANNELS;
         float rad = (float) (Math.PI / 180.0);
         return m.translate(values[v + 3] + b.px(), values[v + 4] + b.py(), values[v + 5] + b.pz())
@@ -92,7 +105,10 @@ public final class Pose {
      * a clip file. For Bedrock, where only bones can turn.
      */
     public static float[] angles(Quaternionfc turn) {
-        Vector3f a = new Quaternionf(-turn.x(), -turn.y(), turn.z(), turn.w()).getEulerAnglesZYX(new Vector3f());
+        // Not getEulerAnglesZYX: JOML 1.10.5, which Minecraft 1.21.1 has, gives other angles
+        float x = -turn.x(), y = -turn.y(), z = turn.z(), w = turn.w();
+        Vector3f a = new Vector3f((float) Math.atan2(y * z + w * x, 0.5f - x * x - y * y), (float) Math.asin(Math.clamp(-2 * (x * z - w * y), -1f, 1f)),
+                (float) Math.atan2(x * y + w * z, 0.5f - y * y - z * z));
         float deg = (float) (180.0 / Math.PI);
         return new float[]{-a.x * deg, a.y * deg, -a.z * deg};
     }

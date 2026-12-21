@@ -7,6 +7,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from .. import download
 from ..errors import McfaError
 from ..model import ir
 from ..project import Mod
@@ -230,7 +231,7 @@ def build(mods: list[Mod]) -> dict:
     shutil.rmtree(pack, ignore_errors=True)
     folder = pack / "data" / PACK / "function"
     folder.mkdir(parents=True)
-    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", "min_format": [107, 0], "max_format": [107, 1]}}))
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", **_format()}}))
     for name, commands in world.functions.items():
         (folder / f"{name}.mcfunction").write_text("\n".join(commands) + "\n")
     lab.command("reload")
@@ -256,6 +257,13 @@ def try_all() -> list[str]:
             if any(b in answer for b in (*BAD, "There is no", "No MCForAll", "Nothing here")) and not harmless:
                 wrong.append(f"{f.stem}: {command[:100]}: {answer[:160]}")
     return wrong
+
+
+def _format() -> dict:
+    """The number of data packs in this version of the game, which its own files tell."""
+    with zipfile.ZipFile(download.client_jar()) as z:
+        v = json.loads(z.read("version.json"))["pack_version"]
+    return {"min_format": [v["data_major"], 0], "max_format": [v["data_major"], v["data_minor"]]} if "data_major" in v else {"pack_format": v["data"]}
 
 
 def _runtime(jar: Path) -> "bytes | None":

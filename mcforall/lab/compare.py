@@ -10,7 +10,6 @@ from ..preview.render import fit, render, sheet
 from . import lab
 
 EYE = 1.62                                             # a player's eyes above its feet
-LIFT = 0.01                                            # GeckoLib draws every entity this much higher
 TAG = "mcfa_compare"
 
 
@@ -31,7 +30,7 @@ class Studio:
         x, y, z = self.camera.position
         floor = lab.GROUND + (8 if self.low else 0)
         lab.command(f"gamemode spectator {lab.VIEWER}",
-                    f"tp {lab.VIEWER} {x + 0.5:.5f} {y + floor + LIFT - EYE:.5f} {z + 0.5:.5f} {yaw} {pitch}")
+                    f"tp {lab.VIEWER} {x + 0.5:.5f} {y + floor - EYE:.5f} {z + 0.5:.5f} {yaw} {pitch}")
         lab.wait_for_view(lambda v: abs(v["player"]["x"] - x - 0.5) < 0.01, "the viewer at its place")
         lab.clear()
         self.empty = self.photo()

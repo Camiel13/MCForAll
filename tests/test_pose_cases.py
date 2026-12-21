@@ -5,7 +5,7 @@ import json
 import numpy as np
 
 from mcforall import paths
-from mcforall.export.gecko import rig
+from mcforall.export.java import rig
 from mcforall.model.pose import bone_matrices, light_strength
 from mcforall.project import Mod
 

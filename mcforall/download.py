@@ -1,4 +1,4 @@
-"""Gets GeckoLib for builds, and the game, the loader and mods for the lab. Nothing from Mojang is shipped with MCForAll."""
+"""Gets the game, the loader and mods for the lab. Nothing from Mojang is shipped with MCForAll."""
 import hashlib
 import json
 import os
@@ -76,14 +76,32 @@ def server_launcher() -> Path:
     return fetch(f"{FABRIC}/{v['minecraft']}/{v['fabric_loader']}/{v['fabric_installer']}/server/jar", cache_dir() / "game" / name)
 
 
+def _about(mc: str) -> dict:
+    """What Mojang tells about a version. A list from before that version came out is fetched again."""
+    game = cache_dir() / "game"
+    for _ in range(2):
+        entry = next((v for v in _json(MANIFEST, game / "manifest.json")["versions"] if v["id"] == mc), None)
+        if entry:
+            return _json(entry["url"], game / f"{mc}.json", entry["sha1"])
+        (game / "manifest.json").unlink()
+    raise McfaError("download", f"Mojang has no Minecraft {mc}", "see `mcfa versions`")
+
+
+def client_jar() -> Path:
+    mc = VERSIONS["minecraft"]
+    jar, path = _about(mc)["downloads"]["client"], f"net/minecraft/client/{mc}/client-{mc}.jar"
+    return fetch(jar["url"], cache_dir() / "game" / "libraries" / path, jar["sha1"], None, f"libraries/{path}")
+
+
 def client() -> dict:
     """Everything to start the game: class path, main class, assets folder and index."""
     game, mc = cache_dir() / "game", VERSIONS["minecraft"]
-    entry = next(v for v in _json(MANIFEST, game / "manifest.json")["versions"] if v["id"] == mc)
-    meta = _json(entry["url"], game / f"{mc}.json", entry["sha1"])
+    meta = _about(mc)
     loader = _json(f"{FABRIC}/{mc}/{VERSIONS['fabric_loader']}/profile/json", game / f"fabric-{mc}-{VERSIONS['fabric_loader']}.json")
-    jobs = []
+    jobs, newer = [], {lib["name"].rpartition(":")[0] for lib in loader["libraries"]}      # the loader refuses to start with two of one
     for lib in meta["libraries"]:
+        if lib["name"].rpartition(":")[0] in newer:
+            continue
         rules = lib.get("rules")
         if rules and not any(r["action"] == "allow" and r.get("os", {}).get("name", "linux") == "linux" for r in rules):
             continue
@@ -93,9 +111,6 @@ def client() -> dict:
         group, name, version = lib["name"].split(":")
         path = f"{group.replace('.', '/')}/{name}/{version}/{name}-{version}.jar"
         jobs.append((lib["url"] + path, game / "libraries" / path, lib.get("sha1"), None, f"libraries/{path}"))
-    jar = meta["downloads"]["client"]
-    path = f"net/minecraft/client/{mc}/client-{mc}.jar"
-    jobs.append((jar["url"], game / "libraries" / path, jar["sha1"], None, f"libraries/{path}"))
     index = meta["assetIndex"]
     objects = _json(index["url"], game / "assets" / "indexes" / f"{index['id']}.json", index["sha1"])["objects"]
     assets = []
@@ -105,4 +120,4 @@ def client() -> dict:
             assets.append((f"{RESOURCES}/{h[:2]}/{h}", game / "assets" / place, h, None, f"assets/{place}"))
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda j: fetch(*j), jobs + assets))
-    return {"classpath": [str(j[1]) for j in jobs], "main": loader["mainClass"], "assets": game / "assets", "index": index["id"]}
+    return {"classpath": [*(str(j[1]) for j in jobs), str(client_jar())], "main": loader["mainClass"], "assets": game / "assets", "index": index["id"]}

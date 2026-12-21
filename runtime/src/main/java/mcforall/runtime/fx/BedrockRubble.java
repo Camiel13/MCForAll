@@ -46,7 +46,9 @@ public final class BedrockRubble extends FallingBlockEntity {
         else follow();
     }
 
+    //? if >=1.21.3
     @Override
+    //? end
     public void onRemoval(RemovalReason reason) {
         super.onRemoval(reason);
         SIZES.remove(getId());

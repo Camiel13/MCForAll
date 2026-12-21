@@ -1,13 +1,13 @@
-"""Java side: the model for GeckoLib plus the definitions that the runtime mod reads."""
+"""Java side: the models and definitions that the runtime mod reads."""
 import numpy as np
 
 from ..model import ir
 from ..model.pose import Surface
-from ..paths import TOOL_VERSION, VERSIONS
+from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
 from .effects import cues, java_effects
 from .files import json_bytes, png_bytes
-from .geometry import geometry_file, glowing_bones, number, numbers
+from .geometry import glowing_bones, number, numbers
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 
@@ -16,10 +16,10 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     files = java_effects(mod)
     assets = f"assets/{mod.id}"
     for e in mod.entities.values():
-        files[f"{assets}/geckolib/models/{e.name}.geo.json"] = json_bytes(geometry_file(e.model, f"geometry.{mod.id}.{e.name}"))
         files[f"{assets}/textures/entity/{e.name}.png"] = png_bytes(e.model.texture)
         if e.model.glow is not None:
             files[f"{assets}/textures/entity/{e.name}_glow.png"] = png_bytes(e.model.glow)
+        files[f"mcforall/models/{e.name}.json"] = json_bytes({"faces": faces(e.model)}, compact=True)
         files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
     files[f"{assets}/lang/en_us.json"] = json_bytes({f"entity.{mod.id}.{e.name}": title(e.name) for e in mod.entities.values()})
     return files
@@ -27,11 +27,9 @@ def java_files(mod: Mod) -> dict[str, bytes]:
 
 def mod_json(mod: Mod, side: str, nested) -> dict:
     """fabric.mod.json for the client or the server file. Each only loads on its own side. When several mods bring the
-    runtime or GeckoLib, Fabric Loader loads the newest one once."""
-    depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": f"~{VERSIONS['minecraft']}", "fabricloader": f">={VERSIONS['fabric_loader']}",
+    runtime, Fabric Loader loads the newest one once."""
+    depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": fits(VERSIONS["minecraft"]), "fabricloader": f">={VERSIONS['fabric_loader']}",
                "fabric-api": "*"}
-    if side == "client":
-        depends["geckolib"] = f">={VERSIONS['geckolib']}"
     return {"schemaVersion": 1, "id": mod.id, "version": mod.version, "name": mod.name, "environment": side,
             "depends": depends, "jars": [{"file": n} for n in sorted(nested)]}
 
@@ -68,6 +66,19 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "fogs": [{"fog": a.fog if ":" in a.fog else f"{mod.id}:{a.fog}", "radius": number(a.radius), "when": a.when} for a in e.fogs],
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
     }
+
+
+def faces(m: ir.Model) -> list[list]:
+    """What there is to draw, before posing. Per face: bone, whether its box has no thickness, the corners in model pixels against
+    the clock (texture top left, bottom left, bottom right, top right), the normal, and the texture from left, top to right, bottom."""
+    s, (h, w) = Surface(m), m.texture.shape[:2]
+    out = []
+    for i in range(len(s.bone)):
+        a, right, below = s.corners[i]
+        u, v, tw, th = s.uv[i]
+        out.append([int(s.bone[i]), int(s.flat[i]), *numbers([*a, *below, *(below + right - a), *right, *s.normals[i]]),
+                    *(round(float(x), 6) for x in (u / w, v / h, (u + tw) / w, (v + th) / h))])
+    return out
 
 
 def reach(e: ir.Entity) -> float:

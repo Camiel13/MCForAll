@@ -7,33 +7,76 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.feature.QuadParticleFeatureRenderer;
-
-import java.util.List;
+//? if <1.21.9
+//~ import net.minecraft.client.renderer.RenderStateShard;
+//~ import net.minecraft.client.renderer.RenderType;
+//~ import net.minecraft.resources.Identifier;
+//? end
 
 /**
  * How far away everything behind the particles is, so that mist and smoke fade out where they meet the ground, a wall or a
  * creature instead of being cut off in a line. A copy, because a picture cannot be read while it is drawn into.
  */
 public final class SoftDepth {
-    static final String SAMPLER = "McfaDepth";
+    static final String SAMPLER = "Sampler3";
+    //? if >=26.3
+    //~ static final com.mojang.renderpearl.api.pipeline.BindGroupLayout LAYOUT = com.mojang.renderpearl.api.pipeline.BindGroupLayout.builder()
+            //~ .withUniform(SAMPLER, com.mojang.renderpearl.api.pipeline.UniformType.COMBINED_IMAGE_SAMPLER).build();
+    //? end
     private static RenderTarget copy;
+    private static boolean wanted;
 
     private SoftDepth() {}
 
-    /** Before a group of particles is drawn, outside of a render pass. Only costs something when there are any of ours. */
-    public static void prepare(List<QuadParticleFeatureRenderer.Submit> group) {
-        boolean ours = group.stream().anyMatch(s -> s.translucent() && !s.particles().isEmpty()
-                && s.particles().layers().stream().anyMatch(l -> l.pipeline() == EffectParticle.PIPELINE));
-        if (!ours) return;
+    /** A soft particle is in view this frame. */
+    static void want() {
+        wanted = true;
+    }
+
+    /** Whether to copy at all this frame. */
+    public static boolean wanted() {
+        return wanted;
+    }
+
+    /** Before the particles are drawn, outside of a render pass. */
+    public static void prepare() {
+        if (!wanted) return;
+        wanted = false;
         RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (copy == null) copy = new TextureTarget("mcforall depth", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+        if (copy == null) copy = target(main);
         if (copy.width != main.width || copy.height != main.height) copy.resize(main.width, main.height);
         copy.copyDepthFrom(main);
     }
 
+    private static RenderTarget target(RenderTarget main) {
+        //? if >=26.3
+        //~ return new TextureTarget("mcforall depth", main.width, main.height, GpuFormat.RGBA8_UNORM, main.getDepthTexture().getFormat());
+        //? else
+        return new TextureTarget("mcforall depth", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+        //? end
+    }
+
+    //? if <1.21.9
+    /** These versions draw particles with a render type, which makes the copy just before it opens its render pass. */
+    //~ static RenderType layer(Identifier sheet) {
+        //~ return RenderType.create("mcforall_effect", 262144, false, false, EffectParticle.PIPELINE, RenderType.CompositeState.builder()
+                //~ .setTextureState(new RenderStateShard.EmptyTextureStateShard(() -> {
+                    //~ prepare();
+                    //~ if (copy == null) copy = target(Minecraft.getInstance().getMainRenderTarget());
+                    //~ RenderSystem.setShaderTexture(0, Minecraft.getInstance().getTextureManager().getTexture(sheet).getTextureView());
+                    //~ RenderSystem.setShaderTexture(3, copy.getDepthTextureView());
+                //~ }, () -> RenderSystem.setShaderTexture(3, null)))
+                //~ .setOutputState(RenderStateShard.PARTICLES_TARGET).setLightmapState(RenderStateShard.LIGHTMAP).createCompositeState(false));
+    //~ }
+    //? end
+
     /** Inside the render pass, before the first layer. */
     public static void bind(RenderPass pass) {
-        if (copy != null) pass.bindTexture(SAMPLER, copy.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        if (copy == null) copy = target(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+        //? if >=26.3
+        //~ pass.setUniform(SAMPLER, copy.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        //? else
+        pass.bindTexture(SAMPLER, copy.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+        //? end
     }
 }

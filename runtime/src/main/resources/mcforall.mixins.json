@@ -1,7 +1,15 @@
 {
   "required": true,
   "package": "mcforall.runtime.mixin",
-  "compatibilityLevel": "JAVA_25",
-  "mixins": ["FallingBlockAccessor", "LevelMixin", "ServerLevelMixin"],
+  "compatibilityLevel": "JAVA_${java}",
+  "mixins": [
+    //? if <1.21.3
+    //~ "EntityMixin",
+    //~ "LivingEntityAccessor",
+    //? end
+    "FallingBlockAccessor",
+    "LevelMixin",
+    "ServerLevelMixin"
+  ],
   "injectors": { "defaultRequire": 1 }
 }

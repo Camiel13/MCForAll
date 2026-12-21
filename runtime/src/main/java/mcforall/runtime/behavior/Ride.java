@@ -90,7 +90,11 @@ public final class Ride implements Behavior {
         mob.getNavigation().stop();                    // a walk of its own that it was on would turn it away from where the rider looks
         if (!Float.isFinite(rider.getYRot()) || !Float.isFinite(rider.getXRot())) return true;
         Input input = rider.getLastClientInput();
+        //? if >=26.3
+        //~ boolean swing = rider.isSwinging();
+        //? else
         boolean swing = rider.swinging && rider.swingTime <= 1;
+        //? end
         if (swing && !swung && attack != null && mob.action() == null) mob.attack(attack);
         swung = swing;
         Flight f = mob.flight();
@@ -115,7 +119,7 @@ public final class Ride implements Behavior {
     /** The head looks where the rider looks, so that a breath goes there. */
     private static void aim(CarriedMob mob, ServerPlayer rider) {
         mob.setYHeadRot(rider.getYRot());
-        mob.setXRot(Mth.clamp(rider.getXRot(), -45f, 45f));
+        mob.setXRot(Math.clamp(rider.getXRot(), -45f, 45f));
     }
 
     /** A rider got off, for whatever reason. High up, it falls slowly. */

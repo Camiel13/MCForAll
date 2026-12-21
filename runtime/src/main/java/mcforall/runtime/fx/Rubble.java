@@ -13,7 +13,6 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -146,8 +145,13 @@ public final class Rubble extends Display.BlockDisplay {
         Vec3 at = body.hitAt();
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), at.x, at.y + 0.05, at.z, 2 + (int) (size * 8), size * 0.3, 0.02, size * 0.3, 0.05);
         if (!Bodies.mayKnock(level)) return;
-        SoundType sound = state.getSoundType();
-        level.playSound(null, at.x, at.y, at.z, sound.getHitSound(), SoundSource.BLOCKS, (float) Math.min(1, size * body.hit() * 0.12), (float) Math.clamp(1.5 - size * 0.8, 0.6, 1.5));
+        //? if >=26.4
+        //~ var sound = state.getSounds(level).hitSound().orElse(null);
+        //~ if (sound == null) return;
+        //? else
+        var sound = state.getSoundType().getHitSound();
+        //? end
+        level.playSound(null, at.x, at.y, at.z, sound, SoundSource.BLOCKS, (float) Math.min(1, size * body.hit() * 0.12), (float) Math.clamp(1.5 - size * 0.8, 0.6, 1.5));
     }
 
     RigidBody body() {

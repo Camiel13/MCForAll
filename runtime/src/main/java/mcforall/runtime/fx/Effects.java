@@ -241,8 +241,16 @@ public final class Effects {
             }
         }
         if ((blast.blocks() || blast.fire()) && level.getGameRules().get(GameRules.MOB_GRIEFING)) {
-            new ServerExplosion(level, source, damage, ONLY_BLOCKS, at, (float) radius * 0.6f, blast.fire(),
-                    blast.blocks() ? Explosion.BlockInteraction.DESTROY_WITH_DECAY : Explosion.BlockInteraction.KEEP).explode();
+            Explosion.BlockInteraction blocks = blast.blocks() ? Explosion.BlockInteraction.DESTROY_WITH_DECAY : Explosion.BlockInteraction.KEEP;
+            //? if >=1.21.3
+            new ServerExplosion(level, source, damage, ONLY_BLOCKS, at, (float) radius * 0.6f, blast.fire(), blocks).explode();
+            //? else
+            //~ Explosion explosion = new Explosion(level, source, damage, ONLY_BLOCKS, at.x, at.y, at.z, (float) radius * 0.6f, blast.fire(), blocks,
+                    //~ net.minecraft.core.particles.ParticleTypes.EXPLOSION, net.minecraft.core.particles.ParticleTypes.EXPLOSION_EMITTER,
+                    //~ net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE);
+            //~ explosion.explode();
+            //~ explosion.finalizeExplosion(false);
+            //? end
         }
     }
 }

@@ -517,3 +517,66 @@ def test_lab_test_needs_the_mod_in_the_lab(probe_root, capsys):
     from mcforall.cli import main
     assert main(["lab", "test", "--project", str(probe_root)]) == 1
     assert "mcfa lab start" in capsys.readouterr().err
+
+
+def test_the_client_is_silent_unless_asked():
+    import inspect
+    assert inspect.signature(lab.start_client).parameters["audio"].default is False
+
+
+def test_tells_why_the_server_refuses(monkeypatch):
+    monkeypatch.setattr(lab, "_log", lambda name: "[14:57:37] [Server thread/INFO]: Disconnecting Viewer (/127.0.0.1:49624): You are not white-listed on this server!\n")
+    assert lab._refusals() == ["You are not white-listed on this server!"]
+
+
+def test_no_library_twice(monkeypatch, tmp_path):
+    """The loader brings a newer ASM than the game, and refuses to start when it finds both."""
+    from mcforall import download
+    lib = {"name": "org.ow2.asm:asm:9.6", "downloads": {"artifact": {"url": "", "path": "asm-9.6.jar", "sha1": ""}}}
+    monkeypatch.setattr(download, "_about", lambda mc: {"libraries": [lib], "assetIndex": {"url": "", "id": "1", "sha1": ""}})
+    monkeypatch.setattr(download, "_json", lambda url, *_: {"libraries": [{"name": "org.ow2.asm:asm:9.9", "url": ""}], "mainClass": "x"} if "profile" in url else {"objects": {}})
+    monkeypatch.setattr(download, "fetch", lambda *_: None)
+    monkeypatch.setattr(download, "client_jar", lambda: tmp_path / "client.jar")
+    assert [p.rsplit("/", 1)[-1] for p in download.client()["classpath"]] == ["asm-9.9.jar", "client.jar"]
+
+
+def test_options_say_their_version(tmp_path):
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "client.jar", "w") as z:
+        z.writestr("version.json", '{"world_version": 5141}')
+    text = lab._options(tmp_path / "client.jar")
+    assert text.startswith("version:5141\n") and 'preferredGraphicsBackend:"opengl"' in text
+
+
+@pytest.mark.parametrize("line, wrong", [
+    ("\tat java.base/java.util.concurrent.CompletableFuture.wrapInCompletionException(CompletableFuture.java:323)", False),
+    ("java.util.concurrent.CompletionException: MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]", False),
+    ("java.lang.IllegalStateException: no", True),
+    ("\tat knot//mcforall.runtime.CarriedMob.tick(CarriedMob.java:377)", True),
+    ("[16:10:29] [Render thread/ERROR]: Something broke", True),
+])
+def test_knows_errors_in_a_log(line, wrong):
+    assert bool(lab.ERRORS.search(line) and not lab.OFFLINE.search(line)) is wrong
+
+
+def test_mounting_waits_for_every_landing(monkeypatch):
+    """It takes off after the first look, and must be on the ground again before the next click."""
+    from mcforall.lab import stress
+    flying, clicked_in_air, clicks = [0], [], []
+    monkeypatch.setattr(stress, "_face", lambda kind: None)
+    monkeypatch.setattr(stress, "is_gravity_restored", lambda tag: (True, ""))
+    monkeypatch.setattr(stress, "is_riding", lambda kind, view: len(clicks) > 1)
+    monkeypatch.setattr(stress.lab, "client_view", lambda: {"player": {}})
+    monkeypatch.setattr(stress.trial, "number", lambda me, what: flying[0])
+    monkeypatch.setattr(stress.trial, "cmd", lambda *c: flying.__setitem__(0, 0) if "down" in c[0] else None)
+    monkeypatch.setattr(stress.trial, "wait_ticks", lambda n: None)
+    monkeypatch.setattr(stress.trial, "wait_for_view", lambda *a: None)
+    monkeypatch.setattr(stress.trial, "until", lambda f, *a: f())
+
+    def click(button):
+        clicked_in_air.append(flying[0])
+        clicks.append(button)
+        flying[0] = 1
+    monkeypatch.setattr(stress.trial, "click", click)
+    assert stress.mount("a:b", None)
+    assert clicked_in_air == [0, 0]

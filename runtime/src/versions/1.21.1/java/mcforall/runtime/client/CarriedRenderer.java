@@ -1,0 +1,74 @@
+package mcforall.runtime.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.EntityDefinition;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.resources.Identifier;
+import org.joml.Quaternionf;
+
+import java.util.Set;
+
+/** See the newest version of this file. Here a renderer still works with the entity itself. */
+final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
+    private final EntityDefinition definition;
+    private final Identifier texture;
+
+    @SuppressWarnings("this-escape")
+    CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
+        super(context, new CarriedModel(Faces.read(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
+        this.definition = definition;
+        this.texture = definition.id().withPath(p -> "textures/entity/" + p + ".png");
+        if (!definition.glowing().isEmpty()) addLayer(new GlowLayer(this, definition));
+    }
+
+    @Override
+    public Identifier getTextureLocation(CarriedMob entity) {
+        return texture;
+    }
+
+    @Override
+    public void render(CarriedMob entity, float yaw, float partialTick, PoseStack stack, MultiBufferSource buffers, int light) {
+        Faces faces = model.faces;
+        faces.pose = entity.animate(partialTick);
+        faces.hidden = null;
+        if (!definition.visibleWhen().isEmpty()) {
+            Set<String> flags = entity.flags();
+            faces.hidden = new boolean[definition.rig().bones.size()];
+            for (int i = 0; i < faces.hidden.length; i++) {
+                faces.hidden[i] = !definition.isBoneVisible(definition.rig().bones.get(i).name(), flags);
+            }
+        }
+        // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself
+        int dying = entity.deathTime;
+        if (definition.deathClip() >= 0) entity.deathTime = 0;
+        try {
+            super.render(entity, yaw, partialTick, stack, buffers, light);
+        } finally {
+            entity.deathTime = dying;
+        }
+    }
+
+    /** Free physics turn the whole picture around its middle, before anything else. */
+    @Override
+    protected void setupRotations(CarriedMob entity, PoseStack stack, float age, float bodyRot, float partialTick, float scale) {
+        Quaternionf turn = definition.turnsFreely() ? entity.turn(partialTick) : null;
+        if (turn != null) {
+            float half = definition.height() / 2;
+            stack.translate(0, half, 0);
+            stack.mulPose(turn);
+            stack.translate(0, -half, 0);
+        }
+        super.setupRotations(entity, stack, age, bodyRot, partialTick, scale);
+    }
+
+    /** The picture is larger than the hitbox: a wing can be in view while the body is not. */
+    @Override
+    public boolean shouldRender(CarriedMob entity, Frustum view, double x, double y, double z) {
+        return super.shouldRender(entity, view, x, y, z)
+                || entity.shouldRender(x, y, z) && view.isVisible(entity.getBoundingBoxForCulling().inflate(definition.reach()));
+    }
+}

@@ -1,13 +1,16 @@
-"""Where things live: the tool itself, its download cache, and the pinned versions."""
+"""Where things live: the tool itself, its download cache, and the pinned versions of everything it uses."""
 import json
 import os
 from pathlib import Path
+
+from .errors import McfaError
 
 PACKAGE = Path(__file__).resolve().parent
 TOOL_ROOT = PACKAGE.parent
 RUNTIME = TOOL_ROOT / "runtime"
 TEMPLATE = TOOL_ROOT / "template"
-VERSIONS: dict = json.loads((PACKAGE / "versions.json").read_text())
+PINNED: dict = json.loads((PACKAGE / "versions.json").read_text())
+VERSIONS: dict = {}                                    # those that belong to one version of the game; `use` fills it
 TOOL_VERSION = (PACKAGE / "VERSION").read_text().strip()
 
 
@@ -20,5 +23,23 @@ def cache_dir() -> Path:
     return Path.home() / ".cache" / "mcforall"
 
 
+def use(minecraft: str | None = None) -> str:
+    """Choose the version of Minecraft that everything after this is for. Without one: the default."""
+    minecraft = minecraft or PINNED["default"]
+    if minecraft not in PINNED["minecraft"]:
+        raise McfaError("minecraft", f"version {minecraft} is not supported", f"use one of: {', '.join(PINNED['minecraft'])}")
+    VERSIONS.clear()
+    VERSIONS.update(PINNED["tools"] | PINNED["minecraft"][minecraft], minecraft=minecraft)
+    return minecraft
+
+
+def fits(minecraft: str) -> str:
+    """What a mod for this version asks of the game: 26.2 also runs on 26.2.1, but 1.21.4 is another game than 1.21.5."""
+    return f"~{minecraft}" if minecraft.count(".") == 1 else minecraft
+
+
 def runtime_jar() -> Path:
-    return RUNTIME / "build" / "libs" / f"mcforall-{TOOL_VERSION}.jar"
+    return RUNTIME / "build" / VERSIONS["minecraft"] / "libs" / f"mcforall-{TOOL_VERSION}.jar"
+
+
+use()

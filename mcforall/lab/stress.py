@@ -72,19 +72,25 @@ def _face(entity_type: str) -> None:
         time.sleep(0.3)
 
 
-def mount(entity_type: str, item: "str | None", tag: str = "t") -> dict:
-    """Make it theirs with the item that it wants (if not yet done), and get on. In the air it has to land first, by itself."""
-    me = f"@e[tag={tag},limit=1]"
+def _land(me: str, tag: str) -> None:
+    """With its own mind it may take off at any moment, so ask this before every try."""
     if trial.number(me, "mcforall_flying") == 1:
         trial.cmd(f"mcfa fly @e[tag={tag}] down")
         if not trial.until(lambda: is_gravity_restored(tag)[0], 30, 0.25):
             raise AssertionError(f"it did not land within 30 s: {trial.place(me)}")
         trial.wait_ticks(10)
+
+
+def mount(entity_type: str, item: "str | None", tag: str = "t") -> dict:
+    """Make it theirs with the item that it wants (if not yet done), and get on. In the air it has to land first, by itself."""
+    me = f"@e[tag={tag},limit=1]"
+    _land(me, tag)
     trial.wait_for_view(lambda v: trial.find_entity(entity_type, v) is not None, "entity in sight", 15)
     trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}")
     if item and trial.number(me, "mcforall_saddled") != 1:
         trial.cmd(f"item replace entity {lab.VIEWER} weapon.mainhand with {item if ':' in item else 'minecraft:' + item}")
         for attempt in range(3):
+            _land(me, tag)
             _face(entity_type)
             trial.click(3)
             if trial.until(lambda: trial.number(me, "mcforall_saddled") == 1, 3):
@@ -92,6 +98,7 @@ def mount(entity_type: str, item: "str | None", tag: str = "t") -> dict:
         trial.cmd(f"clear {lab.VIEWER}")
         trial.wait_ticks(4)
     for attempt in range(4):                               # it may walk away between looking and clicking
+        _land(me, tag)
         _face(entity_type)
         trial.click(3)
         if view := trial.until(lambda: (v := lab.client_view()) and is_riding(entity_type, v) and v, 3):

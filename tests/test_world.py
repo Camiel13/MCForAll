@@ -10,7 +10,7 @@ from mcforall.check.checks import check
 from mcforall.errors import McfaError
 from mcforall.export.bedrock import pack_files
 from mcforall.export.effects import FOG_STEPS
-from mcforall.export.gecko import java_files
+from mcforall.export.java import java_files
 from mcforall.model.pose import Surface
 from mcforall.project import Mod, activate
 

@@ -13,6 +13,7 @@ import socket
 import subprocess
 import time
 import uuid
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -26,7 +27,8 @@ SIZE = (960, 720)
 WATCHED = 8                                            # seconds that the client keeps drawing at full speed after the last look
 # The lab shares one computer with everything else: small heaps that shrink again, and few threads
 JAVA = ["-Xmn48M", "-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:TieredStopAtLevel=1", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25",
-        "-Xss512k", "-XX:MaxMetaspaceSize=320M", "--enable-native-access=ALL-UNNAMED"]
+        "-Xss512k", "-XX:MaxMetaspaceSize=320M", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow"]
+NEWER = {"-XX:+UseCompactObjectHeaders": 25, "--sun-misc-unsafe-memory-access=allow": 23}   # the first Java that knows them
 NEED = {"server": 900, "client": 1100, "bedrock": 1800}  # MB that must be free before a start
 GROUND = -60                                           # feet height on the flat world
 
@@ -34,10 +36,13 @@ FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedro
         "biome": "minecraft:plains"}
 PROPERTIES = {
     "server-ip": "127.0.0.1", "server-port": JAVA_PORT, "enable-rcon": "true", "rcon.port": RCON_PORT, "broadcast-rcon-to-ops": "false",
-    "online-mode": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generator-settings": json.dumps(FLAT), "generate-structures": "false",
+    "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generator-settings": json.dumps(FLAT), "generate-structures": "false",
     "gamemode": "creative", "difficulty": "normal", "spawn-protection": 0, "view-distance": 6, "simulation-distance": 5,
     "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "true", "motd": "MCForAll lab",
 }
+# Gamerules had other names before 1.21.11
+OLD_RULES = {"advance_time": "doDaylightCycle", "advance_weather": "doWeatherCycle", "spawn_mobs": "doMobSpawning", "mob_griefing": "mobGriefing",
+             "immediate_respawn": "doImmediateRespawn", "respawn_radius": "spawnRadius"}
 RULES = ["gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "time set noon", "weather clear"]
 # This Geyser speaks the Java protocol after ours. ViaFabric translates; the loader must accept the combination.
 GEYSER_FITS = {"version": 1, "overrides": {m: {"-depends": {"minecraft": ""}} for m in ("geyser-fabric", "cloud")}}
@@ -55,6 +60,7 @@ renderClouds:"false"
 preferredGraphicsBackend:"opengl"
 particles:0
 mipmapLevels:0
+menuBackgroundBlurriness:0
 inactivityFpsLimit:"minimized"
 pauseOnLostFocus:false
 onboardAccessibility:false
@@ -319,7 +325,7 @@ def _read(p: Path) -> bytes:
         return b""
 
 
-def _java() -> str:
+def _java() -> tuple[str, int]:
     home_dir = os.environ.get("JAVA_HOME")
     java = str(Path(home_dir) / "bin" / "java") if home_dir else shutil.which("java")
     try:
@@ -328,21 +334,21 @@ def _java() -> str:
         version = 0
     if version < paths.VERSIONS["java"]:
         raise McfaError("java", f"Java {paths.VERSIONS['java']} or newer is needed, found {version or 'none'}", "install it or set JAVA_HOME")
-    return java
+    return java, version
 
 
 FEW_ARENAS = {"MALLOC_ARENA_MAX": "2"}                 # glibc otherwise keeps memory apart for every thread
 
 
-def _flags() -> list[str]:
-    """Java options for server and client. MCFA_LAB_JAVA replaces them, to try others."""
+def _flags(java: int) -> list[str]:
+    """Options for this version of Java, for server and client. MCFA_LAB_JAVA replaces them, to try others."""
     own = os.environ.get("MCFA_LAB_JAVA")
-    return JAVA if own is None else own.split()
+    return [f for f in JAVA if java >= NEWER.get(f, 0)] if own is None else own.split()
 
 
 def _tidy(name: str) -> None:
     """Starting leaves a lot of rubbish. Give that memory back, when Java brought the program for it."""
-    jcmd = Path(_java()).resolve().with_name("jcmd")
+    jcmd = Path(_java()[0]).resolve().with_name("jcmd")
     if jcmd.is_file():
         subprocess.run([str(jcmd), str(alive(name)), "GC.run"], capture_output=True, timeout=30)
 
@@ -382,6 +388,8 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
     bedrock = bedrock or raknet or bool(phone_host)
+    if bedrock and "geyser" not in paths.VERSIONS:
+        raise McfaError("lab server", f"Bedrock players cannot join Minecraft {paths.VERSIONS['minecraft']} here", "see `mcfa versions`, or start without them")
     if not (home() / "eula-accepted").is_file():
         raise McfaError("lab server", "the Minecraft EULA is not accepted yet", "read https://aka.ms/MinecraftEULA and, if you agree, add --accept-eula once")
     for kind, port in ((socket.SOCK_STREAM, JAVA_PORT), (socket.SOCK_STREAM, RCON_PORT), (socket.SOCK_DGRAM, BEDROCK_PORT)):
@@ -391,13 +399,15 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
                 s.bind(("0.0.0.0", port))
             except OSError:
                 raise McfaError("lab server", f"port {port} is in use by another program", "stop that program") from None
-    java, folder = _java(), home() / "server"
+    (java, version), folder, game = _java(), home() / "server", paths.VERSIONS["minecraft"]
     launcher = download.server_launcher()
     mods = [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
     if bedrock:
-        mods += [download.modrinth(paths.VERSIONS["viafabric_modrinth"]), download.geyser()]
+        mods.append(download.geyser())
+        if "viafabric_modrinth" in paths.VERSIONS:     # when this Geyser was made for another version of the game
+            mods.append(download.modrinth(paths.VERSIONS["viafabric_modrinth"]))
     _room_for(SERVER)
-    if fresh:
+    if fresh or _state_of_world(folder) != game:       # a world does not go back to an older game
         shutil.rmtree(folder / "world", ignore_errors=True)
     new_world = not (folder / "world").is_dir()
     _mods(folder, mods)
@@ -409,8 +419,9 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (config / "fabric_loader_dependencies.json").write_text(json.dumps(GEYSER_FITS, indent=1))
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
-    _save({**_state(), "rcon": password})
-    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
+    _save({**_state(), "rcon": password, "minecraft": game})
+    (folder / "game.txt").write_text(game)
+    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
     if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")
@@ -422,6 +433,10 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         command(*RULES)
     _tidy(SERVER)
     return time.monotonic() - began
+
+
+def _state_of_world(folder: Path) -> str:
+    return _read(folder / "game.txt").decode()
 
 
 def _mods(folder: Path, jars: list[Path]) -> None:
@@ -437,11 +452,21 @@ def offline_id(name: str) -> str:
     return uuid.UUID(bytes=bytes(h)).hex
 
 
-def start_client(jars: list[Path], *, audio: bool = True) -> float:
+def _options(jar: Path) -> str:
+    """Without the version of the game in it, the game takes the file for a very old one and sets some options back."""
+    with zipfile.ZipFile(jar) as z:
+        return f"version:{json.loads(z.read('version.json'))['world_version']}\n{OPTIONS}"
+
+
+def _refusals() -> list[str]:
+    """Why the server sent the viewer away, from its log."""
+    return re.findall(rf"Disconnecting {VIEWER}\b.*?: (.*)", _log(SERVER))
+
+
+def start_client(jars: list[Path], *, audio: bool = False) -> float:
     """Start the hidden game client with these client jars and join the lab server; returns the seconds it took.
 
-    When ``audio=True`` and PulseAudio/PipeWire is available, attaches the client to a per-session
-    silent virtual null sink so ``mcfa lab film`` can capture game sound without touching user audio.
+    It makes no sound at all. With audio=True its sound goes to a virtual output that nobody hears, for films with sound.
     """
     if alive(CLIENT):
         raise McfaError("lab client", "it is already running", "run `mcfa lab stop` first")
@@ -453,14 +478,14 @@ def start_client(jars: list[Path], *, audio: bool = True) -> float:
         )
     if not shutil.which("Xvfb"):
         raise McfaError("lab client", "Xvfb is not installed", "install it, on Debian with `sudo apt install xvfb`")
-    java, folder = _java(), home() / "client"
+    (java, version), folder = _java(), home() / "client"
     game = download.client()
     fabric_api = download.modrinth(paths.VERSIONS["fabric_api_modrinth"])
     _room_for(CLIENT)
     _mods(folder, [fabric_api, *jars])
-    (folder / "options.txt").write_text(OPTIONS)
+    (folder / "options.txt").write_text(_options(download.client_jar()))
     _cleanup_state_audio_sink()
-    sink = create_audio_sink(f"mcfa_lab_{os.getpid()}") if audio and audio_available() else None
+    sink = create_audio_sink(f"mcfa_lab_{os.getpid()}") if audio else None
     alsoft_cfg = "[general]\ndrivers = pulse\n\n[pulse]\nallow-moves = true\n" if sink else "[general]\ndrivers = null\n"
     (folder / "alsoft.conf").write_text(alsoft_cfg)
     report().unlink(missing_ok=True)
@@ -475,28 +500,35 @@ def start_client(jars: list[Path], *, audio: bool = True) -> float:
             raise McfaError("lab client", "the hidden display did not start", f"see {folder / 'display.log'}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("WAYLAND_DISPLAY")}
     env |= FEW_ARENAS | {"DISPLAY": DISPLAY, "XDG_SESSION_TYPE": "x11", "LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe",
-            "LP_NUM_THREADS": str(max(2, (os.cpu_count() or 4) // 2)), "ALSOFT_CONF": str(folder / "alsoft.conf")}
+            "LP_NUM_THREADS": str(max(2, (os.cpu_count() or 4) // 2)), "ALSOFT_CONF": str(folder / "alsoft.conf"), "ALSOFT_DRIVERS": "null"}
     if sink:
         env["PULSE_SINK"] = sink["name"]
         env["PIPEWIRE_NODE"] = sink["name"]
         env["ALSOFT_DRIVERS"] = "pulse"
-        env["PULSE_PROP"] = "application.name=mcfa-lab-client"
+        # WirePlumber remembers per program where its sound went, and would bring it back to the speakers
+        env["PULSE_PROP"] = "application.name=mcfa-lab-client state.restore-target=false state.restore-props=false"
         _save({**_state(), "audio_sink": sink})
     began = time.monotonic()
-    p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(), "--sun-misc-unsafe-memory-access=allow", f"-Dmcforall.lab={report()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
+    p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(version), f"-Dmcforall.lab={report()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
                         f"-Dio.netty.native.workdir={folder}", f"-Djna.tmpdir={folder}", "-DFabricMcEmu= net.minecraft.client.main.Main ",
                         "-cp", ":".join(game["classpath"]), game["main"],
                         "--username", VIEWER, "--uuid", offline_id(VIEWER), "--accessToken", "0", "--version", paths.VERSIONS["minecraft"],
                         "--versionType", "release", "--gameDir", str(folder), "--assetsDir", str(game["assets"]), "--assetIndex", game["index"],
                         "--width", str(SIZE[0]), "--height", str(SIZE[1]), "--quickPlayMultiplayer", f"127.0.0.1:{JAVA_PORT}"],
                folder, home() / LOGS[CLIENT], env)
-    if not _until(lambda: report().is_file() or p.poll() is not None or "Client disconnected" in _log(CLIENT), 240, 0.25) or not report().is_file():
+    refused = len(_refusals())
+    _until(lambda: report().is_file() or p.poll() is not None or "Client disconnected" in _log(CLIENT) or len(_refusals()) > refused, 240, 0.25)
+    if not report().is_file():
         _end(CLIENT, 5)
         _end("display", 5)
+        if len(_refusals()) > refused:
+            raise McfaError("lab client", f"the server refused it: {_refusals()[-1]}", "see `mcfa lab log server`")
         raise _failed(CLIENT, "the client did not get into the world")
     _tidy(CLIENT)
     if sink:
-        _until(lambda: move_client_audio(p.pid, sink["name"]) > 0, 2.0, 0.1)
+        if not _until(lambda: move_client_audio(p.pid, sink["name"]) > 0, 15, 0.1):
+            stop()                                     # better no client than one that everybody hears
+            raise McfaError("lab audio", "the sound of the client cannot be kept away from the speakers", "start without --audio")
     return time.monotonic() - began
 
 
@@ -539,9 +571,19 @@ def command(*commands: str) -> list[str]:
     if not alive(SERVER):
         raise McfaError("lab", "the server is not running", "run `mcfa lab start`")
     try:
-        return rcon(RCON_PORT, _state()["rcon"], *[c.removeprefix("/") for c in commands])
+        return rcon(RCON_PORT, _state()["rcon"], *[dialect(c.removeprefix("/"), _state()["minecraft"]) for c in commands])
     except OSError as e:
         raise McfaError("lab", f"the server does not answer ({e})", "see `mcfa lab log server`") from None
+
+
+def dialect(command: str, minecraft: str) -> str:
+    """The same command for the game that runs: the lab is written for the newest one."""
+    game = tuple(map(int, minecraft.split(".")))
+    if game < (1, 21, 11):
+        command = re.sub(r"\bgamerule (\w+)", lambda m: f"gamerule {OLD_RULES.get(m[1], m[1])}", command)
+    if game < (1, 21, 2):
+        command = re.sub(r"\b(attribute \S+ (?:minecraft:)?)(?=(?:max_health|movement_speed|attack_|armor|gravity|scale|knockback|follow_))", r"\1generic.", command)
+    return command
 
 
 def report() -> Path:
@@ -581,7 +623,8 @@ def wait_for_view(test, what: str, seconds: float = 15) -> dict:
 
 
 def place_viewer(x: float, y: float, z: float, yaw: float, pitch: float) -> None:
-    command(f"tp {VIEWER} {x} {y} {z} {yaw} {pitch}")
+    """Use the viewer as a camera. In spectator mode, or it would fall when there is nothing under it."""
+    command(f"gamemode spectator {VIEWER}", f"tp {VIEWER} {x} {y} {z} {yaw} {pitch}")
     wait_for_view(lambda v: all(abs(v["player"][k] - p) < 0.05 for k, p in (("x", x), ("y", y), ("z", z))), "the viewer at its place")
 
 
@@ -639,7 +682,7 @@ def still_frame(seconds: float = 15):
 
 
 OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair")     # the viewer has no account
-ERRORS = re.compile(r"/(ERROR|FATAL)\]|Exception|^\s+at mcforall\.|Caused by")
+ERRORS = re.compile(r"/(ERROR|FATAL)\]|^(?!\s+at ).*Exception|^\s+at (knot//)?mcforall\.|Caused by")     # Java's own steps can have Exception in their name
 
 
 def log(name: str, errors: bool = False) -> list[str]:

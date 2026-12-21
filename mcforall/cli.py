@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import events
+from . import events, paths
 from .errors import McfaError
 
 
@@ -28,6 +28,7 @@ def _parser() -> argparse.ArgumentParser:
     project = argparse.ArgumentParser(add_help=False, parents=[common])
     project.add_argument("--project", type=Path, default=Path.cwd(), help="project folder (default: here)")
     project.add_argument("--detail", help="lite, standard or epic instead of the level in mcfa.toml")
+    project.add_argument("--minecraft", metavar="VERSION", help="another version of the game than the first one in mcfa.toml, see `mcfa versions`")
     p = argparse.ArgumentParser(prog="mcfa", description="Build Fabric mods for Java and Bedrock players from Python.")
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
@@ -43,7 +44,8 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
     s.add_argument("--times", type=float, nargs="+", help="seconds in the clip or effect (needs --clip or --effect)")
-    add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/", project)
+    add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project)
+    add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     add("list", _list, "show the API", common)
     add("describe", _describe, "explain one part of the API", common).add_argument("name")
     from .lab.commands import add_parser
@@ -56,11 +58,10 @@ def open_project(args):
     from . import project
     args.root = project.find_root(args.project.resolve())
     events.emit(args.root, args.command, "start")
-    return project.load(args.root, args.detail)
+    return project.load(args.root, args.detail, args.minecraft)
 
 
 def _new(args):
-    from . import paths
     target: Path = args.name.resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise McfaError(str(target), "this folder already has files in it", "choose another name")
@@ -68,7 +69,7 @@ def _new(args):
         raise McfaError("template", f"{paths.TEMPLATE} is missing", "run mcfa from a complete checkout of MCForAll")
     id = re.sub(r"[^a-z0-9_]+", "_", target.name.lower()).strip("_")
     from .project import Mod
-    values = {"id": id, "name": re.sub(r"[_-]+", " ", target.name).strip().title()}
+    values = {"id": id, "name": re.sub(r"[_-]+", " ", target.name).strip().title(), "minecraft": paths.PINNED["default"]}
     Mod(id, values["name"], "0.1.0")  # refuses an id that Minecraft would refuse
     for source in sorted(paths.TEMPLATE.rglob("*")):
         if source.is_file() and "__pycache__" not in source.parts:
@@ -147,12 +148,25 @@ def _build(args):
     issues, errors = _issues(mod, args)
     if errors:
         return {"issues": [i.to_dict() for i in issues]}, "\n".join(_issue_lines(issues) + ["build: stopped, fix the errors first"]), False
-    out = build(mod)
-    version = ".".join(map(str, out["pack_version"]))
-    events.emit(args.root, "build", "ok", **out)
-    lines = _issue_lines(issues) + [f"Java players:  {out['client']}", f"server:        {out['server']}",
-                                    f"Bedrock pack:  {out['mcpack']} (version {version}, also inside the server file)"]
-    return {**out, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+    from .project import load, versions
+    wanted, lines = [mod.minecraft] if args.minecraft else versions(args.root), _issue_lines(issues)
+    for v in wanted[1:]:
+        paths.use(v)                                   # refuses an unknown one before anything is written
+    games = {v: build(mod if v == mod.minecraft else load(args.root, args.detail, v)) for v in wanted}
+    for v, out in games.items():
+        lines += [f"Minecraft {v}", f"  Java players:  {out['client']}", f"  server:        {out['server']}"]
+    out = games[mod.minecraft]
+    lines.append(f"Bedrock pack:  {out['mcpack']} (version {'.'.join(map(str, out['pack_version']))}, also inside the server file)")
+    result = {**out, "minecraft": {v: {"client": o["client"], "server": o["server"]} for v, o in games.items()}}
+    events.emit(args.root, "build", "ok", **result)
+    return {**result, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+
+
+def _versions(args):
+    items = {v: {"java": x["java"], "bedrock": "geyser" in x, "default": v == paths.PINNED["default"]} for v, x in paths.PINNED["minecraft"].items()}
+    lines = [f"{v:8} Java {x['java']}, " + ("Java and Bedrock players" if x["bedrock"] else "Java players only") + (" (default)" if x["default"] else "")
+             for v, x in items.items()]
+    return {"versions": items}, "\n".join([*lines, 'choose with minecraft = "..." in mcfa.toml, or for one command with --minecraft']), True
 
 
 def _list(args):

@@ -1,0 +1,12 @@
+package mcforall.runtime.client;
+
+import mcforall.runtime.rig.Pose;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import org.joml.Quaternionf;
+
+/** What the renderer needs to know of one entity in one frame. */
+final class CarriedState extends LivingEntityRenderState {
+    Pose pose;
+    boolean[] hidden;        // per bone, or null
+    Quaternionf turn;        // for free physics, or null
+}

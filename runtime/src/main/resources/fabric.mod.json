@@ -3,7 +3,7 @@
   "id": "mcforall",
   "version": "${version}",
   "name": "MCForAll",
-  "description": "Runs entities made with MCForAll: GeckoLib models on Java, a Geyser resource pack on Bedrock.",
+  "description": "Runs entities made with MCForAll: on Java, and through Geyser on Bedrock.",
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
@@ -13,9 +13,9 @@
   "mixins": ["mcforall.mixins.json", { "config": "mcforall.client.mixins.json", "environment": "client" }],
   "depends": {
     "fabricloader": ">=${loader}",
-    "minecraft": "~${minecraft}",
+    "minecraft": "${minecraft}",
     "java": ">=${java}",
     "fabric-api": "*"
   },
-  "suggests": { "geckolib": "*", "geyser-fabric": "*" }
+  "suggests": { "geyser-fabric": "*" }
 }

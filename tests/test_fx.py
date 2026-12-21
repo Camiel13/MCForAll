@@ -8,7 +8,7 @@ from mcforall import Model, fx, mat, sound
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
 from mcforall.export.bedrock import pack_files
-from mcforall.export.gecko import java_files
+from mcforall.export.java import java_files
 from mcforall.fx.effect import at
 from mcforall.fx.sprites import SPRITES, Sheet
 from mcforall.preview.effects import Swarm

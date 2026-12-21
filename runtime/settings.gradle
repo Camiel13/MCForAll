@@ -1,13 +1,14 @@
 pluginManagement {
 	// All versions live in one file, shared with the Python tool
-	def versions = new groovy.json.JsonSlurper().parse(new File(settingsDir, '../mcforall/versions.json'))
+	def all = new groovy.json.JsonSlurper().parse(new File(settingsDir, '../mcforall/versions.json'))
 	repositories {
 		maven { url = 'https://maven.fabricmc.net/' }
 		mavenCentral()
 		gradlePluginPortal()
 	}
 	plugins {
-		id 'net.fabricmc.fabric-loom' version versions.loom
+		id 'net.fabricmc.fabric-loom' version all.tools.loom
+		id 'net.fabricmc.fabric-loom-remap' version all.tools.loom
 	}
 }
 rootProject.name = 'mcforall'

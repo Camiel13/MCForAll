@@ -1,0 +1,101 @@
+# For which versions | what to find (a regular expression) | what to put there
+>=26.3 | \bcom\.mojang\.blaze3d\.(pipeline\.(BlendFunction|ColorTargetState|DepthStencilState|RenderPipeline|BindGroupLayout)|textures\.FilterMode|GpuFormat)\b | com.mojang.renderpearl.api.$1
+>=26.3 | \bcom\.mojang\.blaze3d\.PrimitiveTopology\b | com.mojang.renderpearl.api.pipeline.PrimitiveTopology
+>=26.3 | \bcom\.mojang\.blaze3d\.platform\.CompareOp\b | com.mojang.renderpearl.api.pipeline.CompareOp
+>=26.3 | \bcom\.mojang\.blaze3d\.systems\.RenderPass\b | com.mojang.renderpearl.api.commands.RenderPass
+>=26.4 | \bcom\.mojang\.renderpearl\.api\.pipeline\.RenderPipeline\b | com.mojang.blaze3d.pipeline.RenderPipeline
+>=26.4 | \bCommands\.LEVEL_GAMEMASTERS\b | net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS
+>=26.4 | \bcom\.mojang\.brigadier\.arguments\.(String|Float)ArgumentType\b | net.minecraft.commands.arguments.$1Argument
+>=26.4 | \bcom\.mojang\.brigadier\.arguments\.BoolArgumentType\b | net.minecraft.commands.arguments.BooleanArgument
+>=26.4 | \b(String|Float)ArgumentType\b | $1Argument
+>=26.4 | \bBoolArgumentType\b | BooleanArgument
+>=26.4 | \bgetFluidInCamera\(\) | getFogType()
+>=26.3 | (submitModel\(.*, -1), null, 0, null\) | $1)
+>=26.3 | \bPushReaction\.IGNORE\b | PushReaction.IGNORE_ENTITY
+>=26.3 | #moj_import | #include
+>=26.3 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withBindGroupLayout(SoftDepth.LAYOUT)
+>=26.3 | \bhurtMarked\b | syncVelocity
+>=26.3 | \bstack\.mulPose\( | stack.rotate(
+<26.2 | \bgameRenderer\.mainRenderTarget\(\) | getMainRenderTarget()
+<26.2 | \.withBindGroupLayout\(BindGroupLayouts\.SAMPLER0\) | .withSampler("Sampler0")
+<26.2 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withSampler(SoftDepth.SAMPLER)
+<26.2 | \.withPrimitiveTopology\(PrimitiveTopology\.QUADS\) | .withVertexFormat(DefaultVertexFormat.ENTITY, com.mojang.blaze3d.vertex.VertexFormat.Mode.QUADS)
+<26.2 | ^\s*\.withVertexBinding\(0, DefaultVertexFormat\.ENTITY\)$ | 
+<26.2 | ^import .*\.(BindGroupLayouts?|PrimitiveTopology|GpuFormat);$ | 
+<26.2 | CompareOp\.GREATER_THAN_OR_EQUAL | CompareOp.LESS_THAN_OR_EQUAL
+<26.2 | new TextureTarget\("mcforall depth", main\.width, main\.height, true, GpuFormat\.RGBA8_UNORM\) | new TextureTarget("mcforall depth", main.width, main.height, true)
+<26.2 | \bEntityTypes\b | EntityType
+<=1.21.11 | \.withColorTargetState\(new ColorTargetState\((\S+)\)\) | .withBlend($1)
+<=1.21.11 | \.withDepthStencilState\(new DepthStencilState\(CompareOp\.LESS_THAN_OR_EQUAL, false\)\) | .withDepthWrite(false)
+<=1.21.11 | ^import .*\.(ColorTargetState|DepthStencilState|CompareOp);$ |
+<=1.21.11 | \bDefaultVertexFormat\.ENTITY\b | DefaultVertexFormat.NEW_ENTITY
+<=1.21.11 | \bRenderTypes::entityCutout\b | RenderTypes::entityCutoutNoCull
+<=1.21.11 | \brenderer\.state\.level\.QuadParticleRenderState\b | renderer.state.QuadParticleRenderState
+<=1.21.11 | \bnet\.minecraft\.util\.LightCoordsUtil\b | net.minecraft.client.renderer.LightTexture
+<=1.21.11 | \bLightCoordsUtil\b | LightTexture
+<=1.21.11 | \bgetLightCoords\( | getLightColor(
+<=1.21.11 | \bEND_LEVEL_TICK\b | END_WORLD_TICK
+<=1.21.11 | \bPayloadTypeRegistry\.clientboundPlay\(\) | PayloadTypeRegistry.playS2C()
+<=1.21.11 | new SavedDataType<>\(Identifier\.fromNamespaceAndPath\("mcforall", "(\w+)"\) | new SavedDataType<>("mcforall_$1"
+<=1.21.11 | sample_lightmap\(Sampler2, UV2 & 255\) | texelFetch(Sampler2, (UV2 & 255) / 16, 0)
+<=1.21.11 | ^#moj_import <minecraft:sample_lightmap\.glsl>$ |
+<=1.21.11 | "alignWithEntity" | "setup"
+<=1.21.10 | \bIdentifierArgument\b | ResourceLocationArgument
+<=1.21.10 | (?<!geyser\.api\.util\.)\bIdentifier\b | ResourceLocation
+<=1.21.10 | \b(read|write)Identifier\( | $1ResourceLocation(
+<=1.21.10 | \.identifier\(\) | .location()
+<=1.21.10 | \brenderer\.rendertype\. | renderer.
+<=1.21.10 | \bRenderTypes\b | RenderType
+<=1.21.10 | \bneedsSync\b | hasImpulse
+<=1.21.10 | \blevel\.gamerules\.GameRules\b | level.GameRules
+<=1.21.10 | \bgetGameRules\(\)\.get\(GameRules\.MOB_GRIEFING\) | getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
+<=1.21.10 | \bpass\.bindTexture\(SAMPLER, copy\.getDepthTextureView\(\), .*\); | pass.bindSampler(SAMPLER, copy.getDepthTextureView());
+<=1.21.10 | ^import .*\.RenderSetup;$ |
+<=1.21.8 | ^#version 330$ | #version 150
+<=1.21.5 | \bnet\.minecraft\.world\.level\.storage\.Value(In|Out)put\b | net.minecraft.nbt.CompoundTag
+<=1.21.5 | \bValue(In|Out)put\b | CompoundTag
+<=1.21.5 | "MATRICES_FOG_SNIPPET" | "MATRICES_COLOR_FOG_SNIPPET"
+<=1.21.5 | \bBlendFunction\.TRANSLUCENT_PREMULTIPLIED_ALPHA\b | new BlendFunction(com.mojang.blaze3d.platform.SourceFactor.ONE, com.mojang.blaze3d.platform.DestFactor.ONE_MINUS_SRC_ALPHA)
+<=1.21.5 | \bget(Depth)?TextureView\(\) | get$1Texture()
+<=1.21.5 | \bTextureStateShard\(t, false\) | TextureStateShard(t, net.minecraft.util.TriState.FALSE, false)
+<=1.21.5 | \bcamera\.position\(\) | camera.getPosition()
+<=1.21.5 | \bCommands\.hasPermission\(Commands\.LEVEL_GAMEMASTERS\) | s -> s.hasPermission(2)
+<=1.21.4 | \bin\.getBooleanOr\(("\w+"), false\) | in.getBoolean($1)
+<=1.21.4 | \bin\.getIntOr\(("\w+"), (\w+)\) | (in.contains($1) ? in.getInt($1) : $2)
+<=1.21.4 | \bin\.getString\(("\w+")\)\. | java.util.Optional.of(in.getString($1)).filter(t -> !t.isEmpty()).
+<=1.21.4 | \bout\.store\( | mcforall.runtime.fx.SavedDataType.store(out,
+<=1.21.4 | \bin\.read\( | mcforall.runtime.fx.SavedDataType.read(in,
+<=1.21.4 | ^import .*\.SavedDataType;$ |
+<=1.21.4 | \bSaved extends SavedData\b | Saved extends SavedDataType.Old
+<=1.21.4 | \blevel\.getDataStorage\(\)\.computeIfAbsent\(Saved\.TYPE\) | Saved.TYPE.in(level)
+<=1.21.4 | \bcauseFallDamage\(double | causeFallDamage(float
+<=1.21.4 | \bnew HoverEvent\.ShowEntity\( | new HoverEvent(HoverEvent.Action.SHOW_ENTITY,
+<=1.21.4 | \.snapTo\( | .moveTo(
+<=1.21.4 | \bHORSE_SADDLE\.value\(\) | HORSE_SADDLE
+<=1.21.4 | ^import com\.mojang\.blaze3d\.pipeline\.(BlendFunction|RenderPipeline);$ |
+<=1.21.4 | ^import .*\.RenderPipelinesAccessor;$ |
+<=1.21.3 | \bsendParticles\(player, particle, false, false, | sendParticles(player, particle, false,
+<=1.21.1 | ^import .*\.(EntitySpawnReason|ServerExplosion|entity\.player\.Input);$ |
+<=1.21.1 | \bboolean hurtServer\(ServerLevel level, DamageSource source, float amount\) \{ | boolean hurt(DamageSource source, float amount) { if (!(level() instanceof ServerLevel level)) return false;
+<=1.21.1 | \bhurtServer\(level, | hurt(
+<=1.21.1 | \bisInvulnerableToBase\( | isInvulnerableTo(
+<=1.21.1 | \bvoid kill\(ServerLevel level\) | void kill()
+<=1.21.1 | \bsuper\.kill\(level\) | super.kill()
+<=1.21.1 | ^\s*super\.onRemoval\(reason\);$ |
+<=1.21.1 | \bgetXRot\(partialTick\) | getViewXRot(partialTick)
+<=1.21.1 | \.getMinY\(\) | .getMinBuildHeight()
+<=1.21.1 | \.getMaxY\(\) | .getMaxBuildHeight()
+<=1.21.1 | \.noLootTable\(\) |
+<=1.21.1 | \bbuilder\.build\(key\) | builder.build()
+<=1.21.1 | \.create\(level, EntitySpawnReason\.\w+\) | .create(level)
+<=1.21.1 | \(target, level\) -> | target ->
+<=1.21.1 | \bBuiltInRegistries\.(\w+)\.getValue\( | BuiltInRegistries.$1.get(
+<=1.21.1 | \brider\.getLastClientInput\(\) | Input.of(rider)
+<=1.21.1 | \bnet\.minecraft\.util\.ARGB\b | net.minecraft.util.FastColor
+<=1.21.1 | \bARGB\.colorFromFloat\( | FastColor.ARGB32.colorFromFloat(
+<=1.21.1 | \bServerExplosion\.getSeenPercent\( | Explosion.getSeenPercent(
+<=1.21.1 | \bnew DustParticleOptions\(rgb, | new DustParticleOptions(Vec3.fromRGB24(rgb).toVector3f(),
+<=1.21.1 | \bclient\.getFramerateLimitTracker\(\) | client.getWindow()
+<=1.21.1 | \bnew TextureTarget\(main\.width, main\.height, true\) | new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX)
+<=1.21.1 | \bnet\.minecraft\.util\.TriState\.FALSE\b | false
+<=1.21.1 | ^#moj_import <minecraft: | #moj_import <

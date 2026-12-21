@@ -62,7 +62,7 @@ def _resolve_audio_source(audio: bool | str) -> str | None:
             raise McfaError(
                 "lab film",
                 "the lab client does not have an active virtual audio sink",
-                "restart the lab client (`mcfa lab stop && mcfa lab start`) or record with --no-audio",
+                "start the lab with `mcfa lab start --audio`, or record with --no-audio",
             )
         return None
     return f"{sink['name']}.monitor"

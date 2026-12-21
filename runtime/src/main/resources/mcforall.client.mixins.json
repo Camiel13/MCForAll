@@ -1,7 +1,23 @@
 {
   "required": true,
   "package": "mcforall.runtime.mixin.client",
-  "compatibilityLevel": "JAVA_25",
-  "client": ["CameraMixin", "ClientPacketListenerMixin", "FogRendererMixin", "QuadParticleFeatureRendererMixin", "RenderPipelinesAccessor"],
+  "compatibilityLevel": "JAVA_${java}",
+  "client": [
+    //? if >=26.3
+    //~ "LevelRendererMixin",
+    //? end
+    "CameraMixin",
+    "ClientPacketListenerMixin",
+    //? if >=1.21.9
+    "QuadParticleFeatureRendererMixin",
+    //? end
+    //? if <1.21.4
+    //~ "ParticleEngineMixin",
+    //? end
+    //? if >=1.21.5 <26.4
+    "RenderPipelinesAccessor",
+    //? end
+    "FogRendererMixin"
+  ],
   "injectors": { "defaultRequire": 1 }
 }

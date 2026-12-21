@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .. import events
+from .. import events, paths
 from ..errors import McfaError
 
 
@@ -21,6 +21,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--fresh", action="store_true", help="begin with a new world")
     s.add_argument("--accept-eula", action="store_true", help="you accept the Minecraft EULA (needed once)")
     s.add_argument("--bedrock", action="store_true", help="with Geyser, so that Bedrock players can join; takes more memory")
+    s.add_argument("--audio", action="store_true", help="let the client make sound for `lab film`, on an output that nobody hears; without it the client is silent")
     s.add_argument("--phone-host", metavar="ADDRESS", help="address of this computer on your network, to join with a phone; also does --bedrock")
     s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check, for `lab bot`; also does --bedrock")
     add("restart", _restart, "build again and start what was running again, with the same projects and options; the world stays")
@@ -104,7 +105,7 @@ def _build(args) -> tuple[list, list]:
     from ..cli import open_project
     from ..export.build import build
     from ..project import find_root, load
-    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail) for p in args.also)]
+    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail, paths.VERSIONS["minecraft"]) for p in args.also)]
     for mod in mods:
         errors = [i for i in check(mod) if i.level == "error"]
         if errors:
@@ -144,7 +145,10 @@ def _report(args, trial, run):
     import contextlib
     import sys
     with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
-        t = run()
+        try:
+            t = run()
+        except AssertionError as e:
+            raise McfaError(f"lab {trial}", str(e), "take a photo with `mcfa lab shot`, or read `mcfa lab log server`") from e
     events.emit(args.root, trial, "ok" if t.ok else "error", failed=t.failed)
     return {"ok": t.ok, "checks": t.results}, t.summary(), t.ok
 
@@ -152,13 +156,14 @@ def _report(args, trial, run):
 def _loaded(args) -> list:
     """The project and those of --also, which the lab must be running."""
     from ..cli import open_project
+    from ..export.build import files
     from ..project import find_root, load
     from . import lab
-    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail) for p in args.also)]
+    mods = [open_project(args), *(load(find_root(p.resolve()), args.detail, paths.VERSIONS["minecraft"]) for p in args.also)]
     there = lab.status()["mods"]
     for m in mods:
-        if f"{m.id}-{m.version}-server.jar" not in there or not lab.alive(lab.SERVER):
-            raise McfaError("lab", f"the server does not run {m.id} {m.version}", "run `mcfa lab start`, with the same --also")
+        if files(m)["server"].name not in there or not lab.alive(lab.SERVER):
+            raise McfaError("lab", f"the server does not run {m.id} {m.version} for Minecraft {m.minecraft}", "run `mcfa lab start`, with the same --also")
     return mods
 
 
@@ -173,6 +178,7 @@ def _test(args):
 
 def _stress(args):
     from ..cli import pick_entity
+    from ..export.build import files
     from . import stress
     mods = _loaded(args)
     mod = mods[0]
@@ -180,14 +186,15 @@ def _stress(args):
     ride = next((b for b in e.behavior if b.type == "mcforall:ride"), None)
     if not ride:
         raise McfaError("lab stress", f"{e.name} cannot be ridden", "choose an entity with behavior.ride(...), or use `mcfa lab test`")
-    return _report(args, "stress", lambda: stress.run(f"{mod.id}:{e.name}", list(e.model.clips), [m.root / "dist" / f"{m.id}-{m.version}-client.jar" for m in mods],
+    return _report(args, "stress", lambda: stress.run(f"{mod.id}:{e.name}", list(e.model.clips), [files(m)["client"] for m in mods],
                                                           ride.params.get("item"), any(b.type == "mcforall:fly" for b in e.behavior), args.seconds, args.seed))
 
 
 def _bot(args):
+    from ..export.build import files
     from . import bot
     mods = _loaded(args)
-    ok, text = bot.run(mods, [m.root / "dist" / f"{m.id}-{m.version}.mcpack" for m in mods])
+    ok, text = bot.run(mods, [files(m)["mcpack"] for m in mods])
     events.emit(args.root, "bot", "ok" if ok else "error")
     return {"ok": ok, "lines": text.splitlines()}, text, ok
 
@@ -195,19 +202,19 @@ def _bot(args):
 def _start(args):
     from . import lab
     _, built = _build(args)
-    lab.remember({"project": str(args.root), "detail": args.detail, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
-                  "phone_host": args.phone_host, "raknet": args.raknet})
+    lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
+                  "phone_host": args.phone_host, "raknet": args.raknet, "audio": args.audio})
     if args.accept_eula:
         lab.accept_eula()
     lines = []
     for name, run in (("server", lambda: lab.start_server([b["server"] for b in built], args.fresh, args.phone_host, args.raknet, args.bedrock)),
-                      ("client", lambda: lab.start_client([b["client"] for b in built]))):
+                      ("client", lambda: lab.start_client([b["client"] for b in built], audio=args.audio))):
         if args.only in (None, name):
             seconds = run()
             events.emit(args.root, "lab", "ok", started=name, seconds=round(seconds, 1))
             lines.append(f"{name} ready in {seconds:.0f}s")
     bedrock = f"Bedrock: UDP {lab.BEDROCK_PORT}" if args.bedrock or args.raknet or args.phone_host else "no Bedrock (--bedrock)"
-    lines.append(f"Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
+    lines.append(f"Minecraft {paths.VERSIONS['minecraft']}, Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
     return lab.status(), "\n".join(lines), True
 
 
@@ -218,11 +225,12 @@ def _restart(args):
     if not last or not running:
         raise McfaError("lab restart", "nothing is running", "run `mcfa lab start`")
     args.project, args.detail, args.also = Path(last["project"]), last["detail"], [Path(p) for p in last["also"]]
+    args.minecraft = args.minecraft or last.get("minecraft")
     _build(args)                                       # a mistake in the project must not stop a lab that works
     lab.stop()
     args.only = running[0] if len(running) == 1 else None
     args.fresh = args.accept_eula = False
-    args.bedrock, args.phone_host, args.raknet = last["bedrock"], last["phone_host"], last["raknet"]
+    args.bedrock, args.phone_host, args.raknet, args.audio = last["bedrock"], last["phone_host"], last["raknet"], last.get("audio", False)
     return _start(args)
 
 

@@ -20,7 +20,12 @@ import mcforall.runtime.fx.StandingEffects;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+//? if >=26.4
+//~ import net.minecraft.commands.suggestions.SuggestionContext;
+//~ import net.minecraft.commands.suggestions.SuggestionProviders;
+//? else
 import net.minecraft.commands.SharedSuggestionProvider;
+//? end
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
@@ -34,7 +39,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
@@ -47,12 +55,28 @@ import static net.minecraft.commands.Commands.literal;
  * and {@code /mcfa status}.
  */
 final class McfaCommand {
-    private static final SuggestionProvider<CommandSourceStack> CLIPS = (c, b) -> SharedSuggestionProvider.suggest(
-            CarriedTypes.all().values().stream().flatMap(d -> d.clips().stream()).map(Rig.Clip::name).distinct(), b);
-    private static final SuggestionProvider<CommandSourceStack> FLAGS = (c, b) -> SharedSuggestionProvider.suggest(
-            CarriedTypes.all().values().stream().flatMap(d -> d.flags().stream()).distinct(), b);
+    private static final SuggestionProvider<CommandSourceStack> CLIPS = names(
+            c -> CarriedTypes.all().values().stream().flatMap(d -> d.clips().stream()).map(Rig.Clip::name).distinct());
+    private static final SuggestionProvider<CommandSourceStack> FLAGS = names(
+            c -> CarriedTypes.all().values().stream().flatMap(d -> d.flags().stream()).distinct());
 
     private McfaCommand() {}
+
+    private static SuggestionProvider<CommandSourceStack> names(Function<CommandSourceStack, Stream<String>> known) {
+        //? if >=26.4
+        //~ return SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(known.apply((CommandSourceStack) c.getSource()), b));
+        //? else
+        return (c, b) -> SharedSuggestionProvider.suggest(known.apply(c.getSource()), b);
+        //? end
+    }
+
+    private static SuggestionProvider<CommandSourceStack> ids(Supplier<Stream<Identifier>> known) {
+        //? if >=26.4
+        //~ return SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggestResource(known.get(), b));
+        //? else
+        return (c, b) -> SharedSuggestionProvider.suggestResource(known.get(), b);
+        //? end
+    }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -83,31 +107,31 @@ final class McfaCommand {
                 .then(literal("fog")
                         .then(literal("list").executes(McfaCommand::fogs))
                         .then(literal("remove").then(argument("name", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(FogZones.zones(c.getSource().getLevel()).stream().map(FogZones.Zone::name), b))
+                                .suggests(names(c -> FogZones.zones(c.getLevel()).stream().map(FogZones.Zone::name)))
                                 .executes(McfaCommand::removeFog)))
                         .then(literal("place").then(argument("name", StringArgumentType.word()).then(argument("fog", IdentifierArgument.id())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggestResource(FogZones.all().keySet(), b))
+                                .suggests(ids(() -> FogZones.all().keySet().stream()))
                                 .then(argument("from", BlockPosArgument.blockPos()).then(argument("to", BlockPosArgument.blockPos())
                                         .executes(McfaCommand::placeFog)))))))
                 .then(literal("ambient")
                         .then(literal("list").executes(McfaCommand::ambients))
                         .then(literal("remove").then(argument("name", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(StandingEffects.places(c.getSource().getLevel()).stream().map(StandingEffects.Place::name), b))
+                                .suggests(names(c -> StandingEffects.places(c.getLevel()).stream().map(StandingEffects.Place::name)))
                                 .executes(McfaCommand::removeAmbient)))
                         .then(literal("place").then(argument("name", StringArgumentType.word()).then(argument("effect", IdentifierArgument.id())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggestResource(Effects.all().keySet(), b))
+                                .suggests(ids(() -> Effects.all().keySet().stream()))
                                 .then(argument("place", Vec3Argument.vec3()).executes(c -> ambient(c, 1f, 0f))
                                         .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f)).executes(c -> ambient(c, FloatArgumentType.getFloat(c, "scale"), 0f))
                                                 .then(argument("every", FloatArgumentType.floatArg(0.1f, 3600f)).executes(c -> ambient(c,
                                                         FloatArgumentType.getFloat(c, "scale"), FloatArgumentType.getFloat(c, "every"))))))))))
                 .then(literal("physics").then(argument("targets", EntityArgument.entities()).executes(McfaCommand::physics)
-                        .then(argument("setting", StringArgumentType.word()).suggests((c, b) -> SharedSuggestionProvider.suggest(Body.SETTINGS, b))
+                        .then(argument("setting", StringArgumentType.word()).suggests(names(c -> Body.SETTINGS.stream()))
                                 .then(argument("value", FloatArgumentType.floatArg(0)).executes(McfaCommand::setPhysics)))))
                 .then(literal("push").then(argument("targets", EntityArgument.entities())
                         .then(argument("x", FloatArgumentType.floatArg(-60, 60)).then(argument("y", FloatArgumentType.floatArg(-60, 60))
                                 .then(argument("z", FloatArgumentType.floatArg(-60, 60)).executes(McfaCommand::push))))))
                 .then(literal("place").then(argument("entity", IdentifierArgument.id())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggestResource(CarriedTypes.all().values().stream().map(EntityDefinition::id), b))
+                        .suggests(ids(() -> CarriedTypes.all().values().stream().map(EntityDefinition::id)))
                         .executes(c -> placeEntity(c, c.getSource().getPosition()))
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> placeEntity(c, Vec3Argument.getVec3(c, "place"))))))
                 .then(literal("remove").executes(McfaCommand::removeNearest)
@@ -117,7 +141,7 @@ final class McfaCommand {
                         }))))
                 .then(literal("status").executes(McfaCommand::status))
                 .then(literal("effect").then(argument("id", IdentifierArgument.id())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggestResource(Effects.all().keySet(), b))
+                        .suggests(ids(() -> Effects.all().keySet().stream()))
                         .executes(c -> effect(c, c.getSource().getPosition(), 1f))
                         .then(argument("place", Vec3Argument.vec3())
                                 .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))

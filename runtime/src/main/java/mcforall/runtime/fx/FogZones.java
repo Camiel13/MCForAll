@@ -203,7 +203,7 @@ public final class FogZones {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos((int) Math.floor(x), (int) Math.floor(top - 1e-6), (int) Math.floor(z));
         if (!level.isLoaded(pos)) return null;
         for (; pos.getY() >= Math.max(bottom - 1, level.getMinY()); pos.move(0, -1, 0)) {
-            if (level.getBlockState(pos).blocksMotion()) return new Vec3(x, pos.getY() + 1.05, z);
+            if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) return new Vec3(x, pos.getY() + 1.05, z);
         }
         return new Vec3(x, bottom, z);
     }

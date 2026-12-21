@@ -11,11 +11,13 @@ from mcforall import download, paths, project
 def _own_cache(monkeypatch, tmp_path):
     """Tests never touch the lab, download nothing, and do not need a built runtime."""
     monkeypatch.setenv("MCFA_CACHE", str(tmp_path / "cache"))
-    for name in ("runtime", "geckolib"):
-        with zipfile.ZipFile(tmp_path / f"{name}.jar", "w") as z:
-            z.writestr(zipfile.ZipInfo("LICENSE.txt"), f"license of {name}")
+    with zipfile.ZipFile(tmp_path / "runtime.jar", "w") as z:
+        z.writestr(zipfile.ZipInfo("LICENSE.txt"), "license of runtime")
     monkeypatch.setattr(paths, "runtime_jar", lambda: tmp_path / "runtime.jar")
-    monkeypatch.setattr(download, "modrinth", lambda version_id: tmp_path / "geckolib.jar")
+
+    def offline(*_, **__):
+        raise AssertionError("a test wants to download something")
+    monkeypatch.setattr(download, "fetch", offline)
 
 
 @pytest.fixture

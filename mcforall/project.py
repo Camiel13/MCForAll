@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import paths
 from .errors import McfaError
 from .model.ir import Detail, Entity, Look
 
@@ -44,6 +45,7 @@ class Mod:
         if not re.fullmatch(r"\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?", version):
             raise McfaError("mcfa.toml", f"version {version!r} is not allowed", 'use three numbers, for example "0.1.0"')
         self.id, self.name, self.version, self.detail, self.root = id, name, version, detail, root
+        self.minecraft = paths.PINNED["default"]
         self.entities: dict[str, Entity] = {}
         self.effects: dict = {}
         self.sounds: dict[str, SoundEntry] = {}
@@ -268,13 +270,23 @@ def parse_detail(value: str) -> Detail:
         raise McfaError("detail level", f"unknown level {value!r}", "use lite, standard or epic") from None
 
 
-def load(root: Path, detail: str | None = None) -> Mod:
-    """Read mcfa.toml and run content/*.py in alphabetical order, every file once. They may import each other."""
+def versions(root: Path) -> list[str]:
+    """The versions of Minecraft that a project is for; the first one is the one to work with."""
+    data = tomllib.loads((Path(root) / "mcfa.toml").read_text(encoding="utf-8")).get("project", {})
+    wanted = data.get("minecraft") or [paths.PINNED["default"]]
+    return [wanted] if isinstance(wanted, str) else list(wanted)
+
+
+def load(root: Path, detail: str | None = None, minecraft: str | None = None) -> Mod:
+    """Read mcfa.toml and run content/*.py in alphabetical order, every file once. They may import each other.
+
+    minecraft: another version than the first one of mcfa.toml."""
     root = Path(root).resolve()
     try:
         data = tomllib.loads((root / "mcfa.toml").read_text(encoding="utf-8"))["project"]
         m = Mod(data["id"], data.get("name", data["id"]), data.get("version", "0.1.0"),
                 parse_detail(detail or data.get("detail", "standard")), root)
+        m.minecraft = paths.use(minecraft or versions(root)[0])
     except tomllib.TOMLDecodeError as e:
         raise McfaError("mcfa.toml", str(e), "correct the file") from None
     except KeyError as e:

@@ -18,7 +18,7 @@ import java.util.Map;
 abstract class QuadParticleFeatureRendererMixin {
     @Inject(method = "executeGroup(Lnet/minecraft/client/renderer/feature/FeatureFrameContext;ILjava/util/List;Z)V", at = @At("HEAD"))
     private void mcforall$depth(FeatureFrameContext context, int index, List<QuadParticleFeatureRenderer.Submit> group, boolean last, CallbackInfo info) {
-        SoftDepth.prepare(group);
+        SoftDepth.prepare();
     }
 
     @Inject(method = "drawLayers", at = @At("HEAD"))

@@ -105,9 +105,10 @@ public final class CarriedTypes {
                 .filter(e -> !DEFINITIONS.containsKey(e.getValue()))
                 .map(e -> e.getKey().identifier())
                 .filter(id -> !id.getNamespace().equals(Identifier.DEFAULT_NAMESPACE)).toList();
-        if (others.isEmpty()) {
-            RegistryAttributeHolder.get(Registries.ENTITY_TYPE).addAttribute(RegistryAttribute.OPTIONAL);
-        } else {
+        //? if >=1.21.4
+        if (others.isEmpty()) RegistryAttributeHolder.get(Registries.ENTITY_TYPE).addAttribute(RegistryAttribute.OPTIONAL);
+        //? end
+        if (!others.isEmpty()) {
             McForAll.LOGGER.warn("[MCForAll] Other mods add entity types too ({}), so Fabric may refuse Bedrock players.", others);
         }
     }

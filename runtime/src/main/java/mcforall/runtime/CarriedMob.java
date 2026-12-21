@@ -178,8 +178,8 @@ public class CarriedMob extends PathfinderMob {
     }
 
     @Override
-    public boolean canBeAffected(MobEffectInstance effect) {
-        return !still() && super.canBeAffected(effect);
+    public boolean addEffect(MobEffectInstance effect, Entity source) {
+        return !still() && super.addEffect(effect, source);
     }
 
     @Override
@@ -422,14 +422,14 @@ public class CarriedMob extends PathfinderMob {
     }
 
     @Override
-    protected void addAdditionalSaveData(ValueOutput out) {
+    public void addAdditionalSaveData(ValueOutput out) {
         super.addAdditionalSaveData(out);
         if (behaviors != null) behaviors.forEach(b -> b.save(out));
         if (scenery != null) scenery.save(out);
     }
 
     @Override
-    protected void readAdditionalSaveData(ValueInput in) {
+    public void readAdditionalSaveData(ValueInput in) {
         super.readAdditionalSaveData(in);
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
@@ -459,7 +459,9 @@ public class CarriedMob extends PathfinderMob {
         return parts == null ? List.of() : List.of(parts);
     }
 
+    //? if >=1.21.3
     @Override
+    //? end
     public void onRemoval(RemovalReason reason) {
         super.onRemoval(reason);
         if (scenery != null && reason.shouldDestroy() && level() instanceof ServerLevel level) scenery.gone(level);

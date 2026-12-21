@@ -1,4 +1,4 @@
-"""Model and clips in the Bedrock file format, which GeckoLib reads too. Both exporters use exactly this."""
+"""Model and clips in the Bedrock file format, and the small helpers that both exporters use."""
 import math
 
 import numpy as np

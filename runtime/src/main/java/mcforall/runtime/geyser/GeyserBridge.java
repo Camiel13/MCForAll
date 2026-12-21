@@ -28,7 +28,6 @@ import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
 import org.geysermc.geyser.api.pack.PackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
-import org.geysermc.geyser.api.util.Identifier;
 import org.joml.Quaternionfc;
 
 import java.io.IOException;
@@ -96,8 +95,8 @@ public final class GeyserBridge implements EventRegistrar {
         });
     }
 
-    private static Identifier id(net.minecraft.resources.Identifier entity, String path) {
-        return Identifier.of(entity.getNamespace(), path);
+    private static org.geysermc.geyser.api.util.Identifier id(net.minecraft.resources.Identifier entity, String path) {
+        return org.geysermc.geyser.api.util.Identifier.of(entity.getNamespace(), path);
     }
 
     private void defineEntities(GeyserDefineEntitiesEvent event) {
@@ -111,7 +110,7 @@ public final class GeyserBridge implements EventRegistrar {
 
     private void defineProperties(GeyserDefineEntityPropertiesEvent event) {
         for (EntityDefinition d : CarriedTypes.all().values()) {
-            Identifier entity = id(d.id(), d.id().getPath());
+            org.geysermc.geyser.api.util.Identifier entity = id(d.id(), d.id().getPath());
             float longest = (float) d.clips().stream().mapToDouble(Rig.Clip::length).max().orElse(1);
             Map<String, GeyserBooleanEntityProperty> flags = new LinkedHashMap<>();
             for (String flag : d.flags()) {
@@ -127,7 +126,7 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
-    private static GeyserFloatEntityProperty turn(GeyserDefineEntityPropertiesEvent event, Identifier entity, EntityDefinition d, String name) {
+    private static GeyserFloatEntityProperty turn(GeyserDefineEntityPropertiesEvent event, org.geysermc.geyser.api.util.Identifier entity, EntityDefinition d, String name) {
         return event.registerFloatProperty(entity, id(d.id(), name), -180f, 180f, 0f);
     }
 

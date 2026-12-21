@@ -38,7 +38,11 @@ final class Melee extends Attack {
             hurt(mob, e, damage);
             Vec3 away = e.position().subtract(mob.position());
             if (knockback > 0 && Behaviors.finite(away) && away.horizontalDistanceSqr() > 1e-4) {
+                //? if >=26.2
                 e.knockback(knockback, -away.x, -away.z, mob.damageSources().mobAttack(mob), 1f);
+                //? else
+                //~ e.knockback(knockback, -away.x, -away.z);
+                //? end
             }
         }
     }

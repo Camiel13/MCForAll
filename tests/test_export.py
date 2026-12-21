@@ -3,12 +3,13 @@ import io
 import json
 import zipfile
 
+import numpy as np
 import pytest
 
 from mcforall import paths, project
 from mcforall.export.bedrock import LOCK, pack_files
 from mcforall.export.build import build
-from mcforall.export.gecko import java_files
+from mcforall.export.java import java_files
 
 FILES = ("client", "server", "mcpack")
 
@@ -45,7 +46,6 @@ def test_pack_version_goes_up_with_every_change(probe_root):
 
 def test_java_and_bedrock_get_the_same_model(probe):
     java, bedrock = java_files(probe), pack_files(probe)
-    assert java["assets/probe/geckolib/models/probe.geo.json"] == bedrock["models/entity/probe.geo.json"]
     assert java["assets/probe/textures/entity/probe.png"] == bedrock["textures/entity/probe/probe.png"]
     rig = json.loads(java["mcforall/entities/probe.json"])["rig"]
     clip = json.loads(bedrock["animations/probe.animation.json"])["animations"]["animation.probe.probe.turn"]
@@ -56,17 +56,28 @@ def test_java_and_bedrock_get_the_same_model(probe):
         assert {float(t): v for t, v in keys.items()} == {flat[i]: flat[i + 1:i + 4] for i in range(0, len(flat), 4)}
 
 
+def test_java_draws_the_faces_of_the_model(probe):
+    """The faces that the runtime draws are those of the geometry file that Bedrock draws, and look outward."""
+    faces = json.loads(java_files(probe)["mcforall/models/probe.json"])["faces"]
+    geometry = json.loads(pack_files(probe)["models/entity/probe.geo.json"])["minecraft:geometry"][0]
+    w, h = (geometry["description"][k] for k in ("texture_width", "texture_height"))
+    wanted = [(i, uv["uv"], uv["uv_size"]) for i, b in enumerate(geometry["bones"]) for c in b.get("cubes", []) for uv in c["uv"].values()]
+    assert len(faces) == len(wanted)
+    for (bone, _, *n), (i, (u, v), (du, dv)) in zip(faces, wanted):
+        assert bone == i and n[15:] == pytest.approx([u / w, v / h, (u + du) / w, (v + dv) / h], abs=1e-5)
+        a, below, _, right, normal = (np.array(n[k:k + 3]) * (1, 1, -1) for k in range(0, 15, 3))     # the game mirrors z
+        assert np.dot(np.cross(below - a, right - a), normal) > 0
+
+
 def test_client_and_server_files(probe_root):
     out = build(project.load(probe_root))
     client, server = (opened(out[k].read_bytes()) for k in ("client", "server"))
     about = {k: json.loads(jar["fabric.mod.json"]) for k, jar in (("client", client), ("server", server))}
-    for side, nested in (("client", ["geckolib", "runtime"]), ("server", ["runtime"])):
-        jar = client if side == "client" else server
+    for side, jar in (("client", client), ("server", server)):
         assert about[side]["environment"] == side
-        assert [n["file"] for n in about[side]["jars"]] == [f"META-INF/jars/{n}.jar" for n in nested]
-        assert sorted(n for n in jar if n.endswith(".jar")) == [f"META-INF/jars/{n}.jar" for n in nested]
-        assert ("geckolib" in about[side]["depends"]) == (side == "client") and about[side]["depends"]["mcforall"]
-    assert client["META-INF/licenses/geckolib.txt"] == b"license of geckolib"
+        assert [n["file"] for n in about[side]["jars"]] == ["META-INF/jars/runtime.jar"]
+        assert sorted(n for n in jar if n.endswith(".jar")) == ["META-INF/jars/runtime.jar"]
+        assert about[side]["depends"]["mcforall"]
     assert server["mcforall/bedrock/probe.mcpack"] == out["mcpack"].read_bytes()
     assert not any(n.endswith(".mcpack") for n in client)
     assert client["mcforall/entities/probe.json"] == server["mcforall/entities/probe.json"]
@@ -175,7 +186,7 @@ def test_bedrock_references_exist(make):
 def test_mirrored_faces_run_backwards(make):
     """A negative width in the geometry file reads the same texels from the other side."""
     m = make("m = Model('m')\nl = m.bone('left_a', (4, 0, 0))\nl.box((2, 3, 1), STONE, center=(5, 2, 0))\nm.mirror(l)\nmod.entity('m', m)")
-    left, right = json.loads(java_files(m)["assets/made/geckolib/models/m.geo.json"])["minecraft:geometry"][0]["bones"]
+    left, right = json.loads(pack_files(m)["models/entity/m.geo.json"])["minecraft:geometry"][0]["bones"]
     (u, v), (w, h) = left["cubes"][0]["uv"]["north"].values()
     assert right["cubes"][0]["uv"]["north"] == {"uv": [u + w, v], "uv_size": [-w, h]}
 
@@ -191,7 +202,7 @@ def test_old_versions_leave_dist(probe_root):
     toml = probe_root / "mcfa.toml"
     toml.write_text(toml.read_text().replace("0.1.0", "0.2.0"))
     build(project.load(probe_root))
-    assert sorted(p.name for p in (probe_root / "dist").iterdir()) == ["probe-0.2.0-client.jar", "probe-0.2.0-server.jar", "probe-0.2.0.mcpack"]
+    assert sorted(p.name for p in (probe_root / "dist").iterdir()) == ["probe-0.2.0+26.2-client.jar", "probe-0.2.0+26.2-server.jar", "probe-0.2.0.mcpack"]
 
 
 @pytest.mark.parametrize("old, new, text", [

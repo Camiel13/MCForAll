@@ -6,7 +6,7 @@ import pytest
 from mcforall import behavior as b
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
-from mcforall.export.gecko import definition as gecko_definition
+from mcforall.export.java import definition as gecko_definition
 
 BEAST = """from mcforall import behavior as b
 m = Model('m')

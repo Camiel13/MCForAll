@@ -13,6 +13,18 @@ public interface RenderPipelinesAccessor {
         throw new AssertionError();
     }
 
+    //? if >=26.3
+    //~ @Accessor("OIT_PARTICLE_SNIPPET")
+    //~ static RenderPipeline.Snippet mcforall$sortedParticle() {
+        //~ throw new AssertionError();
+    //~ }
+
+    //~ @Accessor("OIT_ENTITY_SNIPPET")
+    //~ static RenderPipeline.Snippet mcforall$sortedEntity() {
+        //~ throw new AssertionError();
+    //~ }
+
+    //? end
     @Accessor("PARTICLE_SNIPPET")
     static RenderPipeline.Snippet mcforall$particle() {
         throw new AssertionError();

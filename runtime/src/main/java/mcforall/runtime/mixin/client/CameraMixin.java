@@ -1,8 +1,8 @@
 package mcforall.runtime.mixin.client;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import mcforall.runtime.client.Shake;
 import net.minecraft.client.Camera;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,8 +20,8 @@ abstract class CameraMixin {
     protected abstract void setRotation(float yRot, float xRot);
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
-    private void mcforall$shake(float partialTick, CallbackInfo info) {
+    private void mcforall$shake(CallbackInfo info, @Local(argsOnly = true) float partialTick) {
         float[] turn = Shake.at(position, partialTick);
-        if (turn != null) setRotation(yRot + turn[0], Mth.clamp(xRot + turn[1], -90f, 90f));
+        if (turn != null) setRotation(yRot + turn[0], Math.clamp(xRot + turn[1], -90f, 90f));
     }
 }
