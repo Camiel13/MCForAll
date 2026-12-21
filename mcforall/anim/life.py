@@ -77,8 +77,8 @@ def blink(clip, eyes, every: float = 3.2, seed: int = 0, shut: float = 0.08):
 def sway(clip, body, legs=(), amount: float = 1.0, every: float = 6.0):
     """Shift the weight from one side to the other over feet that stay where they are, with a rest on each side.
 
-    legs: rig.Leg parts that stand; the knees follow. amount: 1 is about a pixel for something as large as a person. every: seconds to the other side and back.
-    Example: life.sway(idle, body, legs)
+    legs: rig.Leg parts that stand; the knees follow. amount: 1 is about a pixel for something as large as a person. every: seconds to
+    the other side and back. Example: life.sway(idle, body, legs)
     """
     period = _cycles(clip, every, "sway")
 

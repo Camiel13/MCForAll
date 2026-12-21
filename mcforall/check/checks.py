@@ -6,7 +6,7 @@ import numpy as np
 from ..errors import McfaError
 from ..model import ir
 from ..model.builder import swap_side
-from ..model.pose import Surface, sample
+from ..model.pose import Surface, bone_matrices, sample
 from ..project import Mod
 from ..sound import loudness
 from . import overlap
@@ -258,6 +258,12 @@ def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
     share, on_purpose = overlap.free_share(e, h), f"; when it is meant to be so: bone.touches({h.into!r})"
     if h.look:
         return f"turn the head less: {share:.0%} of it stays free, so give this clip look={share:.1f}" + on_purpose
+    m = e.model
+    if any(m.bone(a).foot and m.bone(a).parent == b for a, b in ((h.bone, h.into), (h.into, h.bone))):
+        return "let the foot point down less with gait.walk(clip, legs, toes=15), or make it lower behind its pivot" + on_purpose
+    if _stands(m, m.clips.get(h.clip), (h.bone, h.into), h.time):
+        return ("a leg that stands cannot give way: put its hip further out, make the body or the top of the leg thinner there, "
+                "lift the feet less (gait.walk(..., lift=2)) or move the body less") + on_purpose
     first = f"turn it less far, about {share:.0%} of this turn stays free, or" if share >= 0.2 else "move it further out, or"
     return f"{first} let it give way with chains.keep_clear(clip, part, other)" + on_purpose
 
@@ -313,9 +319,30 @@ def _reach(where: str, c: ir.Clip):
                     "the bones above it are too short for that, or cannot bend so far", _nearer(c))
 
 
+def _stands(m: ir.Model, clip, names, time: float) -> bool:
+    """Whether one of these bones carries a foot that walks, or that is on the ground at this moment."""
+    parent = {b.name: b.parent for b in m.bones}
+    for foot in (b for b in m.bones if b.foot) if clip else ():
+        above, name = set(), foot.name
+        while name:
+            above.add(name)
+            name = parent[name]
+        carries = [n for n in names if n in above and sum(_under(parent, b.name, n) for b in m.bones if b.foot) == 1]
+        if carries and (clip.speed or abs((bone_matrices(m, clip, time)[foot.name] @ (*foot.pivot, 1.0))[1] - foot.pivot[1]) < 1.5):
+            return True
+    return False
+
+
+def _under(parent: dict, name, top) -> bool:
+    while name and name != top:
+        name = parent[name]
+    return name == top
+
+
 def _nearer(c: ir.Clip) -> str:
     return ("take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
-            "bring it less far: a smaller back and up in gait.tuck, a nearer point in arms.reach, or a body that moves less over planted feet")
+            "bring it less far: a smaller back and up in gait.tuck, a nearer point in arms.reach, or a body that moves less over planted feet. "
+            "Legs that may leave the ground stay out of gait.stand")
 
 
 def _clip(where: str, m: ir.Model, c: ir.Clip):

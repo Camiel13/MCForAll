@@ -31,7 +31,7 @@ def round(bone, size, material, center=None, rotation=None, axis: "str | None" =
     """Add a block with rounded edges, made of two or three boxes: a skull, a belly, a cushion, a boiler.
 
     size: (x, y, z) in pixels. center: default the pivot of the bone. axis: "x", "y" or "z" rounds only the edges along that
-    axis, like a barrel. cut: pixels off every edge (default: a sixth of the smallest side). One box on `lite`.
+    axis, like a barrel. cut: pixels off every edge (default: a sixth of the smallest side, a quarter with an axis). One box on `lite`.
     Example: shape.round(head, (8, 7, 9), SKIN, center=(0, 20, -6))
     """
     return rounded(bone, size, material, center, rotation, axis, cut)
@@ -117,30 +117,70 @@ def spot(bone, side: str, u: float = 0.0, v: float = 0.0, at=None) -> Spot:
     next to it. Example: shape.spot(head, "front", 0, -0.5)
     """
     where = f"spot on bone {bone.name!r}"
-    if side not in SIDES:
-        raise McfaError(where, f"unknown side {side!r}", f"use {', '.join(SIDES)}")
-    solids = Solids([bone])
-    boxes = np.nonzero(solids.half.min(1) > 0.03)[0] if len(solids.half) else []
-    if not len(boxes):
-        raise McfaError(where, "the bone has no boxes yet", "first add its boxes, and then what goes on them")
-    out = np.array(SIDES[side], float)
-    across, along = (FRONT, UP) if side in ("left", "right") else (LEFT, FRONT) if side in ("up", "down") else (LEFT, UP)
-    volume = solids.half.prod(1)
-    for k in bone.lofts:
-        volume[k] = volume[k].sum()
-    corners, large = solids.corners()[boxes].reshape(-1, 3), solids.corners()[volume >= volume.max() / 10].reshape(-1, 3)
-    low, high = (np.array([f(large @ d) for d in (across, along)]) for f in (np.min, np.max))
-    middle = (low + high) / 2
-    wanted = np.array(vec(at, where)) @ np.column_stack([across, along]) if at is not None else middle + (high - low) / 2 * (u, v)
-    start = out * (float((corners @ out).max()) + 1)
+    look = _Side(bone, side, where)
+    wanted = np.array(vec(at, where)) @ look.axes if at is not None else look.middle + look.half * (u, v)
     # Straight at it from outside. A place next to everything slides towards the middle until it hits something
-    for back in np.linspace(0, 1, 41):
-        a, b = wanted + (middle - wanted) * back
-        origin = start + across * a + along * b
-        hit = _hit(solids, boxes, origin, -out)
-        if hit is not None:
-            return Spot(bone, tuple(float(x) for x in hit[0]), tuple(float(x) for x in hit[1]))
-    raise McfaError(where, f"there is nothing on the {side} side", "choose another side, or give a point with at=(x, y, z)")
+    depth, normal = look.hits(wanted + (look.middle - wanted) * np.linspace(0, 1, 41)[:, None])
+    if not np.isfinite(depth).any():
+        raise McfaError(where, f"there is nothing on the {side} side", "choose another side, or give a point with at=(x, y, z)")
+    k = int(np.isfinite(depth).argmax())
+    return look.spot(wanted + (look.middle - wanted) * k / 40, depth[k], normal[k])
+
+
+class _Side:
+    """What a bone looks like from one side. Places are (to its left or front, up or to the front), in pixels."""
+
+    def __init__(self, bone, side: str, where: str):
+        if side not in SIDES:
+            raise McfaError(where, f"unknown side {side!r}", f"use {', '.join(SIDES)}")
+        self.bone, solids = bone, Solids([bone])
+        thick = solids.half.min(1) > 0.03 if len(solids.half) else np.zeros(0, bool)
+        if not thick.any():
+            raise McfaError(where, "the bone has no boxes yet", "first add its boxes, and then what goes on them")
+        self.out = np.array(SIDES[side], float)
+        self.axes = np.column_stack((FRONT, UP) if side in ("left", "right") else (LEFT, FRONT) if side in ("up", "down") else (LEFT, UP))
+        volume = solids.half.prod(1)
+        for k in bone.lofts:
+            volume[k] = volume[k].sum()
+        self.center, self.turn, self.box = solids.center[thick], solids.turn[thick], solids.half[thick]
+        self.far = float((solids.corners()[thick] @ self.out).max()) + 1
+        large = solids.corners()[volume >= volume.max() / 10].reshape(-1, 3) @ self.axes
+        self.middle, self.half = (large.min(0) + large.max(0)) / 2, (large.max(0) - large.min(0)) / 2
+
+    def spot(self, place, depth, normal) -> Spot:
+        return Spot(self.bone, tuple(float(x) for x in self.axes @ place + self.out * (self.far - depth)), tuple(float(x) for x in normal))
+
+    def hits(self, places):
+        """How far away the first box is behind every place, seen straight from outside, and the direction of the face there. inf: nothing."""
+        way = -self.out
+        o = np.einsum("nj,kji->nki", np.asarray(places) @ self.axes.T + self.out * self.far, self.turn) - np.einsum("kj,kji->ki", self.center, self.turn)
+        d = np.einsum("j,kji->ki", way, self.turn)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            near, far = (-self.box - o * np.sign(d)) / np.abs(d), (self.box - o * np.sign(d)) / np.abs(d)
+        flat, inside = np.abs(d) < 1e-9, np.abs(o) <= self.box
+        near, far = np.where(flat, np.where(inside, -np.inf, np.inf), near), np.where(flat, np.where(inside, np.inf, -np.inf), far)
+        enter, leave = near.max(2), far.min(2)
+        enter = np.where((enter <= leave) & (enter > 0), enter, np.inf)
+        k, n = enter.argmin(1), np.arange(len(enter))
+        axis = near[n, k].argmax(1)
+        return enter[n, k], -np.sign(d[k, axis])[:, None] * self.turn[k, :, axis]
+
+
+def _even(bone, side: str, place: Spot, size) -> Spot:
+    """The nearest place where something this large lies flat and looks to that side: an eye next to a snout, and not half on top of it."""
+    look, (w, h) = _Side(bone, side, "eyes"), size
+    wanted = np.array(place.point) @ look.axes
+    step = np.arange(-10, 11) * 0.35
+    shift = np.array([(x, y) for x in step for y in step if side != "front" or wanted[0] + x > w / 2 + 0.2 or x == 0])
+    corners = np.array([(0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)]) * (w * 0.45, h * 0.45)
+    depth, normal = look.hits((wanted + shift[:, None] + corners[None]).reshape(-1, 2))
+    depth, normal = depth.reshape(-1, 5), normal.reshape(-1, 5, 3)
+    hole = ~np.isfinite(depth)
+    rough = np.ptp(np.where(hole, np.nanmin(np.where(hole, np.nan, depth), initial=look.far, axis=1)[:, None], depth), axis=1)
+    slope = np.degrees(np.arccos(np.clip(normal[:, 0] @ look.out, -1, 1)))
+    cost = np.linalg.norm(shift, axis=1) + 1.5 * np.maximum(rough - 0.4, 0) + 0.15 * np.maximum(slope - 28, 0) + 2 * hole.sum(1) + 99 * hole[:, 0]
+    k = int(np.round(cost, 6).argmin())
+    return look.spot(wanted + shift[k], depth[k, 0], normal[k, 0])
 
 
 def spots(bone, side: str, start, end, count: int) -> list:
@@ -150,32 +190,14 @@ def spots(bone, side: str, start, end, count: int) -> list:
     return [spot(bone, side, *(a + (b - a) * k / max(1, count - 1) for a, b in zip(start, end))) for k in range(count)]
 
 
-def _hit(solids, boxes, origin, way):
-    """First place where a line meets one of the boxes, and the direction of that face."""
-    turn, half = solids.turn[boxes], solids.half[boxes]
-    o, d = np.einsum("j,kji->ki", origin, turn) - np.einsum("kj,kji->ki", solids.center[boxes], turn), np.einsum("j,kji->ki", way, turn)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        near, far = (-half - o * np.sign(d)) / np.abs(d), (half - o * np.sign(d)) / np.abs(d)
-    flat = np.abs(d) < 1e-9
-    inside = np.abs(o) <= half
-    near, far = np.where(flat, np.where(inside, -np.inf, np.inf), near), np.where(flat, np.where(inside, np.inf, -np.inf), far)
-    enter, leave = near.max(1), far.min(1)
-    good = np.nonzero((enter <= leave) & (enter > 0))[0]
-    if not len(good):
-        return None
-    k = int(good[enter[good].argmin()])
-    axis = int(near[k].argmax())
-    return origin + way * enter[k], -np.sign(d[k, axis]) * turn[k, :, axis]
-
-
 def row(bone, places, size, material, lean=0.0, sink: float = SINK, out=(0, 1, 0), count: "int | None" = None, tip=None) -> Bone:
     """Copies along a line or over spots, with a size and a slope that change: spines, teeth, rivets, buttons, planks.
 
-    places: spots (shape.spots), points, or two points together with count. A copy stands on its place and grows from there along `out`. size: (across the row, away from the surface, along the
-    row) in pixels, or a list of sizes that it runs through from the first copy to the last. lean: degrees that a copy leans
-    to the end of the row; a number or a list. sink: pixels that it goes into the surface. out: the direction away from the surface
-    for points; spots know it themselves. tip: a material for a second, thinner box on top, which makes a point of it; True
-    uses the same material. Small copies are left out on `lite`.
+    places: spots (shape.spots), points, or two points together with count. A copy stands on its place, and grows from there along `out`:
+    the direction away from the surface, for points; spots know it themselves. size: (across the row, away from the surface, along the row)
+    in pixels, or a list of sizes that it runs through from the first copy to the last. lean: degrees that a copy leans
+    to the end of the row; a number or a list. sink: pixels that it goes into the surface. tip: a material for a second,
+    thinner box on top, which makes a point of it; True uses the same material. Small copies are left out on `lite`.
     Example: shape.row(body, shape.spots(body, "up", (0, .9), (0, -.9), 7), [(1.5, 3, 2), (2, 5, 3), (1, 2, 2)], HORN, lean=25, tip=True)
     """
     where = f"row on bone {bone.name!r}"
@@ -231,10 +253,11 @@ def eyes(head, size, eye, skin, side: str = "front", u: float = 0.5, v: float = 
     """Two eyes on a head: a socket, the eye itself, a brow, and lids that can blink. The other side is a mirror image.
 
     size: (width, height) of an eye in pixels. eye: its material, such as mat.eye("#ffb020"). skin: material of the lids and the brow.
-    side: "front" for people and owls, "left" for animals that look to both sides. u, v, at: where the left eye is, as in
-    shape.spot. socket: a dark material around the eye. brow: degrees that a brow slopes down to the nose; it looks angry from
-    15 on, and 0 leaves it out. lids: make the bones `left_eye_lid` and `right_eye_lid`; they lie behind the eyes and come out in front
-    of them with clip.move(eyes.lids[0], {0: (0, 0, 0), 0.05: eyes.shut, ...}). `lite` leaves out the socket and the brow.
+    side: "front" for people and owls, "left" for animals that look to both sides. u, v: where the left eye is, as in shape.spot; it
+    goes to the nearest place where it lies flat, such as beside a snout. at: a point where it has to be. socket: a dark material around
+    the eye. brow: degrees that a brow slopes down to the nose; it looks angry from 15 on, and 0 leaves it out. lids: make the bones
+    `left_eye_lid` and `right_eye_lid`; they lie behind the eyes and come out in front of them with life.blink(clip, eyes), or with
+    clip.move(eyes.lids[0], {0: (0, 0, 0), 0.05: eyes.shut, ...}). `lite` leaves out the socket and the brow.
     Example: shape.eyes(head, (2.5, 2), mat.eye(), SKIN, side="left", u=0.4, v=0.3, brow=20)
     """
     try:
@@ -243,6 +266,8 @@ def eyes(head, size, eye, skin, side: str = "front", u: float = 0.5, v: float = 
         raise McfaError(f"eyes on bone {head.name!r}", f"size is {size!r}", "write it as (width, height) of one eye; its place is u and v, or at=(x, y, z)") from None
     _above_zero(f"eyes on bone {head.name!r}", width=wide, height=high)
     place = spot(head, side, u, v, at)
+    if at is None:
+        place = _even(head, side, place, (wide, high))
     if place.point[0] <= 0.01:
         raise McfaError(f"eyes on bone {head.name!r}", "the left eye is not on the left side", "use u above 0 for the front, or side=\"left\"")
     normal = np.array(place.normal)
@@ -333,6 +358,45 @@ def digits(bone, count: int, length: float, thickness: float, material, claw=Non
         if claw is not None and not _small(bone, (thickness, thickness, 1.0)):
             point = end + way * thickness * 1.1 - UP * (thickness * 0.2 if side != "down" else 0)
             _beam(bone, end - way * 0.4, point, thickness * 0.62, claw, axis)
+    return bone
+
+
+def ring(bone, radius: float, size, material, axis: str = "x", center=None, count: "int | None" = None, spokes: int = 0, hub=None, teeth: float = 0.0) -> Bone:
+    """A round ring of beams: the rim of a wheel, a gear, a portal, a hoop, a collar.
+
+    radius: pixels from the middle to the outside. size: (width along the axis, thickness from the outside to the inside). axis: "x", "y" or "z",
+    what it turns around. center: default the pivot of the bone. count: beams (default 12; 8 on `lite`, 16 on `epic`). spokes: how
+    many, with a hub in the middle; hub: their material (default the same). teeth: pixels that every other beam sticks out, for a gear.
+    Example: shape.ring(wheel, 8, (2, 1.6), IRON, spokes=6, hub=WOOD); turn it with clip.rotate(wheel, lambda t: (-360 * t, 0, 0))
+    """
+    where, count = f"ring on bone {bone.name!r}", count or bone.model.detail.pick(8, 12, 16)
+    try:
+        wide, thick = (float(v) for v in size)
+    except (TypeError, ValueError):
+        raise McfaError(where, f"size is {size!r}", "write it as (width along the axis, thickness)") from None
+    if axis not in ("x", "y", "z") or count < 3 or not 0 < thick < radius or not wide > 0 or spokes < 0:
+        raise McfaError(where, f"axis={axis!r}, count={count!r}, radius={radius!r} and size={size!r} make no ring",
+                        "use x, y or z, at least 3 beams, and a thickness below the radius")
+    middle, i = np.array(vec(center if center is not None else bone.pivot, where)), "xyz".index(axis)
+    along_, up, side = (np.eye(3)[(i + k) % 3] for k in range(3))
+
+    def bar(turn, low, high, broad, width, made):
+        """A box from `low` to `high` pixels from the middle, in the direction of this turn."""
+        away, across = up * math.cos(turn) + side * math.sin(turn), side * math.cos(turn) - up * math.sin(turn)
+        frame, box = np.zeros((3, 3)), [0.0, 0.0, 0.0]
+        for k, (way, long) in enumerate(((along_, width), (away, high - low), (across, broad))):
+            frame[:, (i + k) % 3], box[(i + k) % 3] = way, long
+        _put(bone, box, made, middle + away * (low + high) / 2, frame)
+    for k in range(count):
+        bar(math.tau * k / count, radius - thick, radius, 2 * radius * math.tan(math.pi / count), wide, material)
+        if teeth and k % 2 == 0:
+            bar(math.tau * k / count, radius - thick / 2, radius + teeth, radius * math.tan(math.pi / count) * 1.1, wide * 0.8, material)
+    for k in range(spokes if spokes % 2 else spokes // 2):          # an even number goes straight through the middle
+        bar(math.tau * k / spokes, 0 if spokes % 2 else thick / 2 - radius, radius - thick / 2, max(0.8, thick * 0.65), wide * 0.6, hub or material)
+    if spokes:
+        box = [max(2.0, radius * 0.4)] * 3
+        box[i] = wide * 1.15
+        rounded(bone, box, hub or material, tuple(middle), axis=axis)
     return bone
 
 

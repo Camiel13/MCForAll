@@ -103,8 +103,8 @@ def scales(base, size: float = 4.0, shine: float = 0.5, shade: "float | None" = 
            spot: float = 18.0, seed: int = 0, contrast: float = 0.8):
     """Overlapping scales: dark where they tuck under the next row, a light lip, every scale a little different.
 
-    size: pixels across one scale. shine: strength of the lips. contrast: how much light and dark differ, 0 to 1.5. crack: (dark, hot) colors of cracks between the scales,
-    in spots of about `spot` pixels that cover `amount` (0..1) of the surface. glow: let the cracks give light.
+    size: pixels across one scale. shine: strength of the lips. contrast: how much light and dark differ, 0 to 1.5. crack: (dark, hot) colors of
+    cracks between the scales, in spots of about `spot` pixels that cover `amount` (0..1) of the surface. glow: let the cracks give light.
     """
     base = rgb(base)
     crack = [rgb(c) for c in crack] if crack is not None else None

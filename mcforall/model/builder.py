@@ -156,6 +156,7 @@ def along(a, b, thickness, axis: str, extend=0.0):
 
 
 ROUND = 0.16       # part of the smallest side that a rounded block loses at every edge
+BARREL = 0.27      # the same for one that is round around an axis: nearly an octagon
 
 
 def settle(bone: Bone, size, material, center=None, rotation=None) -> Bone:
@@ -179,12 +180,12 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     if axis not in (None, "x", "y", "z"):
         raise McfaError(f"rounded block on bone {bone.name!r}", f"unknown axis {axis!r}", 'use "x", "y" or "z", or leave it out to round every edge')
     around = [k for k in range(3) if "xyz"[k] != axis]
-    cut = cut if cut is not None else ROUND * min(size[k] for k in around)
+    cut = cut if cut is not None else (BARREL if axis else ROUND) * min(size[k] for k in around)
     if bone.model.detail == ir.Detail.LITE or cut <= 0:
         return settle(bone, [v - (0.6 * cut if k in around else 0) for k, v in enumerate(size)], material, center, rotation)
     for k in around:                                   # full length along one axis, narrower along the others
         settle(bone, [v if j == k or j not in around else v - 2 * cut for j, v in enumerate(size)], material, center, rotation)
-    if axis is not None and cut >= 1.5:                # a step in between, for a wheel or a boiler
+    if axis is not None and cut >= 0.8:                # a step in between, for a wheel or a boiler
         settle(bone, [v - 0.84 * cut if j in around else v for j, v in enumerate(size)], material, center, rotation)
     return bone
 

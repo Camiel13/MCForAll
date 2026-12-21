@@ -51,7 +51,8 @@ def keep_clear(clip, parts, around=None, gap: float = 0.5):
 
     parts: what rig.chain, rig.leg, rig.arm or rig.wing returned, a bone, or a list of those; what hangs on them comes along.
     around: bones or parts to stay out of (default: everything else). gap: pixels in between. The turn is shared by the
-    bones and is smooth in time. What touches at rest may keep touching, and joints may bend.
+    bones and is smooth in time. What touches at rest may keep touching, and joints may bend. Not for legs that walk or stand: their
+    feet would slide.
     """
     where = f"keep_clear in clip {clip.name!r}"
     others = None if around is None else names_of(around, clip.model, where)

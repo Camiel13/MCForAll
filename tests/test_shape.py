@@ -21,6 +21,9 @@ CASES = {
     "fingers": "b.box((4, 4, 4), STONE, center=at(0, 0, 0)); shape.digits(b, 4, 3, 1, STONE, claw=STONE, side='down', v=0)",
     "edges": "b.box((9, 7, 8), STONE, center=at(0, 0, 0), rotation=(10, 20, 0)); shape.trim(b, STONE)",
     "bands": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); shape.trim(b, STONE, 'bands', axis='x', at=(0, .5, 1))",
+    "wheel": "shape.ring(b, 8, (2, 1.6), STONE, center=at(0, 0, 0), spokes=6)",
+    "ring": "shape.ring(b, 6, (3, 1), STONE, axis='y', center=at(0, 0, 0))",
+    "gear": "shape.ring(b, 5, (1, 1), STONE, axis='z', center=at(0, 0, 0), count=8, spokes=3, teeth=1)",
     "frames": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); [shape.trim(b, STONE, 'frame', side=s, box=0) for s in ('front', 'back', 'up', 'left', 'right', 'down')]",
 }
 FACE = """
@@ -187,3 +190,30 @@ def test_a_wrong_call_says_what_to_write(call):
     with pytest.raises(McfaError) as told:
         call(Model("m").bone("head", (0, 5, 0)).box((8, 8, 8), STONE, center=(0, 5, 0)))
     assert len(told.value.fix) > 10
+
+
+@pytest.mark.parametrize("axis", ["x", "y", "z"])
+def test_a_ring_is_closed_and_as_large_as_asked(axis):
+    b = Model("m").bone("b", (3, 10, 1))
+    shape.ring(b, 8, (2, 1.5), STONE, axis=axis)
+    solids, i = Solids([b]), "xyz".index(axis)
+    away = np.delete(solids.corners().reshape(-1, 3) - (3, 10, 1), i, axis=1)
+    assert 8 <= np.linalg.norm(away, axis=1).max() < 8.4 and np.ptp(solids.corners()[..., i]) == pytest.approx(2, abs=0.01)
+    turn = np.radians(np.arange(0, 360, 1.5))
+    points = np.insert(np.column_stack([np.cos(turn), np.sin(turn)]) * 7.3, i, 0, axis=1) + (3, 10, 1)
+    assert solids.depth(points).max(1).min() > 0                 # no gap anywhere
+    assert solids.depth(np.array([[3, 10, 1.0]])).max() < 0      # and nothing in the middle
+
+
+def test_eyes_lie_flat_beside_a_snout():
+    """On a head with a narrow snout that slopes, they came to lie on top of it, looking up."""
+    head = Model("m").bone("head", (0, 14, -10))
+    shape.loft(head, [((0, 14.6, -8.6), 4.6, 4.4), ((0, 14.6, -11.4), 6, 5), ((0, 13.8, -13.6), 3.4, 2.8), ((0, 13.4, -16.6), 1.6, 1.5)], STONE)
+    before = len(head.cubes)
+    shape.eyes(head, (1.5, 1.2), mat.eye(), STONE, u=0.55, v=0.15)
+    eye = Solids([head]).turn[before][:, 2]                       # its own -Z looks out
+    assert -eye @ (0, 0, -1) > np.cos(np.radians(35))
+    # Where it already lies flat, it stays exactly where it was asked
+    head = Model("m").bone("head", (0, 14, 0)).box((8, 8, 8), STONE)
+    shape.eyes(head, (1.5, 1.2), mat.eye(), STONE, u=0.5, v=0.25)
+    assert Solids([head]).center[1][:2] == pytest.approx((2, 15), abs=1e-6)

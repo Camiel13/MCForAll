@@ -17,7 +17,7 @@ def test_a_new_project_builds_unchanged(tmp_path, capsys, detail):
     code, out = run(capsys, "check", *project)
     assert code == 0 and json.loads(out.out)["issues"] == []
     code, out = run(capsys, "preview", *project)
-    assert code == 0 and len(json.loads(out.out)["images"]) == 2
+    assert code == 0 and len(json.loads(out.out)["images"]) == 3
     code, out = run(capsys, "build", "--no-bundle", *project)
     assert code == 0 and json.loads(out.out)["client"].endswith("dist/my_demo-0.1.0+26.2-client.jar")
     steps = [json.loads(x) for x in (tmp_path / "My Demo" / ".mcfa" / "events.jsonl").read_text().splitlines()]
@@ -65,6 +65,8 @@ def test_list_and_describe_cover_the_api(capsys):
         "bench", "bench.bench_entities",
     } <= set(names)
     assert all(names.values()), [n for n, text in names.items() if not text]
+    halfway = [n for n, text in names.items() if text.count("(") != text.count(")") or text[-1] == "," or text.endswith((" a", " as", " its", " other", " the", " and"))]
+    assert not halfway
     for name in names:
         assert run(capsys, "describe", name)[0] == 0
     assert "hitbox in blocks" in run(capsys, "describe", "mod.entity")[1].out

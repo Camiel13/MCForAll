@@ -186,3 +186,24 @@ def test_the_picture_shows_it_in_red(make, tmp_path, capsys):
     capsys.readouterr()
     assert main(["preview", "--overlap", "--project", str(tmp_path / "made")]) == 0
     assert "no parts go through each other" in capsys.readouterr().out
+
+
+def test_the_advice_for_a_leg_depends_on_whether_it_stands(make):
+    """keep_clear on a leg that walks makes its foot slide: the advice was worse than the mistake."""
+    source = """
+from mcforall import gait, rig
+m = Model("m")
+body = m.bone("body", (0, 12, 0)).box((8, 6, 16), STONE, center=(0, 12, 0))
+leg = rig.leg(body, "left_leg", [(5.4, 12, 0), (5.4, 6, 1), (5.4, 1, 0)]).dress([(2, 4), 2], STONE)
+leg.foot.box((2, 2, 4), STONE, center=(5.4, 1, -1))
+c = m.clip("move", 1, loop=True, speed=SPEED)
+MOVE
+mod.entity("m", m)"""
+    def advice(move, speed=0):
+        found = [i.fix for i in check(make(source.replace("MOVE", move).replace("SPEED", str(speed)))) if "goes" in i.cause and "ground" not in i.cause]
+        assert found, move
+        return found[0]
+    lean = "c.add(leg.bones[0], rotate={0: (0, 0, 0), .5: (0, 0, Z), 1: (0, 0, 0)})"
+    assert "keep_clear" in advice(lean.replace("Z", "85") + "; c.add(body, move=lambda t: (0, 20, 0))")
+    assert "a leg that stands" in advice(lean.replace("Z", "85"), 0.5)
+    assert "a leg that stands" in advice("c.add(body, move={0: (0, 0, 0), .5: (10, -6, 0), 1: (0, 0, 0)}); gait.stand(c, [leg])")

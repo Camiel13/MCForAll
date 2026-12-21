@@ -1,5 +1,6 @@
 """`mcfa list` and `mcfa describe`: the public API straight from its docstrings."""
 import inspect
+import re
 
 import mcforall
 
@@ -41,7 +42,12 @@ def catalog() -> dict[str, object]:
 
 
 def summary(thing) -> str:
-    return (inspect.getdoc(thing) or "").split("\n")[0]
+    """The first line of its docstring, in whole sentences."""
+    text = (inspect.getdoc(thing) or "").split("\n\n")[0].split("\n")
+    if len(text) == 1 or text[0][-1:] in ".:)":
+        return text[0]
+    ends = [m.end() for m in re.finditer(r"[.](?= |$)", " ".join(text))]
+    return " ".join(text)[:max([e for e in ends if e <= len(text[0])], default=min(ends, default=len(text[0])))]
 
 
 def describe(name: str) -> str:
