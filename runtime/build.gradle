@@ -34,6 +34,8 @@ processResources {
 	filesMatching('fabric.mod.json') { expand values }
 }
 
+jar { from('../LICENSE') { rename { 'LICENSE.txt' } } }
+
 tasks.withType(JavaCompile).configureEach { options.release = versions.java }
 tasks.withType(AbstractArchiveTask).configureEach {
 	preserveFileTimestamps = false

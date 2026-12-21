@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "MCForAll",
   "description": "Runs entities made with MCForAll: GeckoLib models on Java, a Geyser resource pack on Bedrock.",
+  "license": "MIT",
   "environment": "*",
   "entrypoints": {
     "main": ["mcforall.runtime.McForAll"],

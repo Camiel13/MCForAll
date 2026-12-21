@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "mcforall"
 description = "Build complete Fabric mods for Java and Bedrock players from Python"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE.md"]
 dependencies = ["numpy>=2", "pillow>=11"]
 dynamic = ["version"]
 
