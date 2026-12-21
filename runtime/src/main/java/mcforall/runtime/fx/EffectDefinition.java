@@ -15,7 +15,7 @@ import java.util.List;
 public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth, float sheetHeight, float length,
                                List<Emitter> emitters, List<Cue> sounds, Glow glow, Shake shake, Blast blast,
                                Flash flash, Rubble rubble, boolean bolt) {
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 5;
 
     /** A sound at a second. */
     public record Cue(float at, Identifier sound, float volume, float pitch, float range) {}
@@ -46,12 +46,13 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * on as long as the effect. {@code size} and {@code color}: straight lines over its life, as time and values in a row.
      * {@code height}: -1 begins in a ball, else in a flat box. {@code attach}: stays with what it came out of.
      * {@code paths}: lines to choose from, {@link #PIECE} numbers for each piece. {@code soft}: how far before a
-     * block or a creature it begins to fade, as a share of its size.
+     * block or a creature it begins to fade, as a share of its size. {@code angle}: how far it is turned at first, in degrees, or NaN for
+     * any way. {@code orbit}: it goes around, or null.
      */
     public record Emitter(int[] sprite, boolean light, float rate, int burst, float start, float length, float spread,
                           float area, boolean flat, float ahead, float speedLow, float speedHigh, float drag, float gravity,
                           float lifeLow, float lifeHigh, float[] size, float[] color, float spin, String facing,
-                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft) {
+                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft, float angle, Orbit orbit) {
         /** Value {@code k} of a curve with {@code width} values per key, at part {@code u} of a life. */
         public static float at(float[] curve, int width, int k, float u) {
             int step = width + 1, last = curve.length - step;
@@ -65,6 +66,13 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
             return curve[last + 1 + k];
         }
     }
+
+    /**
+     * Goes around the place it came out of. {@code radius} and {@code rise} (along the axis): blocks over its life, as time and value in a row.
+     * {@code turn}: degrees per second. {@code arms}: how many places it can begin, 0 for everywhere; those go around at {@code sweep}
+     * degrees per second. {@code around}: "up", "forward" or "any".
+     */
+    public record Orbit(float[] radius, float[] rise, float turn, int arms, float sweep, String around) {}
 
     /** Only what can go on for ever: its particles and sounds. */
     public EffectDefinition quiet() {
@@ -87,7 +95,8 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
                     e.get("length").isJsonNull() ? -1 : number(e, "length"), number(e, "spread"), number(e, "area"), e.get("flat").getAsBoolean(),
                     number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),
                     floats(e, "color"), number(e, "spin"), e.get("facing").getAsString(), e.get("collide").getAsBoolean(), number(e, "inherit"),
-                    e.get("height").isJsonNull() ? -1 : number(e, "height"), e.get("attach").getAsBoolean(), paths(e.getAsJsonArray("paths")), number(e, "soft")));
+                    e.get("height").isJsonNull() ? -1 : number(e, "height"), e.get("attach").getAsBoolean(), paths(e.getAsJsonArray("paths")), number(e, "soft"),
+                    e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit"))));
         }
         float[] size = floats(json, "sheet_size");
         JsonObject blast = object(json, "blast");
@@ -98,6 +107,10 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
                 blast == null ? null : new Blast(number(blast, "damage"), number(blast, "radius"), number(blast, "knockback"),
                         blast.get("blocks").getAsBoolean(), blast.get("fire").getAsBoolean()),
                 flash(json), rubble(object(json, "rubble")), json.get("bolt").getAsBoolean());
+    }
+
+    private static Orbit orbit(JsonObject o) {
+        return o == null ? null : new Orbit(floats(o, "radius"), floats(o, "rise"), number(o, "turn"), o.get("arms").getAsInt(), number(o, "sweep"), o.get("around").getAsString());
     }
 
     private static Flash flash(JsonObject json) {

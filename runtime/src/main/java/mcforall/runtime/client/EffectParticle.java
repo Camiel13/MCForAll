@@ -105,11 +105,38 @@ final class EffectParticle extends SingleQuadParticle {
     private final float scale, life, turn, u0, v0, u1, v1;
     private final Vector3f way;                          // for a piece of a line: how it lies
     private final EffectPlayer.Source source;            // what it stays with, or null
+    private final Vec3 side, up;                         // how a picture hangs that stands square to the way of the effect
+    private EffectPlayer.Circle circle;                  // what it goes around, or null
+    private Vec3 middle;
     private Vec3 anchor;
     private float seconds;
 
+    /** One that goes around {@code middle}. */
+    EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 middle, float scale, float late, EffectPlayer.Circle circle,
+                   EffectPlayer.Source source, Vec3 side, Vec3 up) {
+        this(level, effect, e, middle, Vec3.ZERO, scale, late, null, source, side, up);
+        this.circle = circle;
+        this.middle = middle;
+        Vec3 at = around(late), next = around(late + TICK);
+        setPos(at.x, at.y, at.z);
+        xo = x;
+        yo = y;
+        zo = z;
+        go(next.subtract(at).scale(1 / TICK));
+    }
+
+    private Vec3 around(float seconds) {
+        return middle.add(circle.place(seconds, Math.min(1, seconds / life)).scale(scale));
+    }
+
+    private void go(Vec3 speed) {
+        xd = speed.x;
+        yd = speed.y;
+        zd = speed.z;
+    }
+
     EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 speed, float scale, float late, Vector3f way,
-                   EffectPlayer.Source source) {
+                   EffectPlayer.Source source, Vec3 side, Vec3 up) {
         //? if >=1.21.9
         super(level, at.x, at.y, at.z, null);
         //? else
@@ -130,8 +157,11 @@ final class EffectParticle extends SingleQuadParticle {
         this.life = Mth.lerp(random.nextFloat(), e.lifeLow(), e.lifeHigh());
         this.lifetime = Math.max(1, Mth.ceil(life / TICK));
         this.seconds = late;
-        this.turn = (random.nextFloat() * 2 - 1) * e.spin() * Mth.DEG_TO_RAD;
-        this.roll = this.oRoll = e.spin() > 0 ? random.nextFloat() * Mth.TWO_PI : 0;
+        boolean any = Float.isNaN(e.angle());
+        this.turn = (any ? random.nextFloat() * 2 - 1 : 1) * e.spin() * Mth.DEG_TO_RAD;
+        this.roll = this.oRoll = any ? e.spin() > 0 ? random.nextFloat() * Mth.TWO_PI : 0 : e.angle() * Mth.DEG_TO_RAD;
+        this.side = side;
+        this.up = up;
         this.xd = speed.x;                             // blocks per second
         this.yd = speed.y;
         this.zd = speed.z;
@@ -166,8 +196,16 @@ final class EffectParticle extends SingleQuadParticle {
                 remove();
                 return;
             }
-            if (anchor != null) setPos(x + now.x - anchor.x, y + now.y - anchor.y, z + now.z - anchor.z);
+            if (anchor != null && circle != null) middle = middle.add(now.subtract(anchor));
+            else if (anchor != null) setPos(x + now.x - anchor.x, y + now.y - anchor.y, z + now.z - anchor.z);
             anchor = now;
+        }
+        if (circle != null) {
+            Vec3 at = around(seconds);
+            setPos(at.x, at.y, at.z);
+            go(new Vec3(x - xo, y - yo, z - zo).scale(1 / TICK));
+            roll += turn * TICK;
+            return;
         }
         double slow = Math.exp(-emitter.drag() * TICK);
         xd *= slow;
@@ -223,7 +261,8 @@ final class EffectParticle extends SingleQuadParticle {
         float px = (float) (Mth.lerp(partialTick, xo, x) - eye.x), py = (float) (Mth.lerp(partialTick, yo, y) - eye.y),
                 pz = (float) (Mth.lerp(partialTick, zo, z) - eye.z);
         Quaternionf q = switch (emitter.facing()) {
-            case "ground" -> new Quaternionf().rotationX(-Mth.HALF_PI);
+            case "ground" -> new Quaternionf().rotationX(-Mth.HALF_PI).rotateZ(Mth.lerp(partialTick, oRoll, roll));
+            case "forward" -> upright().rotateZ(Mth.lerp(partialTick, oRoll, roll));
             case "speed" -> along(px, py, pz);
             default -> new Quaternionf(camera.rotation()).rotateZ(Mth.lerp(partialTick, oRoll, roll));
         };
@@ -241,6 +280,13 @@ final class EffectParticle extends SingleQuadParticle {
             //~ out.addVertex(at.x, at.y, at.z).setUv(right ? u1 : u0, top ? v0 : v1).setColor(color).setLight(light);
         //~ }
         //? end
+    }
+
+    /** Square to the way that the effect goes. */
+    private Quaternionf upright() {
+        if (side == null) return new Quaternionf();
+        Vector3f right = side.scale(-1).toVector3f(), top = up.toVector3f();
+        return new Quaternionf().setFromNormalized(new Matrix3f(right, top, new Vector3f(right).cross(top)));
     }
 
     /** Its top points where it goes, and its face to the camera. */

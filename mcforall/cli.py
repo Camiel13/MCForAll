@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("entity", nargs="?")
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
+    s.add_argument("--moving", type=float, default=0.0, metavar="SPEED", help="with --effect: it goes along at so many blocks per second, to see what it leaves behind")
     s.add_argument("--sound", help="draw a sound: how loud it is over time and which tones it has; also writes a file to listen to")
     s.add_argument("--times", type=float, nargs="+", help="seconds in the clip or effect (needs --clip or --effect)")
     s.add_argument("--close", metavar="BONE", action="append", default=[], help="only this bone and everything below it; may be given more than once")
@@ -160,7 +161,8 @@ def _preview(args):
         written = [w for n in ([args.sound] if args.sound else mod.sounds) for w in preview_sound(n, mod.sounds[n], args.root, mod.cache("sounds"))]
     if not (args.entity or args.clip or args.sound or shot.name):
         from .preview.make import preview_effect
-        written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := preview_effect(n, mod.effects[n], args.root, args.times))]
+        carried = {e for m in mod.entities.values() for e in [*(a.effect for a in m.attached), *(c[2] for clip in m.model.clips.values() for c in clip.effects)]}
+        written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := preview_effect(n, mod.effects[n], args.root, args.times, args.moving, n in carried or None))]
     for e in [] if args.effect or args.sound else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look or args.flag else mod.entities.values():
         if args.clip:
             pick_clip(e, args.clip)

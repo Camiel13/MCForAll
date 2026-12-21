@@ -181,38 +181,48 @@ def review_sheet(entity: ir.Entity, root: Path) -> Path:
     return _save(sheet(images, labels, 4), out / f"{entity.name}_review.png")
 
 
-def preview_effect(name: str, effect, root: Path, times=None) -> Path:
-    """A sheet of an effect over time, by day and by night. A blast is seen from in front, anything else from its side."""
+def preview_effect(name: str, effect, root: Path, times=None, moving: float = 0.0, carried: "bool | None" = None) -> "Path | None":
+    """A sheet of an effect over time, by day and by night, by a camera that sees where its particles go. A blast is seen from in front, anything
+    else from its side. moving: blocks per second that it goes itself, to the left in the picture and upwards a little. carried: it comes out
+    of a creature and goes the way that this looks; what the server plays in a place goes up (default: a jet is carried)."""
     import math
-    from .effects import frames
+    from ..fx.effect import at
+    from .effects import Swarm, frames
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
     if effect.bolt and not effect.emitters:                            # such as the lightning of the game itself: nothing to draw
         return None
     last = effect.lasts()
+    front = bool(effect.blast or effect.shake or any(e.facing == "forward" for e in effect.emitters))
     times = sorted(times) if times else [0.05, 0.1, 0.2, 0.4, last * 0.35, last * 0.7] if effect.blast or effect.shake else [last * k / 6 for k in (0.4, 1, 2, 3, 4.5, 5.6)]
-    biggest = max((v for e in effect.emitters for _, v in e.size), default=0)
-    reach = max([0.8] + [                              # a few small sparks may fly out of the picture
-        abs(e.ahead) + e.area + max(v for _, v in e.size) * 0.6 + e.speed[1] * e.life[1] / (1 + e.drag * e.life[1] * 0.5)
-        for e in effect.emitters if max(v for _, v in e.size) >= biggest * 0.25
-    ] + [abs(piece[1]) for e in effect.emitters for line in e.paths for piece in line])
-    fov = 50.0
-    if effect.blast or effect.shake:                   # a blast or a bolt
-        origin = (0.0, 0.5, 0.0)
-        target = np.array([0.0, max(0.8, reach * 0.3), 0.0])
-        eye = np.array([0.0, max(0.8, reach * 0.45), -max(2.2, reach * 2.1)])
-        kw = {"origin": origin, "forward": (0, 1, 0), "mark_origin": True}
-    else:
-        origin = (0.0, 1.5 if reach < 2.5 else 2.2, 0.0)
-        target = np.array([0.0, origin[1], reach * 0.45])
-        dist = max(2.2, reach * 1.15)
-        eye = target + np.array([dist, max(0.35, reach * 0.22), 0.0])
-        kw = {"origin": origin, "mark_origin": True}
+    if carried is None:
+        carried = any(e.rate and e.spread < 30 and e.speed[1] > 2 for e in effect.emitters) or any(e.facing == "forward" for e in effect.emitters)
+    forward = (0.0, 1.0, 0.0) if effect.blast or effect.shake or not carried else (0.0, 0.0, -1.0) if front else (0.0, 0.0, 1.0)
+    way = (0.0, moving * 0.25, moving)
+    swarm, points = Swarm(effect, forward, floor=None, moving=way), [np.zeros((1, 3))]
+    for t in times:
+        while swarm.time < t - 1e-6:
+            swarm.step()
+        for p in swarm.live:
+            shown = p["emitter"].color
+            if at(shown, p["age"] / p["life"])[3] > 0.08:
+                half = at(p["emitter"].size, p["age"] / p["life"]) * p.get("size", 1.0) / 2 * 0.7
+                points.append(np.array([p["at"] - half, p["at"] + half]))
+    points = np.concatenate(points)
+    low, high = np.percentile(points, 3, axis=0), np.percentile(points, 97, axis=0)
+    low, high = np.minimum(low, -0.3), np.maximum(high, 0.3)
+    origin = np.array([0.0, min(3.0, max(0.05, -low[1])) if forward[1] == 0 else 0.5, 0.0])
+    target, size = (low + high) / 2 + origin, high - low
+    fov, wide = 50.0, 360 / 250
+    across, deep = (size[0], size[2]) if front else (size[2], size[0])
+    dist = max(1.6, max(size[1], across / wide) / 2 / math.tan(math.radians(fov / 2)) * 1.12 + deep / 2)
+    eye = target + ((0.0, dist * 0.16, -dist) if front else (dist, dist * 0.16, 0.0))
+    eye[1] = max(0.3, eye[1])
     delta = target - eye
     yaw = math.degrees(math.atan2(-delta[0], delta[2]))
     pitch = math.degrees(-math.atan2(delta[1], math.hypot(delta[0], delta[2])))
     view = Camera(tuple(float(v) for v in eye), yaw, pitch, fov)
-    images = [i for day in (1.0, 0.12) for i in frames(effect, times, view, (360, 250), world_light=day, **kw)]
+    images = [i for day in (1.0, 0.12) for i in frames(effect, times, view, (360, 250), world_light=day, origin=tuple(origin), forward=forward, mark_origin=True, moving=way)]
     return _save(sheet(images, [f"{name} {t:.2f}s{night}" for night in ("", " at night") for t in times], 3), out / f"effect_{name}.png")
 
 

@@ -2,7 +2,7 @@
 import numpy as np
 
 from ..errors import McfaError
-from .effect import Blast, Effect, Flash, Rubble, particles
+from .effect import Blast, Effect, Flash, Orbit, Rubble, particles
 
 # core, hot, middle, dark, smoke, dust
 PALETTES = {
@@ -220,6 +220,111 @@ def steam(length: float = 3.0, color: str = "#e8edf0", density: float = 1.0) -> 
         particles("cloud", rate=_many(16 * density), spread=9, speed=(v * 1.2, v * 1.7), drag=1.6, gravity=-0.9, life=(0.9, 1.7),
                   size={0: v * 0.1, 0.4: v * 0.36, 1: v * 0.7}, color={0: (color, 0), 0.08: (color, 0.6), 0.5: (color, 0.34), 1: (color, 0)}, spin=40, light=False),
     ], length=2.0)
+
+
+# ---- general ones: choose a sprite and a color ----
+
+def _fading(where: str, color, strong: float = 0.9, begin: float = 0.0) -> dict:
+    """One color, or several that follow each other, that goes away at the end and comes up in the first `begin` of its life."""
+    colors = [color] if isinstance(color, str) else list(color)
+    if not colors:
+        raise McfaError(where, "there is no color in it", 'give one, "#8fd8ff", or several that follow each other')
+    keys = {begin + (1 - begin) * i / len(colors) * 0.9: (c, strong) for i, c in enumerate(colors)}
+    return ({0: (colors[0], 0)} if begin else {}) | keys | ({0.6: (colors[0], strong)} if len(colors) == 1 and begin < 0.6 else {}) | {1: (colors[-1], 0)}
+
+
+def burst(sprite="star", color="#ffe9a0", count: int = 16, size: float = 0.25, speed: float = 4.0, spread: float = 180.0, gravity: float = 0.0,
+          life: float = 0.8, spin: float = 0.0) -> Effect:
+    """Some of one kind that fly apart: a hit, a pop, coins out of a chest, leaves from a kick, hearts. color: one, or a list that they go through. speed: how far
+    they come in a second, in blocks. spread: degrees around the way of the effect; 180 is every way. gravity: 12 falls down, -2 floats up."""
+    return Effect([particles(sprite, burst=max(1, round(_many(count))), spread=spread, speed=(speed * 0.5, speed * 1.2), drag=2.2, gravity=gravity, life=(life * 0.6, life * 1.2),
+                             size={0: size, 0.6: size, 1: size * 0.3}, color=_fading("fx.burst", color), spin=spin, collide=gravity > 0)], length=0.1)
+
+
+def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, life: float = 0.7, drift: float = 0.2, gravity: float = 0.0, spin: float = 0.0) -> Effect:
+    """What something that moves leaves behind: a comet, a spell, a wing tip, dust under wheels. Put it on a locator with `clip.effect(...)` or
+    `effects=[fx.loop(fx.trail(...), "tail")]`. drift: how fast it wanders off, in blocks per second. life: seconds, so also how long the trail is."""
+    return Effect([particles(sprite, rate=_many(rate), spread=180, area=size * 0.2, speed=(0, drift), gravity=gravity, life=(life * 0.7, life), size={0: size, 0.4: size * 0.85, 1: size * 0.3},
+                             color=_fading("fx.trail", color, 0.8), spin=spin)], length=2.0)
+
+
+def aura(sprite="star", color="#ffe9a0", radius: float = 1.0, height: float = 1.6, rate: float = 14, size: float = 0.22, turn: float = 90, arms: int = 0, life: float = 1.6) -> Effect:
+    """Something that goes around a creature or a thing and rises: a blessing, a curse, fireflies, a whirl of leaves. height: how far it rises, below 0
+    comes down, 0 is a halo. turn: degrees per second. arms: 2 or 3 draw spirals, 0 is everywhere. For `effects=[fx.loop(fx.aura(...), "middle")]`."""
+    orbit = Orbit(radius={0: radius * 0.9, 0.5: radius, 1: radius * 0.8}, rise={0: 0, 1: height}, turn=0 if arms else turn, arms=arms, sweep=(1 if turn >= 0 else -1) * 360 if arms else 0)
+    return Effect([particles(sprite, rate=_many(rate * (3.5 if arms else 1)), orbit=orbit, area=0 if arms else radius * 0.12, life=(life * 0.8, life), attach=True,
+                             size={0: size * 0.4, 0.3: size, 1: size * 0.4}, color=_fading("fx.aura", color, 0.9, 0.15), spin=60)], length=2.0)
+
+
+def gather(sprite="glow", color=("#ffffff", "#8fd8ff"), radius: float = 2.5, seconds: float = 1.2, rate: float = 60, size: float = 0.25, turn: float = 160) -> Effect:
+    """Light or dust that is drawn in from all sides to one point, that grows: the moment before a spell or a shot. seconds: how long. Let what follows start
+    then: `fx.gather(seconds=1) + fx.burst(speed=8).after(1)`."""
+    colors = [color] if isinstance(color, str) else list(color)
+    return Effect([
+        particles(sprite, rate=_many(rate), length=max(0.1, seconds - 0.45), life=(0.35, 0.6), orbit=Orbit(radius={0: radius, 0.5: radius * 0.62, 1: 0.05}, turn=turn, around="any"),
+                  attach=True, size={0: size * 0.5, 0.6: size, 1: size * 0.6}, color={0: (colors[-1], 0), 0.3: (colors[-1], 0.8), 1: (colors[0], 0.9)}),
+        particles("glow", rate=14, length=seconds, life=0.16, attach=True, size=size * 3.2, color={0: (colors[-1], 0.55), 1: (colors[-1], 0.2)}),
+        particles("star", burst=1, start=0.05, life=seconds, attach=True, angle=0, spin=220, size={0: 0, 0.8: size * 4, 1: size * 5}, color={0: (colors[0], 0.5), 0.8: colors[0], 1: (colors[0], 0)}),
+    ], length=seconds)
+
+
+def fall(sprite="flake", color="#ffffff", area: float = 8.0, height: float = 6.0, speed: float = 1.5, rate: "float | None" = None, size: float = 0.14, sway: float = 0.4,
+         spin: float = 60.0) -> Effect:
+    """What comes down over a place: snow, leaves, petals, rain, ash. It begins up to `height` blocks above the effect, over `area` blocks to every side. speed: blocks per
+    second; rain is 14, a leaf 1. sway: how far it drifts aside. For a place for good: `/mcfa ambient place`. For rain: `fx.fall("spark", "#a8c4e0", speed=14, sway=0, spin=0)`."""
+    life = height / max(speed, 0.05)
+    fast = speed > 6
+    return Effect([particles(sprite, rate=_many(rate if rate is not None else min(180.0, area * area * 3.2 / life)), area=area, height=height, flat=True, speed=(0, sway), drag=3.0, gravity=speed * 3.0,
+                             life=(life * 0.8, life * 1.3), size=size * (4 if fast else 1), color=_fading("fx.fall", color, 0.9, 0.08), spin=0 if fast else spin,
+                             facing="speed" if fast else "camera", collide=True)], length=2.0)
+
+
+def splash(color: str = "#8fc4e8", size: float = 1.0) -> Effect:
+    """Something that lands in water, mud, lava or slime: drops that fly up and fall back, a ring on the surface, and spray. size: 1 is a stone, 4 a whale."""
+    s = float(size)
+    return Effect([
+        particles("ring", burst=1, life=0.7, size={0: s * 0.3, 1: s * 2.6}, color={0: (color, 0.8), 1: (color, 0)}, facing="ground", light=False),
+        particles("cloud", burst=round(_many(6)), spread=70, area=s * 0.2, speed=(s * 0.4, s * 1.4), drag=2, gravity=2, life=(0.35, 0.7), size={0: s * 0.3, 1: s * 1.1},
+                  color={0: (color, 0.5), 1: (color, 0)}, light=False),
+        particles("drop", burst=round(_many(26)), spread=38, area=s * 0.25, speed=(1.5 + s, 3.5 + s * 2.2), gravity=13, drag=0.2, life=(0.5, 1.0), size={0: 0.1 + s * 0.08, 1: 0.05 + s * 0.04},
+                  color={0: "#ffffff", 0.3: color, 1: (color, 0.4)}, collide=True),
+    ], length=0.1)
+
+
+def slash(color="#dff2ff", size: float = 2.5, angle: float = -25.0, seconds: float = 0.28, sprite="slash", ahead: float = 1.0, marks: int = 1) -> Effect:
+    """The mark that a blade or a claw leaves in the air: a crescent that turns, square to the way of the effect. angle: how it leans, in degrees; 0 is level, 90 from top to bottom,
+    -180 comes from below. marks: how many beside each other; 3 are claws. Two blows: `fx.slash(angle=-40) + fx.slash(angle=140).after(0.2)`. Start it in the clip at the
+    moment of the hit."""
+    if not 1 <= marks <= 6:
+        raise McfaError("fx.slash", f"marks={marks} is not possible", "use 1 to 6")
+    colors = [color] if isinstance(color, str) else list(color)
+    return Effect([
+        *(particles(sprite, burst=1, life=seconds, ahead=ahead, facing="forward", angle=angle + 60, spin=-150 / seconds * 0.9, size={0: s * 0.8, 0.4: s, 1: s * 1.15},
+                    color={0: (colors[0], 0.95), 0.5: (colors[-1], 0.8), 1: (colors[-1], 0)}) for s in (size * (1 - 0.27 * i / max(1, (marks - 1) / 2)) for i in range(marks))),
+        particles("spark", burst=round(_many(6)), start=seconds * 0.3, spread=75, area=size * 0.25, ahead=ahead, speed=(3, 7), drag=3, life=(0.15, 0.35), size={0: 0.35, 1: 0.1},
+                  color=_fading("fx.slash", color), facing="speed"),
+    ], length=seconds)
+
+
+def wave(color="#ffe9a0", radius: float = 4.0, seconds: float = 0.6, sprite="ring", ahead: float = 0.1, facing: str = "ground") -> Effect:
+    """A ring that runs out over the ground: a stomp, a call, a shield that breaks. radius: how far it comes. facing: "forward" sends it square to the way of the effect."""
+    colors = [color] if isinstance(color, str) else list(color)
+    return Effect([particles(sprite, burst=1, life=seconds, ahead=ahead, facing=facing, size={0: radius * 0.2, 0.4: radius * 1.5, 1: radius * 2}, angle=0,
+                             color={0: (colors[0], 0.95), 0.5: (colors[-1], 0.6), 1: (colors[-1], 0)})], length=seconds)
+
+
+def circle(color="#c79bff", radius: float = 2.0, seconds: float = 3.0, sprite="circle", turn: float = 40.0, motes: float = 14, facing: str = "ground") -> Effect:
+    """A picture that opens on the ground, turns, and goes out, with sparks that rise from its edge: a summoning, a trap, a healing place, a gate (sprite="spiral",
+    facing="forward"). motes: how many sparks per second. sprite: one of your own is a sign that nobody else has."""
+    colors = [color] if isinstance(color, str) else list(color)
+    flat = facing == "ground"
+    return Effect([
+        particles(sprite, burst=1, life=seconds, ahead=0.06 if flat else 0, facing=facing, angle=0, spin=turn, size={0: radius * 0.4, 0.12: radius * 2.1, 0.18: radius * 2, 0.9: radius * 2, 1: radius * 1.6},
+                  color={0: (colors[0], 0), 0.1: colors[0], 0.85: (colors[-1], 0.9), 1: (colors[-1], 0)}),
+        particles("glow", burst=1, life=seconds, ahead=0.05 if flat else 0, facing=facing, size=radius * 2.6, color={0: (colors[-1], 0), 0.15: (colors[-1], 0.4), 0.85: (colors[-1], 0.3), 1: (colors[-1], 0)}),
+        *([particles("ember", rate=_many(motes), length=max(0.1, seconds - 0.8), life=(0.6, 1.1), size={0: 0.12, 1: 0.04}, color=_fading("fx.circle", color),
+                     orbit=Orbit(radius={0: radius, 1: radius * 0.9}, rise={0: 0, 1: radius * 0.8}, turn=turn, around="up" if flat else "forward"))] if motes else []),
+    ], length=seconds, glow=(8, seconds, 0.0))
 
 
 _palette = palette

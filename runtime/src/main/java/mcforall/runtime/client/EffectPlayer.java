@@ -51,7 +51,7 @@ final class EffectPlayer {
         final int seed;
         boolean loops;
         Vec3 last;
-        double age;
+        double age, total;                             // seconds since it began, or since it last began again; and since it was made
 
         Running(EffectDefinition effect, Source source, Entity entity, float scale, float length, int seed) {
             this.seed = seed;
@@ -166,7 +166,7 @@ final class EffectPlayer {
                 float[] line = e.paths()[r.seed % e.paths().length];
                 for (int i = 0; i < line.length; i += EffectDefinition.PIECE) {
                     add(new EffectParticle(level, r.effect, e, at.add(new Vec3(line[i], line[i + 1], line[i + 2]).scale(r.scale)), Vec3.ZERO,
-                            r.scale * line[i + 6], 0, new Vector3f(line[i + 3], line[i + 4], line[i + 5]), null));
+                            r.scale * line[i + 6], 0, new Vector3f(line[i + 3], line[i + 4], line[i + 5]), null, null, null));
                 }
             } else if (e.burst() > 0) {
                 if (e.start() < r.age - 1e-6) continue;
@@ -185,6 +185,7 @@ final class EffectPlayer {
             }
         }
         r.age += TICK;
+        r.total += TICK;
         if (r.loops) {
             if (r.age >= r.length - 1e-6) r.age = 0;
             return true;
@@ -196,27 +197,50 @@ final class EffectPlayer {
     private static void emit(ClientLevel level, Running r, Emitter e, Vec3 at, Vec3 forward, Vec3 moved, float back) {
         RandomSource random = level.getRandom();
         Vec3 way;
+        Vec3 side = new Vec3(0, 1, 0).cross(forward);
+        side = side.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : side.normalize();
+        Vec3 up = forward.cross(side);
         if (e.flat()) {
             double a = random.nextDouble() * Math.PI * 2;
             way = new Vec3(Math.cos(a), 0.06, Math.sin(a));
         } else {
-            Vec3 side = new Vec3(0, 1, 0).cross(forward);
-            side = side.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : side.normalize();
-            Vec3 up = forward.cross(side);
             double a = random.nextDouble() * Math.PI * 2, cos = 1 - random.nextDouble() * (1 - Math.cos(Math.toRadians(e.spread()))),
                     sin = Math.sqrt(Math.max(0, 1 - cos * cos));
             way = forward.scale(cos).add(side.scale(Math.cos(a) * sin)).add(up.scale(Math.sin(a) * sin));
         }
-        Vec3 start = at.subtract(moved.scale(back)).add(forward.scale(e.ahead() * r.scale));
+        Vec3 start = (e.attach() ? at : at.subtract(moved.scale(back))).add((e.facing().equals("ground") ? new Vec3(0, 1, 0) : forward).scale(e.ahead() * r.scale));
         if (e.height() >= 0) {
             start = start.add((random.nextDouble() * 2 - 1) * e.area() * r.scale, random.nextDouble() * e.height() * r.scale, (random.nextDouble() * 2 - 1) * e.area() * r.scale);
         } else if (e.area() > 0) {
             Vec3 d = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize();
             start = start.add(d.scale(e.area() * r.scale * Math.cbrt(random.nextDouble())));
         }
+        if (e.orbit() != null) {
+            add(new EffectParticle(level, r.effect, e, start, r.scale, (float) (back * TICK), Circle.of(e.orbit(), side, up, forward, r.total - back * TICK, random),
+                    e.attach() ? r.source : null, side, up));
+            return;
+        }
         double speed = (e.speedLow() + (e.speedHigh() - e.speedLow()) * random.nextDouble()) * r.scale, late = back * TICK;
         Vec3 v = way.scale(speed).add(moved.scale(e.inherit() / TICK));
-        add(new EffectParticle(level, r.effect, e, start.add(v.scale(late)), v, r.scale, (float) late, null, e.attach() ? r.source : null));
+        add(new EffectParticle(level, r.effect, e, start.add(v.scale(late)), v, r.scale, (float) late, null, e.attach() ? r.source : null, side, up));
+    }
+
+    /** Around what a particle with an orbit goes: two ways across and the axis, and the angle in degrees where it begins. */
+    record Circle(EffectDefinition.Orbit orbit, Vec3 a, Vec3 b, Vec3 axis, double first) {
+        static Circle of(EffectDefinition.Orbit o, Vec3 side, Vec3 up, Vec3 forward, double age, RandomSource random) {
+            double first = o.arms() > 0 ? random.nextInt(o.arms()) * 360.0 / o.arms() + o.sweep() * age : random.nextDouble() * 360;
+            if (o.around().equals("up")) return new Circle(o, new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 1, 0), first);
+            if (o.around().equals("forward")) return new Circle(o, side, up, forward, first);
+            double a = random.nextDouble() * Math.PI * 2, b = Math.acos(1 - 2 * random.nextDouble());
+            Vec3 axis = new Vec3(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)), across = new Vec3(-Math.sin(a), 0, Math.cos(a));
+            return new Circle(o, across, axis.cross(across), axis, first);
+        }
+
+        /** Its place from the middle after so many seconds, at part {@code u} of its life. */
+        Vec3 place(double seconds, float u) {
+            double angle = Math.toRadians(first + orbit.turn() * seconds), far = Emitter.at(orbit.radius(), 1, 0, u);
+            return a.scale(Math.cos(angle) * far).add(b.scale(Math.sin(angle) * far)).add(axis.scale(Emitter.at(orbit.rise(), 1, 0, u)));
+        }
     }
 
     private static void add(EffectParticle p) {

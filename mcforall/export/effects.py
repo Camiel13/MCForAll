@@ -1,6 +1,6 @@
 """Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
 from ..fx.effect import Effect, Emitter, _rgba, at
-from ..fx.sprites import COVER, Sheet
+from ..fx.sprites import Sheet, cover
 from ..project import Mod
 from .files import json_bytes, png_bytes
 from .geometry import number, numbers
@@ -46,7 +46,7 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
     height, width = art.java.shape[:2] if art else (16, 16)
     b = effect.blast
     return {
-        "format": 4, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
+        "format": 5, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
         "length": number(effect.length),
         "emitters": [{
             "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),
@@ -56,6 +56,7 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
             "spin": number(e.spin), "facing": e.facing, "collide": e.collide, "inherit": number(e.inherit),
             "height": None if e.height is None else number(e.height), "attach": e.attach,
             "paths": [[number(v) for p in line for v in p] for line in e.paths], "soft": number(e.soft),
+            "angle": None if e.angle is None else number(e.angle), "orbit": _orbit(e.orbit) if e.orbit else None,
         } for e in effect.emitters],
         "sounds": cues(mod, effect.sounds),
         "glow": [effect.glow[0], *numbers(effect.glow[1:])] if effect.glow else None,
@@ -66,6 +67,11 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
         "rubble": _rubble(effect.rubble) if effect.rubble else None,
         "bolt": effect.bolt,
     }
+
+
+def _orbit(o) -> dict:
+    return {"radius": [number(v) for key in o.radius for v in key], "rise": [number(v) for key in o.rise for v in key], "turn": number(o.turn),
+            "arms": o.arms, "sweep": number(o.sweep), "around": o.around}
 
 
 def _rubble(r) -> dict:
@@ -136,6 +142,8 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         a = "v.particle_random_2 * 360"
         way = [f"v.f{k} * {cos} + (v.s{k} * math.cos({a}) + v.u{k} * math.sin({a})) * {sin}" for k in "xyz"]
     offset = [f"v.f{k} * {number(e.ahead)} * v.scale" for k in "xyz"] if e.ahead else [0, 0, 0]
+    if e.ahead and e.facing == "ground":
+        offset = [0, f"{number(e.ahead)} * v.scale", 0]
     kind, shape = "point", {"offset": offset, "direction": way}
     if e.height is not None:
         kind, half = "box", number(e.height / 2)
@@ -161,7 +169,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, f"{number(-e.gravity)} * v.scale", 0], "linear_drag_coefficient": number(e.drag)},
         "minecraft:particle_appearance_billboard": {
             "size": ["v.size * v.scale", "v.size * v.scale"],
-            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction"}[e.facing],
+            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z"}[e.facing],
             "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * math.floor(v.particle_random_1 * {frames} * 0.999)", y]
                    if frames > 1 else [x, y], "uv_size": [side, side]}},
         "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
@@ -174,20 +182,57 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
     if e.facing == "speed":
         components["minecraft:particle_appearance_billboard"]["direction"] = \
             {"mode": "custom", "custom_direction": ["v.fx", "v.fy", "v.fz"]} if e.paths else {"mode": "derive_from_velocity", "min_speed_threshold": 0.01}
-    if e.spin:
+    if e.facing == "forward":
+        components["minecraft:particle_appearance_billboard"]["direction"] = {"mode": "custom", "custom_direction": ["v.fx", "v.fy", "v.fz"]}
+    if e.angle is not None:
+        components["minecraft:particle_initial_spin"] = {"rotation": number(e.angle), "rotation_rate": number(e.spin)}
+    elif e.spin:
         components["minecraft:particle_initial_spin"] = {"rotation": "v.particle_random_2 * 360",
                                                          "rotation_rate": f"(v.particle_random_4 * 2 - 1) * {number(e.spin)}"}
+    curves = {"variable.size": _curve([(t, v / 2) for t, v in e.size])}
+    if e.orbit:
+        curves |= {"variable.far": _curve(e.orbit.radius), "variable.rise": _curve(e.orbit.rise)}
+        components.pop("minecraft:particle_motion_dynamic")
+        components["minecraft:particle_motion_parametric"] = {"relative_position": _around(e)}
+        if e.facing == "speed":                        # along the circle; the game does not work out the speed of such a movement
+            turn = "v.particle_random_2"
+            components["minecraft:particle_appearance_billboard"]["direction"] = {"mode": "custom", "custom_direction": [
+                f"-math.sin({turn} * 360 + {number(e.orbit.turn)} * v.particle_age)", 0, f"math.cos({turn} * 360 + {number(e.orbit.turn)} * v.particle_age)"]}
     if e.collide:
         components["minecraft:particle_motion_collision"] = {"collision_radius": 0.05, "collision_drag": 3, "coefficient_of_restitution": 0}
     if not e.light:
         components["minecraft:particle_appearance_lighting"] = {}
     # Bedrock can add a picture or cover with it, not something in between
-    material = "particles_add" if e.light and COVER.get(e.sprite, 0) < 0.5 else "particles_blend"
+    material = "particles_add" if e.light and cover(e.sprite) < 0.5 else "particles_blend"
     return {"format_version": "1.10.0", "particle_effect": {
         "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
-        "curves": {"variable.size": {"type": "linear", "input": "v.particle_age", "horizontal_range": "v.particle_lifetime",
-                                     "nodes": [number(at(e.size, i / NODES) / 2) for i in range(NODES + 1)]}},
+        "curves": curves,
         "components": components}}
+
+
+def _curve(keys) -> dict:
+    return {"type": "linear", "input": "v.particle_age", "horizontal_range": "v.particle_lifetime", "nodes": [number(at(keys, i / NODES)) for i in range(NODES + 1)]}
+
+
+def _around(e: Emitter) -> list[str]:
+    """Where a particle with an orbit is, from the place of the effect: a formula of its age, as fx.Orbit.place."""
+    o = e.orbit
+    first = f"math.floor(v.particle_random_2 * {o.arms} * 0.999) * {number(360 / o.arms)}" if o.arms else "v.particle_random_2 * 360"
+    if o.arms and o.sweep:
+        first += f" + {number(o.sweep)} * (v.emitter_age - v.particle_age)"
+    angle = f"({first} + {number(o.turn)} * v.particle_age)"
+    cos, sin = f"math.cos({angle}) * v.far", f"math.sin({angle}) * v.far"
+    if o.around == "up":
+        place = [cos, "v.rise", sin]
+    elif o.around == "forward":
+        place = [f"v.s{k} * {cos} + v.u{k} * {sin} + v.f{k} * v.rise" for k in "xyz"]
+    else:                                              # its own axis: (cos a sin b, cos b, sin a sin b), as _any of the preview
+        a, b = "(v.particle_random_1 * 360)", "math.acos(1 - 2 * v.particle_random_3)"
+        ca, sa, cb, sb = f"math.cos({a})", f"math.sin({a})", "(1 - 2 * v.particle_random_3)", f"math.sin({b})"
+        place = [f"-{sa} * {cos} + {cb} * {ca} * {sin} + {ca} * {sb} * v.rise", f"-{sb} * {sin} + {cb} * v.rise", f"{ca} * {cos} + {cb} * {sa} * {sin} + {sa} * {sb} * v.rise"]
+    more = ["", "", ""] if not e.ahead else ["", f" + {number(e.ahead)}", ""] if e.facing == "ground" else [f" + v.f{k} * {number(e.ahead)}" for k in "xyz"]
+    loose = [f" + (v.particle_random_{k} * 2 - 1) * {number(e.area)}" if e.area else "" for k in (1, 3, 4)]
+    return [f"({p}{m}{r}) * v.scale" for p, m, r in zip(place, more, loose)]
 
 
 def _argb(c) -> str:

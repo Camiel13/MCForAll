@@ -1,11 +1,12 @@
 """What an effect is made of. Both platforms and the preview play exactly these numbers."""
+import math
 from dataclasses import dataclass, field, replace
 
 from ..errors import McfaError
 from ..materials import material as _material
-from .sprites import check_name
+from .sprites import Sprite, check_name, gives_light
 
-FACINGS = ("camera", "ground", "speed")
+FACINGS = ("camera", "ground", "speed", "forward")
 # How far before the ground, a wall or a creature a sprite begins to fade, as a share of its size
 SOFT = {"cloud": 0.5, "smoke": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
 
@@ -30,9 +31,44 @@ def _range(v) -> tuple[float, float]:
 
 
 @dataclass
+class Orbit:
+    """Particles that go around the place they come out of, for `fx.particles(orbit=fx.Orbit(...))`: a halo, a whirl, a tornado, a spell that gathers,
+    a double helix. It says where they are, so speed, drag and gravity do nothing.
+
+    radius: blocks from the middle; rise: blocks along the axis; both one number or {part of its life: value}, such as {0: 3, 1: 0} for what is drawn in.
+    turn: degrees per second that each goes around. around: "up", "forward" (the way that the effect goes) or "any" (each its own way, which fills a ball).
+    arms: they begin at so many places around the middle instead of everywhere, and those places go around at `sweep` degrees per second: with
+    turn=0 that draws spirals. In something that repeats, let `sweep` times its length be whole turns.
+    """
+    radius: object = 1.0
+    turn: float = 90.0
+    rise: object = 0.0
+    arms: int = 0
+    sweep: float = 0.0
+    around: str = "up"
+
+    def __post_init__(self):
+        if self.around not in ("up", "forward", "any"):
+            raise McfaError("fx.Orbit", f"around={self.around!r} is not known", 'use "up", "forward" or "any"')
+        if not 0 <= self.arms <= 64:
+            raise McfaError("fx.Orbit", f"arms={self.arms} is not possible", "use 0 for everywhere, or up to 64")
+        try:
+            self.radius, self.rise = ([(float(t), float(x)) for t, x in sorted(v.items())] if isinstance(v, dict) else [(0.0, float(v))] for v in (self.radius, self.rise))
+        except (TypeError, ValueError):
+            raise McfaError("fx.Orbit", "radius and rise are numbers, or numbers over its life", "write radius=2, or radius={0: 3, 1: 0}") from None
+
+    def place(self, axes, angle: float, u: float) -> tuple:
+        """Where it is, from the middle, at part u of its life. axes: across, across and along the axis."""
+        a, b, c = axes
+        far, high = at(self.radius, u), at(self.rise, u)
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        return tuple((x * cos + y * sin) * far + z * high for x, y, z in zip(a, b, c))
+
+
+@dataclass
 class Emitter:
     """One kind of particle. Sizes and distances in blocks, speeds in blocks per second, angles in degrees."""
-    sprite: str
+    sprite: "str | Sprite"
     light: bool
     rate: float
     burst: int
@@ -56,22 +92,27 @@ class Emitter:
     attach: bool = False
     paths: list = field(default_factory=list)          # variants of [(x, y, z, way x, way y, way z, size), ...]
     soft: float = 0.0
+    orbit: "Orbit | None" = None
+    angle: "float | None" = None
 
 
-def particles(sprite: str, rate: float = 0, burst: int = 0, start: float = 0.0, length: "float | None" = None, spread: float = 0.0,
+def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, length: "float | None" = None, spread: float = 0.0,
               area: float = 0.0, flat: bool = False, ahead: float = 0.0, speed=0.0, drag: float = 0.0, gravity: float = 0.0, life=1.0,
               size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: bool = False,
-              inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None) -> Emitter:
+              inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
+              orbit: "Orbit | None" = None, angle: "float | None" = None) -> Emitter:
     """One kind of particle in an effect.
 
-    sprite: glow, flame, smoke, spark, ember, ring, flash or chunk. rate: particles per second, or burst: all at once.
+    sprite: glow, flame, smoke, cloud, spark, ember, ring, flash, chunk, beam, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, heart or
+    note, or one of your own: `fx.sprite([".X.", "XXX", ".X."])`. rate: particles per second, or burst: all at once.
     start, length: when it begins and for how many seconds (default: as long as the effect plays). spread: degrees away
     from forward, 180 is every way. area: radius in which they begin. flat: only sideways, along the ground. ahead: how
-    far in front it begins. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
+    far in front it begins, and with facing="ground" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
     falls like an item, below 0 rises. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
     {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity. light: adds to what is behind it, instead of covering it (default:
-    everything but smoke and chunk). spin: most degrees per second. facing: camera, ground or speed. collide: stops at
-    blocks. inherit: share of the speed of whatever it comes out of. height: they begin in a flat box, `area` to every
+    what shines). spin: most degrees per second. angle: how far it is turned at first, in degrees; it then turns exactly `spin` per second (default: any
+    angle, for what spins). facing: camera, ground (flat on it), speed (its top where it goes) or forward (square to the way of the effect, as a
+    slash or a gate). orbit: fx.Orbit(...), to go around. collide: stops at blocks. inherit: share of the speed of whatever it comes out of. height: they begin in a flat box, `area` to every
     side and this high, instead of a ball. attach: they stay with whatever they come out of, such as a glow around a lamp.
     paths: for lines such as lightning, see fx.lightning: variants of [(x, y, z, way x, way y, way z, size), ...], with one
     particle for each. soft: how far before the ground, a wall or a creature it fades out, as a share of its size, so that
@@ -85,21 +126,26 @@ def particles(sprite: str, rate: float = 0, burst: int = 0, start: float = 0.0, 
         raise McfaError(where, "it has no rate and no burst", "give rate=30 for a stream, or burst=20 for all at once")
     if facing not in FACINGS:
         raise McfaError(where, f"unknown facing {facing!r}", f"use {', '.join(FACINGS)}")
+    if orbit is not None and not isinstance(orbit, Orbit):
+        raise McfaError(where, f"orbit={orbit!r} is not possible", "write orbit=fx.Orbit(radius=2, turn=90)")
+    if orbit and (speed or gravity or drag or flat or collide or height is not None or paths):
+        raise McfaError(where, "with an orbit it does not listen to speed, gravity, drag, flat, collide, height or paths", "leave those out, and let radius and rise of fx.Orbit say how it moves")
     life = _range(life)
     if not 0 < life[0] <= life[1]:
         raise McfaError(where, f"life {life} is not possible", "use seconds above 0, the shortest first")
     if soft is None:
-        soft = SOFT.get(sprite, 0.0) if facing == "camera" else 0.0
+        soft = SOFT.get(str(sprite), 0.0) if facing == "camera" else 0.0
     if not 0 <= soft <= 2:
         raise McfaError(where, f"soft {soft} is not possible", "use 0 to 2, as a share of its size")
     sizes = sorted(size.items()) if isinstance(size, dict) else [(0.0, size)]
     colors = sorted(color.items()) if isinstance(color, dict) else [(0.0, color)]
-    return Emitter(sprite, sprite not in ("smoke", "chunk") if light is None else bool(light), float(rate), int(burst), float(start),
+    return Emitter(sprite, gives_light(sprite) if light is None else bool(light), float(rate), int(burst), float(start),
                    None if length is None else float(length), float(spread), float(area), bool(flat), float(ahead), _range(speed),
                    float(drag), float(gravity), life, [(float(t), float(v)) for t, v in sizes],
                    [(float(t), _rgba(where, v)) for t, v in colors], float(spin), facing, bool(collide), float(inherit),
                    None if height is None else float(height), bool(attach),
-                   [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft))
+                   [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
+                   None if angle is None else float(angle))
 
 
 @dataclass

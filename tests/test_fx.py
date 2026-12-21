@@ -95,3 +95,99 @@ def test_sounds_are_clean():
     for s in (sound.roar(0.5), sound.wing_beat(), sound.fire(0.6), sound.explosion(2), sound.snap(), sound.thud()):
         x = s.samples
         assert 0.5 < np.abs(x).max() <= 1 and abs(x[0]) < 0.01 and abs(x[-1]) < 0.01 and np.sqrt((x ** 2).mean()) > 0.05
+
+
+@pytest.mark.parametrize("around", ["up", "forward", "any"])
+def test_bedrock_goes_around_as_the_preview_does(around):
+    """The formula in the pack, worked out here, against fx.Orbit.place."""
+    import math
+    from mcforall.export.effects import _around
+    orbit = fx.Orbit(radius={0: 3, 1: 0.5}, rise={0: 0, 1: 2}, turn=140, arms=3, sweep=90, around=around)
+    e = fx.particles("glow", rate=5, life=2, orbit=orbit)
+    formulas = _around(e)
+
+    class V:
+        particle_random_1, particle_random_2, particle_random_3, particle_random_4 = 0.3, 0.5, 0.8, 0.1
+        particle_age, emitter_age, scale = 0.7, 1.9, 1.5
+        fx, fy, fz, sx, sy, sz, ux, uy, uz = 0, 0, 1, 1, 0, 0, 0, 1, 0
+        far, rise = at(orbit.radius, 0.35), at(orbit.rise, 0.35)
+
+    class M:
+        cos, sin = staticmethod(lambda d: math.cos(math.radians(d))), staticmethod(lambda d: math.sin(math.radians(d)))
+        acos, floor = staticmethod(lambda x: math.degrees(math.acos(x))), staticmethod(math.floor)
+    got = [eval(f, {"v": V, "math": M}) for f in formulas]
+    a, b = math.radians(0.3 * 360), math.acos(1 - 2 * 0.8)
+    axis = np.array([math.cos(a) * math.sin(b), math.cos(b), math.sin(a) * math.sin(b)])
+    side = np.array([-math.sin(a), 0, math.cos(a)])
+    axes = {"up": ((1, 0, 0), (0, 0, 1), (0, 1, 0)), "forward": ((1, 0, 0), (0, 1, 0), (0, 0, 1)), "any": (side, np.cross(axis, side), axis)}[around]
+    assert np.allclose(got, np.array(orbit.place(axes, 120 + 90 * 1.2 + 140 * 0.7, 0.35)) * 1.5, atol=1e-3)
+
+
+def test_your_own_sprite(tmp_path):
+    from PIL import Image
+    from mcforall.fx.sprites import art
+    x = fx.sprite(["X.", ".x"], ["55", "55"])
+    pictures = x.pictures
+    assert x.size == 2 and len(pictures) == 2 and pictures[0][0, 0].tolist() == [1, 1, 1, 1] and pictures[0][0, 1, 3] == 0
+    assert pictures[0][1, 1, 0] < 1 and pictures[1][0, 0, 3] == 0.5
+    strip = np.zeros((16, 8, 4), np.uint8)
+    strip[:8], strip[8:] = (255, 0, 0, 255), (0, 0, 255, 255)
+    Image.fromarray(strip, "RGBA").save(tmp_path / "a.png")
+    own = fx.sprite(tmp_path / "a.png")
+    assert (own.size, len(own.pictures)) == (8, 2)
+    round_one = fx.sprite(lambda x, y, r, a: r < 0.8, size=12)
+    sheet = Sheet([(n, True) for n in (own, round_one, "glow")] + [(own, False)])
+    x0, y0, side, step, frames = sheet.place[own, True]
+    assert sheet.bedrock[y0, x0].tolist() == [255, 0, 0, 255] and sheet.bedrock[y0, x0 + step].tolist() == [0, 0, 255, 255] and art(own)[2] == frames == 2
+    assert fx.particles(own, burst=1).light is False and fx.particles("star", burst=1).light is True
+    assert fx.sprite(["X.", ".x"], ["55", "55"]) == x and hash(x) == hash(fx.sprite(["X.", ".x"], ["55", "55"])) and x != own
+
+
+@pytest.mark.parametrize("wrong, text", [
+    (lambda: fx.sprite(), "rows"), (lambda: fx.sprite("no.png"), "does not exist"), (lambda: fx.sprite(["X"]), "2 to 64"), (lambda: fx.particles("blob", burst=1), "fx.sprite"),
+    (lambda: fx.particles("glow", burst=1, orbit=3), "fx.Orbit"), (lambda: fx.particles("glow", burst=1, speed=2, orbit=fx.Orbit()), "leave those out"),
+    (lambda: fx.Orbit(around="down"), "forward"), (lambda: fx.Orbit(radius="big"), "radius=2"), (lambda: fx.burst(color=[]), "color")])
+def test_mistakes_in_your_own_effects(wrong, text):
+    with pytest.raises(McfaError) as e:
+        wrong()
+    assert text in str(e.value)
+
+
+@pytest.mark.parametrize("name", ["aura", "burst", "circle", "fall", "gather", "slash", "splash", "trail", "wave"])
+def test_general_effects_end_and_stay_small(name):
+    effect = getattr(fx, name)()
+    swarm, most = Swarm(effect), 0
+    while swarm.time < effect.lasts() + 0.2:
+        swarm.step()
+        most = max(most, len(swarm.live))
+    assert not swarm.live and 0 < most < 250
+
+
+def test_what_moves_leaves_a_trail():
+    swarm = Swarm(fx.trail(), moving=(0, 0, 4))
+    while swarm.time < 1.5:
+        swarm.step()
+    z = np.array([p["at"][2] for p in swarm.live])
+    assert z.max() > 5.5 and 1.5 < z.max() - z.min() < 3.2
+    glued = Swarm(fx.Effect([fx.particles("glow", rate=20, life=1, attach=True)]), moving=(0, 0, 4))
+    while glued.time < 1.5:
+        glued.step()
+    assert all(abs(p["at"][2] - glued.place[2]) < 0.21 for p in glued.live)
+
+
+def test_what_lies_flat_is_lifted(tmp_path):
+    """A ring that begins ahead of a creature that looks north would still lie in the ground."""
+    from mcforall.export.effects import _around
+    e = fx.particles("ring", burst=1, life=1, facing="ground", ahead=0.5)
+    swarm = Swarm(fx.Effect([e]), (0, 0, 1))
+    swarm.step()
+    assert np.allclose(swarm.live[0]["at"], (0, 0.5, 0))
+    e = fx.particles("ring", burst=1, life=1, facing="ground", ahead=0.5, orbit=fx.Orbit(radius=0))
+    assert ["0.5" in f for f in _around(e)] == [False, True, False]
+
+
+def test_claws_are_beside_each_other():
+    marks = [e for e in fx.slash(size=2, marks=3).emitters if e.sprite == "slash"]
+    assert [round(at(e.size, 0.4), 2) for e in marks] == [2, 1.46, 0.92]
+    with pytest.raises(McfaError):
+        fx.slash(marks=0)
