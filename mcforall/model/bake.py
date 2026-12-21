@@ -11,6 +11,7 @@ from .solid import THIN
 
 MIRROR = {"north": "north", "south": "south", "up": "up", "down": "down", "east": "west", "west": "east"}
 MAX_SIDE = 4096
+UNDER_LIGHT = 0.2      # how much of a color stays below its own light. The game adds the two, so with all of it orange turns yellow, and purple white
 
 
 def _pack(sizes: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], int, int]:
@@ -61,7 +62,8 @@ def _paint(model: str, bone, box, face: str, width: int, height: int, density: f
                     f"material returned glow with shape {glow_arr.shape}, expected ({height}, {width}, 3)",
                     "return (colors_rgb, glow_rgb) where both are (height, width, 3) RGB arrays in 0..255 (colors may have 4 channels)",
                 )
-            out[..., 4:] = glow_arr[..., :3]
+            out[..., 4:] = np.clip(glow_arr[..., :3], 0, 255)
+            out[..., :3] -= (1 - UNDER_LIGHT) * out[..., 4:]                    # np.clip below keeps it from going under 0
     except McfaError:
         raise
     except Exception as e:

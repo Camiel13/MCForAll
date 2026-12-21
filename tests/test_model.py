@@ -87,7 +87,7 @@ def test_open_faces_have_no_texture():
     (lambda m: (m.bone("a"), m.bone("a")), "two bones called 'a'"),
     (lambda m: m.bone("a").box((1, 1), GREY), "expected three numbers"),
     (lambda m: m.bone("a").box((1, 1, 1), {"top": GREY}), "unknown face 'top'"),
-    (lambda m: m.bone("a").box((1, 1, 1), "#ffffff"), "is not a material"),
+    (lambda m: m.bone("a").box((1, 1, 1), 3), "is not a material"),
     (lambda m: m.bake(), "no visible faces"),
     (lambda m: m.clip("c", 0), "length is 0"),
     (lambda m: m.clip("c", 1).rotate("a", {2: (0, 0, 0)}), "the clip runs from 0 to 1s"),

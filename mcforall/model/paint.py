@@ -88,6 +88,11 @@ class Patch:
         low, high = self._part[0][k], self._part[1][k]
         return np.clip(((self.x, self.y, self.z)[k] - low) / max(high - low, 1e-6), 0, 1)
 
+    def long(self, axis: str, part: bool = False) -> float:
+        """Pixels along "x", "y" or "z" of the box, or of the whole part."""
+        k = "xyz".index(axis)
+        return float(self._part[1][k] - self._part[0][k]) if part else float(self._long[k])
+
     def edge(self, n: int = 1) -> np.ndarray:
         """Mask of the outer n texels."""
         return (self.i < n) | (self.j < n) | (self.i >= self.width - n) | (self.j >= self.height - n)

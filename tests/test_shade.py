@@ -47,7 +47,7 @@ def test_shade_does_not_change_places_alpha_or_light():
         assert np.ptp([(x.glow > 0).sum() for x in (off, other)]) == 0
     # What gives light keeps its own color
     bright = on.glow.max(-1) > 250
-    assert bright.any() and (on.texture[bright][:, :3] == 128).all()
+    assert bright.any() and (on.texture[bright] == off.texture[bright]).all() and (on.glow == off.glow).all()
     assert np.abs(strong.texture.astype(int) - off.texture).sum() > np.abs(on.texture.astype(int) - off.texture).sum() > 0
     again = build(1)
     assert (again.texture == on.texture).all()
@@ -151,6 +151,11 @@ MATERIALS = {
     "feathers": mat.feathers("#5b6f8c"), "tipped feathers": mat.feathers("#ddd", tip="#333"), "cloth": mat.cloth("#7d2f38"), "smooth cloth": mat.cloth("#7d2f38", fold=0),
     "metal": mat.metal(), "wood": mat.wood(), "planks": mat.wood(plank=4, axis="x"), "stone": mat.stone(), "whole stone": mat.stone(crack=0),
     "fade": mat.fade(FLAT, mat.fur("#a87846")), "spots": mat.spots(FLAT, mat.ember()), "stripes": mat.stripes(FLAT, mat.color("#000")),
+    "cells": mat.cells("#83858a"), "many cells": mat.cells(["#a33", mat.ember(), "#33a"], 3, 0, vary=0), "lava": mat.cells("#222", seam=mat.glow("#ff7a1a")),
+    "bricks": mat.bricks(), "panels": mat.bricks(mat.metal(), 6, 6, shift=0, rivets=True), "no seam": mat.bricks(["#a33", "#33a"], gap=0, seam=mat.ember()), "skin": mat.skin(),
+    "old skin": mat.skin("#7d9468", "#c96", 1), "bark": mat.bark(), "leaves": mat.leaves(), "open leaves": mat.leaves(["#c8742a", mat.ember()], holes=0.5), "crystal": mat.crystal(),
+    "dull crystal": mat.crystal(glow=0), "picture": mat.picture(FLAT, ["X.o", ".X."], {"o": mat.glow("#f00")}), "small picture": mat.picture(mat.ember(), ["X"], pixel=1, at=(0, 1), glow=1),
+    "over": mat.over(mat.stone(), "#fff"), "under": mat.over(FLAT, mat.ember(), "down", amount=0.5, part=True), "from the side": mat.over(FLAT, "#fff", "west"),
     "worn": mat.worn(mat.metal()), "worn paint": mat.worn(FLAT, "#fff", 1), "worn cut": mat.worn(mat.cut(FLAT, lambda p: p.u > 0.5), mat.metal()),
 }
 
@@ -172,7 +177,7 @@ def patch(face="north", size=(12, 12, 12), density=2, **more):
 
 
 def test_no_contrast_is_flat_and_more_contrast_is_rougher():
-    for make in (mat.scales, mat.plates, mat.fur, mat.feathers, mat.cloth, mat.metal, mat.wood, mat.stone):
+    for make in (mat.scales, mat.plates, mat.fur, mat.feathers, mat.cloth, mat.metal, mat.wood, mat.stone, mat.bark, mat.leaves):
         flat, half, full = (np.asarray(make("#808080", contrast=c)(patch(shaded=True))).std() for c in (0, 0.5, 1))
         assert flat < 1e-3 + np.asarray(FLAT(patch())).std() < half < full or flat < half < full, make.__name__
 
@@ -231,3 +236,62 @@ def test_light_tones_keep_their_color():
         made = np.clip(mat.worn(mat.color(base, grain=0), amount=1)(p)[..., :3], 0, 255) / 255
         hues = [rgb_to_hls(*c)[0] * 360 for c in made.reshape(-1, 3).tolist()]
         assert made.max() > 0.98 and np.ptp(hues) < 6, base
+
+
+def test_cells_run_on_over_an_edge():
+    """The last column of one side and the first of the next touch, so they lie mostly in the same cell."""
+    many = mat.cells([f"#{k:02x}{255 - k:02x}80" for k in range(0, 256, 5)], 5, 0, vary=0, bulge=0)
+    front, side = (np.asarray(many(patch(f, density=4))) for f in ("north", "west"))
+    border = min((np.abs(a - b).max(-1) < 30).mean() for a, b in [(front[:, -1], side[:, 0])])
+    far = (np.abs(front[:, 0] - side[:, -1]).max(-1) < 30).mean()
+    assert border > 0.75 > 0.5 > far
+
+
+def test_a_list_gives_every_brick_one_color():
+    made = np.asarray(mat.bricks(["#ff0000", "#0000ff"], 4, 4, 0, shift=0, vary=0)(patch(density=2)))
+    parts = made.reshape(3, 8, 3, 8, 3).swapaxes(1, 2).reshape(9, 64, 3)
+    red = parts[..., 0] > parts[..., 2]
+    assert ((red.mean(1) == 0) | (red.mean(1) == 1)).all() and 0 < red.mean() < 1
+
+
+def test_over_lies_on_top_and_hangs_over_the_edge():
+    snow = mat.over("#000000", "#ffffff", depth=3)
+    top, side = (np.asarray(snow(patch(f, density=2)))[..., 0] > 128 for f in ("up", "north"))
+    below = np.asarray(snow(Patch((0, 0, 0), (12, 12, 12), 0, "down", 24, 24, 2)))[..., 0] > 128
+    assert top.all() and not below.any() and side[0].all() and not side[12:].any()
+    assert len(set(side.sum(0))) > 2                                             # not a straight line
+    half = np.asarray(mat.over("#000000", "#ffffff", amount=0.5)(patch("up", density=2)))[..., 0] > 128
+    assert 0.2 < half.mean() < 0.8
+
+
+def test_a_picture_keeps_its_drawing(tmp_path):
+    from PIL import Image
+    art = np.asarray(mat.picture("#000000", ["X.", ".o"], {"X": "#ff0000", "o": mat.glow("#00ff00")})(patch(size=(8, 8, 8), density=1))[0])
+    assert (art[1:4, 1:4, 0] > 150).all() and (art[4:7, 4:7, 1] > 150).all() and art[1:4, 4:7].max() < 30 and art[0].max() < 30
+    _, light = mat.picture("#000000", ["X.", ".o"], {"X": "#ff0000", "o": mat.glow("#00ff00")})(patch(size=(8, 8, 8), density=1))
+    assert light[1:4, 1:4].max() == 0 < light[4:7, 4:7, 1].min()
+    picture = np.zeros((2, 2, 4), np.uint8)
+    picture[0, 0] = (0, 0, 255, 255)
+    Image.fromarray(picture, "RGBA").save(tmp_path / "x.png")
+    made = np.asarray(mat.picture("#ff0000", str(tmp_path / "x.png"), pixel=2)(patch(size=(8, 8, 8), density=1)))
+    assert (made[2:4, 2:4] == (0, 0, 255)).all() and (made[2:4, 4:6, 2] < 30).all()
+
+
+@pytest.mark.parametrize("wrong, text", [
+    (lambda: mat.picture("#000", ["Xo"]), "has no color"), (lambda: mat.picture("#000", "none.png"), "does not exist"), (lambda: mat.picture("#000", []), "nothing"),
+    (lambda: mat.over("#000", "#fff", "top"), "up"), (lambda: mat.cells("#000", 0), "above 0"), (lambda: mat.bricks(wide=0), "above 0")])
+def test_mistakes_in_materials(wrong, text):
+    with pytest.raises(McfaError) as e:
+        wrong()
+    assert text in str(e.value)
+
+
+def test_what_gives_light_keeps_its_color():
+    """The game adds the light to the texture. By day orange must stay orange, and not turn yellow."""
+    m = Model("m", Detail.LITE)
+    m.bone("b").box((4, 4, 4), mat.glow("#ff7a1a"), center=(0, 2, 0)).box((4, 4, 4), mat.glow("#ff7a1a", 0.5), center=(8, 2, 0)).box((4, 4, 4), "#ff7a1a", center=(16, 2, 0))    # a color will do
+    built = m.bake()
+    day = built.texture[..., :3].astype(int) + built.glow
+    lit = built.glow[..., 0] > 200
+    assert lit.any() and np.abs(day[lit] - (255, 122, 26)).max() < 60
+    assert (built.texture[..., 0][lit] > 0).all()                                 # something is left when a clip puts the light out

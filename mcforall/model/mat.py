@@ -5,6 +5,7 @@ Write your own as `def material(patch) -> colors_rgb`, returning an array of sha
 also an RGB array of shape `(height, width, 3)` with values `0..255` (not a 2D mask).
 """
 import colorsys
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
@@ -331,6 +332,241 @@ def stone(base="#83858a", size: float = 5.0, crack: float = 0.35, contrast: floa
     return paint
 
 
+def _cells(p, size: float, seed: int):
+    """Divide space in cells around loose points, so that a pattern runs on over edges and boxes: how far each texel is from its point, how far from the
+    border with the next cell (both in pixels), the number of the cell from 0 to 1, and where in the cell it is (x, y, z in cells)."""
+    at = np.stack([p.x, p.y, p.z]) / size + 500.0
+    low = np.floor(at).astype(int)
+    step = np.stack(np.meshgrid(*[np.arange(-1, 2)] * 3, indexing="ij")).reshape(3, 27, 1, 1)
+    grid = low[:, None] + step
+    points = np.stack([hash01(*grid, np.full(grid.shape[1:], seed + k)) for k in range(3)]) + grid
+    away = ((points - at[:, None]) ** 2).sum(0)
+    first = away.argmin(0)[None]
+    near = np.take_along_axis(away, first, 0)
+    point = np.take_along_axis(points, first[None], 1)
+    # The border between two points is the plane in the middle; the nearest of those planes counts
+    apart = np.sqrt(((points - point) ** 2).sum(0))
+    np.put_along_axis(apart, first, 1.0, 0)
+    gap = (away - near) / (2 * apart)
+    np.put_along_axis(gap, first, 9.0, 0)
+    mine = np.take_along_axis(grid, first[None], 1)[:, 0]
+    return np.sqrt(near[0]) * size, gap.min(0) * size, hash01(*mine, np.full(p.shape, seed + 9)), at - point[:, 0]
+
+
+def _each(given):
+    """What fills the parts of a pattern: a material, a color, or a list of colors of which every part gets one. Gives (patch, number 0..1) -> (color, light)."""
+    if isinstance(given, (list, tuple)) and given and not all(isinstance(v, (int, float)) for v in given):
+        made = [_material(m) for m in given]
+
+        def pick(p, own):
+            which = np.minimum((own * len(made)).astype(int), len(made) - 1)
+            out, light = np.zeros((*p.shape, 3), np.float32), None
+            for k in np.unique(which):
+                color, glowing = _split(made[k](p))
+                here = (which == k)[..., None]
+                out = np.where(here, np.asarray(color, np.float32)[..., :3], out)
+                if glowing is not None:
+                    light = np.where(here, glowing, np.zeros_like(out) if light is None else light)
+            return out, light
+        return pick
+    one = _material(given)
+    return lambda p, own: (lambda c, g: (np.asarray(c, np.float32)[..., :3], g))(*_split(one(p)))
+
+
+def _seamed(p, fill, own, light, seam, gap):
+    """Parts in their light, with `gap` (a material, or None for darker) where seam is 1."""
+    out, shine = fill(p, own)
+    out = bright(out * np.maximum(light, 0)[..., None] ** WARM)
+    w = seam[..., None].astype(np.float32)
+    if gap is None:
+        return out * (1 - 0.5 * w) if shine is None else (out * (1 - 0.5 * w), shine * (1 - w))
+    under, hot = _split(gap(p))
+    out = out * (1 - w) + np.asarray(under, np.float32)[..., :3] * w
+    if shine is None and hot is None:
+        return out
+    return out, (0 if shine is None else shine * (1 - w)) + (0 if hot is None else hot * w)
+
+
+def cells(base, size: float = 5.0, gap: float = 0.8, seam=None, vary: float = 0.2, bulge: float = 0.3, seed: int = 0):
+    """Uneven cells next to each other: cobbles, a giraffe, a turtle shell, cracked mud, a mosaic, lava with a crust.
+
+    base: a color or material, or a list of them of which every cell gets one. size: pixels across a cell. gap: pixels between them. seam: color or
+    material in between, such as mat.glow("#ff7a1a") (default darker). vary: how much cells differ. bulge: 0 is flat, 1 round like pebbles.
+    """
+    fill, between = _each(base), None if seam is None else _material(seam)
+    if size <= 0 or gap < 0:
+        raise McfaError("cells", f"size={size}, gap={gap} is not possible", "use a size above 0 and a gap of 0 or more")
+
+    def paint(p):
+        near, border, own, _ = _cells(p, size, seed)
+        light = 1 + (hash01((own * 65535).astype(int), np.full(p.shape, seed)) - 0.5) * 2 * vary + bulge * (0.42 - 0.9 * near / size)
+        light *= 1 + (p.grain(seed + 2) - 0.5) * 0.10
+        return _seamed(p, fill, own, light, border < max(gap / 2, 0.35 / p.density) if gap else np.zeros(p.shape, bool), between)
+    return paint
+
+
+def bricks(base="#9a5b45", wide: float = 8.0, high: float = 4.0, gap: float = 1.0, seam=None, shift: float = 0.5, vary: float = 0.2, rivets: bool = False, seed: int = 0):
+    """Even parts in rows: bricks, tiles, roof slates, panels of a machine, patchwork.
+
+    base: a color or material, or a list of which every part gets one. wide, high: pixels of one part with its gap. seam: color or material in between (default
+    darker). shift: how far every other row lies aside; 0 for tiles. rivets: a nail in every corner, for `mat.bricks(mat.metal(), 12, 12, shift=0, rivets=True)`.
+    """
+    fill, between = _each(base), None if seam is None else _material(seam)
+    if wide <= 0 or high <= 0:
+        raise McfaError("bricks", f"wide={wide}, high={high} is not possible", "use sizes above 0")
+
+    def paint(p):
+        a, b = p.flat()
+        row = np.floor(b / high + 500.0)
+        run = a / wide + (row % 2) * shift + 500.0
+        col = np.floor(run)
+        x, y = (run - col) * wide, (b / high + 500.0 - row) * high                 # pixels from its left and its top
+        own = hash01(col.astype(int), row.astype(int), np.full(p.shape, seed))
+        texel = 1 / p.density
+        line = max(gap, texel * 0.99) if gap else 0
+        seams = (x < line) | (y < line)
+        light = 1 + (own - 0.5) * 2 * vary + (p.grain(seed + 1) - 0.5) * 0.10
+        light = np.where((y < line + texel) | (x < line + texel), light * 1.10, light)
+        light = np.where((y > high - texel * 1.01) | (x > wide - texel * 1.01), light * 0.86, light)
+        if rivets:
+            off = np.hypot(np.minimum(x - line, wide - x) - 1.6, np.minimum(y - line, high - y) - 1.6)
+            light = np.where(off < max(0.62, 0.55 * texel), 1.32, np.where(off < max(1.15, 1.2 * texel), light * 0.8, light))
+        return _seamed(p, fill, own, light, seams, between)
+    return paint
+
+
+def skin(base="#c08a6a", flush=None, wrinkle: float = 0.3, contrast: float = 1.0, seed: int = 0):
+    """Bare skin: soft patches, a warmer color here and there, and fine folds across the longest side. For people, trolls, pigs, frogs, whales, and leather.
+
+    flush: the warmer color (default redder). wrinkle: 0 is smooth, 1 very old. contrast: see scales. Freckles or warts: mat.spots(mat.skin(), "#8a4a3a", 1, 0.1).
+    """
+    base = rgb(base)
+    flush = rgb(flush) if flush is not None else np.clip(base * np.array([1.12, 0.84, 0.80], np.float32), 0, 255)
+
+    def paint(p):
+        soft = p.cloud(9, seed) * 0.6 + p.cloud(3.5, seed + 1) * 0.4
+        light = 1 + (soft - 0.5) * 0.26 + (p.grain(seed + 2) - 0.5) * 0.07
+        run = {"x": p.x, "y": p.y, "z": p.z}[p.longest] + 1.8 * p.cloud(6, seed + 3)
+        fold = np.abs(run / 2.6 - np.round(run / 2.6)) * 2.6
+        there = np.clip((wrinkle * 1.25 - p.cloud(4.5, seed + 4)) * 4, 0, 1)
+        light -= 0.24 * there * (fold < max(0.3, 0.55 / p.density)) - 0.07 * there * ((fold > 0.5) & (fold < 1.0))
+        w = (np.clip((p.cloud(6, seed + 5) - 0.45) * 2.2, 0, 1) * 0.6)[..., None]
+        return _lit(base * (1 - w) + flush * w, 1 + (light - 1) * contrast)
+    return paint
+
+
+def bark(base="#6b5138", ridge: float = 2.6, axis: "str | None" = None, contrast: float = 1.0, seed: int = 0):
+    """Bark of a tree: rough ridges along the longest side, that split and join, with dark grooves between. ridge: pixels from one to the next.
+    axis: see wood, and the ends show rings as wood does. contrast: see scales. With moss: mat.over(mat.bark(), "#5f7d3a", "north")."""
+    rings, base = wood(bright(rgb(base) * 1.25), 0.0, axis, contrast, seed), rgb(base)
+
+    def paint(p):
+        way = axis or p.longest
+        if {"north": "z", "south": "z", "east": "x", "west": "x", "up": "y", "down": "y"}[p.face] == way:
+            return rings(p)
+        long = {"x": p.x, "y": p.y, "z": p.z}[way]
+        around = {"x": (p.y, p.z), "y": (p.x, p.z), "z": (p.x, p.y)}[way]
+        run = (around[0] + around[1]) / ridge + 1.5 * p.cloud(ridge * 2.6, seed) + 0.25 * np.sin(long / 5.0 + 6 * p.cloud(7, seed + 1)) + 500.0
+        col = np.floor(run)
+        f = run - col
+        part = long / (ridge * 3.2) + hash01(col.astype(int), np.full(p.shape, seed)) * 5 + 500.0
+        crack = part - np.floor(part) < max(0.09, 0.8 / (p.density * ridge * 3.2))
+        own = hash01(col.astype(int), np.floor(part).astype(int), np.full(p.shape, seed + 2))
+        light = 0.92 + 0.34 * np.sin(np.pi * np.clip(f, 0, 1)) + (own - 0.5) * 0.24 + (p.grain(seed + 3) - 0.5) * 0.14 - 0.12
+        light = np.where((f < max(0.16, 0.8 / (p.density * ridge))) | crack, 0.58, light)
+        return _lit(base, 1 + (light - 1) * contrast)
+    return paint
+
+
+def leaves(base="#5b8c3a", size: float = 3.0, holes: float = 0.0, contrast: float = 1.0, seed: int = 0):
+    """Foliage: leaves over each other, lighter at their ends, for a bush, a crown, a hedge, a creature of leaves, petals.
+
+    base: a color, or a list of which every leaf gets one, such as ["#c8742a", "#a8401f", "#d8a13a"]. size: pixels of a leaf. holes: 0 to 1, how much is left open to look
+    through; then the inside of the box shows too. contrast: see scales.
+    """
+    fill = _each(base)
+
+    def paint(p):
+        near, border, own, way = _cells(p, size, seed)
+        spin = hash01((own * 65535).astype(int), np.full(p.shape, seed + 1))
+        light = 0.98 + (spin - 0.5) * 0.42 - 0.35 * way[1] + 0.12 * (p.grain(seed + 2) - 0.5)
+        light = np.where(border < max(0.28, 0.45 / p.density), light * 0.62, light)
+        out, shine = fill(p, own)
+        out = bright(out * np.maximum(1 + (light - 1) * contrast, 0)[..., None] ** WARM)
+        if holes:
+            gone = (p.cloud(size * 0.9, seed + 3) * 0.6 + spin * 0.4 < 0.2 + 0.5 * holes) & (border < size * 0.30)
+            out = np.dstack([out, np.where(gone, 0.0, 255.0)])
+        return out if shine is None else (out, shine)
+    return paint
+
+
+def crystal(base="#7fd0ff", size: float = 6.0, shine: float = 0.6, glow: float = 0.25, seed: int = 0):
+    """Ice, glass or a gem: flat facets that each catch the light another way, with bright edges. size: pixels of a facet. shine: how much facets differ.
+    glow: light of its own, 0 to 1. Box shapes in the game are solid: let it seem clear with a light color, some glow, and a small box in it that sticks out."""
+    base = rgb(base)
+
+    def paint(p):
+        _, border, own, way = _cells(p, size, seed)
+        turn = own * 6.283
+        slope = way[0] * np.cos(turn) + way[1] * np.sin(turn) + way[2] * np.cos(turn * 2.3)
+        light = 0.98 + shine * ((hash01((own * 65535).astype(int), np.full(p.shape, seed + 1)) - 0.5) * 0.75 + 0.45 * slope)
+        edge = np.clip(1.25 - border / max(0.35, 0.5 / p.density), 0, 1)
+        light = light + edge * 0.45 * shine
+        light = np.where(p.edge() & (min(p.shape) > 3), light + 0.22 * shine, light)
+        out = _lit(base, light)
+        return (out, out * (glow * np.clip(light, 0.4, 1.6))[..., None]) if glow else out
+    return paint
+
+
+def picture(material, drawing, colors=None, pixel: "float | None" = None, at=(0.5, 0.5), glow: float = 0.0):
+    """A drawing on a face: a face for a robot, a sign on a shield, buttons, a screen, a mask, a label. For one face: `box(..., {"*": STEEL, "north": mat.picture(STEEL, [...])})`.
+
+    drawing: rows of characters, such as ["X...X", ".....", "X...X", ".XXX."], where "." shows the material below; or the path of a .png. colors: what every character is, a color or
+    a material: {"X": "#20242a", "o": mat.glow("#ff5050")}; X is dark by itself. pixel: how large a character is in pixels of the model (default: as large as fits, with an edge around it).
+    at: where the middle of it lies, from (0, 0) top left to (1, 1). glow: how much light the whole drawing gives. For crisp lines the box needs whole pixels per character.
+    """
+    under, where = _material(material), "picture"
+    if isinstance(drawing, (str, Path)) and "\n" not in str(drawing):
+        from PIL import Image
+        if not Path(drawing).is_file():
+            raise McfaError(where, f"{drawing} does not exist", "give the path of a .png, or a list with rows of characters")
+        art = np.asarray(Image.open(drawing).convert("RGBA"), np.float32)
+        layers = [(art[..., 3] > 127, None)]
+    else:
+        art = None
+        rows = [r for r in (drawing.strip("\n").split("\n") if isinstance(drawing, str) else list(drawing))]
+        width = max(map(len, rows), default=0)
+        if not width:
+            raise McfaError(where, "there is nothing in the drawing", 'give rows of characters: mat.picture(STEEL, ["X.X", "...", "XXX"])')
+        known = {"X": "#1c1d22"} | (colors or {})
+        grid = np.array([list(r.ljust(width, ".")) for r in rows])
+        for c in sorted(set(grid.ravel()) - {".", " "} - set(known)):
+            raise McfaError(where, f"the character {c!r} has no color", f'add it: colors={{"{c}": "#ff5050"}}')
+        layers = [(grid == c, _material(known[c])) for c in sorted(set(grid.ravel()) - {".", " "})]
+    high, wide = layers[0][0].shape if layers else (1, 1)
+
+    def paint(p):
+        made, light = _split(under(p))
+        out = np.array(np.asarray(made, np.float32)[..., :3])
+        light = np.zeros_like(out) if light is None else np.array(light, np.float32)
+        lit = bool(glow) or bool(light.any())
+        fits = min(p.width / wide, p.height / high)
+        size = pixel * p.density if pixel is not None else max(1.0, np.floor(min((p.width - 2) / wide, (p.height - 2) / high))) if fits > 1.2 else fits
+        left, top = np.round(p.width * at[0] - wide * size / 2), np.round(p.height * at[1] - high * size / 2)
+        i, j = np.floor((p.i + 0.5 - left) / size).astype(int), np.floor((p.j + 0.5 - top) / size).astype(int)
+        inside = (i >= 0) & (i < wide) & (j >= 0) & (j < high)
+        i, j = np.clip(i, 0, wide - 1), np.clip(j, 0, high - 1)
+        for mask, fill in layers:
+            here = (inside & mask[j, i])[..., None]
+            color, own = (art[j, i, :3], None) if fill is None else _split(fill(p))
+            color = np.asarray(color, np.float32)[..., :3]
+            out = np.where(here, color, out)
+            light = np.where(here, color * glow + (0 if own is None else own), light)
+            lit = lit or own is not None
+        return (out, light) if lit else out
+    return paint
+
+
 def horn(base="#4a4038", tip="#c9b594", axis: str = "y", rings: float = 3.0, up: bool = True, seed: int = 0):
     """Horn that gets lighter towards its point, with growth rings. axis: the long side of the box. up: the point is at the high end."""
     base, tip = rgb(base), rgb(tip)
@@ -428,6 +664,34 @@ def fade(first, second, axis: str = "y", start: float = 0.0, end: float = 1.0):
         t = (p.over(axis) - start) / ((end - start) or 1e-6)
         return np.clip(t + (p.grain(77) - 0.5) * 0.35 * (np.abs(t - 0.5) < 0.6), 0, 1)
     return blend(first, second, where)
+
+
+SIDES = {"up": ("y", 1), "down": ("y", -1), "west": ("x", 1), "east": ("x", -1), "south": ("z", 1), "north": ("z", -1)}
+
+
+def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 1.0, part: bool = False, seed: int = 0):
+    """Something that lies on top and hangs over the edge: snow, moss, mud on boots, icing, paint, rust that runs down, a blanket of dust.
+
+    other: color or material. side: from where it comes: up, down, north (the front), south, east or west. depth: how many pixels it comes over the edge, unevenly. amount: 0 to 1, how much of
+    that side it covers. part: count from the edge of the whole part (a body, a leg) instead of every box. Moss on stone: mat.over(mat.stone(), "#5f7d3a", amount=0.7).
+    """
+    if side not in SIDES:
+        raise McfaError("over", f"unknown side {side!r}", f"use one of: {', '.join(SIDES)}")
+    axis, sign = SIDES[side]
+
+    def where(p):
+        full = p.cloud(4.5, seed + 61) * 0.7 + p.cloud(1.8, seed + 62) * 0.3 < 0.12 + 0.76 * amount
+        if p.face == side:
+            return (full | (amount >= 1)).astype(np.float32)
+        t = p.over(axis) if part else p.along(axis)
+        long = p.long(axis, part)
+        off = ((1 - t) if sign > 0 else t) * long
+        around = [k for k in "xyz" if k != axis]
+        a = sum({"x": p.x, "y": p.y, "z": p.z}[k] for k in around)
+        lump = hash01(np.floor(a / 1.5 + 1000.0).astype(int), np.full(p.shape, seed + 63))
+        reach = depth * (0.35 + 0.7 * p.cloud(3.5, seed + 64) + 0.55 * lump)
+        return ((off < reach) & (full | (amount >= 1))).astype(np.float32)
+    return blend(material, other, where)
 
 
 def spots(material, other, size: float = 4.0, amount: float = 0.3, seed: int = 0):

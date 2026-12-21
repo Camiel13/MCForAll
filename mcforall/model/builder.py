@@ -7,7 +7,7 @@ import numpy as np
 
 from ..anim.clip import ClipBuilder
 from ..errors import McfaError
-from . import ir
+from . import ir, mat
 from .bake import MIRROR, bake
 from .pose import rotation_matrix
 from .solid import Sides
@@ -81,7 +81,7 @@ class Bone:
     def box(self, size, material, center=None, inflate: float = 0.0, rotation=None, pivot=None, share: "str | None" = None) -> "Bone":
         """Add a box of size (x, y, z) pixels around `center` (default: the pivot of the bone).
 
-        material: one material for all faces, or {"north": ..., "up": ...} per face; "*" is every other face, and without it those
+        material: a color or a material for all faces, or {"north": ..., "up": ...} per face; "*" is every other face, and without it those
         stay open.
         rotation: own rotation in degrees around `pivot` (default: the center of the box).
         share: boxes of the same size with the same share name use one piece of texture.
@@ -92,11 +92,13 @@ class Bone:
             material = {"*": material}
         if "*" in material:
             material = {**dict.fromkeys(ir.FACES, material["*"]), **{f: m for f, m in material.items() if f != "*"}}
+        plain = {m: mat.color(m, grain=0.08) for m in dict.fromkeys(material.values()) if isinstance(m, str)}
+        material = {f: plain.get(m, m) if isinstance(m, str) else m for f, m in material.items()}
         for face, m in material.items():
             if face not in ir.FACES:
                 raise McfaError(where, f"unknown face {face!r}", f"use {', '.join(ir.FACES)}, and \"*\" for all others")
             if not callable(m):
-                raise McfaError(where, f"material of the {face} face is not a material: {m!r}", 'for example mat.color("#8a6")')
+                raise McfaError(where, f"material of the {face} face is not a material: {m!r}", 'for example "#88aa66" or mat.fur("#8a6")')
         if rotation is not None:
             rotation, pivot = vec(rotation, where + " rotation"), vec(pivot if pivot is not None else center, where + " pivot")
         origin = tuple(round(c - s / 2, 4) for c, s in zip(center, size))
