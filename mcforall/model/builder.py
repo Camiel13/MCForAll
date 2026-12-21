@@ -192,13 +192,18 @@ class Model:
     Units are pixels (16 = one block), +Y is up, the model looks towards -Z and its own right hand is at -X.
     `model.detail` tells which detail level is being built, so a model can add boxes on higher levels:
     `model.detail.pick(lite, standard, epic)`. density: texels per pixel, default 1, 2 or 4 by detail level.
+    shade: strength of the light and shadow that is painted over all materials, 0 (none) to 2: darker in corners and at joints,
+    lighter on upper edges, and a slow change over every part. It costs no texture, and looks the same on Bedrock.
     """
 
-    def __init__(self, name: str, detail: "ir.Detail | None" = None, density: "float | None" = None):
+    def __init__(self, name: str, detail: "ir.Detail | None" = None, density: "float | None" = None, shade: float = 1.0):
         from ..project import active_detail
         self.name = name
         self.detail = detail if detail is not None else active_detail()
         self.density = density if density is not None else self.detail.density
+        if not isinstance(shade, (int, float)) or not 0 <= shade <= 2:
+            raise McfaError(f"model {name!r}", f"shade {shade!r} is not possible", "use 0 (none) to 2 (strong); 1 is the default")
+        self.shade = float(shade)
         self._bones: list[Bone] = []
         self._sides = Sides()
         self._clips: list[ClipBuilder] = []
@@ -264,7 +269,7 @@ class Model:
 
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
-        return bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips})
+        return bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade)
 
 
 def _below(bone: Bone, top: Bone) -> bool:

@@ -21,9 +21,11 @@ class Patch:
 
     u, v: place on the face, 0..1 from the texture's top-left corner. x, y, z: place on the model in pixels,
     so patterns can run on across faces and cubes. i, j: texel column and row. face, width, height, density.
+    longest: "x", "y" or "z", the longest side of the box.
+    shaded: the model paints light and shadow over the material (Model(shade=...)), so it needs none of its own.
     """
 
-    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float):
+    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float, part=None, shaded: bool = False):
         p0, p1, p2 = (np.array(p, np.float32) for p in face_corners(origin, size, inflate, face))
         self.j, self.i = np.mgrid[0:height, 0:width]
         self.u, self.v = (self.i + 0.5) / width, (self.j + 0.5) / height
@@ -33,11 +35,21 @@ class Patch:
         self.shape = (height, width)
         self._low = [o - inflate for o in origin]
         self._long = [s + 2 * inflate for s in size]
+        self._part = part if part is not None else (self._low, [a + b for a, b in zip(self._low, self._long)])
+        self.shaded = shaded
+        self.longest = "xyz"[max(range(3), key=lambda k: (self._long[k], -k))]
 
     def noise(self, seed: int = 0) -> np.ndarray:
         """Noise 0..1 per texel that is the same wherever faces meet."""
         g = [np.floor(a * self.density + 1000.001).astype(int) for a in (self.x, self.y, self.z)]
         return hash01(*g, np.full(self.shape, seed))
+
+    def grain(self, seed: int = 0) -> np.ndarray:
+        """Like noise, but mostly in dots of half a pixel, so that it stays calm with many texels per pixel."""
+        if self.density <= 2:
+            return self.noise(seed)
+        g = [np.floor(a * 2 + 1000.001).astype(int) for a in (self.x, self.y, self.z)]
+        return 0.7 * hash01(*g, np.full(self.shape, seed)) + 0.3 * self.noise(seed)
 
     def cloud(self, size: float, seed: int = 0) -> np.ndarray:
         """Smooth noise 0..1 with spots of about `size` pixels, that runs on across faces."""
@@ -62,6 +74,12 @@ class Patch:
         """Place on the whole box along "x", "y" or "z", from 0 at the lowest side to 1 at the highest."""
         k = "xyz".index(axis)
         return np.clip(((self.x, self.y, self.z)[k] - self._low[k]) / max(self._long[k], 1e-6), 0, 1)
+
+    def over(self, axis: str) -> np.ndarray:
+        """Place on the whole part along "x", "y" or "z", 0 to 1: the body, a leg from hip to toes, or a tail from root to tip."""
+        k = "xyz".index(axis)
+        low, high = self._part[0][k], self._part[1][k]
+        return np.clip(((self.x, self.y, self.z)[k] - low) / max(high - low, 1e-6), 0, 1)
 
     def edge(self, n: int = 1) -> np.ndarray:
         """Mask of the outer n texels."""

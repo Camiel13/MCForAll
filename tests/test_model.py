@@ -67,7 +67,7 @@ def test_packing_never_overlaps():
 
 @pytest.mark.parametrize("detail", list(Detail))
 def test_every_face_gets_its_own_paint(probe, detail):
-    m = Model("m", detail)
+    m = Model("m", detail, shade=0)
     colors = dict(zip(ir.FACES, ("#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff")))
     m.bone("a").box((2, 3, 4), {f: mat.color(c, grain=0, shade=0, edge=0) for f, c in colors.items()})
     baked = m.bake()

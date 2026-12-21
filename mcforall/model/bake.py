@@ -4,9 +4,10 @@ import math
 import numpy as np
 
 from ..errors import McfaError
-from . import ir
+from . import ir, shade
 from .geometry import FACE_SIZE, NORMALS, face_corners
 from .paint import Patch
+from .solid import THIN
 
 MIRROR = {"north": "north", "south": "south", "up": "up", "down": "down", "east": "west", "west": "east"}
 MAX_SIDE = 4096
@@ -37,11 +38,11 @@ def _pack(sizes: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], int, int
     return best[1:]
 
 
-def _paint(model: str, bone, box, face: str, width: int, height: int, density: float) -> np.ndarray:
-    """Texels of one face: (height, width, 7) with color, alpha and glow."""
+def _paint(model: str, bone, box, face: str, width: int, height: int, density: float, part=None, shaded: bool = False) -> np.ndarray:
+    """Texels of one face: (height, width, 7) with color, alpha and glow. part, shaded: see Patch."""
     out = np.zeros((height, width, 7), np.float32)
     try:
-        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density))
+        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded))
         paint, glow = made if isinstance(made, tuple) else (made, None)
         paint = np.asarray(paint, np.float32)
         if paint.ndim != 3 or paint.shape[:2] != (height, width) or paint.shape[-1] not in (3, 4):
@@ -97,8 +98,37 @@ def _hidden(bone, solid: dict[int, bool]) -> set[tuple[int, str]]:
     return out
 
 
-def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip]) -> ir.Model:
-    """bones: builder bones (see builder.py), parents first."""
+def _unique(arts, flips) -> tuple[list[np.ndarray], list[tuple[int, bool]]]:
+    """Equal pictures, also when mirrored, get one place in the texture: the different ones, and for every picture (which one, mirrored)."""
+    areas: list[np.ndarray] = []
+    index: dict[tuple, tuple[int, bool]] = {}
+    spots = []
+    for art, flip in zip(arts, flips):
+        key = (art.shape, art.tobytes())
+        if key not in index:
+            index[key] = (len(areas), False)
+            index.setdefault((art.shape, art[:, ::-1].tobytes()), (len(areas), True))
+            areas.append(art)
+        area, mirrored = index[key]
+        spots.append((area, mirrored != flip))
+    return areas, spots
+
+
+def _shaded(arts, groups, fields) -> list[np.ndarray]:
+    """The pictures with light on them. Those of one group (number, mirrored) share a picture, and get the average."""
+    total: dict = {}
+    for (group, flip), field in zip(groups, fields):
+        total.setdefault(group, []).append(field[:, ::-1] if flip else field)
+    done: dict = {}
+    for (group, _), art in zip(groups, arts):
+        if group not in done:
+            done[group] = shade.apply(art, sum(total[group]) / len(total[group]))
+    return [done[group] for group, _ in groups]
+
+
+def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0) -> ir.Model:
+    """bones: builder bones (see builder.py), parents first. strength: of the light and shadow painted over it, see shade.py."""
+    parts = shade.ranges(bones, turned=False)
     painted: dict[tuple[int, str], np.ndarray] = {}    # (box, face) -> texels
     shared: dict[tuple, np.ndarray] = {}
     for bone in bones:
@@ -113,11 +143,12 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
                 tw, th = (max(1, math.ceil(v * texels - 1e-6)) for v in (w, h))
                 key = (box.share, face, tw, th)
                 if box.share is None or key not in shared:
-                    shared[key] = _paint(name, bone, box, face, tw, th, texels)
+                    shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0)
                 painted[id(box), face] = shared[key]
 
     # Which texels does every face of the final model use, and from which side?
     uses: list[tuple[object, str, np.ndarray, bool]] = []
+    owners, blocks = [], set()                         # the bone of every use, and the boxes that keep light away
     for bone in bones:
         mine = {}
         for box in bone.cubes:
@@ -131,25 +162,34 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
         solid = {}
         for box in bone.cubes:
             arts = [mine[id(box), f][2] for f in ir.FACES if (id(box), f) in mine]
-            solid[id(box)] = len(arts) == 6 and all((a[..., 3] == 255).all() for a in arts)
+            whole = all((a[..., 3] == 255).all() for a in arts)
+            solid[id(box)] = len(arts) == 6 and whole
+            if arts and whole and min(box.size) / 2 + box.inflate >= THIN:
+                blocks.add(id(box))
         gone = _hidden(bone, solid)
-        uses += [u for k, u in mine.items() if k not in gone and u[2][..., 3].any()]
+        shown = [u for k, u in mine.items() if k not in gone and u[2][..., 3].any()]
+        uses += shown
+        owners += [bone] * len(shown)
     if not uses:
         raise McfaError(f"model {name!r}", "it has no visible faces", "add at least one bone with a box")
 
-    # Equal pictures, also when mirrored, get one place in the texture
-    areas: list[np.ndarray] = []
-    index: dict[tuple, tuple[int, bool]] = {}
-    spots = []
-    for _, _, art, flip in uses:
-        key = (art.shape, art.tobytes())
-        if key not in index:
-            index[key] = (len(areas), False)
-            index.setdefault((art.shape, art[:, ::-1].tobytes()), (len(areas), True))
-            areas.append(art)
-        area, mirrored = index[key]
-        spots.append((area, mirrored != flip))
+    arts = [art for _, _, art, _ in uses]
+    areas, spots = _unique(arts, [flip for *_, flip in uses])
     places, width, height = _pack([(a.shape[1], a.shape[0]) for a in areas])
+    if strength:
+        fields = shade.light(bones, [(b, box, face, *art.shape[:2], b.density or density) for b, (box, face, art, _) in zip(owners, uses)],
+                             blocks, strength)
+        # Faces that are only equal by chance get light of their own, when the texture stays as large as it is
+        groups: dict = {}
+        own = [(groups.setdefault(id(art), len(groups)), flip) for _, _, art, flip in uses]
+        lit = _shaded(arts, own, fields)
+        split, there = _unique(lit, [flip for *_, flip in uses])
+        placed = _pack([(a.shape[1], a.shape[0]) for a in split])
+        if placed[1] * placed[2] <= width * height:
+            areas, spots, (places, width, height) = split, there, placed
+        else:
+            lit = _shaded(arts, spots, fields)
+            areas = [lit[next(i for i, (k, _) in enumerate(spots) if k == n)] for n in range(len(areas))]
     sheet = np.zeros((height, width, 7), np.uint8)
     for art, (x, y) in zip(areas, places):
         sheet[y:y + art.shape[0], x:x + art.shape[1]] = art

@@ -35,7 +35,7 @@ def marked(letter, color, ink="#15171c"):
     return paint
 
 
-probe = Model("probe")
+probe = Model("probe", shade=0)
 body = probe.bone("body", pivot=(0, 12, 0))
 body.box((16, 16, 16), {f: marked(*v) for f, v in FACES.items()})
 body.locator("seat", (0, 20, 0))

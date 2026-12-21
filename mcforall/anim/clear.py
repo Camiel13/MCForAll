@@ -150,24 +150,27 @@ class _Contact:
         s = self.clash.solids
         half, turn, center = s.half[boxes] + self.gap, s.turn[boxes], s.center[boxes]
 
+        axes, middle = turn.transpose(1, 0, 2).reshape(3, -1), np.einsum("ki,kij->kj", center, turn)
+
         def inside(points):
-            q = np.einsum("...ki,kij->...kj", points[..., None, :] - center, turn)
+            q = (points @ axes).reshape(len(points), -1, 3) - middle
             return q, (half - np.abs(q)).min(-1)
         q, deep = inside(at)
+        some, box = np.nonzero(deep > 0)               # which points are in which boxes
         away = np.maximum(np.linalg.norm(home - at, axis=1), 1e-9)[:, None]
         best, cost = np.zeros_like(at), np.full(len(at), np.inf)
         for axis in range(3):
             for sign in (1.0, -1.0):
-                far = half[None, :, axis] - sign * q[..., axis]                      # (points, boxes)
-                move = sign * far[..., None] * turn[None, :, :, axis]
-                left = inside(at[:, None] + move * 1.001)[1].max(-1).clip(0)         # still inside another box
-                back = sign * ((home - at)[:, None] * turn[None, :, :, axis]).sum(-1) / away
-                price = np.where(deep > 0, far * (1.75 - 0.75 * back) + 4 * left, np.inf)
-                k = price.argmin(1)
-                rows = np.arange(len(at))
+                far = half[box, axis] - sign * q[some, box, axis]
+                move = sign * far[:, None] * turn[box, :, axis]
+                left = inside(at[some] + move * 1.001)[1].max(-1).clip(0)            # still inside another box
+                back = sign * ((home - at)[some] * turn[box, :, axis]).sum(-1) / away[some, 0]
+                price, way = np.full(deep.shape, np.inf), np.zeros((*deep.shape, 3))
+                price[some, box], way[some, box] = far * (1.75 - 0.75 * back) + 4 * left, move
+                k, rows = price.argmin(1), np.arange(len(at))
                 better = price[rows, k] < cost
                 cost = np.where(better, price[rows, k], cost)
-                best[better] = move[rows, k][better]
+                best[better] = way[rows, k][better]
         size = np.linalg.norm(best, axis=1)
         return best * (np.maximum(size - allowed, 0) / np.maximum(size, 1e-9))[:, None]
 

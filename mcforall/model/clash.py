@@ -165,7 +165,8 @@ class Clash:
         if not len(t):
             return out
         near, t = at[t, p], meet[t]
-        q = np.abs(np.einsum("ni,kij->nkj", near, s.turn[boxes]) - np.einsum("ki,kij->kj", s.center[boxes], s.turn[boxes]))
+        q = np.abs((near @ s.turn[boxes].transpose(1, 0, 2).reshape(3, -1)).reshape(len(near), -1, 3)
+                   - np.einsum("ki,kij->kj", s.center[boxes], s.turn[boxes]))
         grown = np.linalg.norm(poses[:, b, :3, :3], axis=1)[t]          # a box that a clip makes larger
         inside = np.where(np.abs(grown - 1).max() < 1e-3, 1.0, grown.min(1))
         d = (s.half[boxes] - q).min(-1).max(1) * inside

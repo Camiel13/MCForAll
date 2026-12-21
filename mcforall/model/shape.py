@@ -55,7 +55,7 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
     if len(rows) < 2 or any(min(r[3:]) <= 0 for r in rows):
         raise McfaError(where, "it has fewer than two sections, or one without a size", "give at least a start and an end, with sizes above 0")
     detail = bones[0].model.detail
-    off, coarse, most = 0.18 if round is None else round, detail.pick(8.0, 2.4, 1.3), detail.pick(1, 4, 7)
+    off, coarse, most = 0.18 if round is None else round, detail.pick(8.0, 2.4, 1.7), detail.pick(1, 4, 5)
     run = [0.0]
     for a, b in zip(rows, rows[1:]):
         run.append(run[-1] + max(math.dist(a[:3], b[:3]), 1e-3))

@@ -4,10 +4,15 @@ Write your own as `def material(patch) -> colors_rgb`, returning an array of sha
 `(height, width, 4)` with values `0..255`. To add light on top, return `(colors_rgb, glow_rgb)` where `glow_rgb` is
 also an RGB array of shape `(height, width, 3)` with values `0..255` (not a 2D mask).
 """
+import colorsys
+from typing import NamedTuple
+
 import numpy as np
 
 from ..errors import McfaError
 from .paint import hash01
+
+WARM = np.array([1.1, 1.0, 0.86], np.float32)      # a darker tone of a color is also a little cooler, and a lighter one a little warmer
 
 
 def rgb(color) -> np.ndarray:
@@ -22,20 +27,59 @@ def rgb(color) -> np.ndarray:
     return np.array(color, np.float32)
 
 
-def color(base, grain: float = 0.10, shade: float = 0.22, edge: float = 0.12):
-    """A plain surface with life in it: fine grain, darker towards the bottom of each face, soft edges.
+class Palette(NamedTuple):
+    """Colors that belong together, from mat.palette, as "#rrggbb": shadow, base, light and accent."""
+    shadow: str
+    base: str
+    light: str
+    accent: str
 
-    grain, shade and edge are strengths from 0 to 1.
+
+def palette(base, shift: float = 18.0, spread: float = 0.35) -> Palette:
+    """Make a shadow, a light and an accent that go with a color. Shadows turn towards blue and lights towards yellow, as in
+    daylight, so a model does not look like one color with black mixed in.
+
+    shift: degrees that the hue turns. spread: how much darker and lighter, 0 to 1. The accent lies across the color wheel; use it
+    for little: eyes, a gem, a ribbon. Example: P = mat.palette("#4a6b3c"); SKIN, BELLY = mat.scales(P.base), mat.plates(P.light)
     """
-    base = rgb(base)
+    if not 0 <= spread <= 1:
+        raise McfaError("palette", f"spread {spread!r} is not possible", "use 0 (all the same) to 1 (black to white)")
+    h, l, s = colorsys.rgb_to_hls(*(rgb(base) / 255.0).tolist())
+    s = min(s, 1.0)
+
+    def turned(goal, amount):
+        way = (goal - h + 0.5) % 1.0 - 0.5
+        return (h + max(-amount, min(amount, way))) % 1.0
+
+    def made(hue, light, full) -> str:
+        r, g, b = colorsys.hls_to_rgb(hue, min(0.96, max(0.03, light)), min(1.0, max(0.0, full)))
+        return "#" + "".join(f"{round(v * 255):02x}" for v in (r, g, b))
+    turn = shift / 360
+    return Palette(made(turned(0.66, turn), l * (1 - spread), s * 0.85), made(h, l, s), made(turned(0.14, turn), l + (1 - l) * spread, s * 0.92),
+                   made(h + 0.5 - turn, max(0.45, min(0.62, l + 0.1)), max(0.55, s)))
+
+
+def _lit(base, light) -> np.ndarray:
+    """A color in lighter and darker tones. light: array around 1."""
+    return base * np.maximum(light, 0)[..., None] ** WARM
+
+
+def color(base, grain: float = 0.10, shade: "float | None" = None, edge: "float | None" = None):
+    """A plain surface with life in it: fine grain, and on request darker towards the bottom of each face, and darker edges.
+
+    grain, shade and edge are strengths from 0 to 1. Leave shade and edge out: the model paints light and shadow itself.
+    With Model(shade=0) they are 0.22 and 0.12.
+    """
+    base, asked = rgb(base), (shade, edge)
 
     def paint(p):
+        shade, edge = (v if v is not None else 0.0 if p.shaded else old for v, old in zip(asked, (0.22, 0.12)))
         side = p.face not in ("up", "down")
-        light = 1.0 + (p.noise(1) - 0.5) * grain * 2
+        light = 1.0 + (p.grain(1) - 0.5) * grain * 2
         if side:
             light = light * (1.0 + shade * (0.5 - p.v))
         light = np.where(p.edge() & (min(p.shape) > 2), light * (1.0 - edge), light)
-        return base * light[..., None]
+        return _lit(base, light)
     return paint
 
 
@@ -52,17 +96,19 @@ def _split(made):
     return made if isinstance(made, tuple) else (made, None)
 
 
-def scales(base, size: float = 4.0, shine: float = 0.5, shade: float = 0.2, crack=None, amount: float = 0.35, glow: bool = False,
-           spot: float = 18.0, seed: int = 0):
+def scales(base, size: float = 4.0, shine: float = 0.5, shade: "float | None" = None, crack=None, amount: float = 0.35, glow: bool = False,
+           spot: float = 18.0, seed: int = 0, contrast: float = 0.8):
     """Overlapping scales: dark where they tuck under the next row, a light lip, every scale a little different.
 
-    size: pixels across one scale. shine: strength of the lips. crack: (dark, hot) colors of cracks between the scales,
+    size: pixels across one scale. shine: strength of the lips. contrast: how much light and dark differ, 0 to 1.5. crack: (dark, hot) colors of cracks between the scales,
     in spots of about `spot` pixels that cover `amount` (0..1) of the surface. glow: let the cracks give light.
     """
     base = rgb(base)
     crack = [rgb(c) for c in crack] if crack is not None else None
+    asked = shade
 
     def paint(p):
+        shade = asked if asked is not None else 0.0 if p.shaded else 0.2
         a, b = p.flat()
         high = size * 0.85
         row = np.floor(b / high)
@@ -86,7 +132,7 @@ def scales(base, size: float = 4.0, shine: float = 0.5, shade: float = 0.2, crac
         light *= 1.0 + (p.noise(seed + 1) - 0.5) * 0.14
         if p.face not in ("up", "down"):
             light *= 1.0 + shade * (0.5 - p.v)
-        out = base * light[..., None]
+        out = _lit(base, 1 + (light - 1) * contrast)
         if crack is None:
             return out
         heat = p.cloud(spot, seed + 5) * 0.75 + p.cloud(spot / 3, seed + 6) * 0.25
@@ -99,8 +145,8 @@ def scales(base, size: float = 4.0, shine: float = 0.5, shade: float = 0.2, crac
     return paint
 
 
-def plates(base, size: float = 5.0, seam: float = 0.5, seed: int = 0):
-    """Broad plates that overlap from front to back, for a belly or a throat. size: pixels per plate."""
+def plates(base, size: float = 5.0, seam: float = 0.5, seed: int = 0, contrast: float = 1.0):
+    """Broad plates that overlap from front to back, for a belly or a throat. size: pixels per plate. contrast: see scales."""
     base = rgb(base)
 
     def paint(p):
@@ -112,7 +158,7 @@ def plates(base, size: float = 5.0, seam: float = 0.5, seed: int = 0):
         light = np.where(f > 1 - texel * 1.01, seam, light)
         light = np.where(f < texel * 1.01, light * 1.14, light)
         light *= 1 + (p.noise(seed + 2) - 0.5) * 0.12
-        return base * light[..., None]
+        return _lit(base, 1 + (light - 1) * contrast)
     return paint
 
 
@@ -131,6 +177,154 @@ def membrane(base, vein=None, edge=None, axis: str = "x", veins: float = 7.0, se
         d = np.abs(wave / veins - np.round(wave / veins)) * veins
         line = np.clip(1.25 - d * p.density / 1.2, 0, 1) * np.clip(1.15 - 0.7 * t[..., 0], 0, 1)
         return out * (1 - 0.75 * line[..., None]) + vein * 0.75 * line[..., None]
+    return paint
+
+
+def fur(base, length: float = 3.5, contrast: float = 1.0, tip=None, seed: int = 0):
+    """Short hair in locks that hang down on the sides and lie to the back on top.
+
+    length: pixels of a lock; 2 is a shaved coat, 6 is shaggy. tip: color of the ends (default a lighter tone). contrast: see scales.
+    """
+    base = rgb(base)
+    tip = rgb(tip) if tip is not None else None
+
+    def paint(p):
+        a, b = p.flat()
+        wide = max(1.0 / p.density, 0.5)
+        col = np.floor(a / wide + 1000.001)
+        clump = np.floor(a / 2.6 + 1000.0 + 0.8 * p.cloud(5, seed + 4))        # locks next to each other start at about the same height
+        start = hash01(clump.astype(int), np.full(p.shape, seed)) + 0.45 * hash01(col.astype(int), np.full(p.shape, seed + 1))
+        run = b / length + start * 2
+        f = run - np.floor(run)
+        own = hash01(col.astype(int), np.floor(run).astype(int) + 900, np.full(p.shape, seed + 2))
+        light = 0.90 + 0.17 * f + (own - 0.5) * 0.16
+        light = np.where(f > 1 - 1.01 / (p.density * length), light * 1.05, light)
+        light = np.where(f < 1.01 / (p.density * length), light * 0.86, light)          # shadow under the lock above
+        light += (p.cloud(8, seed + 3) - 0.5) * 0.16
+        out = _lit(base, 1 + (light - 1) * contrast)
+        if tip is not None:
+            w = (np.clip((f - 0.45) / 0.55, 0, 1) * 0.8)[..., None]
+            out = out * (1 - w) + _lit(tip, 1 + (light - 1) * contrast) * w
+        return out
+    return paint
+
+
+def feathers(base, size: float = 4.0, tip=None, contrast: float = 1.0, seed: int = 0):
+    """Rows of long, round feathers with a shaft, that lie over each other like tiles. size: pixels across one feather.
+    tip: color of the ends, such as white or black (default a darker tone). contrast: see scales."""
+    base = rgb(base)
+    tip = rgb(tip) if tip is not None else None
+
+    def paint(p):
+        a, b = p.flat()
+        high = size * 1.25
+        row = np.floor(b / high)
+        x = a / size + (row % 2) * 0.5
+        col, x = np.floor(x), x - np.floor(x) - 0.5
+        y = b / high - row
+        below = y > 1.0 - 1.9 * x * x                                           # past the round end the next row shows
+        x2 = a / size + ((row + 1) % 2) * 0.5
+        row, col = np.where(below, row + 1, row), np.where(below, np.floor(x2), col)
+        x = np.where(below, x2 - np.floor(x2) - 0.5, x)
+        y = b / high - row
+        end = 1.0 - 1.9 * x * x - y                                             # distance to the end of this feather, in rows
+        texel = 1.0 / (p.density * high)
+        own = hash01(col.astype(int) + 900, row.astype(int) + 900, np.full(p.shape, seed))
+        light = 0.92 + 0.12 * np.clip(y, 0, 1) + (own - 0.5) * 0.2
+        light = np.where(np.abs(x) < 0.55 / (p.density * size), light * 1.1, light)          # the shaft
+        light = np.where(end < 0.8 * texel, light * 0.74, light)
+        w = np.clip(1 - end / 0.34, 0, 1) if tip is not None else np.zeros(p.shape)
+        light = light if tip is not None else light - 0.08 * np.clip(1 - end / 0.34, 0, 1)
+        out = _lit(base, 1 + (light - 1) * contrast)
+        return out if tip is None else out * (1 - w[..., None]) + _lit(tip, 1 + (light - 1) * contrast) * w[..., None]
+    return paint
+
+
+def cloth(base, fold: float = 5.0, contrast: float = 1.0, seed: int = 0):
+    """Woven cloth with soft folds that hang down: clothes, flags, cushions. fold: pixels from one fold to the next, 0 for none.
+    contrast: see scales."""
+    base = rgb(base)
+
+    def paint(p):
+        a, b = p.flat()
+        i, j = (np.floor(v * min(p.density, 2) + 1000.001).astype(int) for v in (a, b))
+        light = 1.0 + np.where((i + j) % 2 == 0, 0.025, -0.025) + (p.grain(seed) - 0.5) * 0.06
+        if fold and p.face not in ("up", "down"):
+            wave = a / fold + 0.9 * p.cloud(fold * 2.5, seed + 1) + 0.02 * b
+            light += 0.13 * np.sin(wave * 2 * np.pi)
+        else:
+            light += (p.cloud(max(fold, 3.0), seed + 1) - 0.5) * 0.14
+        return _lit(base, 1 + (light - 1) * contrast)
+    return paint
+
+
+def metal(base="#8a9099", shine: float = 0.5, contrast: float = 1.0, seed: int = 0):
+    """Brushed metal: fine lines along the box, and a soft band of light over every face. shine: strength of that band, 0 to 1.
+    contrast: see scales. With mat.worn it gets bare edges."""
+    base = rgb(base)
+
+    def paint(p):
+        a, b = p.flat()
+        long, across = (a, b) if p.width >= p.height else (b, a)
+        line = np.floor(across * min(p.density, 2) + 1000.001).astype(int)
+        part = np.floor(long / 5.0 + 1000 + hash01(line, np.full(p.shape, seed)) * 7).astype(int)
+        light = 0.97 + (hash01(line, part, np.full(p.shape, seed + 1)) - 0.5) * 0.10 + (p.cloud(7, seed + 2) - 0.5) * 0.08
+        band = p.v + 0.35 * (p.u - 0.5) if p.face not in ("up", "down") else 0.5 * (p.u + p.v)
+        light += 0.42 * shine * np.exp(-((band - 0.27) / 0.13) ** 2) + 0.16 * shine * np.exp(-((band - 0.62) / 0.06) ** 2) - 0.10 * shine
+        return _lit(base, 1 + (light - 1) * contrast)
+    return paint
+
+
+def wood(base="#8a5f38", plank: float = 0.0, axis: "str | None" = None, contrast: float = 1.0, seed: int = 0):
+    """Wood with its grain along the longest side of the box, and rings on the ends.
+
+    plank: pixels per plank, with a dark line in between; 0 for one piece. axis: "x", "y" or "z", when the grain should run another
+    way. contrast: see scales.
+    """
+    base = rgb(base)
+
+    def paint(p):
+        way = axis or p.longest
+        long = {"x": p.x, "y": p.y, "z": p.z}[way]
+        face = {"north": "z", "south": "z", "east": "x", "west": "x", "up": "y", "down": "y"}[p.face]
+        others = [k for k in "xyz" if k not in (way, face)]
+        across = {"x": p.x, "y": p.y, "z": p.z}[others[0]]
+        board = np.floor(across / plank + 500.0) if plank else np.zeros(p.shape)
+        own = hash01(board.astype(int), np.full(p.shape, seed + 7))
+        light = 1.0 + (own - 0.5) * (0.22 if plank else 0.0)
+        if face == way:                                                         # the end of a beam
+            other = {"x": p.x, "y": p.y, "z": p.z}[others[1]]
+            ring = np.hypot(across - across.mean(), other - other.mean()) * 1.0 + 0.8 * p.cloud(4, seed)
+            light += 0.10 * np.sin(ring * 2 * np.pi / 1.9) + 0.04
+        else:
+            bend = 1.3 * p.cloud(9, seed) + own * 9
+            wave = across + bend + 0.03 * long
+            line = np.abs(wave / 1.7 - np.round(wave / 1.7)) * 1.7
+            light += np.where(line < 0.55 / min(p.density, 2) + 0.12, -0.13, 0.03)
+            streak = np.floor(across * min(p.density, 2) + 1000.001).astype(int), np.floor(long / 6 + 500 + hash01(np.floor(across * 2 + 1000).astype(int)) * 5).astype(int)
+            light += (hash01(*streak, np.full(p.shape, seed + 1)) - 0.5) * 0.12
+        if plank and face != way:
+            f = across / plank + 500.0 - board
+            light = np.where(f < 1.01 / (p.density * plank), 0.62, light)
+        return _lit(base, 1 + (light - 1) * contrast)
+    return paint
+
+
+def stone(base="#83858a", size: float = 5.0, crack: float = 0.35, contrast: float = 1.0, seed: int = 0):
+    """Rock in a few flat tones, with cracks. size: pixels of a patch. crack: 0 (none) to 1. contrast: see scales."""
+    base = rgb(base)
+
+    def paint(p):
+        h = p.cloud(size, seed) * 0.6 + p.cloud(size / 2.4, seed + 1) * 0.4 + (p.grain(seed + 2) - 0.5) * 0.10
+        light = 0.84 + 0.075 * np.floor(np.clip(h, 0.15, 0.85) * 6)
+        a, b = p.flat()
+        # Two sets of crooked lines, each of them only here and there
+        for k, line in enumerate((a + 0.5 * b, a - 0.8 * b)):
+            line = line / (size * 2.2) + 1.1 * p.cloud(size * 0.8, seed + 3 + k)
+            near = np.abs(line - np.round(line)) * size * 1.6
+            there = p.cloud(size * 1.5, seed + 5 + k) < 0.30 + 0.35 * crack
+            light = np.where((near < 0.30) & there & (crack > 0), 0.66, light)
+        return _lit(base, 1 + (light - 1) * contrast)
     return paint
 
 
@@ -200,6 +394,55 @@ def blend(first, second, where):
             return out
         zero = np.zeros((*p.shape, 3), np.float32)
         return out, (zero if light_a is None else light_a) * (1 - w) + (zero if light_b is None else light_b) * w
+    return paint
+
+
+def fade(first, second, axis: str = "y", start: float = 0.0, end: float = 1.0):
+    """One material that turns into another over a whole part: dark feet on a leg, a light belly, a tail with another tip.
+
+    axis, start, end: `first` until `start` and `second` from `end`, from 0 (lowest, right or front side of the part) to 1. A part is
+    the body, or a limb with all its bones. Example: mat.fade(DARK, FUR, "y", 0.15, 0.4) on all boxes of a leg
+    """
+    def where(p):
+        t = (p.over(axis) - start) / ((end - start) or 1e-6)
+        return np.clip(t + (p.grain(77) - 0.5) * 0.35 * (np.abs(t - 0.5) < 0.6), 0, 1)
+    return blend(first, second, where)
+
+
+def spots(material, other, size: float = 4.0, amount: float = 0.3, seed: int = 0):
+    """Spots of another material that run on across boxes. size: pixels. amount: how much of the surface they cover, about 0 to 1."""
+    def where(p):
+        h = p.cloud(size, seed + 31) * 0.8 + p.cloud(size / 2.2, seed + 32) * 0.2
+        return (h > 0.72 - 0.44 * amount).astype(np.float32)
+    return blend(material, other, where)
+
+
+def stripes(material, other, axis: str = "z", every: float = 6.0, width: float = 2.0, wobble: float = 1.0, seed: int = 0):
+    """Stripes of another material around a body, a tail or a sleeve. axis: the direction in which they follow each other.
+    every, width: pixels from one stripe to the next, and of a stripe. wobble: how uneven they are; 0 is straight."""
+    def where(p):
+        at = {"x": p.x, "y": p.y, "z": p.z}[axis] + wobble * 3.2 * (p.cloud(7, seed + 41) - 0.5)
+        f = at / every - np.floor(at / every)
+        return (np.abs(f - 0.5) * every < width / 2 * (1 + 0.7 * wobble * (p.cloud(5, seed + 42) - 0.5))).astype(np.float32)
+    return blend(material, other, where)
+
+
+def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
+    """Rubbed off along the edges of every box, for armor, tools, doors and old furniture.
+
+    bare: color or material that shows there (default a lighter tone of the material). amount: 0 to 1.
+    """
+    under = bare if callable(bare) or bare is None else color(bare, grain=0.08)
+
+    def paint(p):
+        made, light = _split(material(p))
+        made = np.asarray(made, np.float32)
+        n = max(1, round(0.5 * p.density))
+        reach = p.edge(n) * 1.0 + p.edge(2 * n) * 0.35
+        w = (reach * (0.35 + 0.9 * p.cloud(3.5, seed + 51)) > 1.12 - 0.62 * amount).astype(np.float32)[..., None] if min(p.shape) > 2 else 0.0
+        top = _lit(made[..., :3], np.full(p.shape, 1.38)) if under is None else np.asarray(_split(under(p))[0], np.float32)[..., :3]
+        out = np.dstack([made[..., :3] * (1 - w) + top * w, made[..., 3:]])
+        return out if light is None else (out, light)
     return paint
 
 
