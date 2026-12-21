@@ -1,0 +1,163 @@
+"""Shapes made of boxes: on every level, on both sides, without a warning, and on the surface of what is there."""
+import numpy as np
+import pytest
+
+from mcforall import McfaError, Model, chains, mat, rig, shape
+from mcforall.check.checks import check
+from mcforall.model.ir import Detail
+from mcforall.model.solid import Solids
+
+STONE = mat.color("#888")
+LEVELS = ("lite", "standard", "epic")
+
+# What every function makes on its own, on a bone of the middle and on a limb that is mirrored
+CASES = {
+    "round": "shape.round(b, (8, 7, 9), STONE, center=at(0, 0, 0)); shape.round(b, (4, 9, 9), STONE, center=at(0, 9, 0), axis='x', cut=2)",
+    "loft": "shape.loft(b, [(at(0, 0, -9), 5, 4), (at(0, 1, -2), 9, 8), (at(0, 0, 6), 6, 6), (at(0, 0, 12), 2, 2)], STONE)",
+    "loft up": "shape.loft(b, [(at(0, 0, 0), 5, 4), (at(1, 6, 2), 4, 4), (at(1, 14, 1), 6, 6)], STONE, round=0)",
+    "row": "b.box((8, 6, 20), STONE, center=at(0, 0, 0)); shape.row(b, shape.spots(b, 'up', (0, .9), (0, -.9), 6), [(1, 3, 2), (2, 5, 3), (1, 2, 1)], STONE, lean=[0, 40], tip=True)",
+    "row of planks": "shape.row(b, [at(-6, 0, 0), at(6, 0, 0)], (12, 1.5, 3), STONE, count=5)",
+    "digits": "b.box((5, 3, 5), STONE, center=at(0, 1.5, 0)); shape.digits(b, 3, 3, 1.6, STONE, claw=STONE)",
+    "fingers": "b.box((4, 4, 4), STONE, center=at(0, 0, 0)); shape.digits(b, 4, 3, 1, STONE, claw=STONE, side='down', v=0)",
+    "edges": "b.box((9, 7, 8), STONE, center=at(0, 0, 0), rotation=(10, 20, 0)); shape.trim(b, STONE)",
+    "bands": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); shape.trim(b, STONE, 'bands', axis='x', at=(0, .5, 1))",
+    "frames": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); [shape.trim(b, STONE, 'frame', side=s, box=0) for s in ('front', 'back', 'up', 'left', 'right', 'down')]",
+}
+FACE = """
+m = Model("m")
+b = m.bone("head", (0, 20, 0))
+shape.loft(b, [((0, 20, 3), 6, 6), ((0, 20, -2), 9, 8), ((0, 19, -7), 6, 5), ((0, 18.6, -13), 5, 3.6)], STONE)
+eyes = shape.eyes(b, (2.4, 2), mat.eye(), STONE, side="left", u=.35, v=.5, socket=STONE, brow=20)
+mouth = shape.mouth(b, (0, 17, -4), 4.4, 9, STONE, teeth=STONE)
+c = m.clip("roar", 1, loop=True).rotate(mouth.jaw, {0: (0, 0, 0), .5: (35, 0, 0), 1: (0, 0, 0)})
+c.move(eyes.lids[0], {0: (0, 0, 0), .5: eyes.shut, 1: (0, 0, 0)}).move(eyes.lids[1], {0: (0, 0, 0), .5: (-eyes.shut[0], *eyes.shut[1:]), 1: (0, 0, 0)})
+mod.entity("m", m)
+"""
+
+
+@pytest.mark.parametrize("level", LEVELS)
+@pytest.mark.parametrize("name", CASES)
+def test_every_shape_is_clean_on_every_level_and_mirrored(make, name, level):
+    source = f"""
+from mcforall import shape
+m = Model("m")
+b = m.bone("middle", (0, 20, 0))
+at = lambda x, y, z: (x, y + 20, z)
+{CASES[name]}
+b = m.bone("left_side", (16, 20, 0))
+at = lambda x, y, z: (x + 16, y + 20, z)
+{CASES[name]}
+m.mirror(b)
+mod.entity("m", m)"""
+    m = make(source, level)
+    assert check(m) == []
+    model = m.entities["m"].model
+    assert [b.name for b in model.bones] == ["middle", "left_side", "right_side"]
+    assert len(model.bone("left_side").cubes) == len(model.bone("right_side").cubes) >= 1
+    assert all(len(c.uv) for b in model.bones for c in b.cubes)
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_a_face_with_eyes_and_a_mouth(make, level):
+    m = make("from mcforall import shape\n" + FACE, level)
+    assert check(m) == []
+    model = m.entities["m"].model
+    assert [b.name for b in model.bones] == ["head", "left_eye_lid", "right_eye_lid", "jaw"]
+    boxes = {n: len(model.bone(n).cubes) for n in ("left_eye_lid", "right_eye_lid", "jaw")}
+    assert boxes == {"left_eye_lid": 1, "right_eye_lid": 1, "jaw": {"lite": 1}.get(level, 10)}
+
+
+def test_lids_hide_behind_the_eye_and_cover_it_when_shut(make):
+    m = Model("m", detail=Detail.STANDARD)
+    head = m.bone("head", (0, 20, 0))
+    head.box((8, 8, 8), STONE, center=(0, 20, 0))
+    made = shape.eyes(head, (2, 2), mat.eye(), STONE, u=0.5, v=0.2)
+    eye, lid = Solids([head]), Solids([made.lids[0]])
+    front = (eye.center - eye.half)[1:, 2].min()                                  # the outer side of the eyes; box 0 is the head
+    assert (lid.center - lid.half)[0, 2] > -4 > front                             # at rest behind the skin of the head
+    assert (lid.center - lid.half)[0, 2] + made.shut[2] < front - 0.05
+    assert lid.half[0, 0] >= 1 and lid.half[0, 1] >= 1
+    # Both eyes, one on each side
+    assert sorted(round(float(x), 2) for x in eye.center[1:, 0]) == [-2.0, 2.0]
+
+
+@pytest.mark.parametrize("side, u, v, point, normal", [
+    ("front", 0, 0, (0, 10, -5), (0, 0, -1)), ("front", 1, 1, (4, 13, -5), (0, 0, -1)), ("back", -1, 0, (-4, 10, 5), (0, 0, 1)),
+    ("left", 1, -1, (4, 7, -5), (1, 0, 0)), ("right", 0, 0, (-4, 10, 0), (-1, 0, 0)), ("up", 0.5, 0.5, (2, 13, -2.5), (0, 1, 0)), ("down", 0, -1, (0, 7, 5), (0, -1, 0)),
+])
+def test_spot_is_on_the_surface(side, u, v, point, normal):
+    b = Model("m").bone("b", (0, 10, 0)).box((8, 6, 10), STONE)
+    found = shape.spot(b, side, u, v)
+    assert found.point == pytest.approx(point, abs=1e-6) and found.normal == pytest.approx(normal, abs=1e-9)
+    assert found.out(2) == pytest.approx(np.add(point, np.multiply(normal, 2)))
+
+
+def test_spot_knows_the_slope_and_slides_back_when_there_is_nothing():
+    b = Model("m").bone("b", (0, 10, 0)).box((8, 6, 10), STONE, rotation=(0, 0, 30))
+    found = shape.spot(b, "up", 0, 0)
+    assert np.degrees(np.arccos(found.normal[1])) == pytest.approx(30, abs=0.01) and found.normal[0] > 0      # clockwise: the left side is lower
+    # Two boxes with a hole beside the small one: the corner of the outline is empty
+    b = Model("m").bone("b").box((10, 2, 10), STONE, center=(0, 1, 0)).box((2, 8, 2), STONE, center=(0, 5, 0))
+    high = shape.spot(b, "left", 0, 1)
+    assert high.point[0] == pytest.approx(1) and shape.spot(b, "up", at=(4, 0, 4)).point == pytest.approx((4, 2, 4))
+
+
+def test_a_loft_follows_its_sections_and_bends_with_a_chain():
+    m = Model("m", detail=Detail.EPIC)
+    chain = rig.chain(m.bone("root", (0, 10, 0)), "body", [(0, 10, 0), (0, 10, 10), (0, 10, 20)])
+    shape.loft(chain, [((0, 10, 0), 4, 4), ((0, 10, 8), 12, 10), ((0, 10, 20), 5, 5)], STONE, round=0)
+    first, second = (Solids([b]) for b in chain)
+    widest = max((2 * h[0], z) for s in (first, second) for h, (_, _, z) in zip(s.half, s.center))
+    assert widest[0] == pytest.approx(12, abs=0.6) and abs(widest[1] - 8) < 2.5
+    end, start = (first.center + first.half)[:, 2].max(), (second.center - second.half)[:, 2].min()
+    assert end > 11 and start < 9                                                 # they overlap at the joint, enough to bend
+    clip = chains.bend(m.clip("bend", 1, loop=True), chain, {0: (0, 0, 0), 0.5: (0, 60, 0), 1: (0, 0, 0)})
+    assert clip and m.bake().cube_count == len(first) + len(second)
+
+
+def test_lite_leaves_out_small_parts_and_keeps_large_ones():
+    count = {}
+    for level in Detail:
+        m = Model("m", detail=level)
+        b = m.bone("b").box((10, 6, 20), STONE, center=(0, 3, 0))
+        shape.row(b, shape.spots(b, "up", (0, 0.9), (0, -0.9), 5), (0.8, 1, 0.8), STONE)
+        small = len(b.cubes) - 1
+        shape.row(b, shape.spots(b, "up", (0, 0.9), (0, -0.9), 5), (2, 5, 3), STONE)
+        count[level.name] = small, len(b.cubes) - 1 - small
+    assert count == {"LITE": (0, 5), "STANDARD": (5, 5), "EPIC": (5, 5)}
+
+
+def test_a_tip_makes_a_point_and_lean_goes_along_the_row():
+    b = Model("m", detail=Detail.STANDARD).bone("b").box((4, 2, 20), STONE, center=(0, 1, 0))
+    shape.row(b, [(0, 2, -5), (0, 2, 5)], (2, 6, 2), STONE, lean=30, tip=True, sink=0)
+    s = Solids([b])
+    base, tip = 1, 2
+    assert s.half[tip, 0] < 0.7 * s.half[base, 0] and s.center[tip, 1] > s.center[base, 1]
+    assert s.center[tip, 2] > s.center[base, 2] + 0.5                             # it leans to the end, at z = 5
+
+
+@pytest.mark.parametrize("call, text", [
+    ("shape.spot(m.bone('x'), 'front')", "no boxes yet"),
+    ("shape.spot(b, 'top')", "unknown side 'top'"),
+    ("shape.loft(b, [((0, 0, 0), 3, 3)], STONE)", "fewer than two sections"),
+    ("shape.loft(b, [((0, 0, 0), 3), ((0, 9, 0), 3)], STONE)", "not \\(point, width, height\\)"),
+    ("shape.row(b, [], (1, 1, 1), STONE)", "no places"),
+    ("shape.trim(b, STONE, 'ring')", "unknown kind 'ring'"),
+    ("shape.trim(b, STONE, box=4)", "no box 4"),
+    ("shape.eyes(b, (2, 2), STONE, STONE, u=-.5)", "not on the left side"),
+])
+def test_wrong_calls_explain_themselves(call, text):
+    m = Model("m")
+    b = m.bone("b").box((8, 8, 8), STONE)
+    with pytest.raises(McfaError, match=text):
+        eval(call, {"shape": shape, "m": m, "b": b, "STONE": STONE, "mat": mat})
+
+
+def test_boxes_of_a_shape_move_out_of_the_plane_of_others():
+    m = Model("m")
+    m.bone("a").box((8, 8, 8), STONE, center=(0, 4, 0))
+    b = shape.round(m.bone("b"), (8, 8, 4), STONE, center=(0, 4, 2), cut=0)       # the same sides as the block it is in
+    size = b.cubes[0].size
+    assert all(7.8 < v < 7.99 for v in size[:2])
+    free = shape.round(m.bone("c"), (6, 6, 4), STONE, center=(0, 4, 30), cut=0)
+    assert free.cubes[0].size == (6, 6, 4)

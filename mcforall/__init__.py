@@ -20,6 +20,7 @@ _PUBLIC = {
     "mod": "mcforall.project",
     "mat": "mcforall.model.mat",
     "rig": "mcforall.model.rig",
+    "shape": "mcforall.model.shape",
     "gait": "mcforall.anim.gait",
     "wings": "mcforall.anim.wings",
     "arms": "mcforall.anim.arms",
