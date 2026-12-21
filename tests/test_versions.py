@@ -24,7 +24,7 @@ def _wants(root, value):
 
 def test_builds_for_every_version(probe_root, capsys):
     _wants(probe_root, [NEW, OLD])
-    assert cli.main(["build", "--json", "--project", str(probe_root)]) == 0
+    assert cli.main(["build", "--no-bundle", "--json", "--project", str(probe_root)]) == 0
     out = json.loads(capsys.readouterr().out)
     assert list(out["minecraft"]) == [NEW, OLD] and out["client"] == out["minecraft"][NEW]["client"]
     asks = {}

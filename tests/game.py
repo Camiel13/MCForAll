@@ -3,6 +3,8 @@
 Give names of docs pages to try only those, which is much faster: `tests/game.py physics riding`. With `--minecraft 1.21.4` it
 does so in another version of the game, or with `--minecraft all` in every version, one after the other. It shows only what is wrong;
 all of it is in .cache/game.log. It starts the lab by itself and always stops it.
+
+After that it tries the files that people get, with every other mod inside, two mods together. `--shipped` does only that.
 """
 import argparse
 import re
@@ -53,10 +55,25 @@ def mcfa(roots: list[Path], version: str, *words: str) -> bool:
     return done.returncode == 0
 
 
+def shipped(roots: list[Path], version: str) -> bool:
+    """The finished files, and nothing else in the mods folders."""
+    roots, bedrock = roots[:2], _bedrock(version)
+    print("the files of `mcfa build`, with everything inside", flush=True)
+    try:
+        ok = mcfa(roots, version, "start", "--fresh", "--shipped", *(["--raknet"] if bedrock else []))
+        ok = ok and all([mcfa(roots, version, "test"), *([mcfa(roots, version, "bot")] if bedrock else [])])
+    finally:
+        stopped = mcfa(roots, version, "stop")
+    return ok and stopped
+
+
+def _bedrock(version: str) -> bool:
+    return "geyser" in paths.PINNED["minecraft"][version] and bool(shutil.which("node"))
+
+
 def play(roots: list[Path], version: str) -> bool:
     """Every trial in one version of the game."""
-    bedrock = "geyser" in paths.PINNED["minecraft"][version] and bool(shutil.which("node"))
-    print(f"Minecraft {version}", flush=True)
+    bedrock = _bedrock(version)
     try:
         ok = mcfa(roots, version, "start", "--fresh", *(["--raknet"] if bedrock else []))
         if ok:
@@ -70,7 +87,7 @@ def play(roots: list[Path], version: str) -> bool:
     return ok and stopped
 
 
-def main(pages: list[str], version: str) -> int:
+def main(pages: list[str], version: str, only_shipped: bool = False) -> int:
     if not (paths.TOOL_ROOT / "docs").is_dir():
         print("error: there is no docs folder, and its examples are the mods to try")
         return 1
@@ -82,7 +99,11 @@ def main(pages: list[str], version: str) -> int:
         print("error: the lab is in use\n  fix: `mcfa lab stop`, when nobody needs it any more")
         return 1
     LOG.unlink(missing_ok=True)
-    wrong = [v for v in (paths.PINNED["minecraft"] if version == "all" else [version]) if not play(roots, v)]
+    wrong = []
+    for v in paths.PINNED["minecraft"] if version == "all" else [version]:
+        print(f"Minecraft {v}", flush=True)
+        if not all([only_shipped or play(roots, v), shipped(roots, v)]):
+            wrong.append(v)
     print(f"FAILED: {', '.join(wrong)}, see {LOG}" if wrong else "all passed")
     return 1 if wrong else 0
 
@@ -91,5 +112,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("pages", nargs="*")
     p.add_argument("--minecraft", default=paths.PINNED["default"], choices=[*paths.PINNED["minecraft"], "all"], metavar="VERSION")
+    p.add_argument("--shipped", action="store_true", help="only the finished files, with every other mod inside")
     a = p.parse_args()
-    sys.exit(main(a.pages, a.minecraft))
+    sys.exit(main(a.pages, a.minecraft, a.shipped))

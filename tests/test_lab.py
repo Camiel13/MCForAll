@@ -553,13 +553,6 @@ def test_bot_expects_only_flashes_that_reach_it():
     assert not bot._sees(fx.Flash("#ffffff", strength=0.35, radius=16)) and not bot._sees(fx.Flash("#ffffff", strength=1, radius=8))
 
 
-def test_the_loader_takes_the_cloud_that_fits(monkeypatch):
-    monkeypatch.setitem(paths.VERSIONS, "geyser_with", ["8NaOQVJH"])
-    assert set(lab._geyser_fits()["overrides"]) == {"geyser-fabric", "cloud"}
-    monkeypatch.setitem(paths.VERSIONS, "geyser_with", ["org.incendo:cloud-fabric:2.0.0-beta.16@a3"])
-    assert set(lab._geyser_fits()["overrides"]) == {"geyser-fabric"}
-
-
 def test_options_say_their_version(tmp_path):
     import zipfile
     with zipfile.ZipFile(tmp_path / "client.jar", "w") as z:

@@ -4,11 +4,13 @@ from pathlib import Path
 from .. import paths
 from ..errors import McfaError
 from ..project import Mod
+from . import bundle
 from .bedrock import bedrock_files
 from .files import json_bytes, zip_bytes
 from .java import java_files, mod_json
 
 NESTED = "META-INF/jars/"
+DIST, LAB = "dist", ".mcfa/lab"          # for people, and for the lab, which adds the other mods itself
 
 
 def _same_hitboxes(mod: Mod) -> None:
@@ -22,26 +24,29 @@ def _same_hitboxes(mod: Mod) -> None:
         e.parts = reference.entities[name].parts
 
 
-def build(mod: Mod) -> dict:
-    """Write three files to dist/ and return their paths.
+def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
+    """Write three files to a folder of the project and return their paths.
 
     client: content and runtime, for Java players. server: content, runtime and the Bedrock pack.
     mcpack: that same pack on its own; it is the same for every version of Minecraft.
+    whole: with every other mod that they need inside, see bundle.py.
     """
-    dist = mod.root / "dist"
-    dist.mkdir(exist_ok=True)
+    dist = mod.root / folder
+    dist.mkdir(parents=True, exist_ok=True)
     _same_hitboxes(mod)
     paths.use(mod.minecraft)
     runtime = _runtime()
     pack, pack_version = bedrock_files(mod)
     mcpack, content = zip_bytes(pack), java_files(mod)
-    data = {
-        "client": zip_bytes({**content, **_nested(runtime), "fabric.mod.json": json_bytes(mod_json(mod, "client", _nested(runtime)))}),
-        "server": zip_bytes({**content, **_nested(runtime), f"mcforall/bedrock/{mod.id}.mcpack": mcpack,
-                             "fabric.mod.json": json_bytes(mod_json(mod, "server", _nested(runtime)))}),
-        "mcpack": mcpack,
-    }
-    out = files(mod)
+
+    def jar(side: str, more: dict[str, bytes]) -> bytes:
+        others = bundle.mods(side) if whole else []
+        inside = _nested(runtime, *others)
+        if others:
+            more = {**more, **bundle.notices(others)}
+        return zip_bytes({**content, **more, **inside, "fabric.mod.json": json_bytes(mod_json(mod, side, inside))})
+    data = {"client": jar("client", {}), "server": jar("server", {f"mcforall/bedrock/{mod.id}.mcpack": mcpack}), "mcpack": mcpack}
+    out = files(mod, folder)
     for old in dist.glob(f"{mod.id}-*"):
         if old.suffix in (".jar", ".mcpack") and old not in out.values() and not old.name.startswith(f"{mod.id}-{mod.version}+"):
             old.unlink()
@@ -50,9 +55,9 @@ def build(mod: Mod) -> dict:
     return {**out, "pack_version": pack_version}
 
 
-def files(mod: Mod) -> dict[str, Path]:
+def files(mod: Mod, folder: str = DIST) -> dict[str, Path]:
     """Where the three files of a mod are, built or not."""
-    name, game = mod.root / "dist" / f"{mod.id}-{mod.version}", f"+{mod.minecraft}"
+    name, game = mod.root / folder / f"{mod.id}-{mod.version}", f"+{mod.minecraft}"
     return {"client": Path(f"{name}{game}-client.jar"), "server": Path(f"{name}{game}-server.jar"), "mcpack": Path(f"{name}.mcpack")}
 
 

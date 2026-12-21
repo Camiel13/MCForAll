@@ -74,33 +74,19 @@ Everything is in `content/*.py`. `mcfa list` shows all functions and `mcfa descr
 
 | Who | Installs |
 |---|---|
-| Server | Fabric Loader, Fabric API and the `-server.jar` |
-| Java player | Fabric Loader, Fabric API and the `-client.jar` |
-| Bedrock player | nothing: the server does it, see below |
+| Server | [Fabric Loader](https://fabricmc.net/use/server/) and the `-server.jar` |
+| Java player | [Fabric Loader](https://fabricmc.net/use/installer/) and the `-client.jar` |
+| Bedrock player | nothing |
+
+Everything else is inside these files: Fabric API, and in the server file from Minecraft 26.1 also Geyser, Floodgate and what they need. That
+makes the server file about 60 MB. A newer Geyser in the mods folder wins from the one inside, so a server can update it by itself.
+`mcfa build --no-bundle`, or `bundle = false` in `mcfa.toml`, leaves the other mods out.
 
 ### Bedrock players
 
-Put [Geyser-Fabric](https://geysermc.org/download) on the server. The `-server.jar` gives it the resource pack by itself. Bedrock players can
-join from Minecraft 26.1, because older versions of Geyser cannot show new creatures. Geyser 2.12 is made for 26.3, so other versions need more:
-
-| Minecraft | What the server needs |
-|---|---|
-| 26.4.1 | the preview of Geyser for 26.4 ([pull request 7018](https://github.com/GeyserMC/Geyser/pull/7018)), until its release |
-| 26.4 | the same, and [ViaFabric](https://modrinth.com/mod/viafabric) |
-| 26.3 | Geyser 2.12 |
-| 26.2 | Geyser 2.12, ViaFabric and the file below |
-| 26.1, 26.1.1, 26.1.2 | the same, and [cloud-fabric 2.0.0-beta.16](https://repo1.maven.org/maven2/org/incendo/cloud-fabric/2.0.0-beta.16/) as a mod |
-
-The file is `config/fabric_loader_dependencies.json`. It lets Geyser load on another version. On 26.1 leave the line of `cloud` out.
-
-```json
-{"version": 1, "overrides": {
-  "cloud": {"-depends": {"minecraft": ""}},
-  "geyser-fabric": {"-depends": {"minecraft": ""}}
-}}
-```
-
-The lab does all of this by itself: `mcfa lab start --bedrock`.
+They join on UDP port 19132, which must be open, from Minecraft 26.1: older versions of Geyser cannot show new creatures. Geyser is made for
+26.3. On other versions ViaFabric translates, and 26.4 and 26.4.1 use a [preview of Geyser](https://github.com/GeyserMC/Geyser/pull/7018)
+until its release.
 
 ## Testing in the real game
 
@@ -111,6 +97,7 @@ mcfa lab start --accept-eula      # server and hidden client with your mod; acce
 mcfa lab shot photo --of box      # a photo of an entity
 mcfa lab cmd "time set noon"      # any command
 mcfa lab test                     # tries everything in the mod
+mcfa lab start --shipped          # the finished files on their own, as people get them
 mcfa lab stop
 ```
 
@@ -125,4 +112,5 @@ Everything it makes stays in `.mcfa/` and `.cache/`, which git ignores. Every co
 
 ## License
 
-[MIT](LICENSE). Mods that you make with it are yours. See [NOTICE.md](NOTICE.md) for the origin of reused code.
+[MIT](LICENSE). Mods that you make with it are yours. The finished files also hold the work of others, which keeps its own license: each has a
+list in `included-mods.txt`. ViaFabric is GPL-3.0. Keep that list when you share a file. See [NOTICE.md](NOTICE.md) for the origin of reused code.

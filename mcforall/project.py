@@ -46,6 +46,7 @@ class Mod:
             raise McfaError("mcfa.toml", f"version {version!r} is not allowed", 'use three numbers, for example "0.1.0"')
         self.id, self.name, self.version, self.detail, self.root = id, name, version, detail, root
         self.minecraft = paths.PINNED["default"]
+        self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
         self.effects: dict = {}
         self.sounds: dict[str, SoundEntry] = {}
@@ -287,6 +288,7 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
         m = Mod(data["id"], data.get("name", data["id"]), data.get("version", "0.1.0"),
                 parse_detail(detail or data.get("detail", "standard")), root)
         m.minecraft = paths.use(minecraft or versions(root)[0])
+        m.bundle = bool(data.get("bundle", True))
     except tomllib.TOMLDecodeError as e:
         raise McfaError("mcfa.toml", str(e), "correct the file") from None
     except KeyError as e:

@@ -216,3 +216,70 @@ def test_mistakes_in_the_project_file(probe_root, old, new, text):
     toml.write_text(toml.read_text().replace(old, new))
     with pytest.raises(project.McfaError, match=text.replace("[", r"\[")):
         project.load(probe_root)
+
+
+def _mod_jar(path, id, minecraft, license="MIT"):
+    about = {"schemaVersion": 1, "id": id, "version": "1.0.0", "name": id, "license": license, "depends": {"minecraft": minecraft},
+             "contact": {"sources": f"https://example.org/{id}"}}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("fabric.mod.json", json.dumps(about))
+    return path
+
+
+@pytest.fixture
+def others(monkeypatch, tmp_path):
+    """Stand-ins for the mods that are downloaded."""
+    from mcforall import download
+    names = {paths.VERSIONS["fabric_api_modrinth"]: "fabric-api", paths.VERSIONS["floodgate_modrinth"]: "floodgate", paths.VERSIONS["geyser_with"][0]: "viafabric"}
+
+    def modrinth(id):
+        name = names.get(id, "fabric-api")
+        return _mod_jar(tmp_path / "mods" / f"{name}.jar", name, "*", "GPL-3.0" if name == "viafabric" else "MIT")
+    monkeypatch.setattr(download, "modrinth", modrinth)
+    monkeypatch.setattr(download, "helper", lambda i: _mod_jar(tmp_path / "mods" / "cloud.jar", "cloud", "*") if ":" in i else modrinth(i))
+    monkeypatch.setattr(download, "geyser", lambda: _mod_jar(tmp_path / "mods" / "Geyser.jar", "geyser-fabric", "~26.3"))
+
+
+def test_whole_files_need_nothing_else(probe, others):
+    out = build(probe, whole=True)
+    inside = {}
+    for side in ("client", "server"):
+        with zipfile.ZipFile(out[side]) as z:
+            names = [j["file"] for j in json.loads(z.read("fabric.mod.json"))["jars"]]
+            assert set(names) <= set(z.namelist())
+            inside[side] = {n.rsplit("/", 1)[1] for n in names}
+            text = z.read("included-mods.txt").decode()
+            assert "fabric-api 1.0.0" in text and "https://example.org/fabric-api" in text
+            assert ("GPL-3.0.txt" in z.namelist()) == (side == "server")
+            if side == "server":
+                with zipfile.ZipFile(io.BytesIO(z.read("META-INF/jars/Geyser-for-26.2.jar"))) as g:
+                    assert json.loads(g.read("fabric.mod.json"))["depends"]["minecraft"] == "~26.2"
+    assert inside == {"client": {"runtime.jar", "fabric-api.jar"},
+                      "server": {"runtime.jar", "fabric-api.jar", "Geyser-for-26.2.jar", "floodgate.jar", "viafabric.jar", "cloud.jar"}}
+    first = out["server"].read_bytes()
+    assert build(probe, whole=True)["server"].read_bytes() == first
+
+
+def test_old_versions_bring_no_geyser(probe_root, others):
+    from mcforall.export import bundle
+    project.load(probe_root, minecraft="1.21.4")
+    try:
+        assert [p.name for p in bundle.mods("server")] == ["fabric-api.jar"] == [p.name for p in bundle.mods("client")]
+    finally:
+        paths.use()
+
+
+def test_the_lab_does_not_touch_dist(probe, others):
+    from mcforall.export.build import LAB
+    whole = build(probe, whole=True)["server"]
+    before = whole.read_bytes()
+    small = build(probe, LAB)["server"]
+    assert small.parent == probe.root / ".mcfa" / "lab" and whole.read_bytes() == before and small.stat().st_size < whole.stat().st_size
+
+
+def test_no_bundle_when_the_project_says_so(probe_root):
+    toml = probe_root / "mcfa.toml"
+    assert project.load(probe_root).bundle
+    toml.write_text(toml.read_text() + "bundle = false\n")
+    assert not project.load(probe_root).bundle

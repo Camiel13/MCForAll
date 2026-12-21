@@ -18,7 +18,7 @@ def test_a_new_project_builds_unchanged(tmp_path, capsys, detail):
     assert code == 0 and json.loads(out.out)["issues"] == []
     code, out = run(capsys, "preview", *project)
     assert code == 0 and len(json.loads(out.out)["images"]) == 2
-    code, out = run(capsys, "build", *project)
+    code, out = run(capsys, "build", "--no-bundle", *project)
     assert code == 0 and json.loads(out.out)["client"].endswith("dist/my_demo-0.1.0+26.2-client.jar")
     steps = [json.loads(x) for x in (tmp_path / "My Demo" / ".mcfa" / "events.jsonl").read_text().splitlines()]
     assert {"check", "preview", "build"} <= {s["step"] for s in steps if s["status"] == "ok"}

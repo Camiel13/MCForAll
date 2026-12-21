@@ -109,7 +109,7 @@ def mount(entity_type: str, item: "str | None", tag: str = "t") -> dict:
 def reconnect_client(jars: list) -> dict:
     """Restart the headless client so it reconnects cleanly to the running server."""
     lab._end(lab.CLIENT, 10)
-    lab.start_client(jars)
+    lab.start_client(jars, shipped=bool((lab.remembered() or {}).get("shipped")))
     return trial.wait_for_view(lambda v: "player" in v and is_finite_pos((v["player"]["x"], v["player"]["y"], v["player"]["z"])),
                                "viewer reconnected", 30)
 

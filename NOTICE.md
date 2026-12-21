@@ -6,5 +6,6 @@ MCForAll itself is under the [MIT License](LICENSE).
 
 # Not included
 
-Downloaded or needed, but not part of MCForAll: Minecraft (Mojang, under its EULA; never shipped here), Fabric Loader and Fabric API
-(Apache-2.0), Geyser (MIT), ViaFabric (GPL-3.0, only on servers with Geyser). Only for `mcfa lab bot`: `bedrock-protocol` (MIT).
+Not part of this repository: Minecraft (Mojang, under its EULA; never put in any file) and Fabric Loader (Apache-2.0). `mcfa build` downloads
+these and puts them inside a finished mod: Fabric API (Apache-2.0), and for servers Geyser, Floodgate and cloud (MIT) and ViaFabric (GPL-3.0).
+`mcforall/export/GPL-3.0.txt` is the text of that license, which goes along with it. Only for `mcfa lab bot`: `bedrock-protocol` (MIT).

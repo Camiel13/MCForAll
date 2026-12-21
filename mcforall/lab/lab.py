@@ -366,12 +366,6 @@ def accept_eula() -> None:
     (home() / "eula-accepted").write_text("https://aka.ms/MinecraftEULA\n")
 
 
-def _geyser_fits() -> dict:
-    """The loader must accept a Geyser that was made for another version of the game, and the cloud inside it unless there is one that fits."""
-    own_cloud = any(":cloud-fabric:" in m for m in paths.VERSIONS.get("geyser_with", []))
-    return {"version": 1, "overrides": {m: {"-depends": {"minecraft": ""}} for m in ("geyser-fabric", *([] if own_cloud else ["cloud"]))}}
-
-
 def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
     """Only what differs from Geyser's defaults. No contact with outside services to find a public address."""
     bedrock = {"port": BEDROCK_PORT, "signaling": {"stun-discovery": False, "advertise-addresses": [phone_host] if phone_host else []}}
@@ -382,17 +376,20 @@ def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
             "advanced": {"bedrock": {"validate-bedrock-login": not raknet}}, "config-version": 8}
 
 
-def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False) -> float:
+def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False,
+                 shipped: bool = False) -> float:
     """Start the server with these server jars; returns the seconds it took.
 
     bedrock: with Geyser, which takes more memory. phone_host and raknet need it, so they switch it on.
     phone_host: the address a phone uses to reach this computer. raknet: also accept the older Bedrock connection,
-    without a login check, for test programs.
+    without a login check, for test programs. shipped: the jars hold every other mod they need, so nothing is added.
     """
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
     bedrock = bedrock or raknet or bool(phone_host)
-    if bedrock and "geyser" not in paths.VERSIONS:
+    if shipped:
+        bedrock = "geyser" in paths.VERSIONS
+    elif bedrock and "geyser" not in paths.VERSIONS:
         raise McfaError("lab server", f"Bedrock players cannot join Minecraft {paths.VERSIONS['minecraft']} here", "see `mcfa versions`, or start without them")
     if not (home() / "eula-accepted").is_file():
         raise McfaError("lab server", "the Minecraft EULA is not accepted yet", "read https://aka.ms/MinecraftEULA and, if you agree, add --accept-eula once")
@@ -405,8 +402,8 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
                 raise McfaError("lab server", f"port {port} is in use by another program", "stop that program") from None
     (java, version), folder, game = _java(), home() / "server", paths.VERSIONS["minecraft"]
     launcher = download.server_launcher()
-    mods = [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
-    if bedrock:
+    mods = [*jars] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
+    if bedrock and not shipped:
         mods.append(download.geyser())
         mods += [download.helper(m) for m in paths.VERSIONS.get("geyser_with", [])]     # they translate for a Geyser of another version
     _room_for(SERVER)
@@ -419,7 +416,11 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, "rcon.password": password}.items()))
     config = folder / "config"
     (config / "Geyser-Fabric").mkdir(parents=True, exist_ok=True)
-    (config / "fabric_loader_dependencies.json").write_text(json.dumps(_geyser_fits(), indent=1))
+    loader = config / "fabric_loader_dependencies.json"
+    if shipped:
+        loader.unlink(missing_ok=True)
+    else:                                              # the loader must accept a Geyser that was made for another version of the game
+        loader.write_text(json.dumps({"version": 1, "overrides": {"geyser-fabric": {"-depends": {"minecraft": ""}}}}, indent=1))
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game})
@@ -466,7 +467,7 @@ def _refusals() -> list[str]:
     return re.findall(rf"Disconnecting {VIEWER}\b.*?: (.*)", _log(SERVER))
 
 
-def start_client(jars: list[Path], *, audio: bool = False) -> float:
+def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False) -> float:
     """Start the hidden game client with these client jars and join the lab server; returns the seconds it took.
 
     It makes no sound at all. With audio=True its sound goes to a virtual output that nobody hears, for films with sound.
@@ -483,9 +484,9 @@ def start_client(jars: list[Path], *, audio: bool = False) -> float:
         raise McfaError("lab client", "Xvfb is not installed", "install it, on Debian with `sudo apt install xvfb`")
     (java, version), folder = _java(), home() / "client"
     game = download.client()
-    fabric_api = download.modrinth(paths.VERSIONS["fabric_api_modrinth"])
+    others = [] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"])]
     _room_for(CLIENT)
-    _mods(folder, [fabric_api, *jars])
+    _mods(folder, [*others, *jars])
     (folder / "options.txt").write_text(_options(download.client_jar()))
     _cleanup_state_audio_sink()
     sink = create_audio_sink(f"mcfa_lab_{os.getpid()}") if audio else None

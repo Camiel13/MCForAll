@@ -3,4 +3,5 @@ id = "{{id}}"
 name = "{{name}}"
 version = "0.1.0"
 minecraft = "{{minecraft}}"    # or several: ["26.2", "1.21.11"]; `mcfa versions` shows them all
+bundle = true         # Fabric API, Geyser and other mods inside the files, so that nobody has to install them
 detail = "standard"   # lite, standard or epic
