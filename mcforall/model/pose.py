@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from .geometry import FACES, NORMALS, face_corners
+from .geometry import FACES, NORMALS, OPPOSITE, face_corners
 from .ir import REST, Clip, Look, Model
 
 
@@ -97,6 +97,23 @@ def bone_matrices(model: Model, clip: Clip | None = None, t: float = 0.0) -> dic
     return out
 
 
+def euler(m: np.ndarray) -> tuple[float, float, float]:
+    """Rotation in degrees, in file convention, of a rotation matrix (the reverse of rotation_matrix)."""
+    y = math.asin(max(-1.0, min(1.0, -m[2, 0])))
+    if abs(m[2, 0]) > 0.99999:
+        return 0.0, math.degrees(y), -math.degrees(math.atan2(-m[0, 1], m[1, 1]))
+    return -math.degrees(math.atan2(m[2, 1], m[2, 2])), math.degrees(y), -math.degrees(math.atan2(m[1, 0], m[0, 0]))
+
+
+def rotations(angles) -> np.ndarray:
+    """(..., 3, 3): rotation_matrix for many turns (..., 3) at once."""
+    x, y, z = np.moveaxis(np.radians(angles) * (-1, 1, -1), -1, 0)
+    (a, b, c), (d, e, f) = np.cos([x, y, z]), np.sin([x, y, z])
+    return np.stack([np.stack([b * c, d * e * c - a * f, a * e * c + d * f], -1),
+                     np.stack([b * f, d * e * f + a * c, a * e * f - d * c], -1),
+                     np.stack([-e, d * b, a * b], -1)], -2)
+
+
 def bone_poses(model: Model, clip: Clip | None, times) -> np.ndarray:
     """(times, bones, 4, 4): the same as bone_matrices for many moments at once, in the order of model.bones."""
     at = np.array([clip_time(clip, float(t)) if clip else 0.0 for t in times])
@@ -112,13 +129,8 @@ def bone_poses(model: Model, clip: Clip | None, times) -> np.ndarray:
             when, what = np.array([t for t, _ in keys]), np.array([v for _, v in keys], float)
             return np.column_stack([np.interp(at, when, what[:, k]) for k in range(3)])
         turn, move, scale = (value(c) for c in ("rotation", "position", "scale"))
-        a, b, c = (np.radians(v) * s for v, s in zip((turn + bone.rotation).T, (-1, 1, -1)))
-        zero, one = np.zeros_like(a), np.ones_like(a)
-        x = np.array([[one, zero, zero], [zero, np.cos(a), -np.sin(a)], [zero, np.sin(a), np.cos(a)]])
-        y = np.array([[np.cos(b), zero, np.sin(b)], [zero, one, zero], [-np.sin(b), zero, np.cos(b)]])
-        z = np.array([[np.cos(c), -np.sin(c), zero], [np.sin(c), np.cos(c), zero], [zero, zero, one]])
         local = np.zeros((len(at), 4, 4))
-        local[:, :3, :3] = np.einsum("ijt,jkt,klt,tl->til", z, y, x, scale)
+        local[:, :3, :3] = rotations(turn + bone.rotation) * scale[:, None]
         local[:, :3, 3] = np.array(bone.pivot) + move - local[:, :3, :3] @ np.array(bone.pivot, float)
         local[:, 3, 3] = 1
         out[:, i] = out[:, index[bone.parent]] @ local if bone.parent else local
@@ -129,12 +141,13 @@ class Surface:
     """All visible faces of a model as arrays, so that posing them at many moments is fast.
 
     corners (n, 3, 3): texture top-left, top-right and bottom-left in model pixels. bone (n): index in model.bones.
-    uv (n, 4). flat (n): the face belongs to a box without thickness.
+    uv (n, 4). thin (n): the face belongs to a box without thickness. flat (n): and its other side is there too, in the same
+    place, so that only the one towards the eye is drawn. A skin with one face shows that face from both sides.
     """
 
     def __init__(self, model: Model):
         self.model = model
-        corners, normals, bone, uv, cube_of, names, flat = [], [], [], [], [], [], []
+        corners, normals, bone, uv, cube_of, names, thin, flat = [], [], [], [], [], [], [], []
         for i, b in enumerate(model.bones):
             for j, cube in enumerate(b.cubes):
                 turn = around(cube.pivot, rotation_matrix(*cube.rotation)) if cube.rotation else np.eye(4)
@@ -147,10 +160,11 @@ class Surface:
                         cube_of.append(j)
                         names.append(face)
                         uv.append(cube.uv[face])
-                        flat.append(min(cube.size) + 2 * cube.inflate < 1e-3)
+                        thin.append(min(cube.size) + 2 * cube.inflate < 1e-3)
+                        flat.append(thin[-1] and OPPOSITE[face] in cube.uv)
         self.corners, self.normals = np.array(corners).reshape(-1, 3, 3), np.array(normals).reshape(-1, 3)
         self.bone, self.cube, self.face, self.uv = np.array(bone, int), np.array(cube_of, int), names, np.array(uv, int).reshape(-1, 4)
-        self.flat = np.array(flat, bool)
+        self.thin, self.flat = np.array(thin, bool), np.array(flat, bool)
 
     def at(self, clip: Clip | None = None, t: float = 0.0):
         """(corners, normals) of every face at a moment."""

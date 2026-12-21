@@ -22,6 +22,7 @@ _PUBLIC = {
     "rig": "mcforall.model.rig",
     "gait": "mcforall.anim.gait",
     "wings": "mcforall.anim.wings",
+    "arms": "mcforall.anim.arms",
     "chains": "mcforall.anim.chains",
     "attack": "mcforall.anim.attack",
     "motion": "mcforall.anim.motion",

@@ -7,6 +7,7 @@ FACE_SIZE = {
 }
 FACES = ("north", "south", "east", "west", "up", "down")
 NORMALS = {"north": (0, 0, -1), "south": (0, 0, 1), "east": (-1, 0, 0), "west": (1, 0, 0), "up": (0, 1, 0), "down": (0, -1, 0)}
+OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east", "up": "down", "down": "up"}
 
 
 def face_corners(origin, size, inflate, face):

@@ -98,3 +98,38 @@ def closed(cube, others) -> bool:
         else:
             return False
     return True
+
+
+APART = 0.02       # pixels between two sides that face the same way: any closer and they flicker
+
+
+class Sides:
+    """The sides of all boxes of a model that is being built, to keep new ones out of the same planes."""
+
+    def __init__(self):
+        self.seen: dict = {}                               # bone -> boxes looked at
+        self.count = 0
+        self.center, self.turn, self.half = np.zeros((64, 3)), np.zeros((64, 3, 3)), np.zeros((64, 3))
+
+    def update(self, bones) -> None:
+        for b in bones:
+            for c in b.cubes[self.seen.get(b, 0):]:
+                if self.count == len(self.center):
+                    self.center, self.turn, self.half = (np.concatenate([v, np.zeros_like(v)]) for v in (self.center, self.turn, self.half))
+                m = around(c.pivot, rotation_matrix(*c.rotation)) if c.rotation else np.eye(4)
+                self.center[self.count] = m[:3, :3] @ (np.array(c.origin) + np.array(c.size) / 2) + m[:3, 3]
+                self.turn[self.count], self.half[self.count] = m[:3, :3], np.array(c.size) / 2 + c.inflate
+                self.count += 1
+            self.seen[b] = len(b.cubes)
+
+    def shared(self, center, turn, half) -> list[int]:
+        """The axes of a new box along which one of its sides lies in the plane of another box that it touches there."""
+        n = self.count
+        far, others = self.center[:n] - center, self.half[:n]
+        along = np.einsum("ia,nib->nab", turn, self.turn[:n])                  # (box, own axis, axis of the other)
+        reach = np.einsum("nab,nb->na", np.abs(along), others)
+        shift = far @ turn                                                     # (box, own axis)
+        beside = np.abs(shift) < half + reach
+        level = (np.abs(along) > 0.99998).any(2)
+        close = np.minimum(np.abs(shift + reach - half), np.abs(shift - reach + half)) < APART
+        return [a for a in range(3) if (level[:, a] & close[:, a] & beside[:, (a + 1) % 3] & beside[:, (a + 2) % 3]).any()]

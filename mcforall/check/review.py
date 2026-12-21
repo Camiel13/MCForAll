@@ -20,7 +20,7 @@ def bare_faces(model: ir.Model, surface: Surface, solids: Solids) -> list[dict]:
     for k, (corners, normal) in enumerate(zip(surface.corners, surface.normals)):
         u, v = corners[1] - corners[0], corners[2] - corners[0]
         size = float(np.linalg.norm(u)), float(np.linalg.norm(v))
-        if surface.flat[k] or size[0] * size[1] < BARE or normal[1] < -0.9:
+        if surface.thin[k] or size[0] * size[1] < BARE or normal[1] < -0.9:
             continue
         a, b = (g.ravel() for g in np.meshgrid(*((np.arange(max(1, round(n))) + 0.5) / max(1, round(n)) for n in size)))
         points = corners[0] + a[:, None] * u + b[:, None] * v

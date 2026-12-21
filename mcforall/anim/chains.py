@@ -1,6 +1,7 @@
-"""Necks and tails: waves that run through them, and swinging after the body."""
+"""Necks and tails: waves that run through them, swinging after the body, and staying out of it."""
 import math
 
+from .clear import apart, movers_of, names_of
 from .solve import lie, trail
 
 
@@ -42,3 +43,18 @@ def rest_on_ground(clip, bones, floor: float = 0.3, ease: float = 0.5):
     """Bend a tail or neck up wherever it would go through the ground. Call it after all other movement.
     floor: height at which the last bone lies, in pixels. ease: how much higher every earlier bone stays."""
     return clip.solve(lie(list(bones), floor, ease))
+
+
+def keep_clear(clip, parts, around=None, gap: float = 0.5):
+    """Turn a tail, neck, arm, leg or wing as little as possible, so that it stays outside other parts. Call it after all other
+    movement, once for all parts of one kind: chains.keep_clear(swipe, tail, [body, legs]).
+
+    parts: what rig.chain, rig.leg, rig.arm or rig.wing returned, a bone, or a list of those; what hangs on them comes along.
+    around: bones or parts to stay out of (default: everything else). gap: pixels in between. The turn is shared by the
+    bones and is smooth in time. What touches at rest may keep touching, and joints may bend.
+    """
+    where = f"keep_clear in clip {clip.name!r}"
+    others = None if around is None else names_of(around, clip.model, where)
+    for part in parts if isinstance(parts, (list, tuple)) and not all(hasattr(p, "cubes") for p in parts) else [parts]:
+        clip.solve(apart(clip.model, movers_of(part, clip.model, where), others, gap))
+    return clip

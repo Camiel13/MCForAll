@@ -283,3 +283,16 @@ def test_no_bundle_when_the_project_says_so(probe_root):
     assert project.load(probe_root).bundle
     toml.write_text(toml.read_text() + "bundle = false\n")
     assert not project.load(probe_root).bundle
+
+
+def test_a_skin_with_one_face_shows_from_both_sides(make):
+    """The runtime leaves out a face marked with 1 when it looks away from the eye, because its other side is drawn there."""
+    m = make("""
+m = Model("m")
+m.bone("one").box((8, 0, 8), {"up": STONE}, center=(0, 4, 0))
+m.bone("two").box((8, 0, 8), STONE, center=(0, 8, 0))
+m.bone("block").box((8, 2, 8), STONE, center=(0, 12, 0))
+mod.entity("m", m)""")
+    faces = json.loads(java_files(m)["mcforall/models/m.json"])["faces"]
+    marked = {bone: [f[1] for f in faces if f[0] == bone] for bone in range(3)}
+    assert marked == {0: [0], 1: [1, 1], 2: [0] * 6}

@@ -22,6 +22,8 @@ def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
                 continue
             if (value.fget if isinstance(value, property) else value).__doc__:
                 out[f"{name}.{part}"] = value
+                if is_local_class:                     # what rig.chain and others return has methods of its own
+                    out |= {f"{name}.{part}.{k}": v for k, v in vars(value).items() if inspect.isfunction(v) and v.__doc__ and not k.startswith("_")}
 
 
 def catalog() -> dict[str, object]:
@@ -57,7 +59,8 @@ def describe(name: str) -> str:
         except ValueError:
             signature = ""
         out.append(f"{key}{signature}\n\n{inspect.getdoc(thing)}")
-        if "." not in key:
-            parts = [f"  {k} - {summary(v)}" for k, v in items.items() if k.startswith(key + ".")]
+        if "." not in key or inspect.isclass(thing):
+            above = [key] + [key.rpartition(".")[0] + "." + c.__name__ for c in thing.__mro__[1:-1]] if inspect.isclass(thing) else [key]
+            parts = [f"  {k} - {summary(v)}" for a in above for k, v in items.items() if k.startswith(a + ".")]
             out += ["\n".join(parts)] if parts else []
     return "\n\n".join(out)

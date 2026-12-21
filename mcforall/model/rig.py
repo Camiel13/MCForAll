@@ -1,4 +1,4 @@
-"""Skeleton parts: chains for necks and tails, legs and wings. They make the bones; you dress them with boxes.
+"""Skeleton parts: chains for necks and tails, legs, arms and wings. They make the bones; you dress them with boxes.
 
 Every part remembers its joints, so the clips in `anim` know how to move it."""
 import math
@@ -7,7 +7,43 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..errors import McfaError
-from .builder import Bone, flip, swap_side, vec
+from .builder import Bone, along, flip, settle, swap_side, vec
+
+
+def _dress(bones, parts, sizes, material, bend, axis, joints, name) -> None:
+    """Beams along all parts, from the first size to the last, with as much overlap as their joints need."""
+    rows = [sizes] if isinstance(sizes, (int, float)) else list(sizes)
+    rows = [vec((*((r, r) if isinstance(r, (int, float)) else r), 0), f"dress {name!r} sizes")[:2] for r in rows]
+    if not rows or any(v <= 0 for r in rows for v in r):
+        raise McfaError(f"dress {name!r}", f"sizes={sizes!r} is not possible", "use pixels above 0, such as [8, 5] or [(9, 8), (3, 3)]")
+    steps = bones[0].model.detail.pick(1, 1, 2)        # epic tapers in smaller steps
+    count = len(parts) * steps
+    way = np.array(parts[-1][1], float) - np.array(parts[0][0], float)
+    axis = axis or "xyz"[int(np.abs(way).argmax())]
+    line = [(np.array(b, float) - np.array(a, float)) / max(math.dist(a, b), 1e-6) for a, b in parts]
+
+    def size(k):
+        u = k / max(1, count - 1) * (len(rows) - 1)
+        return [float(np.interp(u, range(len(rows)), [r[j] for r in rows])) for j in (0, 1)]
+    for k in range(count):
+        i, j = divmod(k, steps)
+        a, b = (np.array(p, float) for p in parts[i])
+        now = size(k)
+
+        def overlap(other):
+            """What two beams need at a joint to stay closed on the outside when they bend. A block in the joint closes it by itself."""
+            if joints and 0 <= other < len(line):
+                return max(now) / 8
+            turn = math.degrees(math.acos(max(-1.0, min(1.0, float(line[i] @ line[other]))))) if 0 <= other < len(line) else 0.0
+            return max(now) / 2 * math.tan(math.radians(min(90.0, turn + bend)) / 2)
+        ends = overlap(i - 1) if j == 0 else 0.0, overlap(i + 1) if j == steps - 1 else 0.0
+        box, center, turn = along(a + (b - a) * j / steps, a + (b - a) * (j + 1) / steps, now, axis, ends)
+        settle(bones[i], box, material, center, turn)
+        if joints and j == 0 and i > 0:
+            across = [max(max(v, w) * 0.84, min(v, w) + 0.1) for v, w in zip(now, size(k - 1))]
+            block = {"z": (*across, across[1]), "y": (across[0], across[1], across[1]), "x": (across[1], *across)}[axis]
+            middle = line[i - 1] + line[i]
+            bones[i].joint(block, material, rotation=along((0, 0, 0), middle, (1, 1), axis)[2])
 
 
 @dataclass
@@ -31,27 +67,69 @@ class Chain:
         i = i % len(self.bones)
         return self.points[i], self.points[i + 1]
 
+    def dress(self, sizes, material, bend: float = 30.0, joints: bool = False, axis: "str | None" = None) -> "Chain":
+        """Put a tapering beam along every bone, with just enough overlap that no gap opens when the chain bends.
+
+        sizes: from the first bone to the last, as many as you like: 8, [8, 5] or [(9, 8), (6, 5), (2, 2)]; two numbers are
+        (from side to side, the other way). bend: degrees that a joint turns in clips on top of the rest pose. joints: a rounded
+        block at every joint as well. axis: which side of the beams lies along the chain, as in Bone.beam (default: the
+        direction of the whole chain). Example: rig.chain(body, "tail", points).dress([7, 2], SKIN)
+        """
+        _dress(self.bones, [self.part(i) for i in range(len(self.bones))], sizes, material, bend, axis, joints, self.name)
+        return self
+
 
 @dataclass
-class Leg:
-    """A leg with a hip, a knee, an optional hock and a foot. joints: where each bone starts; the last one is the foot."""
+class Limb:
+    """Two or three bones with a foot or a hand at the end. joints: where each bone starts."""
     name: str
     bones: list[Bone]
     joints: list[tuple]
 
+    def part(self, i: int) -> tuple:
+        """Start and end point of a bone above the foot or the hand."""
+        return self.joints[i], self.joints[i + 1]
+
+    def dress(self, sizes, material, bend: float = 60.0, joints: bool = True, axis: "str | None" = None):
+        """Put a beam along every bone above the foot or the hand, thinner towards the end, with a rounded knee or elbow.
+
+        sizes: from the hip or shoulder down: 4, [6, 3] or [(5, 7), (4, 4), (3, 3)]; two numbers are (from side to side, the
+        other way). bend, axis: as in Chain.dress. The foot or the hand is yours. Example: leg.dress([(5, 6), 3], SKIN)
+        """
+        _dress(self.bones, [self.part(i) for i in range(len(self.joints) - 1)], sizes, material, bend, axis, joints, self.name)
+        return self
+
+
+@dataclass
+class Leg(Limb):
+    """A leg with a hip, a knee, an optional hock and a foot. joints: where each bone starts; the last one is the foot."""
+
     @property
     def foot(self) -> Bone:
         return self.bones[-1]
-
-    def part(self, i: int) -> tuple:
-        """Start and end point of a bone above the foot."""
-        return self.joints[i], self.joints[i + 1]
 
     def mirrored(self) -> "Leg":
         """The same leg on the other side, with its boxes."""
         model = self.bones[0].model
         model.mirror(self.bones[0])
         return Leg(swap_side(self.name), [model.find(swap_side(b.name)) for b in self.bones], [flip(j) for j in self.joints])
+
+
+@dataclass
+class Arm(Limb):
+    """An arm with a shoulder, an elbow and a hand. joints: where each bone starts; the last one is the wrist. fingers: chains."""
+    fingers: list[Chain] = field(default_factory=list)
+
+    @property
+    def hand(self) -> Bone:
+        return self.bones[-1]
+
+    def mirrored(self) -> "Arm":
+        """The same arm on the other side, with its boxes."""
+        model, swap = self.bones[0].model, lambda b: self.bones[0].model.find(swap_side(b.name))
+        model.mirror(self.bones[0])
+        fingers = [Chain(swap_side(c.name), [swap(b) for b in c.bones], [flip(p) for p in c.points]) for c in self.fingers]
+        return Arm(swap_side(self.name), [swap(b) for b in self.bones], [flip(j) for j in self.joints], fingers)
 
 
 @dataclass
@@ -79,9 +157,9 @@ class Wing:
 def chain(parent: Bone, name: str, points, light: "str | None" = None, density: "float | None" = None) -> Chain:
     """A row of bones from point to point: `name`1, `name`2, ... Each hangs on the one before it.
 
-    Returns a `Chain` supporting `len(c)`, `c[i]`, and iteration over its bones (`for bone in c:`).
-    Use `c.bones` for the bone list, `c.points` for the joint coordinates, and `c.part(i)` for the `(start, end)` pair
-    of bone `i` (e.g. `bone.beam(*c.part(i), ...)`).
+    Returns a `Chain` supporting `len(c)`, `c[i]`, and iteration over its bones (`for bone in c:`). `c.dress(sizes, material)`
+    puts tapering boxes along it. Use `c.bones` for the bone list, `c.points` for the joint coordinates, and `c.part(i)`
+    for the `(start, end)` pair of bone `i` (e.g. `bone.beam(*c.part(i), ...)`).
     """
     points = [vec(p, f"chain {name!r}") for p in points]
     if len(points) < 2:
@@ -110,8 +188,8 @@ def curve(*points, count: int) -> list[tuple]:
 def leg(parent: Bone, name: str, joints, light: "str | None" = None, density: "float | None" = None) -> Leg:
     """A leg through its joints: `(hip, knee, foot)` or `(hip, knee, hock, foot)`. The foot joint is where the foot turns.
 
-    Returns a `Leg` with `.bones` (`[upper, lower, (hock,) foot]`), `.joints`, `.foot` (the last bone, marked as a foot),
-    `.part(i)` (the `(start, end)` coordinate pair for bone `i` above the foot), and `.mirrored()` (mirrors the leg and
+    Returns a `Leg` with `.bones` (`[upper, lower, (hock,) foot]`), `.joints`, `.foot` (the last bone, marked as a foot, for
+    your own boxes), `.dress(sizes, material)` (boxes for the bones above it, with a rounded knee), `.part(i)` (the `(start, end)` coordinate pair for bone `i` above the foot), and `.mirrored()` (mirrors the leg and
     all its boxes to the opposite side of the body).
     """
     joints = [vec(j, f"leg {name!r}") for j in joints]
@@ -123,6 +201,23 @@ def leg(parent: Bone, name: str, joints, light: "str | None" = None, density: "f
         bones.append(parent)
     bones.append(parent.bone(f"{name}_foot", joints[-1], foot=True))
     return Leg(name, bones, joints)
+
+
+def arm(parent: Bone, name: str, joints, fingers=(), light: "str | None" = None, density: "float | None" = None) -> Arm:
+    """An arm through its joints: `(shoulder, elbow, wrist)`. fingers: points of every finger or claw, such as
+    `[[(6, 8, -1), (6, 6, -2)], ...]`; each becomes a chain on the hand.
+
+    Returns an `Arm` with `.bones` (`[upper, lower, hand]`), `.hand`, `.fingers`, `.part(i)`, `.dress(...)` and `.mirrored()`.
+    `arms.reach` brings its hand to a point, and `arms.swing` lets it swing while walking.
+    """
+    joints = [vec(j, f"arm {name!r}") for j in joints]
+    if len(joints) != 3:
+        raise McfaError(f"arm {name!r}", f"it has {len(joints)} joints", "give shoulder, elbow and wrist")
+    bones = []
+    for part, at in zip(("upper", "lower", "hand"), joints):
+        parent = parent.bone(f"{name}_{part}", at, light=light, density=density)
+        bones.append(parent)
+    return Arm(name, bones, joints, [chain(parent, f"{name}_finger{k + 1}_", points) for k, points in enumerate(fingers)])
 
 
 def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers, angles, bone, skin, thickness: float = 3.0,

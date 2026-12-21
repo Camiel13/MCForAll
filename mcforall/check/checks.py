@@ -258,7 +258,8 @@ def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
     share, on_purpose = overlap.free_share(e, h), f"; when it is meant to be so: bone.touches({h.into!r})"
     if h.look:
         return f"turn the head less: {share:.0%} of it stays free, so give this clip look={share:.1f}" + on_purpose
-    return (f"turn it less far, about {share:.0%} of this turn stays free" if share >= 0.2 else "move it further out, or give it another pose") + on_purpose
+    first = f"turn it less far, about {share:.0%} of this turn stays free, or" if share >= 0.2 else "move it further out, or"
+    return f"{first} let it give way with chains.keep_clear(clip, part, other)" + on_purpose
 
 
 def _some(names: list[str], most: int = 3) -> str:
@@ -309,14 +310,22 @@ def _reach(where: str, c: ir.Clip):
         done |= {bone, twin}
         yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s",
                     f"it stays {miss:.1f} pixels away from its place{' (the other side too)' if twin != bone and c.short.get(twin, (0,))[0] >= FAR else ''}: "
-                    "the bones above it are too short for that, or cannot bend so far",
-                    "take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
-                    "bring it less far: a smaller back and up in gait.tuck, a nearer point in a reach, or a body that moves less over planted feet")
+                    "the bones above it are too short for that, or cannot bend so far", _nearer(c))
+
+
+def _nearer(c: ir.Clip) -> str:
+    return ("take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
+            "bring it less far: a smaller back and up in gait.tuck, a nearer point in arms.reach, or a body that moves less over planted feet")
 
 
 def _clip(where: str, m: ir.Model, c: ir.Clip):
-    names = {b.name for b in m.bones}
+    names, parent = {b.name for b in m.bones}, {b.name: b.parent for b in m.bones}
     yield from _reach(where, c)
+    stretched, told = set(), False                     # the bones above a foot that does not reach its place
+    for bone in c.short:
+        while bone is not None:
+            stretched.add(bone)
+            bone = parent.get(bone)
     for bone, tracks in c.tracks.items():
         place = f"{where}, clip {c.name!r}, bone {bone!r}"
         if bone not in names:
@@ -338,7 +347,12 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
             if channel == "rotation":
                 for (t0, a), (t1, b) in zip(keys, keys[1:]):
                     if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * max(t1 - t0, 1e-6):
-                        yield Issue("warn", f"{place} at {t0:g}s", f"it snaps from {_fmt(a)} to {_fmt(b)}", "spread the turn over more time")
+                        if bone in stretched:          # one cause for all bones of these legs
+                            if not told:
+                                yield Issue("warn", f"{place} at {t0:g}s", "it snaps straight, because its foot or hand is out of reach", _nearer(c))
+                            told = True
+                        else:
+                            yield Issue("warn", f"{place} at {t0:g}s", f"it snaps from {_fmt(a)} to {_fmt(b)}", "spread the turn over more time")
                         break
 
 

@@ -152,7 +152,7 @@ class ClipBuilder:
                 for (bone, channel), values in solver(Scene(self, tracks, times, missed)).items():
                     put(bone, channel, values)
         tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
-        short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.5}
+        short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.1}
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
                     sorted(self._sounds), sorted(self._effects), list(self._loose), short)
 

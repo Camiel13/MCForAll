@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from ..model import ir
-from ..model.pose import around, bone_matrices, rotation_matrix
+from ..model.pose import around, bone_poses, euler, rotation_matrix, sample
 
 
 class Scene:
@@ -17,7 +17,13 @@ class Scene:
         self.bones = {b.name: b for b in bones}
         self._model = ir.Model("", clip.model.detail, bones, {}, None)
         self._clip = ir.Clip(clip.name, clip.length, "hold", tracks)
-        self.matrices = [bone_matrices(self._model, self._clip, t) for t in times]
+        names = [b.name for b in bones]
+        self.matrices = [dict(zip(names, m)) for m in bone_poses(self._model, self._clip, times)]
+
+    def angles(self, bone: str) -> list[tuple]:
+        """What the clip already turns this bone, per sample, in degrees on top of its rest pose."""
+        keys = self._clip.tracks.get(bone, {}).get("rotation", [(0.0, ir.REST["rotation"])])
+        return [sample(keys, t) for t in self.times]
 
     def still(self, bone: str) -> "Scene":
         """The same moments with this bone in its rest place."""
@@ -25,14 +31,6 @@ class Scene:
         other.times, other.loop, other.bones, other.missed = self.times, self.loop, self.bones, self.missed
         other.matrices = [{bone: np.eye(4)}] * len(self.times)
         return other
-
-
-def euler(m: np.ndarray) -> tuple[float, float, float]:
-    """Rotation in degrees, in file convention, of a rotation matrix (the reverse of rotation_matrix)."""
-    y = math.asin(max(-1.0, min(1.0, -m[2, 0])))
-    if abs(m[2, 0]) > 0.99999:
-        return 0.0, math.degrees(y), -math.degrees(math.atan2(-m[0, 1], m[1, 1]))
-    return -math.degrees(math.atan2(m[2, 1], m[2, 2])), math.degrees(y), -math.degrees(math.atan2(m[1, 0], m[0, 0]))
 
 
 HIP = 120.0         # degrees that a hip or shoulder turns from its rest pose
@@ -76,6 +74,15 @@ def plant(leg, path):
     return solver
 
 
+def triangle(a: float, b: float, far: float) -> tuple[float, float]:
+    """Two bones of length a and b whose end is `far` from their start: how far the second one is bent, and how far the first one
+    points past the end. In radians. Never quite straight and never folded flat; then the end comes as near as it can."""
+    longest, shortest = (math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(k))) for k in FOLDED)
+    far = min(longest, max(shortest, far))
+    bent = math.acos(max(-1.0, min(1.0, (far * far - a * a - b * b) / (2 * a * b))))
+    return bent, math.atan2(b * math.sin(bent), a + b * math.cos(bent))
+
+
 def limb(joints):
     """How two bones, with an optional third one that keeps its slope, bring their end to a point. Worked out from the triangle
     that they make, so the same point always gives the same pose, and a point that moves smoothly gives a smooth turn.
@@ -102,8 +109,8 @@ def limb(joints):
     a, b = float(np.hypot(*upper)), float(np.hypot(*lower))
     slope = math.atan2(upper[1], upper[0])
     rest = _wrap(math.degrees(math.atan2(lower[1], lower[0]) - slope))
-    side = math.copysign(1.0, rest)                    # a knee bends to one side only
-    longest, shortest = (math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(k))) for k in FOLDED)
+    # A knee bends to one side only. When it is drawn straight: forward under a body, and up when the leg stands out sideways
+    side = math.copysign(1.0, rest) if abs(rest) > 0.5 else -1.0 if out is None else 1.0
 
     def solve(target, tip=0.0, last=None):
         more = turn(tip) @ third if third is not None and out is None else third if third is not None else np.zeros(3)
@@ -124,10 +131,7 @@ def limb(joints):
             plane = rotation_matrix(0, tilt, 0)
         # Then the triangle of the two bones in it
         point = flat(plane.T @ away - more)
-        far = float(np.hypot(*point))
-        reach = min(longest, max(shortest, far))
-        knee = math.acos(max(-1.0, min(1.0, (reach * reach - a * a - b * b) / (2 * a * b))))
-        ahead_of = math.atan2(b * math.sin(knee), a + b * math.cos(knee))
+        knee, ahead_of = triangle(a, b, float(np.hypot(*point)))
         first = _wrap(math.degrees(math.atan2(point[1], point[0]) - side * ahead_of - slope))
         if last is not None:                           # go on from where it was, instead of around the other way
             before = sign * last[0][0 if out is None else 2] if out is None else first

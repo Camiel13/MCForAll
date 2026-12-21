@@ -3,10 +3,14 @@ import math
 import re
 from dataclasses import dataclass
 
+import numpy as np
+
 from ..anim.clip import ClipBuilder
 from ..errors import McfaError
 from . import ir
 from .bake import MIRROR, bake
+from .pose import rotation_matrix
+from .solid import Sides
 
 
 def vec(value, where: str) -> tuple[float, float, float]:
@@ -96,30 +100,30 @@ class Bone:
         self.cubes.append(Box(origin, size, faces, float(inflate), rotation, pivot if rotation is not None else None, share))
         return self
 
-    def beam(self, start, end, thickness, material, axis: str = "z", extend: float = 0.0, inflate: float = 0.0,
+    def beam(self, start, end, thickness, material, axis: str = "z", extend=0.0, inflate: float = 0.0,
              share: "str | None" = None) -> "Bone":
         """Add a box that runs from one point to another: necks, legs, horns, fingers.
 
         thickness: (first, second) size across. axis: which side of the box lies along the line, so you know where its
         faces are: "z" front/back (thickness is width, height), "y" top/bottom (width, depth), "x" sides (height, depth).
-        extend: pixels that it sticks out at both ends.
+        extend: pixels that it sticks out at both ends, or (at the start, at the end).
         """
         where = f"beam on bone {self.name!r}"
         a, b = vec(start, where + " start"), vec(end, where + " end")
-        length = math.dist(a, b)
-        if length < 1e-3:
+        if math.dist(a, b) < 1e-3:
             raise McfaError(where, "start and end are the same point", "give it a length")
         if axis not in ("x", "y", "z"):
             raise McfaError(where, f"unknown axis {axis!r}", 'use "x", "y" or "z"')
-        d = [q - p for p, q in zip(a, b)]
-        # The box keeps its own top up: take the line in the direction that its axis normally looks
-        if (axis == "y" and d[1] < 0) or (axis == "x" and d[0] < 0) or (axis == "z" and d[2] > 0):
-            d = [-v for v in d]
-        long, (t0, t1) = length + 2 * extend, thickness
-        size = {"z": (t0, t1, long), "y": (t0, long, t1), "x": (long, t0, t1)}[axis]
-        turn = tuple(round(v, 3) + 0.0 for v in aim(d, axis))
-        center = [(p + q) / 2 for p, q in zip(a, b)]
-        return self.box(size, material, center, inflate, turn if any(turn) else None, share=share)
+        size, center, turn = along(a, b, thickness, axis, extend)
+        return self.box(size, material, center, inflate, turn, share=share)
+
+    def joint(self, size, material, at=None, rotation=None) -> "Bone":
+        """Add a rounded block around the pivot, so that a knee, an elbow or a neck shows a curve where two beams meet.
+
+        size: pixels across, a number or (x, y, z); a little more than the beams makes a knob. at: another place than the
+        pivot. rotation: as in box. Three boxes; `lite` gets one that is a little smaller.
+        """
+        return rounded(self, (size,) * 3 if isinstance(size, (int, float)) else size, material, at, rotation)
 
     def locator(self, name: str, at) -> "Bone":
         """Mark a point that moves with this bone, for seats and effects."""
@@ -131,6 +135,52 @@ class Bone:
         sword in its sheath. `mcfa check` is then silent about it. bones: bones or their names."""
         self.others += [n for b in bones if (n := getattr(b, "name", b)) not in self.others]
         return self
+
+
+def along(a, b, thickness, axis: str, extend=0.0):
+    """(size, center, rotation or None) of a box that runs from point a to point b. See Bone.beam."""
+    length, d = math.dist(a, b), [q - p for p, q in zip(a, b)]
+    before, after = extend if isinstance(extend, (tuple, list)) else (extend, extend)
+    center = [(p + q) / 2 + v / length * (after - before) / 2 for p, q, v in zip(a, b, d)]
+    # The box keeps its own top up: take the line in the direction that its axis normally looks
+    if (axis == "y" and d[1] < 0) or (axis == "x" and d[0] < 0) or (axis == "z" and d[2] > 0):
+        d = [-v for v in d]
+    long, (t0, t1) = length + before + after, thickness
+    size = {"z": (t0, t1, long), "y": (t0, long, t1), "x": (long, t0, t1)}[axis]
+    turn = tuple(round(v, 3) + 0.0 for v in aim(d, axis))
+    return size, tuple(float(v) for v in center), turn if any(turn) else None
+
+
+ROUND = 0.16       # part of the smallest side that a rounded block loses at every edge
+
+
+def settle(bone: Bone, size, material, center=None, rotation=None) -> Bone:
+    """Add a box whose sides lie in no plane of a box that is already there: each side that would, moves in by a hair."""
+    size, center = vec(size, f"box on bone {bone.name!r}"), vec(bone.pivot if center is None else center, f"box on bone {bone.name!r}")
+    model = bone.model
+    model._sides.update(model._bones)
+    turn, half = rotation_matrix(*rotation) if rotation is not None else np.eye(3), np.array(size) / 2
+    for _ in range(20):
+        axes = model._sides.shared(np.array(center), turn, half)
+        if not axes or half[axes].min() < 0.1:
+            break
+        half[axes] -= 0.03
+    return bone.box(tuple(float(v) for v in half * 2), material, center, rotation=rotation)
+
+
+def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str | None" = None, cut: "float | None" = None) -> Bone:
+    """A block without corners: three boxes that each stick out on two sides. axis: round only around this axis, with two boxes,
+    or three when much comes off. cut: pixels off every edge. One smaller box on `lite`."""
+    size = vec(size, f"rounded block on bone {bone.name!r}")
+    around = [k for k in range(3) if "xyz"[k] != axis]
+    cut = cut if cut is not None else ROUND * min(size[k] for k in around)
+    if bone.model.detail == ir.Detail.LITE or cut <= 0:
+        return settle(bone, [v - (0.6 * cut if k in around else 0) for k, v in enumerate(size)], material, center, rotation)
+    for k in around:                                   # full length along one axis, narrower along the others
+        settle(bone, [v if j == k or j not in around else v - 2 * cut for j, v in enumerate(size)], material, center, rotation)
+    if axis is not None and cut >= 1.5:                # a step in between, for a wheel or a boiler
+        settle(bone, [v - 0.84 * cut if j in around else v for j, v in enumerate(size)], material, center, rotation)
+    return bone
 
 
 RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z")     # Bedrock properties that carry clips and turns
@@ -150,6 +200,7 @@ class Model:
         self.detail = detail if detail is not None else active_detail()
         self.density = density if density is not None else self.detail.density
         self._bones: list[Bone] = []
+        self._sides = Sides()
         self._clips: list[ClipBuilder] = []
 
     def bone(self, name: str, pivot=(0, 0, 0), rotation=(0, 0, 0), parent: "Bone | None" = None, density: "float | None" = None,

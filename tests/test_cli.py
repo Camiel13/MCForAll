@@ -70,6 +70,7 @@ def test_list_and_describe_cover_the_api(capsys):
     assert "hitbox in blocks" in run(capsys, "describe", "mod.entity")[1].out
     assert "windup" in run(capsys, "describe", "attack.Strike")[1].out
     assert "dimensions" in run(capsys, "describe", "trial.count_entities")[1].out
+    assert "tapering" in run(capsys, "describe", "rig.Chain.dress")[1].out and "rig.Limb.dress" in run(capsys, "list")[1].out
     assert run(capsys, "describe", "nothing")[0] == 1
 
 

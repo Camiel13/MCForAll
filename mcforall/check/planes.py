@@ -64,7 +64,7 @@ def _pairs(surface: Surface, corners, normals):
         turn = normals[block] @ normals.T
         # Faces that look the other way only matter for skins without thickness
         same = turn > 0.99998
-        either = surface.flat[block][:, None] | surface.flat[None, :]
+        either = surface.thin[block][:, None] | surface.thin[None, :]
         same |= either & (turn < -0.99998)
         same &= np.abs(normals[block] @ middle.T - offset[block][:, None]) < NEAR
         for i, j in zip(*np.nonzero(same)):
