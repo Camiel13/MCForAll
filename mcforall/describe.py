@@ -2,6 +2,7 @@
 import difflib
 import inspect
 import re
+from pathlib import Path
 
 import mcforall
 
@@ -55,6 +56,10 @@ def describe(name: str) -> str:
     items = catalog()
     if name.startswith("mod."):
         name = "Mod." + name[4:]
+    owner, _, part = name.rpartition(".")
+    if name not in items and inspect.isclass(items.get(owner)):      # rig.Leg.dress is that of rig.Limb
+        above = (f"{owner.rpartition('.')[0]}.{c.__name__}.{part}".lstrip(".") for c in items[owner].__mro__)
+        name = next((k for k in above if k in items), name)
     found = [k for k in items if k == name] or [k for k in items if k.lower().split(".")[-1] == name.lower()]
     if not found:
         close, told = near(name, items), mentions(name.split(".")[-1], items)
@@ -102,7 +107,10 @@ def _takes(name: str) -> "tuple[str, list[str]] | None":
 def advice(e: Exception) -> tuple[str, str]:
     """The cause and the fix for a mistake in Python code that uses the tool, such as a name that does not exist."""
     cause, fix = f"{type(e).__name__}: {e}", "correct this line"
-    if isinstance(e, AttributeError) and e.name and e.obj is not None:
+    if found := _went_into(e):
+        key, names = found
+        fix = f"something that {key} gets does not fit. It takes: {', '.join(names)}. See `mcfa describe {key}`"
+    elif isinstance(e, AttributeError) and e.name and e.obj is not None:
         items, of = catalog(), getattr(e.obj, "__name__", type(e.obj).__name__).split(".")[-1]
         inside = {k: v for k, v in items.items() if k.rpartition(".")[0].split(".")[-1] == of}
         there = [k.split(".")[-1] for k in inside] or [n for n in dir(e.obj) if not n.startswith("_")]
@@ -123,3 +131,16 @@ def advice(e: Exception) -> tuple[str, str]:
         close = near(wrong[1], names, 1) if wrong else []
         fix = (f"did you mean {close[0]}? " if close and "Did you mean" not in cause else "") + f"{key} takes: {', '.join(names)}. See `mcfa describe {key}`"
     return cause, fix
+
+
+def _went_into(e: Exception) -> "tuple[str, list[str]] | None":
+    """The function of this tool in which a mistake came out, when it was called from a content file."""
+    tb, home, outside = e.__traceback__, str(Path(__file__).parent), False
+    while tb:
+        code = tb.tb_frame.f_code
+        inside = code.co_filename.startswith(home)
+        if inside and outside:
+            return _takes(code.co_qualname)
+        outside = outside or not inside and code.co_name != "load"
+        tb = tb.tb_next
+    return None

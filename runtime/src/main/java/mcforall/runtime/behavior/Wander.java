@@ -8,14 +8,15 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumSet;
 
-/** Walks around and looks about. With {@code fly}, it sometimes flies a few rounds as well: that share of its time. */
+/** Walks around and looks about. {@code fly} and {@code swim}: the share of its time that it flies a few rounds, or is in the water. */
 final class Wander implements Behavior {
-    private final double speed, fly;
+    private final double speed, fly, swim;
     private final String when;
 
     Wander(CarriedMob mob, Behaviors.Params p) {
         speed = Behaviors.clampFinite(p.number("speed", 1), 1, 0, 10);
         fly = Behaviors.clampFinite(p.number("fly", 0), 0, 0, 1);
+        swim = Behaviors.clampFinite(p.number("swim", 0.5), 0.5, 0, 1);
         when = p.text("when", null);
     }
 
@@ -27,11 +28,71 @@ final class Wander implements Behavior {
             public boolean canUse() {
                 return !self.busy() && !self.isDeadOrDying() && self.holds(when)
                         && (self.flight() == null || self.flight().state() == Flight.State.GROUND)
+                        && !self.swimming() && (self.swim() == null || self.swim().walks())
                         && super.canUse();
             }
         });
         mob.goal(6, new RandomLookAroundGoal(mob));
         mob.goal(4, new Roam(mob));
+        if (mob.swim() != null) mob.goal(4, new Paddle(mob));
+    }
+
+    /** Swims from place to place, now and then lying still. What can walk also goes ashore, and back into the water. */
+    private final class Paddle extends Goal {
+        private final CarriedMob mob;
+        private int left, next;
+        private Vec3 home, water;
+
+        Paddle(CarriedMob mob) {
+            this.mob = mob;
+            setFlags(EnumSet.of(Flag.MOVE));
+        }
+
+        private boolean free() {
+            return !mob.busy() && !mob.isDeadOrDying() && mob.holds(when) && (mob.flight() == null || mob.flight().state() == Flight.State.GROUND);
+        }
+
+        @Override
+        public boolean canUse() {
+            if (!free()) return false;
+            if (mob.swimming()) return true;
+            if (!mob.swim().walks() || swim <= 0 || mob.getRandom().nextFloat() >= swim / 150) return false;
+            return (water = mob.swim().nearWater(16)) != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return free() && (mob.swimming() || !mob.getNavigation().isDone());
+        }
+
+        @Override
+        public void start() {
+            left = (int) ((200 + mob.getRandom().nextInt(600)) * swim * 2);
+            next = 0;
+            home = mob.position();
+            if (!mob.swimming()) mob.getNavigation().moveTo(water.x, water.y, water.z, speed);
+        }
+
+        @Override
+        public void stop() {
+            mob.swim().rest();
+        }
+
+        @Override
+        public void tick() {
+            if (!mob.swimming()) return;                   // on its way to the water
+            Swim s = mob.swim();
+            if (fly > 0 && mob.flight() != null && mob.getRandom().nextFloat() < fly / 150) {
+                mob.flight().takeOff();
+                return;
+            }
+            boolean ashore = s.walks() && swim < 1 && --left <= 0;
+            if (--next > 0 && !(s.arrived() && next > 40 && !ashore)) return;
+            Vec3 to = ashore ? s.nearLand(16) : mob.getRandom().nextInt(4) == 0 ? null : s.somewhere(home, 12);
+            if (to == null) s.rest();
+            else s.goTo(to, ashore ? 0.8 : 0.4 + mob.getRandom().nextDouble() * 0.4);
+            next = to == null && !ashore ? 30 + mob.getRandom().nextInt(50) : ashore ? 100 : 60 + mob.getRandom().nextInt(100);
+        }
     }
 
     /** Flies to points around it for a while, then lands. Also takes over a creature that is in the air for another reason. */

@@ -74,6 +74,7 @@ def test_list_and_describe_cover_the_api(capsys):
     assert "windup" in run(capsys, "describe", "attack.Strike")[1].out
     assert "dimensions" in run(capsys, "describe", "trial.count_entities")[1].out
     assert "tapering" in run(capsys, "describe", "rig.Chain.dress")[1].out and "rig.Limb.dress" in run(capsys, "list")[1].out
+    assert run(capsys, "describe", "rig.Leg.dress")[1].out == run(capsys, "describe", "rig.Limb.dress")[1].out
     assert run(capsys, "describe", "nothing")[0] == 1
     two = run(capsys, "describe", "mat.fur", "fx.trail")[1].out
     assert "mat.fur(" in two and "fx.trail(" in two
@@ -83,7 +84,7 @@ def test_list_and_describe_cover_the_api(capsys):
 @pytest.mark.parametrize("line, fix", [
     ("shape.trim(x, mat.wood(), centre=1)", "shape.trim takes: bone, material"), ("x.box()", "mcfa describe Bone.box"), ("mat.sand()", "mat has: rgb"), ("mat.stnoe()", "did you mean stone"),
     ("gait.walk(m)", "from mcforall import gait"), ("from mcforall import Shape", "did you mean shape"), ("from mcforall import texture", "use one of"), ("mod.entty('a', m)", "did you mean entity"),
-    ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line")])
+    ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line"), ("shape.trim(3, mat.wood())", "shape.trim gets does not fit")])
 def test_a_wrong_name_gets_advice(tmp_path, line, fix):
     from mcforall.project import load
     (tmp_path / "content").mkdir()

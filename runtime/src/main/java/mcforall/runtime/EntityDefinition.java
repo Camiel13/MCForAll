@@ -28,7 +28,7 @@ public record EntityDefinition(Identifier id, float width, float height, double 
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life) {
-    public static final int FORMAT = 8;
+    public static final int FORMAT = 9;
 
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
@@ -162,6 +162,11 @@ public record EntityDefinition(Identifier id, float width, float height, double 
         return behavior.stream().anyMatch(b -> b.has("event") && b.get("event").getAsString().equals("used"));
     }
 
+    /** It swims at the surface, so going up and down with the water is no swimming. */
+    public boolean floats() {
+        return behavior.stream().anyMatch(b -> "mcforall:swim".equals(b.get("type").getAsString()) && b.get("surface").getAsBoolean());
+    }
+
     /** Whether it has a behavior of this type. */
     public boolean has(String type) {
         return behavior.stream().anyMatch(b -> b.has("type") && type.equals(b.get("type").getAsString()));
@@ -184,6 +189,8 @@ public record EntityDefinition(Identifier id, float width, float height, double 
             case "fly" -> move("hover");
             case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
             case "walk" -> move("idle");
+            case "swim" -> moves.containsKey("float") ? moves.get("float") : move("walk");
+            case "float" -> moves.containsKey("swim") ? moves.get("swim") : move("idle");
             default -> defaultClip;
         };
     }

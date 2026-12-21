@@ -53,7 +53,7 @@ mod.entity('bear', model('bear', 14), behavior=[b.hunt(also=['cub', '#undead']),
     assert cub["life"]["voice"] == {"ambient": ["made:cub_ambient", 32], "hurt": ["minecraft:entity.fox.hurt", 0], "death": None, "step": None, "quiet": True,
                                     "every": 100, "volume": 1, "pitch": 1.4}
     assert cub["life"]["wild"] == {"biomes": ["minecraft:plains", "#minecraft:is_forest"], "weight": 10, "least": 2, "most": 4, "monster": False,
-                                   "light": "bright", "low": -64, "high": 320}
+                                   "light": "bright", "water": False, "low": -64, "high": 320}
     does = {x["type"]: x for x in cub["behavior"]}
     assert does["mcforall:lure"]["item"] == ["#minecraft:flowers"]
     assert does["mcforall:flee"]["of"] == ["players", "minecraft:wolf", "made:bear"]          # its own bear, and the wolf of the game
@@ -149,3 +149,22 @@ m.clip("walk", 1, loop=True)
 m.clip("idle", 1, loop=True)
 mod.entity("m", m)""")
     assert mod.entities["m"].default_clip == "idle"
+
+
+def test_one_that_swims(make):
+    project = make(BODY + """
+def fish(name, **more):
+    m = model(name)
+    m.clip('swim', 1, loop=True)
+    mod.entity(name, m, **more)
+fish('carp', behavior=[b.swim(3, land='gasp'), b.wander(swim=0.9)], wild=b.wild('#is_ocean', place='water'))
+""")
+    assert check(project) == []
+    d = definition(project, project.entities["carp"])
+    assert d["moves"]["swim"] == "swim" and d["behavior"][0] == {"type": "mcforall:swim", "speed": 3, "turn": 180, "surface": False, "sink": 0.4, "land": "gasp"}
+    assert d["life"]["wild"]["water"] and d["life"]["wild"]["light"] == "any" and d["behavior"][1]["swim"] == 0.9
+
+
+@pytest.mark.parametrize("behavior, more, says", [("b.swim(land='gasp')", "", "no looping clip swim"), ("b.wander()", ", wild=b.wild('#is_ocean', place='water')", "cannot swim")])
+def test_mistakes_about_water(make, behavior, more, says):
+    assert says in issues(make(BODY + f"mod.entity('cub', model('cub'), behavior=[{behavior}]{more})"))

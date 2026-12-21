@@ -68,7 +68,13 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
     else:
         _creature(t, kind, e, types)
         _dies(t, mod, kind, e)
+        swim = next((b.params for b in e.behavior if b.type == "mcforall:swim"), None)
+        if swim:
+            _swims(t, kind, e, swim)
+        depth = _pool(e) if swim and swim["land"] != "walk" else 0         # what cannot walk does the rest in the water as well
         _with_players(t, mod, kind, e)
+        if depth:
+            _pool(e, away=True)
 
 
 def _item(t, kind, e):
@@ -173,7 +179,9 @@ def _with_players(t, mod, kind, e):
             elif not others:
                 trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
             start = trial.place(ME) or [0.5, G, 0.5]
-            away = trial.until(lambda: (q := trial.place(ME)) and math.dist((q[0], q[2]), (start[0], start[2])) > 4, 8)
+            # It may be gone before the first look: then it is further from the danger than it cares about
+            away = trial.until(lambda: (q := trial.place(ME)) and (math.dist((q[0], q[2]), (start[0], start[2])) > 4
+                                                                   or others and math.dist((q[0], q[2]), (0.5, 0.5 - near)) > p["within"] + 0.5), 8)
             t.check(f"runs from {others[0] if others else 'who hurts it'}", away is not None, [round(v, 1) for v in trial.place(ME)])
             trial.cmd("kill @e[tag=mcfa_other]")
         else:
@@ -208,11 +216,92 @@ def _tamed(t, kind, e, p):
         t.check("  and stays there", math.dist(before, trial.place(ME)) < 0.3)
         trial.cmd(f"mcfa flag {ME} sitting false")
     trial.cmd(f"data merge entity {ME} {{NoAI:0b}}")
-    if p["follow"] > 0:
+    if p["follow"] > 0 and not any(b.type == "mcforall:swim" and b.params["land"] != "walk" for b in e.behavior):
         trial.tp(lab.VIEWER, 0.5, G, 14.5)
         t.check("follows its owner", trial.until(lambda: _apart() < 6 + e.width / 2, 15) is not None, f"{_apart():.1f} blocks")
         trial.tp(lab.VIEWER, 0.5, G, 60.5)
         t.check("  also far away", trial.until(lambda: _apart() < 9 + e.width / 2, 20) is not None, f"{_apart():.1f} blocks")
+
+
+def _pool(e, away: bool = False) -> int:
+    """Water in the middle of the world, with a shore around it, or take that away. Returns how deep it is."""
+    depth, half = max(3, math.ceil(e.height * 1.6) + 1), min(24, max(9, math.ceil(e.width * 3)))
+    lab.clear()
+    trial.cmd(f"fill {-half - 5} {G} {-half - 5} {half + 5} {G + depth - 1} {half + 5} minecraft:{'air' if away else 'stone'}")
+    if not away:
+        trial.cmd(f"fill {-half} {G} {-half} {half} {G + depth - 1} {half} minecraft:water")
+    time.sleep(0.5)
+    return depth
+
+
+def _swims(t, kind, e, p):
+    """In a pool: it goes where it is sent, does not drown, stays on or in the water, and climbs out when it can walk."""
+    depth = _pool(e)
+    top, goes, wet = G + depth - 0.11, min(6.0, max(9.0, e.width * 3) - e.width), f"execute at {ME} if block ~ ~0.1 ~ minecraft:water"
+    trial.look(0.5, top + 6, -9 - e.width * 2, (0.5, top, 0.5), floor=False)
+    _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
+    trial.until(_there, 3)
+    trial.cmd(f"data merge entity {ME} {{Air:0s}}", f"mcfa go {ME} {goes} {top - e.height - 0.3:.1f} 0.5")
+    before, moves, clips = trial.number(ME, "Health"), {e.moves.get("swim"), e.moves.get("float")} - {None}, list(e.model.clips)
+    seen = set()
+    there = trial.until(lambda: seen.add((trial.find_entity(kind) or {}).get("base")) or (q := trial.place(ME)) and math.dist((q[0], q[2]), (goes, 0.5)) < 1.5 + e.width / 2, 15, 0.1)
+    t.check("swims where it is sent", there is not None, [round(v, 1) for v in trial.place(ME)])
+    if moves:
+        t.check(f"  with {' or '.join(sorted(moves))}", bool({clips.index(m) for m in moves} & seen))
+    time.sleep(3)
+    t.check("does not drown", trial.number(ME, "Health") >= before, f"{before:g} to {trial.number(ME, 'Health'):g}")
+    if p["land"] != "walk":
+        t.check("stays in the water", trial.passed(wet), [round(v, 1) for v in trial.place(ME)])
+    if p["surface"] and trial.passed(wet):
+        t.check("lies on the surface", abs(trial.place(ME)[1] - (top - p["sink"] * e.height)) < 0.3, f"{trial.place(ME)[1] - top:+.2f} from the surface")
+    if e.wild and e.wild.water and (biome := re.search(r"biomes: (\w+)", trial.cmd(f"mcfa wild {kind}")[0])):
+        y = min(max(G, e.wild.low), G + depth - 2)
+        area = f"fillbiome -8 {G - 4} -8 8 {G + depth + 4} 8"                 # wider than the place: the game frays the edges of a biome
+        trial.cmd(f"mcfa remove {ME}", f"{area} {biome[1]}")
+        said = trial.cmd(f"mcfa wild {kind} 0 {y} 0")[0]
+        t.check("can appear in water", said.endswith("yes") or not e.wild.low <= y <= e.wild.high, said[-60:])
+        trial.cmd(f"{area} minecraft:plains")
+    trial.cmd(f"mcfa remove {ME}", f"gamemode creative {lab.VIEWER}", f"mcfa give {kind} {lab.VIEWER}")
+    trial.look(0.5, top + 1.9, -1.0, (0.5, top, 0.9))
+    trial.click(3)
+    t.check("its item puts one on the water", trial.until(lambda: (v := trial.find_entity(kind)) and v["y"] > G + 1, 3) is not None)
+    trial.cmd(f"mcfa remove @e[type={kind}]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}")
+    trial.clear_barriers()
+    _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
+    trial.until(_there, 3)
+    if any(b.type == "mcforall:ride" for b in e.behavior):
+        trial.cmd(f"tp {ME} 0.5 {top - e.height * 0.8:.2f} 0.5 0 0", f"gamemode survival {lab.VIEWER}", f"ride {lab.VIEWER} mount {ME}", f"rotate {lab.VIEWER} 0 0")
+        time.sleep(0.5)
+        before = trial.place(ME)
+        trial.hold("w", 1.5)
+        after = trial.place(ME)
+        t.check("a rider steers it through the water", after[2] - before[2] > 1.5, f"{after[2] - before[2]:.1f} blocks")
+        trial.cmd(f"ride {lab.VIEWER} dismount", f"gamemode spectator {lab.VIEWER}")
+        trial.look(0.5, top + 6, -9 - e.width * 2, (0.5, top, 0.5), floor=False)
+    bite = next((b.params for b in e.behavior if b.type == "mcforall:melee"), None)
+    if bite and not any(b.type == "mcforall:tame" for b in e.behavior):
+        trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"tp {lab.VIEWER} 0.5 {top - 1.8:.2f} 6.5 180 0")
+        _summon(kind, at=(0.5, round(top - e.height, 2), -3.5))
+        trial.until(_there, 3)
+        if bite["when"]:
+            trial.cmd(f"mcfa flag {ME} {bite['when'].lstrip('!')} {str(not bite['when'].startswith('!')).lower()}")
+        time.sleep(0.5)                                                     # the game forgets a blow in the first tick of its life
+        trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
+        whole = trial.number(lab.VIEWER, "Health")
+        t.check("fights in the water", trial.until(lambda: trial.number(lab.VIEWER, "Health") < whole, 12) is not None, f"{whole:g} to {trial.number(lab.VIEWER, 'Health'):g}")
+        trial.cmd(f"mcfa remove {ME}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", f"gamemode spectator {lab.VIEWER}")
+        _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
+        trial.until(_there, 3)
+    if p["land"] == "walk":
+        shore = max(9, math.ceil(e.width * 3)) + 3
+        trial.cmd(f"mcfa go {ME} 0.5 {G + depth} {shore if shore < 27 else 27}")
+        dry = trial.until(lambda: (q := trial.place(ME)) and q[1] > G + depth - 0.05 and not trial.passed(wet), 20)
+        t.check("climbs ashore", dry is not None, [round(v, 1) for v in trial.place(ME)])
+    _pool(e, away=True)
+    if p["land"] == "gasp":
+        _summon(kind)
+        t.check("jumps about on land", trial.until(lambda: (q := trial.place(ME)) and q[1] > G + 0.2, 4, 0.05) is not None)
+        trial.cmd(f"mcfa remove {ME}")
 
 
 def _dies(t, mod, kind, e):

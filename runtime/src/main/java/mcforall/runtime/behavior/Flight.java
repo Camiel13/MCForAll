@@ -4,10 +4,12 @@ import mcforall.runtime.CarriedMob;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
@@ -399,6 +401,12 @@ public final class Flight implements Behavior {
         if (dry(at.x, at.z)) lastDry = at;
     }
 
+    /** Something that it does not come down in: lava, and water unless it swims. */
+    private boolean wet(BlockPos at) {
+        FluidState fluid = mob.level().getFluidState(at);
+        return !fluid.isEmpty() && !(mob.swim() != null && fluid.is(FluidTags.WATER));
+    }
+
     /** Ground without water or lava under the whole body. */
     private boolean dry(double x, double z) {
         if (!Behaviors.finite(x) || !Behaviors.finite(z)) return false;
@@ -408,7 +416,7 @@ public final class Flight implements Behavior {
                 BlockPos col = BlockPos.containing(x + dx, mob.level().getMinY(), z + dz);
                 if (!mob.level().hasChunkAt(col)) return false;
                 BlockPos top = BlockPos.containing(x + dx, ground(x + dx, z + dz) - 1, z + dz);
-                if (!mob.level().getFluidState(top).isEmpty() || !mob.level().getFluidState(top.above()).isEmpty() || top.getY() <= mob.level().getMinY()) return false;
+                if (wet(top) || wet(top.above()) || top.getY() <= mob.level().getMinY()) return false;
             }
         }
         return true;

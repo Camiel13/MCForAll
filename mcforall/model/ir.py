@@ -212,6 +212,7 @@ class Wild:
     light: str
     low: int
     high: int
+    water: bool = False
 
 
 @dataclass

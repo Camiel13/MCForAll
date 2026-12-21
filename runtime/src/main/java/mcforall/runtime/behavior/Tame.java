@@ -121,6 +121,7 @@ final class Tame implements Behavior {
         @Override
         public void stop() {
             mob.getNavigation().stop();
+            if (mob.swim() != null) mob.swim().rest();
         }
 
         @Override
@@ -139,7 +140,7 @@ final class Tame implements Behavior {
             } else if (d > FAR && p.onGround()) {
                 beside(p);
             } else {
-                mob.getNavigation().moveTo(p, follow);
+                mob.head(p.position(), follow);
             }
         }
 

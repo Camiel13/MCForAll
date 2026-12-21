@@ -1,6 +1,7 @@
 package mcforall.runtime;
 
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -16,6 +17,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -69,6 +73,22 @@ public final class PlacingItem {
             }
             return InteractionResult.SUCCESS;
         });
+        //? if >=1.21.3
+        UseItemCallback.EVENT.register((player, level, hand) -> onWater(player, level, player.getItemInHand(hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS);
+        //? else
+        //~ UseItemCallback.EVENT.register((player, level, hand) -> onWater(player, level, player.getItemInHand(hand))
+        //~         ? net.minecraft.world.InteractionResultHolder.success(player.getItemInHand(hand)) : net.minecraft.world.InteractionResultHolder.pass(player.getItemInHand(hand)));
+        //? end
+    }
+
+    /** Water that is too deep to reach the bottom of: a creature goes on its surface. */
+    private static boolean onWater(Player player, Level level, ItemStack stack) {
+        EntityType<?> type = type(stack);
+        if (type == null || player.isSpectator() || CarriedTypes.definition(type).scenery()) return false;
+        if (!(player.pick(player.blockInteractionRange(), 1, true) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+                || level.getFluidState(hit.getBlockPos()).isEmpty() || !level.mayInteract(player, hit.getBlockPos())) return false;
+        if (level instanceof ServerLevel server && put(server, type, hit.getLocation(), player, EntitySpawnReason.SPAWN_ITEM_USE)) stack.consume(1, player);
+        return true;
     }
 
     private static boolean put(ServerLevel level, EntityType<?> type, Vec3 at, Player player, EntitySpawnReason why) {

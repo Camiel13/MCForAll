@@ -36,6 +36,7 @@ final class Flee implements Behavior {
     private final class Run extends Goal {
         private final CarriedMob mob;
         private int look, left;
+        private Vec3 to;                                   // it goes there in start(): whatever ends before that also stops it
 
         Run(CarriedMob mob) {
             this.mob = mob;
@@ -58,24 +59,35 @@ final class Flee implements Behavior {
             if (mob.isVehicle() || mob.isDeadOrDying() || !mob.holds(when)) return false;
             LivingEntity from = danger();
             if (from == null || !Behaviors.finite(from.position())) return false;
-            Flight f = mob.flight();
-            if (f != null) {
+            if (mob.flight() != null) {
                 Vec3 away = mob.position().subtract(from.position()).multiply(1, 0, 1);
-                away = away.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : away.normalize();
-                f.takeOff();
-                f.goTo(mob.position().add(away.scale(24)), 1, f.low());
-                left = 80;
-                return true;
+                to = mob.position().add((away.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : away.normalize()).scale(24));
+            } else if (mob.swimming()) {
+                to = mob.swim().away(from.position());
+            } else {
+                to = DefaultRandomPos.getPosAway(mob, 16, 7, from.position());
+                if (to != null && from.distanceToSqr(to) < from.distanceToSqr(mob)) to = null;
             }
-            Vec3 to = DefaultRandomPos.getPosAway(mob, 16, 7, from.position());
-            if (to == null || from.distanceToSqr(to) < from.distanceToSqr(mob)) return false;
-            left = SCARED;
-            return mob.getNavigation().moveTo(to.x, to.y, to.z, speed);
+            return to != null;
+        }
+
+        @Override
+        public void start() {
+            Flight f = mob.flight();
+            left = f != null ? 80 : mob.swimming() ? 50 : SCARED;
+            if (f != null) {
+                f.takeOff();
+                f.goTo(to, 1, f.low());
+            } else if (mob.swimming()) {
+                mob.swim().goTo(to, speed);
+            } else {
+                mob.getNavigation().moveTo(to.x, to.y, to.z, speed);
+            }
         }
 
         @Override
         public boolean canContinueToUse() {
-            return --left > 0 && !mob.isDeadOrDying() && !mob.isVehicle() && (mob.flight() != null || !mob.getNavigation().isDone());
+            return --left > 0 && !mob.isDeadOrDying() && !mob.isVehicle() && (mob.flight() != null || (mob.swimming() ? !mob.swim().arrived() : !mob.getNavigation().isDone()));
         }
 
         @Override

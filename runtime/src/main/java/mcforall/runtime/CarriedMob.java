@@ -5,6 +5,7 @@ import mcforall.runtime.behavior.Behavior;
 import mcforall.runtime.behavior.Behaviors;
 import mcforall.runtime.behavior.Fight;
 import mcforall.runtime.behavior.Flight;
+import mcforall.runtime.behavior.Swim;
 import mcforall.runtime.behavior.Names;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
@@ -45,6 +46,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -86,6 +88,7 @@ public class CarriedMob extends PathfinderMob {
     private List<Behavior> behaviors;
     private List<Attack> attacks;
     private Flight flight;
+    private Swim swim;
     private mcforall.runtime.behavior.Ride ride;
     private mcforall.runtime.behavior.Body body;
     private BodyPart[] parts;
@@ -119,7 +122,7 @@ public class CarriedMob extends PathfinderMob {
     protected void registerGoals() {
         behaviors = Behaviors.create(this, definition().behavior());
         if (definition().scenery()) return;
-        if (!definition().has("mcforall:body")) goalSelector.addGoal(0, new FloatGoal(this));
+        if (!definition().has("mcforall:body") && swim == null) goalSelector.addGoal(0, new FloatGoal(this));
         if (behaviors.isEmpty()) {
             goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0));
             goalSelector.addGoal(6, new RandomLookAroundGoal(this));
@@ -146,6 +149,34 @@ public class CarriedMob extends PathfinderMob {
 
     public void flight(Flight f) {
         flight = f;
+    }
+
+    /** Its swimming, when it has the behavior swim. Only on the server. */
+    public Swim swim() {
+        return swim;
+    }
+
+    public void swim(Swim s) {
+        swim = s;
+    }
+
+    /** In water, where the server moves it in every direction. */
+    public boolean swimming() {
+        return swim != null && swim.swimming();
+    }
+
+    /** Go to a place the way that fits where it is: through the air, through water or on foot. {@code speed}: times its walking speed. */
+    public void head(Vec3 place, double speed) {
+        if (flight != null && flight.airborne()) flight.goTo(place, 1, flight.low());
+        else if (swimming()) swim.goTo(place, speed);
+        else getNavigation().moveTo(place.x, place.y, place.z, speed);
+    }
+
+    /** Stay here. */
+    public void halt() {
+        getNavigation().stop();
+        if (flight != null && flight.state() == Flight.State.AIR) flight.hover();
+        if (swim != null) swim.rest();
     }
 
     public void ride(mcforall.runtime.behavior.Ride r) {
@@ -211,7 +242,7 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean isPushedByFluid() {
-        return !still() && super.isPushedByFluid();
+        return !still() && !swimming() && super.isPushedByFluid();
     }
 
     @Override
@@ -288,9 +319,15 @@ public class CarriedMob extends PathfinderMob {
     /** Walk there, or fly there when it is in the air. Wandering waits until it arrives. */
     public boolean go(Vec3 place) {
         order = place;
-        if (flight != null && flight.airborne()) flight.goTo(place, 1, 0);
-        else getNavigation().moveTo(place.x, place.y, place.z, 1.0);
+        goOn();
         return true;
+    }
+
+    /** Go on to where it was sent, if it was: after it went into the water or came out. */
+    public void goOn() {
+        if (order == null) return;
+        if (flight != null && flight.airborne()) flight.goTo(order, 1, 0);
+        else head(order, 1);
     }
 
     private void followOrder() {
@@ -299,10 +336,10 @@ public class CarriedMob extends PathfinderMob {
             order = null;
             return;
         }
-        boolean air = flight != null && flight.airborne();
-        if (position().distanceToSqr(order) < (air ? 4 : 2.5) || !air && getNavigation().isDone() || isVehicle() || getTarget() != null) {
+        boolean air = flight != null && flight.airborne(), there = swimming() ? swim.arrived() : !air && getNavigation().isDone();
+        if (position().distanceToSqr(order) < (air ? 4 : 2.5) || there || isVehicle() || getTarget() != null) {
             order = null;
-            if (air) flight.hover();
+            if (air || swimming()) halt();
         }
     }
 
@@ -416,10 +453,17 @@ public class CarriedMob extends PathfinderMob {
         return super.finalizeSpawn(level, difficulty, reason, group);
     }
 
-    /** A monster that came by itself also goes by itself. All others stay. */
+    /** The game refuses every place with water in it, except for creatures that say it is theirs. */
+    @Override
+    public boolean checkSpawnObstruction(LevelReader level) {
+        Life.Wild w = definition().life().wild();
+        return w != null && w.water() ? level.isUnobstructed(this) : super.checkSpawnObstruction(level);
+    }
+
+    /** A monster that came by itself also goes by itself, and so do fish. All others stay. */
     private boolean passing() {
         Life.Wild w = definition().life().wild();
-        return wild && w != null && w.monster() && owner == null;
+        return wild && w != null && (w.monster() || w.water()) && owner == null;
     }
 
     @Override
@@ -468,6 +512,10 @@ public class CarriedMob extends PathfinderMob {
             if (ride != null && ride.travel(this)) return;
             if (flight != null && flight.airborne()) {
                 flight.travel();
+                return;
+            }
+            if (swimming() && !isDeadOrDying()) {
+                swim.travel();
                 return;
             }
         }
@@ -770,7 +818,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
-        if (passing() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
+        if (passing() && definition().life().wild().monster() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
         if (level().isClientSide()) followTurn();
         else chooseClips();
         if (still() && level() instanceof ServerLevel level) {
@@ -867,10 +915,11 @@ public class CarriedMob extends PathfinderMob {
         set(s.withBase(base >= 0 ? base : definition().move(movement())));
     }
 
-    /** How it moves now: idle, walk, fly or hover. */
+    /** How it moves now: idle, walk, fly, hover, swim or float. */
     protected String movement() {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
         if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";
+        if (swimming()) return getDeltaMovement().multiply(1, definition().floats() ? 0 : 1, 1).length() > 0.03 ? "swim" : "float";
         return standing < STANDING_TICKS ? "walk" : "idle";
     }
 

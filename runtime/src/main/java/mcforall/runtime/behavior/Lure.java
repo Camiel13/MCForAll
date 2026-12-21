@@ -47,13 +47,13 @@ final class Lure implements Behavior {
             @Override
             public void tick() {
                 mob.getLookControl().setLookAt(player, 30, 30);
-                if (player.distanceToSqr(mob) < CLOSE * CLOSE + mob.getBbWidth() * mob.getBbWidth() / 4) mob.getNavigation().stop();
-                else mob.getNavigation().moveTo(player, speed);
+                if (player.distanceToSqr(mob) < CLOSE * CLOSE + mob.getBbWidth() * mob.getBbWidth() / 4) mob.halt();
+                else mob.head(player.position(), speed);
             }
 
             @Override
             public void stop() {
-                mob.getNavigation().stop();
+                mob.halt();
             }
         });
     }

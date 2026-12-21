@@ -21,6 +21,7 @@ public final class Behaviors {
         register("mcforall:melee", Melee::new);
         register("mcforall:breath", Breath::new);
         register("mcforall:fly", Flight::new);
+        register("mcforall:swim", Swim::new);
         register("mcforall:ride", Ride::new);
         register("mcforall:body", Body::new);
         register("mcforall:throw", Throw::new);

@@ -138,6 +138,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             for clip, mark in ((p["takeoff"], "lift"), (p["land"], "touch")):
                 if clip in clips and mark not in clips[clip].marks:
                     yield Issue("warn", where, f"clip {clip!r} has no mark {mark!r}", f"add clip.mark({mark!r}, at=...) where the feet leave or touch the ground")
+        if b.type == "mcforall:swim" and p["land"] != "walk" and not {"swim", "float"} & set(e.moves):
+            yield Issue("warn", where, "it swims but has no looping clip swim or float, so it walks through the water", "add one, or give moves={'swim': ...}")
         for key in b.entities:
             owner, _, short = p[key].partition(":")
             if owner == mod.id and (short not in mod.entities or "mcforall:body" not in [getattr(x, "type", None) for x in mod.entities[short].behavior]):
@@ -161,6 +163,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
             yield Issue("error", where, "wander(fly=...) needs fly() as well", "add behavior.fly(...)")
+    if e.wild and e.wild.water and "mcforall:swim" not in types:
+        yield Issue("error", where, "it appears in water but cannot swim", "add behavior.swim(...)")
     if e.on_death and e.on_death not in mod.effects:
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
 

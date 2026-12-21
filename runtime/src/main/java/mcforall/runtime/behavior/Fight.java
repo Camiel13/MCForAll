@@ -45,9 +45,7 @@ public final class Fight extends Goal {
         stuckTicks = 0;
         lastTarget = null;
         lastPos = null;
-        mob.getNavigation().stop();
-        Flight f = mob.flight();
-        if (f != null && f.state() == Flight.State.AIR) f.hover();
+        mob.halt();
     }
 
     @Override
@@ -70,15 +68,13 @@ public final class Fight extends Goal {
         boolean air = f != null && f.airborne();
         if (attacks.stream().anyMatch(a -> a.running(mob))) {
             stuckTicks = 0;
-            mob.getNavigation().stop();
-            if (fState == Flight.State.AIR) f.hover();
+            mob.halt();
             return;
         }
         for (Attack a : attacks) {
             if (a.ready(mob) && a.fits(mob, target)) {
                 stuckTicks = 0;
-                mob.getNavigation().stop();
-                if (fState == Flight.State.AIR) f.hover();
+                mob.halt();
                 a.start(mob);
                 return;
             }
@@ -118,7 +114,9 @@ public final class Fight extends Goal {
             Vec3 spot = target.position().add(away.scale(keep));
             f.goTo(spot, d > keep + 6 ? 1 : 0.5, 3);
         } else if (f == null || fState == Flight.State.GROUND) {
-            if (--path <= 0) {
+            if (mob.swimming()) {
+                mob.swim().goTo(target.position(), 1.3);
+            } else if (--path <= 0) {
                 mob.getNavigation().moveTo(target, 1.3);
                 path = 10;
             }

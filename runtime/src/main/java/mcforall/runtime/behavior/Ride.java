@@ -27,7 +27,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Ride implements Behavior {
     private final Item item;
-    private final double walk, fly;
+    private final double walk, fly, swim;
     private final float turn;
     private final String attack;
     private boolean saddled;
@@ -39,6 +39,7 @@ public final class Ride implements Behavior {
         item = name == null ? null : BuiltInRegistries.ITEM.getValue(Identifier.parse(name));
         walk = Behaviors.clampFinite(p.number("walk", 5), 5, 0, 60) / 20;
         fly = Behaviors.clampFinite(p.number("fly", 0), 0, 0, 60);
+        swim = Behaviors.clampFinite(p.number("swim", 0), 0, 0, 40);
         turn = (float) Behaviors.clampFinite(p.number("turn", 140), 140, 10, 720) / 20;
         attack = p.text("attack", null);
         mob.ride(this);
@@ -97,12 +98,17 @@ public final class Ride implements Behavior {
             return true;
         }
         if (input.jump() && f != null && f.state() == Flight.State.GROUND) f.takeOff();
+        if (mob.swimming()) {
+            mob.swim().steer(input, rider.getYRot(), rider.getXRot(), swim > 0 ? swim / 20 / mob.swim().speed() : 1);
+            aim(mob, rider);
+            return true;
+        }
         float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : rider.getYRot();
         float to = Mth.approachDegrees(now, rider.getYRot(), turn);
         mob.setYRot(to);
         mob.setYBodyRot(to);
         aim(mob, rider);
-        double ahead = input.forward() ? 1 : input.backward() ? -0.35 : 0;
+        double ahead = mob.swim() != null && !mob.swim().walks() ? 0 : input.forward() ? 1 : input.backward() ? -0.35 : 0;
         mob.setSpeed((float) (walk * (input.sprint() ? 1.6 : 1) / 2.1)); // vanilla walking reaches about 2.1 times this per tick
         mob.travelOnFoot(new Vec3(0, 0, ahead));
         return true;
@@ -118,7 +124,7 @@ public final class Ride implements Behavior {
     public void gotOff(CarriedMob mob, LivingEntity rider) {
         swung = false;
         Flight f = mob.flight();
-        if (!mob.onGround() || (f != null && f.airborne())) {
+        if (!mob.onGround() && !mob.swimming() || (f != null && f.airborne())) {
             rider.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 200));
         }
         rider.resetFallDistance();

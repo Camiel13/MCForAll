@@ -73,9 +73,10 @@ def _inflict(where: str, inflict) -> list:
     return out
 
 
-def wander(speed: float = 1.0, fly: float = 0.0, when: "str | None" = None) -> Behavior:
-    """Walk around and look about. fly: how often it goes for a flight of its own, 0 to 1 (needs fly())."""
-    return Behavior("mcforall:wander", {"speed": speed, "fly": fly, "when": _when("behavior.wander", when)})
+def wander(speed: float = 1.0, fly: float = 0.0, swim: float = 0.5, when: "str | None" = None) -> Behavior:
+    """Walk around and look about. fly: how often it goes for a flight of its own, 0 to 1 (needs fly()). swim: with swim(), how much of its time it is
+    in the water when it can walk as well: 1 never leaves it by itself."""
+    return Behavior("mcforall:wander", {"speed": speed, "fly": fly, "swim": swim, "when": _when("behavior.wander", when)})
 
 
 def hunt(players: str = "hurt", also=(), when: "str | None" = None) -> Behavior:
@@ -176,12 +177,25 @@ def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 
     return Behavior("mcforall:fly", {"takeoff": takeoff, "land": land, "speed": speed, "turn": turn, "low": low, "high": high}, clips)
 
 
-def ride(item: "str | None" = "minecraft:saddle", walk: float = 5, fly: float = 0, turn: float = 140, attack: "str | None" = None) -> Behavior:
+def swim(speed: float = 4, turn: float = 180, surface: bool = False, sink: float = 0.4, land: str = "walk") -> Behavior:
+    """Swimming: fish, ducks, crocodiles, sea monsters, boats. In water it goes in every direction and plays the moves "swim" and "float"; it never drowns.
+
+    speed: blocks per second. turn: degrees per second. surface: it stays on top of the water, with `sink` of its height below. land: what it does there: "walk"
+    (it also climbs ashore), "gasp" (a fish: it jumps about and dies after a while) or "stay" (a boat). With wander(), hunt(), melee(), flee(), lure(), tame() and
+    ride() it does all of that in the water too. For one that lives there: `wild=behavior.wild(["#is_ocean"], place="water")`."""
+    if land not in ("walk", "gasp", "stay"):
+        raise McfaError("behavior.swim", f"land={land!r} is not known", 'use "walk", "gasp" or "stay"')
+    if not 0.05 <= sink <= 0.95 or not 0.2 <= speed <= 40:
+        raise McfaError("behavior.swim", f"speed={speed}, sink={sink} is not possible", "use a speed of 0.2 to 40, and a sink of 0.05 to 0.95")
+    return Behavior("mcforall:swim", {"speed": speed, "turn": turn, "surface": bool(surface), "sink": sink, "land": land})
+
+
+def ride(item: "str | None" = "minecraft:saddle", walk: float = 5, fly: float = 0, turn: float = 140, attack: "str | None" = None, swim: float = 0) -> Behavior:
     """Riding on the seats of the entity. item: what a player uses on it to make it theirs (None: anyone rides it).
-    walk, fly: blocks per second (fly 0: the speed of fly()). turn: degrees per second. attack: a clip that a swing of
+    walk, fly, swim: blocks per second (0 for fly and swim: the speed of fly() and swim()). turn: degrees per second. attack: a clip that a swing of
     the rider's arm plays, such as a breath. Keys: forward and back, jump to take off and climb, back in the air to sink
     and land, sprint for speed, sneak to get off."""
-    return Behavior("mcforall:ride", {"item": item, "walk": walk, "fly": fly, "turn": turn, "attack": attack}, (attack,) if attack else (), sets=("saddled",))
+    return Behavior("mcforall:ride", {"item": item, "walk": walk, "fly": fly, "swim": swim, "turn": turn, "attack": attack}, (attack,) if attack else (), sets=("saddled",))
 
 
 def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, range: float = 20, cooldown: float = 3, spread: float = 0.0,
@@ -247,20 +261,22 @@ def drop(item: str, count=1, chance: float = 1.0, looting: int = 0) -> Drop:
 
 
 
-def wild(biomes, weight: int = 10, group=(1, 3), kind: str = "animal", light: "str | None" = None, height=(-64, 320)) -> Wild:
+def wild(biomes, weight: int = 10, group=(1, 3), kind: str = "animal", light: "str | None" = None, height=(-64, 320), place: str = "land") -> Wild:
     """Let it appear by itself, for `mod.entity(wild=...)`. biomes: such as `["plains", "#is_forest"]`. weight: how often, next to the
     others there: a cow has 8, a zombie 95. group: (least, most) that come together. kind: "animal" comes with new land and stays, "monster"
     comes near players, goes away far from them and is not there in Peaceful. light: "bright", "dark" or "any" (default: bright for animals,
-    dark for monsters). height: (lowest, highest) block. `/mcfa wild <entity>` in the game says where it lives."""
+    dark for monsters, any in water). height: (lowest, highest) block. place: "land" or "water"; an animal in water goes away far from players, as fish do. `/mcfa wild <entity>` in the game says where it lives."""
     if kind not in ("animal", "monster"):
         raise McfaError("behavior.wild", f"kind={kind!r} is not known", 'use "animal" or "monster"')
-    light = light or ("dark" if kind == "monster" else "bright")
+    if place not in ("land", "water"):
+        raise McfaError("behavior.wild", f"place={place!r} is not known", 'use "land" or "water"')
+    light = light or ("any" if place == "water" else "dark" if kind == "monster" else "bright")
     least, most = (group, group) if isinstance(group, int) else group
     if light not in ("any", "dark", "bright") or not 1 <= least <= most <= 16 or not 1 <= weight <= 1000 or not height[0] < height[1]:
         raise McfaError("behavior.wild", f"weight={weight!r}, group={group!r}, light={light!r}, height={height!r} is not possible",
                         'weight 1 to 1000, group (least, most) up to 16, light "any", "dark" or "bright", and the lowest height first')
-    return Wild(_names("behavior.wild", biomes), int(weight), int(least), int(most), kind == "monster", light, int(height[0]), int(height[1]))
+    return Wild(_names("behavior.wild", biomes), int(weight), int(least), int(most), kind == "monster", light, int(height[0]), int(height[1]), place == "water")
 
 
-__all__ = ["Behavior", "Hitbox", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "tame", "throw",
+__all__ = ["Behavior", "Hitbox", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "swim", "tame", "throw",
            "voice", "wander", "wild"]

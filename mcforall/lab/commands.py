@@ -189,7 +189,8 @@ def _stress(args):
     from . import stress
     mods = _loaded(args)
     mod = mods[0]
-    e = pick_entity(mod, args.entity)
+    mounts = [n for n, x in mod.entities.items() if any(b.type == "mcforall:ride" for b in x.behavior)]
+    e = pick_entity(mod, args.entity or (mounts[0] if len(mounts) == 1 else None))
     ride = next((b for b in e.behavior if b.type == "mcforall:ride"), None)
     if not ride:
         raise McfaError("lab stress", f"{e.name} cannot be ridden", "choose an entity with behavior.ride(...), or use `mcfa lab test`")
