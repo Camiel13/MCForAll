@@ -1,12 +1,18 @@
 """A small picture of a model with nothing around it: for the item that places it, and for the icon of the mod."""
-import numpy as np
+import io
 
+import numpy as np
+from PIL import Image
+
+from ..errors import McfaError
 from ..model import ir
 from ..preview import render
+from .files import png_bytes
 
 SIZE = 32
+LARGE = 128                         # for the mod itself
 YAW, PITCH = 145.0, 18.0           # from its front, a little to the side and from above
-FINER = 6                          # rays per pixel, each way
+FINER = 6                          # rays per pixel, each way; 3 for a large one
 BRIGHTER = 1.2                     # beside the flat items of the game it would look dull
 
 
@@ -17,11 +23,34 @@ def picture(e: ir.Entity, size: int = SIZE) -> np.ndarray:
     if not model.cube_count:
         return np.zeros((size, size, 4), np.uint8)
     flags = {b.params["flag"] for b in e.behavior if getattr(b, "params", {}).get("event") == "spawn" and b.params["flag"]}     # as it comes into the world
+    finer = FINER if size <= SIZE else 3
     camera = render.fit(model, YAW, PITCH, ((clip, 0.0),), fov=20.0)
-    dark, light = (np.asarray(render.render(model, camera, (size * FINER,) * 2, clip, 0.0, ground=False, background=(v, v, v), smooth=1, flags=flags), np.float32) for v in (0, 255))
+    dark, light = (np.asarray(render.render(model, camera, (size * finer,) * 2, clip, 0.0, ground=False, background=(v, v, v), smooth=1, flags=flags), np.float32) for v in (0, 255))
     there = (np.abs(light - dark).max(2) < 128).astype(np.float32)
-    small = there.reshape(size, FINER, size, FINER).mean((1, 3))
-    color = (dark * there[..., None]).reshape(size, FINER, size, FINER, 3).mean((1, 3)) / np.maximum(small, 1e-6)[..., None]
+    small = there.reshape(size, finer, size, finer).mean((1, 3))
+    color = (dark * there[..., None]).reshape(size, finer, size, finer, 3).mean((1, 3)) / np.maximum(small, 1e-6)[..., None]
     out = np.dstack([np.clip(np.round(color * BRIGHTER), 0, 255), np.where(small >= 0.5, 255, 0)]).astype(np.uint8)
     out[out[..., 3] == 0] = 0
     return out
+
+
+def mod_icon(mod) -> "bytes | None":
+    """The picture of the whole mod, for the list of mods on Java and the list of packs on Bedrock: `icon` in mcfa.toml, or its first entity."""
+    if not hasattr(mod, "_icon"):
+        mod._icon = _mod_icon(mod)
+    return mod._icon
+
+
+def _mod_icon(mod) -> "bytes | None":
+    icon, names = mod.about.icon, list(mod.entities)
+    if icon and icon.endswith(".png"):
+        path = mod.root / icon
+        if not path.is_file():
+            raise McfaError("mcfa.toml", f"icon {icon!r} does not exist", "give the path of a .png from the folder of the project, or the name of an entity")
+        with Image.open(io.BytesIO(path.read_bytes())) as image:
+            if image.width != image.height or not 16 <= image.width <= 1024:
+                raise McfaError("mcfa.toml", f"icon {icon!r} is {image.width}x{image.height} pixels", "make it square, 16 to 1024 pixels")
+            return png_bytes(np.asarray(image.convert("RGBA")))
+    if icon and icon not in names:
+        raise McfaError("mcfa.toml", f"icon {icon!r} is no entity of this mod", f"use {' or '.join(names) or 'a .png'}, or the path of a .png")
+    return png_bytes(picture(mod.entities[icon or names[0]], LARGE)) if names else None

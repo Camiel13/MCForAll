@@ -3,6 +3,7 @@ import json
 import pytest
 
 from mcforall.cli import main
+from mcforall.errors import McfaError
 
 
 def run(capsys, *args):
@@ -74,6 +75,23 @@ def test_list_and_describe_cover_the_api(capsys):
     assert "dimensions" in run(capsys, "describe", "trial.count_entities")[1].out
     assert "tapering" in run(capsys, "describe", "rig.Chain.dress")[1].out and "rig.Limb.dress" in run(capsys, "list")[1].out
     assert run(capsys, "describe", "nothing")[0] == 1
+    two = run(capsys, "describe", "mat.fur", "fx.trail")[1].out
+    assert "mat.fur(" in two and "fx.trail(" in two
+    assert "fx.Orbit" in run(capsys, "describe", "tornado")[1].err and "mat.fur" in run(capsys, "describe", "furr")[1].err
+
+
+@pytest.mark.parametrize("line, fix", [
+    ("shape.trim(x, mat.wood(), centre=1)", "shape.trim takes: bone, material"), ("x.box()", "mcfa describe Bone.box"), ("mat.sand()", "mat has: rgb"), ("mat.stnoe()", "did you mean stone"),
+    ("gait.walk(m)", "from mcforall import gait"), ("from mcforall import Shape", "did you mean shape"), ("from mcforall import texture", "use one of"), ("mod.entty('a', m)", "did you mean entity"),
+    ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line")])
+def test_a_wrong_name_gets_advice(tmp_path, line, fix):
+    from mcforall.project import load
+    (tmp_path / "content").mkdir()
+    (tmp_path / "content" / "a.py").write_text(f"from mcforall import Model, mat, mod, shape\nm = Model('a')\nx = m.bone('b')\n{line}\n")
+    (tmp_path / "mcfa.toml").write_text('[project]\nid = "ab"\n')
+    with pytest.raises(McfaError) as e:
+        load(tmp_path)
+    assert e.value.where.startswith("content/a.py:4") and fix in e.value.fix
 
 
 def test_python_m_mcforall_runs_cli():

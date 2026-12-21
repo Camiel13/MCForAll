@@ -8,7 +8,7 @@ from ..project import Mod
 from .effects import cues, java_effects, sound_id
 from .files import json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
-from .icon import picture
+from .icon import mod_icon, picture
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 
@@ -25,6 +25,8 @@ def java_files(mod: Mod) -> dict[str, bytes]:
         files[f"{assets}/textures/item/{e.name}.png"] = png_bytes(picture(e))
         files[f"{assets}/models/item/{e.name}.json"] = json_bytes({"parent": "minecraft:item/generated", "textures": {"layer0": f"{mod.id}:item/{e.name}"}})
         files[f"{assets}/items/{e.name}.json"] = json_bytes({"model": {"type": "minecraft:model", "model": f"{mod.id}:item/{e.name}"}})
+    if icon := mod_icon(mod):
+        files[f"{assets}/icon.png"] = icon
     words = {language: {f"entity.{mod.id}.{name}": text for name, text in names.items()} for language, names in titles(mod).items()}
     for name, s in mod.sounds.items():
         for language, text in s.subtitle.items():
@@ -48,7 +50,10 @@ def mod_json(mod: Mod, side: str, nested) -> dict:
     runtime, Fabric Loader loads the newest one once."""
     depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": fits(VERSIONS["minecraft"]), "fabricloader": f">={VERSIONS['fabric_loader']}",
                "fabric-api": "*"}
-    return {"schemaVersion": 1, "id": mod.id, "version": mod.version, "name": mod.name, "environment": side,
+    a = mod.about
+    contact = {name: link for name, link in (("homepage", a.homepage), ("sources", a.source), ("issues", a.issues)) if link}
+    more = {"description": a.description, "authors": list(a.authors), "contact": contact, "license": a.license, "icon": f"assets/{mod.id}/icon.png" if mod_icon(mod) else None}
+    return {"schemaVersion": 1, "id": mod.id, "version": mod.version, "name": mod.name, **{k: v for k, v in more.items() if v}, "environment": side,
             "depends": depends, "jars": [{"file": n} for n in sorted(nested)]}
 
 

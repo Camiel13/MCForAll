@@ -60,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     add("list", _list, "show the API", common)
-    add("describe", _describe, "explain one part of the API", common).add_argument("name")
+    add("describe", _describe, "explain parts of the API", common).add_argument("names", nargs="+", metavar="name")
     from .lab.commands import add_parser
     add_parser(sub, project)
     return p
@@ -228,7 +228,7 @@ def _list(args):
 
 def _describe(args):
     from .describe import describe
-    text = describe(args.name)
+    text = ("\n\n" + "-" * 60 + "\n\n").join(describe(n) for n in args.names)
     return {"text": text}, text, True
 
 

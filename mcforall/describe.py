@@ -1,4 +1,5 @@
 """`mcfa list` and `mcfa describe`: the public API straight from its docstrings."""
+import difflib
 import inspect
 import re
 
@@ -56,7 +57,9 @@ def describe(name: str) -> str:
         name = "Mod." + name[4:]
     found = [k for k in items if k == name] or [k for k in items if k.lower().split(".")[-1] == name.lower()]
     if not found:
-        raise McfaError(f"describe {name!r}", "there is no such name", "see `mcfa list`")
+        close, told = near(name, items), mentions(name.split(".")[-1], items)
+        fix = f"did you mean {' or '.join(close)}? " if close else ""
+        raise McfaError(f"describe {name!r}", "there is no such name", fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list` shows everything")
     out = []
     for key in found:
         thing = items[key]
@@ -70,3 +73,53 @@ def describe(name: str) -> str:
             parts = [f"  {k} - {summary(v)}" for a in above for k, v in items.items() if k.startswith(a + ".")]
             out += ["\n".join(parts)] if parts else []
     return "\n\n".join(out)
+
+
+def near(name: str, names, most: int = 3) -> list[str]:
+    """Names that look like this one, the best first. Of a name with dots, the last part counts too."""
+    names, low = sorted(map(str, names)), name.lower()
+    whole = difflib.get_close_matches(low, [n.lower() for n in names], most, 0.6)
+    last = difflib.get_close_matches(low.split(".")[-1], [n.lower().split(".")[-1] for n in names], most, 0.7)
+    found = [n for w in whole for n in names if n.lower() == w] + [n for w in last for n in names if n.lower().split(".")[-1] == w]
+    return list(dict.fromkeys(found))[:most]
+
+
+def mentions(word: str, items: dict, most: int = 4) -> list[str]:
+    """What tells about a word, such as "tornado", the shortest names first."""
+    found = [k for k, v in items.items() if re.search(rf"\b{re.escape(word)}(s|es)?\b", inspect.getdoc(v) or "", re.I)]
+    return sorted(found, key=lambda k: (k.count("."), len(k), k))[:most]
+
+
+def _takes(name: str) -> "tuple[str, list[str]] | None":
+    """The public name of a function that an error calls `name`, and what it takes."""
+    for key, thing in catalog().items():
+        made = thing.__init__ if inspect.isclass(thing) else thing
+        if callable(thing) and name in (getattr(thing, "__qualname__", None), getattr(made, "__qualname__", None)):
+            return key, [p for p in inspect.signature(thing).parameters if p != "self"]
+    return None
+
+
+def advice(e: Exception) -> tuple[str, str]:
+    """The cause and the fix for a mistake in Python code that uses the tool, such as a name that does not exist."""
+    cause, fix = f"{type(e).__name__}: {e}", "correct this line"
+    if isinstance(e, AttributeError) and e.name and e.obj is not None:
+        items, of = catalog(), getattr(e.obj, "__name__", type(e.obj).__name__).split(".")[-1]
+        inside = {k: v for k, v in items.items() if k.rpartition(".")[0].split(".")[-1] == of}
+        there = [k.split(".")[-1] for k in inside] or [n for n in dir(e.obj) if not n.startswith("_")]
+        close = near(e.name, there) or [k.split(".")[-1] for k in mentions(e.name, inside, 2)]
+        known = [k for k in items if k.split(".")[-1] == e.name]                  # it exists, but somewhere else
+        fix = f"did you mean {' or '.join(close)}?" if close else f"use {' or '.join(known)}." if known else f"{of} has: {', '.join(there[:60])}." if there else fix
+        if str(getattr(e.obj, "__name__", type(e.obj).__module__)).startswith("mcforall"):
+            fix += f" See `mcfa describe {of}`"
+    elif isinstance(e, NameError) and e.name:
+        public = [n for n in mcforall.__all__ if n == e.name] or near(e.name, mcforall.__all__, 1)
+        fix = f"add {public[0]} to the import at the top: from mcforall import {public[0]}" if public else "give it a value above this line, or correct the name"
+    elif isinstance(e, ImportError) and getattr(e, "name_from", None):
+        cause, close = f"there is no {e.name_from!r} in {e.name}", near(e.name_from, mcforall.__all__, 1)
+        fix = f"did you mean {close[0]}?" if close else f"use one of: {', '.join(mcforall.__all__)}"
+    elif isinstance(e, TypeError) and (m := re.match(r"([\w.]+)\(\) (.*)", str(e))) and (found := _takes(m[1])):
+        key, names = found
+        wrong = re.search(r"unexpected keyword argument '(\w+)'", m[2])
+        close = near(wrong[1], names, 1) if wrong else []
+        fix = (f"did you mean {close[0]}? " if close and "Did you mean" not in cause else "") + f"{key} takes: {', '.join(names)}. See `mcfa describe {key}`"
+    return cause, fix

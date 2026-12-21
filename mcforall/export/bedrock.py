@@ -11,7 +11,7 @@ from ..project import Mod
 from .effects import bedrock_effects
 from .files import json_bytes, png_bytes
 from .geometry import animation_file, geometry_file, glowing_bones, number
-from .icon import picture
+from .icon import mod_icon, picture
 from .java import titles
 
 LOCK = "bedrock-pack.lock.json"
@@ -34,6 +34,8 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
         icons[f"{mod.id}.{e.name}"] = {"textures": f"textures/items/{mod.id}/{e.name}"}
     if icons:
         files["textures/item_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.items", "texture_data": icons})
+    if icon := mod_icon(mod):
+        files["pack_icon.png"] = icon
     languages = {f"{n[:-2]}{n[-2:].upper()}" if n[-3] == "_" else n: t for n, t in titles(mod).items()}
     files["texts/languages.json"] = json_bytes(list(languages))
     for language, names in languages.items():
@@ -256,7 +258,7 @@ def bedrock_files(mod: Mod) -> tuple[dict[str, bytes], list[int]]:
     ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"mcforall:{mod.id}:{part}")) for part in ("pack", "resources")]
     files["manifest.json"] = json_bytes({
         "format_version": 2,
-        "header": {"name": mod.name, "description": f"{mod.name} for Bedrock players", "uuid": ids[0],
+        "header": {"name": mod.name, "description": mod.about.description or f"{mod.name} for Bedrock players", "uuid": ids[0],
                    "version": version, "min_engine_version": [1, 21, 0]},
         "modules": [{"type": "resources", "uuid": ids[1], "version": version}],
     })

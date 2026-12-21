@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import paths
+from .describe import advice, near
 from .errors import McfaError
 from .model.ir import Detail, Entity, Look
 
@@ -23,6 +24,23 @@ class SoundEntry:
     distance: int
     volume: float
     subtitle: dict
+
+
+@dataclass
+class About:
+    """What the mod says about itself, from mcfa.toml. icon: a .png, the name of an entity, or None for its first one."""
+    description: str = ""
+    authors: tuple = ()
+    license: "str | None" = None
+    homepage: "str | None" = None
+    source: "str | None" = None
+    issues: "str | None" = None
+    icon: "str | None" = None
+
+
+# What [project] in mcfa.toml may hold, with the kinds that are allowed
+KEYS = {"id": str, "name": str, "version": str, "minecraft": (str, list), "bundle": bool, "detail": str, "description": str, "authors": (str, list), "license": str,
+        "homepage": str, "source": str, "issues": str, "icon": str}
 
 
 @dataclass
@@ -46,6 +64,7 @@ class Mod:
         if not re.fullmatch(r"\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?", version):
             raise McfaError("mcfa.toml", f"version {version!r} is not allowed", 'use three numbers, for example "0.1.0"')
         self.id, self.name, self.version, self.detail, self.root = id, name, version, detail, root
+        self.about = About()
         self.minecraft = paths.PINNED["default"]
         self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
@@ -378,10 +397,19 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
     root = Path(root).resolve()
     try:
         data = tomllib.loads((root / "mcfa.toml").read_text(encoding="utf-8"))["project"]
+        for key, value in data.items():
+            if key not in KEYS:
+                close = near(key, KEYS, 1)
+                raise McfaError("mcfa.toml", f"unknown key {key!r}", (f"did you mean {close[0]}? " if close else "") + f"[project] can hold: {', '.join(KEYS)}")
+            if not isinstance(value, KEYS[key]):
+                raise McfaError("mcfa.toml", f"{key} = {value!r} is not possible", f"write for example {_EXAMPLES.get(key, key + ' = ' + chr(34) + '...' + chr(34))}")
         m = Mod(data["id"], data.get("name", data["id"]), data.get("version", "0.1.0"),
                 parse_detail(detail or data.get("detail", "standard")), root)
         m.minecraft = paths.use(minecraft or versions(root)[0])
-        m.bundle = bool(data.get("bundle", True))
+        m.bundle = data.get("bundle", True)
+        writers = data.get("authors", [])
+        m.about = About(authors=tuple([writers] if isinstance(writers, str) else map(str, writers)),
+                        **{k: data[k] for k in ("description", "license", "homepage", "source", "issues", "icon") if k in data})
     except tomllib.TOMLDecodeError as e:
         raise McfaError("mcfa.toml", str(e), "correct the file") from None
     except KeyError as e:
@@ -406,7 +434,7 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
                 except McfaError as e:
                     raise McfaError(f"{_place(e, f, root)}: {e.where}", e.cause, e.fix) from e
                 except Exception as e:
-                    raise McfaError(_place(e, f, root), f"{type(e).__name__}: {e}", "correct this line") from e
+                    raise McfaError(_place(e, f, root), *advice(e)) from e
     finally:
         sys.dont_write_bytecode = bytecode
         sys.path.remove(str(root / "content"))
@@ -414,6 +442,9 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
             if str(getattr(sys.modules[name], "__file__", "") or "").startswith(str(root / "content")):
                 del sys.modules[name]
     return m
+
+
+_EXAMPLES = {"bundle": "bundle = false", "authors": 'authors = ["Somebody"]', "minecraft": 'minecraft = "26.2"'}
 
 
 def _place(error: BaseException, file: Path, root: Path) -> str:

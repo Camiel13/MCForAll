@@ -5,8 +5,10 @@ import zipfile
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from mcforall import paths, project
+from mcforall.errors import McfaError
 from mcforall.export.bedrock import LOCK, pack_files
 from mcforall.export.build import build
 from mcforall.export.java import java_files
@@ -296,3 +298,29 @@ mod.entity("m", m)""")
     faces = json.loads(java_files(m)["mcforall/models/m.json"])["faces"]
     marked = {bone: [f[1] for f in faces if f[0] == bone] for bone in range(3)}
     assert marked == {0: [0], 1: [1, 1], 2: [0] * 6}
+
+
+def test_a_mod_says_what_it_is(probe_root):
+    """In the list of mods on Java, and of packs on Bedrock."""
+    toml = probe_root / "mcfa.toml"
+    plain = opened(build(project.load(probe_root))["client"].read_bytes())
+    assert "authors" not in json.loads(plain["fabric.mod.json"]) and json.loads(plain["fabric.mod.json"])["icon"] in plain      # its first entity
+    toml.write_text(toml.read_text() + 'description = "It walks"\nauthors = ["Somebody", "Else"]\nlicense = "MIT"\nsource = "https://example.org"\nicon = "my.png"\n')
+    with pytest.raises(McfaError, match="my.png"):
+        build(project.load(probe_root))
+    Image.new("RGB", (64, 64), "#336699").save(probe_root / "my.png")
+    made = build(project.load(probe_root))
+    client, pack = (opened(made[k].read_bytes()) for k in ("client", "mcpack"))
+    about = json.loads(client["fabric.mod.json"])
+    assert (about["description"], about["authors"], about["license"], about["contact"]) == ("It walks", ["Somebody", "Else"], "MIT", {"sources": "https://example.org"})
+    assert json.loads(pack["manifest.json"])["header"]["description"] == "It walks"
+    assert client[about["icon"]] == pack["pack_icon.png"] and Image.open(io.BytesIO(pack["pack_icon.png"])).getpixel((5, 5)) == (0x33, 0x66, 0x99, 255)
+
+
+@pytest.mark.parametrize("line, text", [('naem = "x"', "did you mean name"), ("description = 3", 'description = "..."'), ('icon = "nobody"', "nobody")])
+def test_mistakes_in_mcfa_toml(probe_root, line, text):
+    toml = probe_root / "mcfa.toml"
+    toml.write_text(toml.read_text() + line + "\n")
+    with pytest.raises(McfaError) as e:
+        build(project.load(probe_root))
+    assert text in str(e.value)
