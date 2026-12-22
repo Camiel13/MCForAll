@@ -8,6 +8,7 @@ import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogZones;
+import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
@@ -15,7 +16,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -147,7 +147,7 @@ public final class Mcfa {
 
     /** One of the sounds, for everybody nearby. */
     public static void sound(String id, ServerLevel level, Vec3 at, double volume, double pitch) {
-        level.playSound(null, at.x, at.y, at.z, SoundEvent.createVariableRangeEvent(Identifier.parse(id)), SoundSource.NEUTRAL, (float) volume, (float) pitch);
+        Sounds.play(level, Sounds.event(Identifier.parse(id)), at, SoundSource.NEUTRAL, (float) volume, (float) pitch, p -> true);
     }
 
     // ---- creatures and things

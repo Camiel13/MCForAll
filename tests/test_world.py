@@ -71,7 +71,6 @@ def test_fog_on_bedrock_comes_up_in_steps(mill):
 @each("make, text", [
     (dict(effects=[fx.light("nose")]), "'nose' is not a locator"),
     (dict(effects=[fx.loop("smoke", "middle")]), "no effect 'smoke'"),
-    (dict(effects=[fx.loop(fx.lightning(), "middle")]), "cannot be carried"),
     (dict(effects=[fx.fog_around("haze")]), "no fog 'haze'"),
     (dict(effects=[fx.light("middle")] * 4), "carries 4 lights"),
     (dict(effects=[fx.light("middle", when="pose")]), "is taken"),
@@ -98,7 +97,7 @@ def test_mistakes_say_what_to_do(make):
 
 
 def test_phases_add_up_to_the_whole():
-    parts = sum((len(fx.phase(p, 3).emitters) for p in fx.PHASES), 0)
+    parts = sum((len(fx.phase(p, 3).emitters) for p in fx.PHASES if p != "scorch"), 0)
     whole = fx.explosion(3)
     assert parts == len(whole.emitters) and whole.of(fx.Blast) and not whole.of(fx.Blast)[0].blocks
     assert not fx.phase("smoke").parts and len(fx.explosion(3, phases=("smoke",)).emitters) == len(fx.phase("smoke", 3).emitters)
@@ -278,6 +277,36 @@ def test_a_showcase_has_a_stand_for_everything(mill):
     assert "haze_mist" not in signs and "on_hit" not in signs             # parts of other things have no sign
     placed = [c.split()[1:4] for c in world.setup if c.startswith("setblock")]
     assert len(placed) == len({tuple(p) for p in placed}) == len(world.functions) - 1
+
+
+def test_a_project_adds_scenes_of_its_own(make):
+    from mcforall.lab import showcase
+    mod = make("""from mcforall import behavior as b, fx, sound
+lamp = Model("lamp")
+lamp.bone("lamp", (0, 32, 0)).box((4, 30, 4), STONE, center=(0, 17, 0)).locator("top", (0, 32, 0))
+mod.entity("lamp", lamp, width=0.4, height=2, behavior=[b.body(hang="top", life=0)])
+mod.sound("boom", sound.explosion(1), distance=64, far=200)
+mod.effect("stars", fx.toast("Look", "up"))
+""")
+    file = mod.root / "showcase" / "old_bridge.mcfunction"
+    file.parent.mkdir()
+    file.write_text("# A bridge that falls\n# room 9\nfill ~-3 ~ ~ ~3 ~ ~ minecraft:stone\n\n#> Let it fall\nsay now\n# wait 1.5\n/say later\n# wait 1\nsay last\n")
+    world = showcase.plan([mod])
+    assert world.stands == ["Lamp", "Old bridge", "Made: screen", "Made: sounds"]
+    go = world.functions["made_old_bridge_0"]
+    assert go[0].startswith("execute positioned") and go[0].endswith("run say now") and [c.split()[-2] for c in go[1:]] == ["30t", "50t"]
+    for c, said in zip(go[1:], ("later", "last")):
+        assert world.functions[c.split()[2].split(":")[1]][0].endswith(f"run say {said}")
+    assert any("fill ~-3" in c for c in world.reset)
+    hung = next(c for c in world.reset if c.startswith("summon made:lamp"))
+    assert float(hung.split()[3]) > showcase.G + 0.5                      # under its beam, not on the ground
+    behind = [c for commands in world.functions.values() for c in commands]
+    assert sum(c.startswith("mcfa sound made:boom") for c in behind) == 2 and any("as @p" in c and "made:stars" in c for c in behind)
+    for text, wrong in (("# room 90\n", "not possible"), ("# wait long\n", "no number")):
+        file.write_text(text)
+        with pytest.raises(McfaError) as e:
+            showcase.plan([mod])
+        assert wrong in str(e.value) and e.value.fix
 
 
 def test_showcase_of_nothing_says_so():

@@ -27,8 +27,9 @@ mcfa lab stop
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.
-- `showcase` makes a path with a stand for every creature, thing, effect and fog of the project (and of `--also ../other`), so that a person can try it all by
-  clicking: clips, flags, materials, craters that repair themselves, day and night. It starts the server when it is off; join at `localhost:25610`.
+- `showcase` makes a path with a stand for every creature, thing, effect, sound and fog of the project (and of `--also ../other`), so that a person can try it all
+  by clicking: clips, flags, materials, craters that repair themselves, what a sound is like from far, day and night. It starts the server when it is off; join at
+  `localhost:25610`. A [scene](#scenes-in-the-showcase) shows things together.
   `--op NAME` gives a player the commands that the signs need, `--install FOLDER` copies the client jars to a mods folder, and `--try` first runs what is
   behind every sign and reports what fails.
 - Minecraft's EULA: add `--accept-eula` once, if you accept it.
@@ -86,3 +87,24 @@ has an internal address that they cannot: put the server jar on a server elsewhe
 4. On the phone: Play, Servers, Add server, that address, port 19142. The phone must be signed in to a Microsoft account.
 
 `--raknet` also opens the older Bedrock connection and switches the login check off, for test programs only.
+
+## Scenes in the showcase
+
+A file `showcase/<name>.mcfunction` in the project becomes a stand of its own: what comes first builds it, and every `#> label` is a sign with the commands under it.
+A last sign, "Again", runs the first part once more, so let that also take away what an earlier try left behind.
+`~ ~ ~` is the middle of the stand, on the ground. The stand gets `# room` blocks to every side (2 to 16), and after `# wait` the rest comes that many seconds later.
+
+```text
+# room 7
+fill ~-4 ~ ~-4 ~4 ~5 ~4 minecraft:air
+mcfa remove @e[tag=pile]
+summon my_mod:crate ~ ~ ~ {Tags:["pile"]}
+summon my_mod:crate ~ ~1 ~ {Tags:["pile"]}
+
+#> Blow it up
+mcfa effect my_mod:fuse ~ ~ ~
+# wait 1.5
+mcfa effect my_mod:blast ~ ~1 ~
+```
+
+The commands are those of the game and of [`/mcfa`](commands.md).

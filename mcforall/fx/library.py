@@ -7,7 +7,7 @@ import numpy as np
 
 from ..errors import McfaError
 from .effect import Effect, Orbit, particles
-from .parts import Blast, Flash, Glow, Rubble, Shake
+from .parts import Blast, Flash, Force, Glow, Rubble, Shake
 from .sprites import Sprite
 
 # core, hot, middle, dark, smoke, dust
@@ -342,9 +342,9 @@ def fireworks(color=("#ffd36a", "#ff5a7a"), height: float = 9.0, count: int = 32
 
 
 @_any_order
-def whirl(color="#cfd8dc", radius: float = 1.6, height: float = 5.0, turn: float = 420, sprite="puff", debris="leaf", density: float = 1.0) -> Effect:
+def whirl(color="#cfd8dc", radius: float = 1.6, height: float = 5.0, turn: float = 420, sprite="puff", debris="leaf", density: float = 1.0, strength: float = 0.0) -> Effect:
     """A whirlwind, narrow at its foot and wide at its top: a tornado, a dust devil, a wizard who disappears, water that spins (sprite="bubble"). Goes on for as long as it plays.
-    debris: a sprite that it carries along, or None. """
+    debris: a sprite that it carries along, or None. strength: blocks per second with which it takes along who comes near, see fx.force; 0 is only the picture."""
     colors = [color] if isinstance(color, str) else list(color)
     film = {"film": "life"} if sprite == "puff" else {}
     r = float(radius)
@@ -356,7 +356,26 @@ def whirl(color="#cfd8dc", radius: float = 1.6, height: float = 5.0, turn: float
         particles("puff", up=True, film="life", rate=_many(12 * density), life=(0.6, 1.0), orbit=Orbit(radius={0: r * 0.3, 1: r * 1.1}, rise={0: 0.05, 1: 0.35}, turn=turn * 0.7), size={0: r * 0.25, 1: r * 0.6},
                   color=_fading("fx.whirl", colors[-1], 0.5), spin=60),
         *([particles(debris, up=True, rate=_many(9 * density), life=(1.4, 2.4), orbit=orbit(1.15), size=(0.12 + 0.05 * r), color=_fading("fx.whirl", colors[-1], 0.95), spin=500)] if debris else []),
-    ], length=2.0)
+    ], parts=[Force("around", strength, r * 2.5, 2.0, strength * 0.6), Force("towards", strength * 0.8, r * 2.5, 2.0)] if strength else [], length=2.0)
+
+
+def force(way: str = "away", speed: float = 10.0, radius: float = 5.0, seconds: float = 0.0, lift: float = 0.0, what=("players", "creatures", "items", "bodies")) -> Effect:
+    """Moves whatever is near: a shock wave, a black hole, a whirlwind, a fan, a magnet. Nothing to see by itself, so add it to what players see: `fx.burst("flash") + fx.force("away", 12)`.
+
+    way: "away" from the middle, "towards" it, "around" it, or "along" the way of the effect. speed: blocks per second that it gives in the middle, less towards `radius`; nothing goes
+    faster by it, and what is heavy gets there later. seconds: 0 is one blow, more keeps on moving them. lift: blocks per second up. what: "players", "creatures", "items" (also arrows
+    and boats) and "bodies" (whatever has behavior.body, and rubble). Whoever makes the effect is left out. More than one works together: around and towards make a whirl that holds on to things."""
+    return Effect(parts=[Force(way, float(speed), float(radius), float(seconds), float(lift), what)], length=max(0.05, float(seconds)))
+
+
+def hum(sound, blend: float = 0.5, volume: float = 1.0) -> Effect:
+    """A sound that goes on without a seam, for as long as something is there: a fire that crackles, an engine, a gate, a waterfall. Each time flows into the next one, `blend`
+    seconds long, on both platforms. For `effects=[fx.loop(fx.fire() + fx.hum(sound.fire(4)), "wick")]` or `/mcfa ambient place`. sound: 1 to 30 seconds that stay about equally loud."""
+    long = getattr(sound, "length", 0)
+    if not isinstance(long, float) or not 0.05 <= blend <= long / 3 or long > 30:
+        raise McfaError("fx.hum", f"{sound!r:.60} with blend={blend:g} cannot go on", "give a sound itself, not a name, of 1 to 30 seconds and at least three times as long as blend: fx.hum(sound.hum(4))")
+    b = blend / long
+    return Effect(sounds=[(0.0, sound.volume([(0, 0), (b / 2, 0.71), (b, 1), (1 - b, 1), (1 - b / 2, 0.71), (1, 0)]), float(volume), 1.0)], length=round(long - blend, 2))
 
 
 @_any_order

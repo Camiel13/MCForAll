@@ -58,7 +58,7 @@ def check(mod: Mod) -> list[Issue]:
 def _sounds(mod: Mod):
     """Check every packaged sound variant for validity, mono layout, clipping and loudness."""
     cache = mod.cache("sounds")
-    for name, entry in mod.sounds.items():
+    for name, entry in mod.heard().items():
         multi = len(entry.variants) > 1
         for i, variant in enumerate(entry.variants):
             where = f"sound {name!r} variant {i}" if multi else f"sound {name!r}"
@@ -205,7 +205,9 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
         if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on"}:
             yield Issue("error", where, "body() leaves no room for other behaviors but on()", "use only body(), and let another creature throw it")
-        if e.turns_freely() and e.model.bones:
+        if b.type == "mcforall:on" and p["event"] == "hit" and "mcforall:body" not in types:
+            yield Issue("error", where, 'on("hit", ...) never happens: only something with body() hits things', 'add behavior.body(...), or use on("hurt", ...)')
+        if b.type == "mcforall:body" and p["shape"] and p["shape"] != "model" and not p["hang"] and e.model.bones:
             p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
             middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))
             if abs(middle - (0, e.height / 2, 0)).max() > off:

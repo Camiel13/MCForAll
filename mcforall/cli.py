@@ -169,7 +169,7 @@ def _preview(args):
     written = items
     if args.sound or not (args.entity or args.clip or args.effect or shot.name):
         from .preview.sounds import preview_sound
-        written += [w for n in ([args.sound] if args.sound else mod.sounds) for w in preview_sound(n, mod.sounds[n], args.root, mod.cache("sounds"))]
+        written += [w for n, s in mod.heard().items() if args.sound in ("", None, n, n.removesuffix("_far")) for w in preview_sound(n, s, args.root, mod.cache("sounds"))]
     if not (args.entity or args.clip or args.sound or shot.name):
         from .preview.make import preview_effect
         carried = {e for m in mod.entities.values() for e in [*(a.effect for a in m.attached), *(c[2] for clip in m.model.clips.values() for c in clip.effects)]}

@@ -41,12 +41,15 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
         files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art), compact=True)
     if mod.sounds:
         entries = {}
-        for name, s in mod.sounds.items():
-            entries[name] = {"subtitle": f"subtitles.{mod.id}.{name}", "sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
+        for name, s in mod.heard().items():
+            entries[name] = {"subtitle": f"subtitles.{mod.id}.{name.removesuffix('_far') if name not in mod.sounds else name}", "sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
                                         for i in range(len(s.variants))]}
             for i, v in enumerate(s.variants):
                 files[f"assets/{mod.id}/sounds/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
         files[f"assets/{mod.id}/sounds.json"] = json_bytes(entries)
+        for name, s in mod.sounds.items():
+            if s.far or s.vary or name not in mod.inner:             # what the game does not know of a sound, see Sounds.java
+                files[f"mcforall/sounds/{name}.json"] = json_bytes({"id": f"{mod.id}:{name}", "range": s.distance, "far": s.far, "vary": number(s.vary)}, compact=True)
     return files
 
 
@@ -128,7 +131,7 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
         files["particles/screen_flash.particle.json"] = json_bytes(_screen_flash(mod.id, f"{texture}_white"))
     if mod.sounds:
         entries = {}
-        for name, s in mod.sounds.items():
+        for name, s in mod.heard().items():
             entries[f"{mod.id}:{name}"] = {"category": "neutral", "max_distance": number(s.distance * 1.5),
                                            "sounds": [{"name": f"sounds/{mod.id}/{name}_{i}", "volume": number(s.volume)} for i in range(len(s.variants))]}
             for i, v in enumerate(s.variants):

@@ -1,31 +1,42 @@
 package mcforall.runtime.behavior;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import mcforall.runtime.CarriedMob;
+import mcforall.runtime.Life;
 import mcforall.runtime.fx.Bodies;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.RigidBody;
+import mcforall.runtime.fx.Solver;
+import mcforall.runtime.fx.Sounds;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleSupplier;
 
 /**
  * Physics instead of a will of its own: a creature that falls, bounces, rolls and lies still. With a shape it is a
- * {@link RigidBody} that turns freely; without one it stands upright, and only its clips make it look as if it rolls.
+ * {@link RigidBody} that turns freely, together with all others; without one it stands upright, and only its clips make it look as if it rolls.
  */
-public final class Body implements Behavior {
+public final class Body implements Behavior, Bodies.Mover {
     private static final int LEAVES_THROWER = 10;        // ticks in which it cannot hit whoever threw it
+    private static final double SOMEBODY = 0.65, QUIET = 1.2; // as heavy as a player, in blocks of water; a softer touch is not heard
 
     /** The numbers that can change while the game runs, with the names that they have in Python. */
     public static final List<String> SETTINGS = List.of("bounce", "friction", "gravity", "density", "drag");
@@ -36,10 +47,19 @@ public final class Body implements Behavior {
     private final double hitSpeed;
     private final int life;
     private final Identifier onHit;
+    private final SoundEvent knock;
+    private final float hurt;
+    private final Vec3 hook, axis;                       // where it hangs and the line that it turns around, in its own space, from its middle; or null
+    private final double spring, damping;
+    private CarriedMob mob;
+    private boolean slept;
     private Entity thrower;
     private int age;
     private Vec3 left = Vec3.ZERO, was;                  // its movement and place as this code left them
     private Quaternionf saved;
+    private Vec3 hangs;
+    private float rest;                                  // the way it looked when it was hung up
+    private int knocked, around;                         // when it was last heard, and what lay around it when it fell asleep
 
     private record Setting(double low, double high, DoubleSupplier now, DoubleConsumer change) {}
 
@@ -57,9 +77,30 @@ public final class Body implements Behavior {
         String effect = p.text("on_hit", null), shape = p.text("shape", null);
         onHit = effect == null ? null : Identifier.parse(effect);
         double w = mob.definition().width(), h = mob.definition().height();
-        rigid = shape == null ? null : shape.equals("ball") ? RigidBody.ball(Math.min(w, h)) : RigidBody.box(w, h, w);
+        rigid = shape == null ? null : shape.equals("ball") ? RigidBody.ball(Math.min(w, h)) : boxes(p, w, h);
+        knock = Life.sound(p.json().get("knock"));
+        hurt = (float) Behaviors.clampFinite(p.number("hurt", 0), 0, 0, 1000);
+        hook = point(p, "hook");
+        axis = point(p, "axis");
+        spring = Behaviors.clampFinite(p.number("spring", 0), 0, 0, 10);
+        damping = Behaviors.clampFinite(p.number("damping", 0.15), 0.15, 0, 5);
         passOn();
         mob.body(this);
+    }
+
+    private static Vec3 point(Behaviors.Params p, String name) {
+        return p.json().get(name) instanceof JsonArray a ? new Vec3(a.get(0).getAsDouble(), a.get(1).getAsDouble(), a.get(2).getAsDouble()) : null;
+    }
+
+    /** The boxes that were given, or one as large as the hitbox. */
+    private static RigidBody boxes(Behaviors.Params p, double w, double h) {
+        if (!(p.json().get("boxes") instanceof JsonArray all)) return RigidBody.box(w, h, w);
+        List<RigidBody.Shape> shapes = new ArrayList<>();
+        for (JsonElement e : all) {
+            double[] v = e.getAsJsonArray().asList().stream().mapToDouble(JsonElement::getAsDouble).toArray();
+            shapes.add(new RigidBody.Shape(v[0], v[1], v[2], v[3], v[4], v[5]));
+        }
+        return RigidBody.of(shapes);
     }
 
     private void passOn() {
@@ -96,6 +137,7 @@ public final class Body implements Behavior {
     }
 
     /** What turns freely, or null when it only stands upright. */
+    @Override
     public RigidBody rigid() {
         return rigid;
     }
@@ -134,6 +176,7 @@ public final class Body implements Behavior {
             return;
         }
         if (step.speed() > gravity * 3) mob.needsSync = true;
+        if (step.speed() > 0.05) mob.hit(step.speed() * 20);
         Vec3 now = mob.getDeltaMovement();
         if (now.horizontalDistanceSqr() > 1e-4) {      // it rolls the way it goes
             float yaw = (float) Math.toDegrees(Math.atan2(-now.x, now.z));
@@ -143,38 +186,99 @@ public final class Body implements Behavior {
         }
     }
 
+    /** What happened to it since the last tick goes to its body, which moves at the end of this tick with all others. */
     private void turnFreely(CarriedMob mob, ServerLevel level, Vec3 v) {
         double half = mob.getBbHeight() / 2;
         if (was == null) {
+            if (hangs == null) rest = mob.getYRot();
+            Quaterniond upright = new Quaterniond().rotationY(-Math.toRadians(rest));
+            rigid.turn.set(upright);
+            if (hook != null) {
+                Vector3d own = new Vector3d(hook.x, hook.y, hook.z).add(rigid.origin);
+                rigid.put(mob.getX(), mob.getY() + half, mob.getZ());
+                Vector3d at = hangs == null ? rigid.place(own) : new Vector3d(hangs.x, hangs.y, hangs.z);
+                hangs = new Vec3(at.x, at.y, at.z);
+                rigid.hook = new RigidBody.Hook(own, at, axis == null ? null : upright.transform(new Vector3d(axis.x, axis.y, axis.z)).normalize(), spring, damping, upright);
+            }
             if (saved != null) rigid.turn.set(saved);
-            else rigid.turn.rotationY(-Math.toRadians(mob.getYRot()));
+            rigid.put(mob.getX(), mob.getY() + half, mob.getZ());
             rigid.velocity.set(v.x * 20, v.y * 20, v.z * 20);
-            rigid.at.set(mob.getX(), mob.getY() + half, mob.getZ());
             if (thrower != null) rigid.spin.set(v.z, 0, -v.x).mul(12);   // whatever is thrown turns
         } else {
             // Whatever else moved it: a teleport, a piston, a blow, somebody who walks into it
             Vec3 place = mob.position().subtract(was);
             if (place.lengthSqr() > 1e-8) {
                 rigid.at.add(place.x, place.y, place.z);
+                if (rigid.hook != null && place.lengthSqr() > 1) {
+                    rigid.hook.at().add(place.x, place.y, place.z);
+                    hangs = hangs.add(place);
+                }
                 rigid.wake();
             }
             Vec3 more = v.subtract(left);
             if (more.lengthSqr() > 4e-5) rigid.push(new Vector3d(more.x, more.y, more.z).mul(20), new Vector3d(0, rigid.hy * 0.4, 0));
         }
-        if (rigid.asleep() && (mob.tickCount + mob.getId()) % 20 == 0 && Bodies.solid(level, mob, mob.getBoundingBox().inflate(0.06)).isEmpty()) rigid.wake();
-        boolean slept = rigid.asleep();
-        rigid.tick(0.05, mob.isInWater(), area -> Bodies.solid(level, mob, area));
-        mob.setPos(rigid.at.x, rigid.at.y - half, rigid.at.z);
+        if (rigid.asleep() && (mob.tickCount + mob.getId()) % 20 == 0 && around != around(level)) rigid.wake();
+        this.mob = mob;
+        Bodies.join(level, this);
+    }
+
+    /** The blocks and the water around it, as one number. */
+    private int around(ServerLevel level) {
+        double r = rigid.radius() + 0.1;
+        Solver.World world = Bodies.world(level);
+        return 31 * world.solid(new AABB(rigid.at.x - r, rigid.at.y - r, rigid.at.z - r, rigid.at.x + r, rigid.at.y + r, rigid.at.z + r)).hashCode()
+                + Objects.hashCode(world.fluid(rigid.at.x, rigid.at.y - r, rigid.at.y + r, rigid.at.z));
+    }
+
+    @Override
+    public void moved(ServerLevel level) {
+        if (mob.isRemoved()) return;
+        Vector3d middle = rigid.place(rigid.origin);
+        mob.setPos(middle.x, middle.y - mob.getBbHeight() / 2, middle.z);
         mob.setOnGround(rigid.touching());
         mob.setYRot(0);
         mob.setYBodyRot(0);
         mob.setYHeadRot(0);
         if (!slept) mob.turned(new Quaternionf(rigid.turn));
+        if (rigid.asleep() && !slept) around = around(level);
+        slept = rigid.asleep();
         left = new Vec3(rigid.velocity.x, rigid.velocity.y, rigid.velocity.z).scale(0.05);
         mob.setDeltaMovement(left);
         was = mob.position();
-        if (rigid.hit() > 2) mob.needsSync = true;
-        if (onHit != null && rigid.hit() >= hitSpeed * 20) burst(mob, level, mob.position());
+        double hit = rigid.hit();
+        if (slept) return;
+        if (hit > 2) mob.needsSync = true;
+        if (hurt > 0) hit = Math.max(hit, runOver(level));
+        if (knock != null && hit > QUIET && mob.tickCount - knocked > 2 && Bodies.mayKnock(level)) {
+            knocked = mob.tickCount;
+            double size = Math.cbrt(rigid.mass() / rigid.density);
+            Sounds.play(level, knock, mob.position(), SoundSource.NEUTRAL, (float) Math.clamp(hit * 0.1, 0.1, 1), (float) Math.clamp(1.4 - 0.45 * size, 0.55, 1.4), p -> true);
+        }
+        if (hit > 1) mob.hit(hit);
+        if (onHit != null && hit >= hitSpeed * 20 && !mob.isRemoved()) burst(mob, level, mob.position());
+    }
+
+    /** Whoever is in its way gets hurt and thrown aside, and it loses some of its speed. Returns how fast that was. */
+    private double runOver(ServerLevel level) {
+        double speed = rigid.velocity.length(), most = 0, r = rigid.radius();
+        if (speed < hitSpeed * 20) return 0;
+        AABB near = new AABB(rigid.at.x - r, rigid.at.y - r, rigid.at.z - r, rigid.at.x + r, rigid.at.y + r, rigid.at.z + r);
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, near, e -> e != mob && e.isAlive() && !e.isSpectator())) {
+            if (e == thrower && age < LEAVES_THROWER || e instanceof CarriedMob m && (m.body() != null || m.definition().scenery()) || !rigid.in(e.getBoundingBox(), 0.1)) continue;
+            Vec3 v = new Vec3(rigid.velocity.x, rigid.velocity.y, rigid.velocity.z);
+            if (v.dot(e.getBoundingBox().getCenter().subtract(rigid.at.x, rigid.at.y, rigid.at.z)) <= 0) continue;     // it already went by
+            LivingEntity by = thrower instanceof LivingEntity l && !l.isRemoved() ? l : mob;
+            if (!e.hurtServer(level, level.damageSources().mobAttack(by), (float) (hurt * Math.min(2, speed / Math.max(1, hitSpeed * 20))))) continue;
+            double share = rigid.mass() / (rigid.mass() + SOMEBODY);
+            e.push(v.x * 0.05 * share, 0.15 + Math.max(0, v.y * 0.05) * share, v.z * 0.05 * share);
+            e.hurtMarked = true;
+            rigid.velocity.mul(share);
+            most = Math.max(most, speed);
+        }
+        left = new Vec3(rigid.velocity.x, rigid.velocity.y, rigid.velocity.z).scale(0.05);
+        mob.setDeltaMovement(left);
+        return most;
     }
 
     private Entity meets(CarriedMob mob, Vec3 v) {
@@ -195,11 +299,20 @@ public final class Body implements Behavior {
     @Override
     public void save(ValueOutput out) {
         out.putInt("mcforall_age", age);
+        if (hangs == null) return;
+        out.putDouble("mcforall_hangs_x", hangs.x);
+        out.putDouble("mcforall_hangs_y", hangs.y);
+        out.putDouble("mcforall_hangs_z", hangs.z);
+        out.putFloat("mcforall_hangs_to", rest);
     }
 
     @Override
     public void load(ValueInput in) {
         age = in.getIntOr("mcforall_age", age);
+        double x = in.getDoubleOr("mcforall_hangs_x", Double.NaN);
+        if (Double.isNaN(x)) return;
+        hangs = new Vec3(x, in.getDoubleOr("mcforall_hangs_y", 0), in.getDoubleOr("mcforall_hangs_z", 0));
+        rest = in.getFloatOr("mcforall_hangs_to", 0);
     }
 
     /** How it lay when the world was saved. */

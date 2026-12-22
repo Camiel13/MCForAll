@@ -8,8 +8,6 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
-import net.minecraft.core.Holder;
-import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -100,6 +98,7 @@ public final class Effects {
                 throw new IllegalStateException("Cannot read the MCForAll effects of mod " + mod.getMetadata().getId(), e);
             }
         }
+        Sounds.register();
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
@@ -245,16 +244,8 @@ public final class Effects {
     }
 
     private static void sound(ServerLevel level, EffectDefinition.Cue cue, Vec3 at, Predicate<ServerPlayer> to) {
-        ClientboundSoundPacket packet = null;
         SoundEvent sound = cue.range() > 0 ? SoundEvent.createFixedRangeEvent(cue.sound(), cue.range()) : SoundEvent.createVariableRangeEvent(cue.sound());
-        for (ServerPlayer player : PlayerLookup.around(level, at, sound.getRange(cue.volume()))) {
-            if (plays(player) || !to.test(player)) continue;
-            if (packet == null) {
-                packet = new ClientboundSoundPacket(Holder.direct(sound), SoundSource.NEUTRAL,
-                        at.x, at.y, at.z, cue.volume(), cue.pitch(), level.getRandom().nextLong());
-            }
-            player.connection.send(packet);
-        }
+        Sounds.play(level, sound, at, SoundSource.NEUTRAL, cue.volume(), cue.pitch(), to.and(p -> !plays(p)));
     }
 
     /** Do something after a number of seconds, on the server thread. */
@@ -282,6 +273,7 @@ public final class Effects {
                 e.hurtMarked = true;
             }
         }
+        if (blast.knockback() > 0) Forces.scatter(level, at, radius, blast.knockback() * 12);
         if ((blast.blocks() || blast.fire()) && level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             Explosion.BlockInteraction blocks = blast.blocks() ? Explosion.BlockInteraction.DESTROY_WITH_DECAY : Explosion.BlockInteraction.KEEP;
             //? if >=1.21.3

@@ -3,6 +3,7 @@ import numpy as np
 
 from ..fx.parts import Glow
 from ..model import ir
+from ..model.hull import body
 from ..model.pose import Surface
 from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
@@ -78,7 +79,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
         "rig": rig(mod, e.model),
-        "behavior": [{"type": b.type, **params(mod, b)} for b in e.behavior],
+        "behavior": [{"type": b.type, **params(mod, b), **(body(e, b) if b.type == "mcforall:body" else {})} for b in e.behavior],
         "parts": [{"name": p.name, "bone": p.bone, "center": numbers(p.center), "width": number(p.width), "height": number(p.height),
                    "damage": number(p.damage)} for p in e.parts],
         "on_death": f"{mod.id}:{e.on_death}" if e.on_death else None,

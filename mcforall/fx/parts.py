@@ -127,6 +127,26 @@ class Rubble(Part):
 
 
 @dataclass
+class Force(Part):
+    """Moves whatever is near, see fx.force."""
+    kind = "force"
+    LIMITS = {"speed": (0.1, 60), "radius": (0.5, 64), "seconds": (0, 600), "lift": (-60, 60)}
+    way: str = "away"
+    speed: float = 10.0
+    radius: float = 5.0
+    seconds: float = 0.0
+    lift: float = 0.0
+    what: tuple = ("players", "creatures", "items", "bodies")
+
+    def __post_init__(self):
+        super().__post_init__()
+        _one_of("fx.force", "way", self.way, ("away", "towards", "around", "along"))
+        self.what = (self.what,) if isinstance(self.what, str) else tuple(self.what)
+        for w in self.what:
+            _one_of("fx.force", "what", w, ("players", "creatures", "items", "bodies"))
+
+
+@dataclass
 class Bolt(Part):
     """The ordinary lightning of the game, only the picture."""
     kind = "bolt"

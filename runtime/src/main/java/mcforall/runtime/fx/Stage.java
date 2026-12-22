@@ -57,6 +57,7 @@ public final class Stage {
                     }
                     case Part.Blast b -> Effects.blast(level, b, spot.at().add(spot.way().scale(0.3)), scale, source);
                     case Part.Rubble r -> Rubble.scatter(level, r, spot.at(), spot.way(), scale);
+                    case Part.Force f -> Forces.blow(level, f, where, scale, source, f.seconds() == 0 ? 0 : moves ? Math.max(f.seconds(), length - f.start()) : f.seconds());
                     case Part.Bolt b -> {
                         LightningBolt bolt = new LightningBolt(EntityTypes.LIGHTNING_BOLT, level);
                         bolt.setVisualOnly(true);

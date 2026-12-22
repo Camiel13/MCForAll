@@ -24,8 +24,10 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
   happens, do that".
 - **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used.
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
-- **Effects**: particles, magic, weather and water, light, fog, camera shake, explosions with rubble, and generated sounds.
-- **Physics**: things that fall, bounce, roll and break.
+- **Effects**: explosions with rubble, lightning, rays, fire, magic, weather and water, light and fog. Put your own together from particles that film, bounce, trail and burst.
+- **The screen**: scenes with a moving camera, third person, fades, flashes, titles and locked controls. One call does the same on Java and on Bedrock.
+- **Sounds**: made from parts, so no files are needed, and heard from near and far.
+- **Physics**: things that fall, tumble, stack, float, swing from a chain and roll over who stands in their way; blows, whirlwinds and black holes that move everything near them.
 - **Inside your own mod**: `mcfa link` puts what you made into any Fabric mod that uses Gradle, still as one jar. Its Java then says
   `Mcfa.effect(EventFx.Effect.KILL).by(killer).play(victim)`.
 - **Checking**: `mcfa check` explains mistakes, `mcfa preview` draws every model and clip without starting the game, and `mcfa review`

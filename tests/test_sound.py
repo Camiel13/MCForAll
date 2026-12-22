@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from conftest import each
-from mcforall import gait, mat, rig, sound
+from mcforall import fx, gait, mat, rig, sound
 from mcforall.errors import McfaError
 from mcforall.export.java import java_files
 from mcforall.model.builder import Model
@@ -17,6 +17,8 @@ PARTS = {
     "bell": lambda: sound.tone("a4"), "horn": lambda: sound.tone("a3", 1, "horn"), "wind": lambda: sound.noise(1.5, 150, [(0, 500), (0.5, 1100), (1, 500)], gusts=0.8),
     "rattle": lambda: sound.grains(0.8, 45, 2500, 6000, 0.008), "bubbles": lambda: sound.grains(1, 12, 300, 900, 0.06, "drop"),
     "howl": lambda: sound.voice(1.4, [(0, 230), (0.2, 480), (1, 260)], "uou", 0.05), "growl": lambda: sound.voice(1, 75, "mo", 0.9, size=1.4),
+    "thunder": lambda: sound.thunder(1, 3), "far storm": lambda: sound.thunder(0, 3), "zap": sound.zap, "gate": lambda: sound.hum(2), "generator": lambda: sound.hum(2, 45, 0.9, 0),
+    "sparkle": sound.sparkle, "rumble": sound.rumble, "pebble": lambda: sound.splash(0.3), "whale": lambda: sound.splash(4), "crowd": lambda: sound.voice(0.4).crowd(8), "far roar": lambda: sound.roar(1).far(120),
     "whoosh": sound.whoosh, "tune": lambda: sound.tune("c5 e5+g5 - c6"), "tune from a list": lambda: sound.tune(["c5", "e5+g5", "-", "c6"]),
     **{f"hit {m}": (lambda m=m: sound.hit(m)) for m in ("bone", "crystal", "drum", "earth", "glass", "metal", "stone", "wood")},
     **{f"step {g}": (lambda g=g: sound.step(g, claws=0.5)) for g in ("earth", "grass", "gravel", "metal", "mud", "snow", "stone", "wood")},
@@ -68,6 +70,50 @@ def test_what_every_sound_can_do():
     assert (long.shake(10, 1).samples[::4410] ** 2).max() < 1 and (x.rough(1).finished ** 2).mean() > (x.finished ** 2).mean()
 
 
+def test_what_changes_on_the_way():
+    long = sound.tone(400, 1, "pure")
+    up = long.pitch([(0, 1), (1, 3)])
+    assert main_tone(up.samples[:4000]) < 520 and main_tone(up.samples[-4000:]) > 950 and 0.5 < up.length < 0.6
+    swell = sound.noise(1, loud=1).volume([(0, 0), (1, 1)]).samples
+    assert (swell[-9000:] ** 2).mean() > 20 * (swell[:9000] ** 2).mean()
+    opens = sound.noise(1, 100, 9000, loud=1).only(high=[(0, 200), (1, 9000)]).samples
+    assert main_tone(opens[:8000]) < 400 and (np.diff(opens[-8000:]) ** 2).mean() > 20 * (np.diff(opens[:8000]) ** 2).mean()
+
+
+def test_from_far_away_it_is_dull_and_the_mod_ships_it(make):
+    near = sound.explosion(3)
+    high = [(lambda f: (f[len(f) // 8:] ** 2).sum() / (f ** 2).sum())(np.abs(np.fft.rfft(x.samples))) for x in (sound.hit("metal"), sound.hit("metal").far(40), sound.hit("metal").far(200))]
+    assert high[0] > 2 * high[1] and high[1] > high[2] and near.far(100).length > near.length + 1
+    mod = make("""from mcforall import mod, sound
+mod.sound("boom", sound.explosion(2), distance=48, far=200, vary=0.1)
+mod.sound("horn", sound.tone("a3", 1, "horn"), distance=48, far=96)
+mod.sound("horn_far", sound.tone("a2", 1, "horn"))
+mod.sound("tick", sound.hit("bone", 0.3))""")
+    files = java_files(mod)
+    sounds = json.loads(files["assets/made/sounds.json"])
+    assert list(sounds) == ["boom", "boom_far", "horn", "horn_far", "tick"] and [sounds[n]["sounds"][0]["attenuation_distance"] for n in ("boom", "boom_far", "horn_far")] == [48, 200, 96]
+    assert sounds["boom_far"]["subtitle"] == "subtitles.made.boom" and sounds["horn_far"]["subtitle"] == "subtitles.made.horn_far"
+    assert json.loads(files["mcforall/sounds/boom.json"]) == {"id": "made:boom", "range": 48, "far": 200, "vary": 0.1} and "mcforall/sounds/boom_far.json" not in files
+    assert files["assets/made/sounds/horn_far_0.ogg"] == mod.sounds["horn_far"].variants[0].encoded()
+    with pytest.raises(McfaError, match="far is more than distance"):
+        mod.sound("wrong", sound.snap(), distance=50, far=20)
+    mod.sound("both", [sound.hit("wood"), sound.hit("stone")])
+    assert len(mod.sounds["both"].variants) == 2
+
+
+def test_a_hum_goes_on_without_a_seam():
+    on = fx.hum(sound.noise(3, loud=1), 0.6)
+    x, every = on.sounds[0][1].samples, int(on.length * RATE)
+    assert on.length == pytest.approx(2.4, abs=0.01)
+    twice = np.zeros(every + len(x))
+    twice[:len(x)] += x
+    twice[every:] += x
+    loud = [float(np.sqrt((twice[i:i + 4410] ** 2).mean())) for i in range(RATE, len(twice) - RATE, 4410)]
+    assert max(loud) < 1.6 * min(loud)
+    with pytest.raises(McfaError, match="a sound itself"):
+        fx.hum("wind")
+
+
 def test_your_own_file_can_be_changed_too(tmp_path):
     path = tmp_path / "beep.ogg"
     path.write_bytes(sound.tone(500, 0.5, "pure").encoded())
@@ -81,7 +127,8 @@ def test_your_own_file_can_be_changed_too(tmp_path):
     (lambda: sound.grains(kind="wet").samples, "drop"), (lambda: sound.hit("cheese").samples, "wood"), (lambda: sound.voice(mouth="x").samples, "letters"),
     (lambda: sound.voice(pitch="loud").samples, "note"), (lambda: sound.tone([(0, 200), 5]).samples, "keys"), (lambda: sound.step("lava"), "gravel"),
     (lambda: sound.tune(" - "), "spaces"), (lambda: sound.tone(length=99).samples, "30 seconds"), (lambda: sound.tone().echo(3), "0 to 1"),
-    (lambda: sound.tone().cut(1, 0.5), "after start"), (lambda: sound.tone().only(900, 100), "below high")])
+    (lambda: sound.tone().cut(1, 0.5), "after start"), (lambda: sound.tone().only(900, 100), "below high"),
+    (lambda: sound.tone().volume([(0, 1), (1, 30)]), "0 to 20"), (lambda: sound.tone().pitch("up"), "not a number"), (lambda: sound.tone().only([(0, 900), (1, 100)], 500), "do not cross"), (lambda: sound.tone().crowd(500), "1 to 60")])
 def test_mistakes_say_what_to_write(wrong, text):
     with pytest.raises(McfaError) as e:
         wrong()

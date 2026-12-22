@@ -2,56 +2,118 @@ package mcforall.runtime.fx;
 
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3d;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Function;
 
 /**
- * One box or ball that falls, bounces, tumbles, rolls and comes to rest on blocks. Distances in blocks, times in seconds,
- * turns in radians. It knows nothing of entities: whoever has one gives it the solid boxes around it and puts it in the world.
+ * Something hard that falls, bounces, tumbles, rolls, hangs and comes to rest: one ball, one box, or some boxes that belong together. Distances in blocks,
+ * times in seconds, turns in radians. It knows nothing of entities; {@link Solver} moves it.
  */
 public final class RigidBody {
-    private static final double MAX_SPEED = 60, MAX_SPIN = 40, STEP = 0.2, SOFT = 1.0, SLOP = 0.004;
-    private static final int ROUNDS = 6, QUIET = 6, LEANING = 50;
-    /** Water weighs this much in the numbers of {@link #density}. */
-    private static final double WATER = 1.0;
+    static final double MAX_SPEED = 60, MAX_SPIN = 40;
 
-    /** Half its size to every side; of a ball, the radius. */
+    /** One of its boxes, straight in the axes of the body: the middle as seen from its center of mass, and half its size to every side. */
+    public record Shape(double x, double y, double z, double hx, double hy, double hz) {}
+
+    /** Where it hangs. {@code own}: the hook as seen from the center of mass. {@code at}: the place in the world. {@code axis}: the only line around which it turns, or null.
+     *  {@code spring}: how many times per second it would swing back to how it was, 0 does not. {@code damping}: 0 swings on and on, 1 comes straight to rest. */
+    public record Hook(Vector3d own, Vector3d at, Vector3d axis, double spring, double damping, Quaterniond rest) {}
+
+    /** Half its size to every side, over all its boxes; of a ball, the radius. */
     public final double hx, hy, hz;
     public final boolean ball;
-    public final Vector3d at = new Vector3d(), velocity = new Vector3d(), spin = new Vector3d();
+    public final List<Shape> shapes;
+    /** The point from which its boxes were given, as seen from the center of mass. */
+    public final Vector3d origin;
+    /** Where its center of mass is. */
+    public final Vector3d at = new Vector3d();
+    public final Vector3d velocity = new Vector3d(), spin = new Vector3d();
     public final Quaterniond turn = new Quaterniond();
     /** Share of the speed that a bounce leaves; how hard it slides; blocks per second per second; as water is 1; air that slows it, per second. */
     public double bounce = 0.2, friction = 0.6, gravity = 22, density = 2.5, drag = 0.08;
+    public Hook hook;
 
-    private final double radius, inverseInertia;
-    private int quiet, corners;
-    private boolean asleep, touching;
-    private double hit;
-    private final Vector3d hitAt = new Vector3d();
+    final double radius, volume, thin;
+    private final Matrix3d inertia;                      // the inverse, for a mass of 1, in its own axes
+    // What the solver keeps
+    final Matrix3d axes = new Matrix3d(), heavy = new Matrix3d();
+    final Vector3d out = new Vector3d(), turnOut = new Vector3d(), hitAt = new Vector3d();
+    List<Touch> touches = new ArrayList<>();
+    List<RigidBody> pile = List.of();
+    int quiet, points;
+    boolean asleep, touching, floats;
+    double hit, light;
 
-    private RigidBody(double hx, double hy, double hz, boolean ball) {
-        this.hx = hx;
-        this.hy = hy;
-        this.hz = hz;
+    private RigidBody(List<Shape> given, boolean ball) {
         this.ball = ball;
-        radius = ball ? hx : Math.sqrt(hx * hx + hy * hy + hz * hz);
-        inverseInertia = 1 / (ball ? 0.4 * hx * hx : 2.0 / 9 * radius * radius);
+        double[] low = {1e9, 1e9, 1e9}, high = {-1e9, -1e9, -1e9};
+        Vector3d center = new Vector3d();
+        double all = 0;
+        for (Shape s : given) {
+            double v = 8 * s.hx * s.hy * s.hz;
+            all += v;
+            center.add(v * s.x, v * s.y, v * s.z);
+            low = new double[]{Math.min(low[0], s.x - s.hx), Math.min(low[1], s.y - s.hy), Math.min(low[2], s.z - s.hz)};
+            high = new double[]{Math.max(high[0], s.x + s.hx), Math.max(high[1], s.y + s.hy), Math.max(high[2], s.z + s.hz)};
+        }
+        center.div(all);
+        hx = (high[0] - low[0]) / 2;
+        hy = (high[1] - low[1]) / 2;
+        hz = (high[2] - low[2]) / 2;
+        origin = new Vector3d(center).negate();
+        volume = ball ? 4.19 * hx * hx * hx : all;
+        List<Shape> own = new ArrayList<>();
+        Matrix3d m = new Matrix3d().zero();
+        double far = 0, least = 1e9;
+        for (Shape s : given) {
+            Shape t = new Shape(s.x - center.x, s.y - center.y, s.z - center.z, s.hx, s.hy, s.hz);
+            own.add(t);
+            double part = 8 * s.hx * s.hy * s.hz / all, x = t.x * t.x + s.hx * s.hx / 3, y = t.y * t.y + s.hy * s.hy / 3, z = t.z * t.z + s.hz * s.hz / 3;
+            m.m00 += part * (y + z);
+            m.m11 += part * (x + z);
+            m.m22 += part * (x + y);
+            m.m01 -= part * t.x * t.y;
+            m.m02 -= part * t.x * t.z;
+            m.m12 -= part * t.y * t.z;
+            far = Math.max(far, new Vector3d(Math.abs(t.x) + s.hx, Math.abs(t.y) + s.hy, Math.abs(t.z) + s.hz).length());
+            least = Math.min(least, Math.min(s.hx, Math.min(s.hy, s.hz)));
+        }
+        shapes = List.copyOf(own);
+        radius = ball ? hx : far;
+        thin = least;
+        if (ball) m.identity().scale(0.4 * hx * hx);
+        double some = (m.m00 + m.m11 + m.m22) / 3 * 0.12;                 // a needle would spin wildly around its length
+        m.m00 += some;
+        m.m11 += some;
+        m.m22 += some;
+        m.m10 = m.m01;
+        m.m20 = m.m02;
+        m.m21 = m.m12;
+        inertia = m.invert();
     }
 
     public static RigidBody box(double width, double height, double depth) {
-        return new RigidBody(Math.max(0.01, width / 2), Math.max(0.01, height / 2), Math.max(0.01, depth / 2), false);
+        return new RigidBody(List.of(new Shape(0, 0, 0, half(width), half(height), half(depth))), false);
     }
 
     public static RigidBody ball(double width) {
-        double r = Math.max(0.01, width / 2);
-        return new RigidBody(r, r, r, true);
+        return new RigidBody(List.of(new Shape(0, 0, 0, half(width), half(width), half(width))), true);
     }
 
-    /** How far it reaches from its middle, however it is turned. */
+    /** Boxes that belong together, all seen from one point. */
+    public static RigidBody of(List<Shape> shapes) {
+        return new RigidBody(shapes, false);
+    }
+
+    private static double half(double size) {
+        return Math.max(0.01, size / 2);
+    }
+
+    /** How far it reaches from its center of mass, however it is turned. */
     public double radius() {
         return radius;
     }
@@ -75,285 +137,82 @@ public final class RigidBody {
         return new Vec3(hitAt.x, hitAt.y, hitAt.z);
     }
 
-    public void wake() {
-        asleep = false;
-        quiet = 0;
+    /** As heavy as this much water, in blocks. */
+    public double mass() {
+        return Math.max(0.05, density) * volume;
     }
 
-    /** A blow: a change of speed for something as heavy as stone. {@code from}: where it is hit, as seen from its middle, or null. */
+    /** Where a point of it is in the world. {@code own}: as seen from its center of mass. */
+    public Vector3d place(Vector3d own) {
+        return turn.transform(own, new Vector3d()).add(at);
+    }
+
+    /** Put its origin somewhere. */
+    public void put(double x, double y, double z) {
+        at.set(x, y, z).sub(turn.transform(origin, new Vector3d()));
+    }
+
+    /** Whether it is in this box, or almost. */
+    public boolean in(AABB box, double margin) {
+        look();
+        List<Touch> found = new ArrayList<>();
+        Touch.blocks(found, this, List.of(box), margin);
+        return !found.isEmpty();
+    }
+
+    /** It moves again, and so does everything that lay against it. */
+    public void wake() {
+        List<RigidBody> all = pile;
+        pile = List.of();
+        asleep = false;
+        quiet = 0;
+        for (RigidBody b : all) if (b != this && b.asleep) b.wake();
+    }
+
+    /** A blow: a change of speed for something as heavy as stone. {@code from}: where it is hit, as seen from its center of mass, or null. */
     public void push(Vector3d change, Vector3d from) {
-        double heavy = Math.max(0.2, density / 2.5);
-        Vector3d v = new Vector3d(change).div(heavy);
+        Vector3d v = new Vector3d(change).div(Math.max(0.2, density / 2.5));
         velocity.add(v);
-        if (from != null) spin.add(new Vector3d(from).cross(v).mul(inverseInertia * 0.6));
+        if (from != null) {
+            look();
+            spin.add(heavy.transform(new Vector3d(from).cross(v)).mul(0.6 / light));
+        }
         wake();
     }
 
-    /** One tick of the game. {@code solid}: the boxes of all blocks that touch an area. */
-    public void tick(double seconds, boolean inWater, Function<AABB, List<AABB>> solid) {
-        hit = 0;
-        if (asleep) return;
-        guard();
-        double g = inWater ? gravity * (1 - WATER / Math.max(0.05, density)) : gravity, air = drag + (inWater ? 2.5 : 0);
-        double way = velocity.length() * seconds + g * seconds * seconds;
-        int steps = Math.clamp((int) Math.ceil(Math.max(way, ball ? 0 : spin.length() * radius * seconds * 0.7) / Math.clamp(Math.min(hx, Math.min(hy, hz)) * 1.5, STEP / 3, STEP)), 2, 20);
-        double reach = radius + way + 0.05, dt = seconds / steps, slow = Math.exp(-air * dt);
-        List<AABB> boxes = solid.apply(new AABB(at.x - reach, at.y - reach, at.z - reach, at.x + reach, at.y + reach, at.z + reach));
-        touching = false;
-        for (int i = 0; i < steps; i++) {
-            velocity.y -= g * dt;
-            velocity.mul(slow);
-            spin.mul(inWater ? slow : Math.exp(-0.05 * dt));
-            at.fma(dt, velocity);
-            rotate(dt);
-            if (boxes.isEmpty()) continue;
-            if (ball) roll(boxes, dt, g);
-            else tumble(boxes, dt);
-        }
-        if (touching && !ball) free(boxes);
-        boolean calm = touching && velocity.lengthSquared() < 0.05 && spin.lengthSquared() * radius * radius < 0.08;
-        quiet = calm ? quiet + 1 : 0;
-        // On fewer than three corners it is still about to fall over, unless it leans against something
-        if (quiet >= (ball || corners >= 3 ? QUIET : LEANING) && !(inWater && density < WATER)) {
-            asleep = true;
-            velocity.zero();
-            spin.zero();
-        }
+    /** Work out what depends on how it lies: {@code heavy} is how easily it turns around each axis of the world, {@code light} how easily it moves. */
+    void look() {
+        turn.get(axes);
+        light = 1 / mass();
+        axes.mul(inertia, heavy).mul(new Matrix3d(axes).transpose()).scale(light);
+        if (hook == null || hook.axis() == null) return;
+        Vector3d a = hook.axis();                          // around one line only: nothing turns it any other way
+        double ease = 1 / new Matrix3d(heavy).invert().transform(new Vector3d(a)).dot(a);
+        heavy.set(a.x * a.x, a.x * a.y, a.x * a.z, a.y * a.x, a.y * a.y, a.y * a.z, a.z * a.x, a.z * a.y, a.z * a.z).scale(ease);
     }
 
-    private void guard() {
-        if (!velocity.isFinite()) velocity.zero();
+    void guard() {
+        if (!at.isFinite() || !velocity.isFinite()) velocity.zero();
         if (!spin.isFinite()) spin.zero();
         if (!turn.isFinite()) turn.identity();
         if (velocity.lengthSquared() > MAX_SPEED * MAX_SPEED) velocity.normalize(MAX_SPEED);
         if (spin.lengthSquared() > MAX_SPIN * MAX_SPIN) spin.normalize(MAX_SPIN);
     }
 
-    private void rotate(double dt) {
-        double fast = spin.length();
-        if (fast < 1e-6) return;
-        turn.premul(new Quaterniond().rotationAxis(fast * dt, spin.x / fast, spin.y / fast, spin.z / fast)).normalize();
-    }
-
     /** What a bounce leaves at this speed: a hard blow loses more of it than a soft one, and a soft one does not bounce. */
-    private double left(double speed) {
-        if (speed < SOFT) return 0;
-        return bounce * Math.min(1, Math.pow(6 / speed, 0.25)) * Math.min(1, (speed - SOFT) / SOFT);
+    static double left(double bounce, double speed) {
+        if (speed < 1) return 0;
+        return bounce * Math.min(1, Math.pow(6 / speed, 0.25)) * Math.min(1, speed - 1);
     }
 
-    private void felt(double speed, double x, double y, double z) {
+    void felt(double speed, double x, double y, double z) {
         if (speed <= hit) return;
         hit = speed;
         hitAt.set(x, y, z);
     }
 
-    // ---- balls ----
-
-    private void roll(List<AABB> boxes, double dt, double g) {
-        // The deepest first: once it is out of that one, the edges of the blocks next to it no longer count
-        for (int round = 0; round < 3; round++) {
-            double deepest = 0;
-            Vector3d normal = null;
-            for (AABB b : boxes) {
-                double cx = Math.clamp(at.x, b.minX, b.maxX), cy = Math.clamp(at.y, b.minY, b.maxY), cz = Math.clamp(at.z, b.minZ, b.maxZ);
-                Vector3d n = new Vector3d(at.x - cx, at.y - cy, at.z - cz);
-                double far = n.length(), depth;
-                if (far > 1e-9) {
-                    depth = hx - far;
-                    n.div(far);
-                } else {
-                    Contact c = out(at, b, boxes);
-                    if (c == null) continue;
-                    n = c.normal;
-                    depth = c.depth + hx;
-                }
-                if (depth > deepest) {
-                    deepest = depth;
-                    normal = n;
-                }
-            }
-            if (normal == null) return;
-            touching = true;
-            at.fma(deepest, normal);
-            Vector3d r = new Vector3d(normal).mul(-hx);
-            double into = -velocity.dot(normal);
-            if (into <= 0) continue;
-            felt(into, at.x + r.x, at.y + r.y, at.z + r.z);
-            double push = (1 + left(into)) * into;
-            velocity.fma(push, normal);
-            Vector3d slide = new Vector3d(spin).cross(r).add(velocity);
-            slide.fma(-slide.dot(normal), normal);
-            double sliding = slide.length();
-            if (sliding > 1e-9) {
-                double grip = Math.min(friction * push, sliding / (1 + hx * hx * inverseInertia));
-                slide.mul(-grip / sliding);
-                velocity.add(slide);
-                spin.add(new Vector3d(r).cross(slide).mul(inverseInertia));
-            }
-            if (normal.y > 0.5) {                     // no ball is perfectly round: rolling costs some speed too
-                double brake = (0.04 + 0.16 * friction) * Math.max(0, g) * dt, v = velocity.length(), w = spin.length() * hx;
-                if (v > 1e-9) velocity.mul(Math.max(0, 1 - brake / v));
-                if (w > 1e-9) spin.mul(Math.max(0, 1 - brake / w));
-            }
-        }
-    }
-
-    // ---- boxes ----
-
-    private static final class Contact {
-        final Vector3d normal;
-        final double depth;
-        Vector3d r;
-        double wanted, pushed;
-
-        Contact(Vector3d normal, double depth) {
-            this.normal = normal;
-            this.depth = depth;
-        }
-    }
-
-    private static final double[][] POINTS = points();
-
-    /** The corners, and the middle of every face for blocks smaller than it is. */
-    private static double[][] points() {
-        List<double[]> out = new ArrayList<>();
-        for (int x = -1; x <= 1; x += 2) for (int y = -1; y <= 1; y += 2) for (int z = -1; z <= 1; z += 2) out.add(new double[]{x, y, z});
-        for (int k = 0; k < 3; k++) for (int s = -1; s <= 1; s += 2) {
-            double[] p = new double[3];
-            p[k] = s;
-            out.add(p);
-        }
-        return out.toArray(double[][]::new);
-    }
-
-    private void tumble(List<AABB> boxes, double dt) {
-        List<Contact> contacts = new ArrayList<>();
-        Vector3d p = new Vector3d();
-        for (double[] s : POINTS) {
-            Vector3d r = turn.transform(new Vector3d(s[0] * hx, s[1] * hy, s[2] * hz));
-            p.set(at).add(r);
-            for (AABB b : boxes) {
-                if (p.x <= b.minX || p.x >= b.maxX || p.y <= b.minY || p.y >= b.maxY || p.z <= b.minZ || p.z >= b.maxZ) continue;
-                Contact c = out(p, b, boxes);
-                if (c == null) continue;
-                c.r = r;
-                contacts.add(c);
-                break;
-            }
-        }
-        corners = contacts.size();
-        if (contacts.isEmpty()) return;
-        touching = true;
-        for (Contact c : contacts) {
-            double into = -speedAt(c.r).dot(c.normal);
-            c.wanted = into > 0 ? left(into) * into : 0;
-            felt(into, at.x + c.r.x, at.y + c.r.y, at.z + c.r.z);
-        }
-        for (int round = 0; round < ROUNDS; round++) {
-            for (Contact c : contacts) {
-                double push = (c.wanted - speedAt(c.r).dot(c.normal)) / weight(c.r, c.normal), before = c.pushed;
-                c.pushed = Math.max(0, before + push);
-                apply(c.r, new Vector3d(c.normal).mul(c.pushed - before));
-                Vector3d slide = speedAt(c.r);
-                slide.fma(-slide.dot(c.normal), c.normal);
-                double sliding = slide.length();
-                if (sliding < 1e-9 || c.pushed <= 0) continue;
-                slide.div(sliding);
-                double grip = Math.min(friction * c.pushed / ROUNDS * 2, sliding / weight(c.r, slide));
-                apply(c.r, slide.mul(-grip));
-            }
-        }
-        // Out of the block again, once for every side that it is in
-        double px = 0, py = 0, pz = 0;
-        for (Contact c : contacts) {
-            double d = Math.max(0, c.depth - SLOP);
-            if (Math.abs(c.normal.x * d) > Math.abs(px)) px = c.normal.x * d;
-            if (Math.abs(c.normal.y * d) > Math.abs(py)) py = c.normal.y * d;
-            if (Math.abs(c.normal.z * d) > Math.abs(pz)) pz = c.normal.z * d;
-        }
-        at.add(px * 0.7, py * 0.7, pz * 0.7);
-        spin.mul(Math.exp(-(0.4 + 2.2 * friction) * dt));
-    }
-
-    /** What everybody sees is the end of a tick, and then nothing may still be in the ground. */
-    private void free(List<AABB> boxes) {
-        Vector3d p = new Vector3d(), r = new Vector3d();
-        for (int round = 0; round < 3; round++) {
-            Contact deepest = null;
-            for (double[] s : POINTS) {
-                p.set(at).add(turn.transform(r.set(s[0] * hx, s[1] * hy, s[2] * hz)));
-                for (AABB b : boxes) {
-                    if (p.x <= b.minX || p.x >= b.maxX || p.y <= b.minY || p.y >= b.maxY || p.z <= b.minZ || p.z >= b.maxZ) continue;
-                    Contact c = out(p, b, boxes);
-                    if (c != null && c.depth > SLOP * 2 && (deepest == null || c.depth > deepest.depth)) deepest = c;
-                }
-            }
-            if (deepest == null) return;
-            at.fma(deepest.depth - SLOP, deepest.normal);
-        }
-    }
-
-    private Vector3d speedAt(Vector3d r) {
-        return new Vector3d(spin).cross(r).add(velocity);
-    }
-
-    private double weight(Vector3d r, Vector3d way) {
-        return 1 + new Vector3d(r).cross(way).lengthSquared() * inverseInertia;
-    }
-
-    private void apply(Vector3d r, Vector3d push) {
-        velocity.add(push);
-        spin.add(new Vector3d(r).cross(push).mul(inverseInertia));
-    }
-
-    /** The shortest way out of a box that does not lead into the box next to it. */
-    private static Contact out(Vector3d p, AABB b, List<AABB> boxes) {
-        double[] depth = {p.x - b.minX, b.maxX - p.x, p.y - b.minY, b.maxY - p.y, p.z - b.minZ, b.maxZ - p.z};
-        int best = -1;
-        for (int k = 0; k < 6; k++) {
-            if (best >= 0 && depth[k] >= depth[best]) continue;
-            double go = (depth[k] + 1e-3) * (k % 2 == 0 ? -1 : 1);
-            double x = p.x + (k < 2 ? go : 0), y = p.y + (k == 2 || k == 3 ? go : 0), z = p.z + (k > 3 ? go : 0);
-            boolean free = true;
-            for (AABB o : boxes) {
-                if (o != b && x > o.minX && x < o.maxX && y > o.minY && y < o.maxY && z > o.minZ && z < o.maxZ) {
-                    free = false;
-                    break;
-                }
-            }
-            if (free) best = k;
-        }
-        if (best < 0) return null;
-        double s = best % 2 == 0 ? -1 : 1;
-        return new Contact(new Vector3d(best < 2 ? s : 0, best == 2 || best == 3 ? s : 0, best > 3 ? s : 0), depth[best]);
-    }
-
-    /** Two of them, each as round as it is wide: they push each other away. Returns whether they touched. */
-    public static boolean collide(RigidBody a, RigidBody b) {
-        double ra = Math.min(a.hx, Math.min(a.hy, a.hz)) * (a.ball ? 1 : 1.15), rb = Math.min(b.hx, Math.min(b.hy, b.hz)) * (b.ball ? 1 : 1.15);
-        Vector3d n = new Vector3d(b.at).sub(a.at);
-        double far = n.length();
-        if (far >= ra + rb) return false;
-        if (far < 1e-6) n.set(0, 1, 0);
-        else n.div(far);
-        double ma = a.mass(), mb = b.mass(), share = mb / (ma + mb), deep = ra + rb - far;
-        double into = new Vector3d(a.velocity).sub(b.velocity).dot(n);
-        if (into < 0.05 && deep < 0.01) return true;   // they lie against each other
-        a.at.fma(-deep * share * 0.6, n);
-        b.at.fma(deep * (1 - share) * 0.6, n);
-        if (into > 0) {
-            double push = (1 + Math.min(a.left(into), b.left(into))) * into;
-            a.velocity.fma(-push * share, n);
-            b.velocity.fma(push * (1 - share), n);
-        }
-        if (into > 0.3 || deep > 0.03) {
-            a.wake();
-            b.wake();
-        }
-        return true;
-    }
-
-    private double mass() {
-        return Math.max(0.05, density) * hx * hy * hz * (ball ? 4.19 : 8);
+    /** One tick for this one alone. */
+    public void tick(double seconds, Solver.World world) {
+        Solver.tick(List.of(this), seconds, world);
     }
 }

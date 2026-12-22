@@ -1,14 +1,19 @@
 """Behavior and hitboxes: what Python checks and what it writes for the runtime."""
 import json
+import math
 
+import numpy as np
 import pytest
 
 from conftest import each
-from mcforall import behavior as b, fx
+from mcforall import behavior as b, fx, mat
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
-from mcforall.export.java import definition as gecko_definition, params
+from mcforall.export.java import definition as gecko_definition, java_files, params
 from mcforall.model import ir
+from mcforall.model.builder import Model
+from mcforall.model.hull import hull
+from mcforall.model.solid import Solids
 
 BEAST = """from mcforall import behavior as b
 m = Model('m')
@@ -151,3 +156,62 @@ def test_an_attack_that_cannot_be(call, cause):
     with pytest.raises(McfaError) as e:
         eval(call)
     assert cause in str(e.value)
+
+
+THINGS = """from mcforall import Model, behavior as b, fx, mat, mod, sound
+table = Model("table")
+top = table.bone("top", (0, 6, 0)).locator("edge", (8, 12, -4))
+top.box((16, 2, 12), mat.color("#777777"), center=(0, 11, 0))
+for x in (-6, 6):
+    for z in (-4, 4):
+        top.box((2, 10, 2), mat.color("#777777"), center=(x, 5, z))
+mod.entity("table", table, width=1, height=0.75, behavior=[b.body(shape="model", material="wood", life=0, hurt=3), b.on("hit", over=8, sound="entity.item.break")])
+mod.entity("sign", table, width=1, height=0.75, behavior=[b.body(shape="model", hang="edge", axis=(0, 0, 1), spring=0.5, knock=sound.hit("wood"))])
+mod.entity("plank", table, width=1, height=0.75, behavior=[b.body(shape=(1.5, 0.1, 0.4), material="glass", knock=False)])
+mod.entity("crate", table, width=1, height=0.75, behavior=[b.body()])
+mod.effect("hole", fx.gather() + fx.force("towards", 12, 8, 3, what="players") + fx.whirl(strength=9))"""
+
+
+def test_the_shape_and_the_hook_of_a_body(make):
+    mod = make(THINGS)
+    files = java_files(mod)
+    table, sign, plank, crate = (json.loads(files[f"mcforall/entities/{n}.json"])["behavior"][0] for n in ("table", "sign", "plank", "crate"))
+    assert len(table["boxes"]) == 5 and table["hook"] is None and table["knock"] == ["minecraft:block.wood.place", 0] and table["hurt"] == 3
+    # The middle of the hitbox is at 6 pixels, and an entity looks the other way than its model
+    assert sorted(table["boxes"])[-1] == [0.375, -0.0625, 0.25, 0.0625, 0.3125, 0.0625] and [0, 0.3125, 0, 0.5, 0.0625, 0.375] in table["boxes"]
+    assert sign["hook"] == [0.5, 0.375, 0.25] and sign["axis"] == [0, 0, -1] and sign["spring"] == 0.5 and sign["knock"][0].startswith("made:")
+    assert plank["boxes"] == [[0, 0, 0, 0.75, 0.05, 0.2]] and plank["knock"] is None and crate["boxes"] is None and crate["shape"] == "box"
+    parts = json.loads(files["mcforall/effects/hole.json"])["parts"]
+    assert [(p["way"], p["speed"], p["seconds"], p["what"]) for p in parts if p["kind"] == "force"] == [
+        ("towards", 12, 3, ["players"]), ("around", 9, 2, ["players", "creatures", "items", "bodies"]), ("towards", 7.2, 2, ["players", "creatures", "items", "bodies"])]
+
+
+def test_a_hull_has_few_boxes_that_hold_everything():
+    m = Model("m")
+    bone = m.bone("b", (0, 0, 0))
+    for i in range(40):
+        bone.box((2, 2, 2), mat.color("#777777"), center=(6 * math.cos(i), i / 2, 6 * math.sin(i)))
+    model = m.bake()
+    boxes, all = hull(model), Solids(model.bones).corners().reshape(-1, 3)
+    assert 1 <= len(boxes) <= 8
+    assert all_in(boxes, all)
+    assert len(hull(model, 1)) == 1 and np.array_equal(boxes, hull(model))
+
+
+def all_in(boxes, points) -> bool:
+    return bool(((points[:, None] > boxes[None, :, 0] - 1e-6) & (points[:, None] < boxes[None, :, 1] + 1e-6)).all(2).any(1).all())
+
+
+@each("wrong, text", [
+    (lambda: b.body(shape="cone"), "model"), (lambda: b.body(shape=(1, 2)), "width, height, depth"), (lambda: b.body(axis="x"), "hang="), (lambda: b.body(shape=None, hang="top"), "upright"),
+    (lambda: b.body(hang="top", axis="up"), '"x", "y", "z"'), (lambda: b.body(hang="top", spring=50), "0 to 10"), (lambda: fx.force("up"), "towards"), (lambda: fx.force(speed=0), "0.1 to 60"),
+    (lambda: fx.force(what="cows"), "creatures")])
+def test_mistakes_with_physics(wrong, text):
+    with pytest.raises(McfaError) as e:
+        wrong()
+    assert text in str(e.value)
+
+
+def test_only_a_body_hits_things(make):
+    issues = check(make(THINGS.replace('[b.body()]', '[b.on("hit", sound="entity.item.break")]')))
+    assert [i.cause for i in issues if i.level == "error"] == ['on("hit", ...) never happens: only something with body() hits things']

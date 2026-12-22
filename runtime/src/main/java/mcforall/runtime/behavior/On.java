@@ -14,12 +14,12 @@ import net.minecraft.world.level.storage.ValueOutput;
  * When something happens it does an {@link Act}. {@code event}: "used" (a player uses {@code item} on it), "hurt", "kill",
  * "target" and "calm" (it gets an enemy, and has none any more), "low" (less than the share {@code below} of its health),
  * "near" and "away" (a player comes within {@code within} blocks, and the last one leaves), "spawn" (once in its life),
- * "every" ({@code every} seconds), "day" and "night".
+ * "every" ({@code every} seconds), "day", "night", and "hit" (a body hits something faster than {@code over} blocks per second).
  */
 final class On implements Behavior {
     private final String event, when, use, key;
     private final Names.Items item;
-    private final double within, below, chance;
+    private final double within, below, chance, over;
     private final int every, cooldown, cost;
     private final Act act;
     private int left, ready;
@@ -33,6 +33,7 @@ final class On implements Behavior {
         item = Names.items(p.json(), "item");
         within = Behaviors.clampFinite(p.number("within", 8), 8, 0.5, 64);
         below = Behaviors.clampFinite(p.number("below", 0.5), 0.5, 0, 1);
+        over = Behaviors.clampFinite(p.number("over", 5), 5, 0, 200);
         chance = Behaviors.clampFinite(p.number("chance", 1), 1, 0, 1);
         every = Math.max(1, (int) Math.round(Behaviors.clampFinite(p.number("every", 30), 30, 0.05, 86400) * 20));
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 0), 0, 0, 86400) * 20);
@@ -64,6 +65,11 @@ final class On implements Behavior {
     @Override
     public void hurt(CarriedMob mob, DamageSource source, float amount) {
         if (event.equals("hurt")) go(mob);
+    }
+
+    @Override
+    public void hit(CarriedMob mob, double speed) {
+        if (event.equals("hit") && speed >= over) go(mob);
     }
 
     @Override

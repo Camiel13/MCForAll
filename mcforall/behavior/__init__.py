@@ -14,8 +14,8 @@ from ..materials import material as _material
 from ..model.ir import Drop, Voice, Wild
 
 PLAYERS = ("always", "hurt", "never")
-SHAPES = ("box", "ball", None)
-EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night")
+SHAPES = ("box", "ball", "model", None)
+EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night", "hit")
 ATTACKS = ("mcforall:melee", "mcforall:breath", "mcforall:throw", "mcforall:attack")
 BAR_COLORS = ("pink", "blue", "red", "green", "yellow", "purple", "white")
 
@@ -130,13 +130,14 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
 
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
-       item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, chance: float = 1.0, cooldown: float = 0,
+       item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
        when: "str | None" = None) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything), "hurt", "kill",
     "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
-    comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day" and "night".
+    comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day", "night", and
+    "hit" (something with `body` hits anything faster than `over` blocks per second).
     chance, cooldown in seconds, and when (a flag) decide whether it goes on. use: "consume" takes the item, "wear" wears it
     down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade,
     and `cost=("shard", 4)` says the same in short.
@@ -166,7 +167,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
         "event": event, "clip": clip, "effect": effect, "sound": sound, "at": at, "flag": flag, "toggle": toggle,
         "drop": [drop.item, drop.least, drop.most, drop.chance, 0] if drop else None, "heal": heal,
         "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
-        "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone), "within": within, "below": below, "every": every, "chance": chance, "cooldown": cooldown,
+        "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown,
         "when": _when(where, when)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
@@ -321,20 +322,44 @@ def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, rang
 
 
 def body(bounce: "float | None" = None, friction: "float | None" = None, gravity: float = 22, life: float = 20, on_hit=None, hit_speed: float = 5,
-         shape: "str | None" = "box", material="stone", density: "float | None" = None, drag: "float | None" = None) -> Behavior:
-    """Physics instead of a will of its own: it falls, tumbles, bounces, rolls, lies still, and moves when it is hit.
+         shape="box", material="stone", density: "float | None" = None, drag: "float | None" = None, hurt: float = 0, knock=None,
+         hang: "str | None" = None, axis=None, spring: float = 0, damping: float = 0.15) -> Behavior:
+    """Physics instead of a will of its own: it falls, tumbles, bounces, rolls, stacks, floats, lies still, and moves when it is hit.
 
     shape: "box" tumbles over its corners and comes to rest on a side, "ball" rolls; both as large as the hitbox, so put the
-    model around the middle of it. None stays upright: then its clips "walk" (as fast as their `speed` says) and "fly" have
-    to show that it rolls. material: a name from physics.MATERIALS, such as stone, metal, wood, ice or rubber. bounce,
+    model around the middle of it. (width, height, depth) in blocks is a box of another size, such as a trunk. "model" has the shape of the
+    model itself, in a few boxes: a table stands on its legs and a hammer falls on its head. None stays upright: then its clips "walk" (as fast as their
+    `speed` says) and "fly" have to show that it rolls. material: a name from physics.MATERIALS, such as stone, metal, wood, ice or rubber. bounce,
     friction, density, drag: change one number of the material, see physics.Material. gravity: blocks per second per second.
-    life: seconds until it is gone (0: it stays). on_hit: an effect (a name, or fx.explosion(...)) when it hits a block or a
-    creature faster than hit_speed blocks per second; it is gone then. Try numbers in the game with `/mcfa physics`."""
+    life: seconds until it is gone (0: it stays). hurt: damage to whoever is in its way when it goes faster than hit_speed blocks per second; it throws them aside and goes
+    on. on_hit: an effect (a name, or fx.explosion(...)) when it hits a block or a creature that fast; it is gone then. For anything else there is `on("hit", ...)`.
+    knock: the sound of a blow, a name or `sound...`; None is that of the material, False is silent.
+    hang: a locator that stays where it is while the rest swings: a lamp on its chain, a bell, a wrecking ball, a sign. axis: "x", "y" or "z", or a line such as (1, 0, 0): it
+    turns only around that, as a door ("y"), a wheel or a swing ("x"). spring: how many times per second it wants to go back to how it was, for a post that sways or a door that
+    closes; 0 does not. damping: 0 swings on and on, 1 stops at once. Try numbers in the game with `/mcfa physics`."""
+    where, size = "behavior.body", None
+    if isinstance(shape, (tuple, list)):
+        if len(shape) != 3 or not all(isinstance(v, (int, float)) and 0.05 <= v <= 16 for v in shape):
+            raise McfaError(where, f"shape={shape!r} is not possible", "give (width, height, depth) in blocks, 0.05 to 16 each")
+        shape, size = "box", tuple(float(v) for v in shape)
     if shape not in SHAPES:
-        raise McfaError("behavior.body", f"unknown shape {shape!r}", 'use "box", "ball" or None')
+        raise McfaError(where, f"unknown shape {shape!r}", 'use "box", "ball", "model", (width, height, depth) or None')
+    if hang is None and (axis is not None or spring):
+        raise McfaError(where, "only something that hangs has an axis or a spring", 'give hang="hook", a locator of the model that stays in its place')
+    if hang is not None and shape is None:
+        raise McfaError(where, "without a shape it stays upright, so it cannot swing", 'leave shape out, or use "model"')
+    if isinstance(axis, str) or axis is not None and (len(axis) != 3 or not any(axis)):
+        if axis not in ("x", "y", "z"):
+            raise McfaError(where, f"axis={axis!r} is not a line", 'use "x", "y", "z" or a direction such as (1, 0, 0)')
+        axis = tuple(float(axis == k) for k in "xyz")
+    for name, value, high in (("spring", spring, 10), ("damping", damping, 5), ("hurt", hurt, 1000)):
+        if not 0 <= value <= high:
+            raise McfaError(where, f"{name}={value!r} is not possible", f"use 0 to {high}")
     m = _material(material, bounce, friction, density, drag)
-    return Behavior("mcforall:body", {"bounce": m.bounce, "friction": m.friction, "gravity": gravity, "life": life, "on_hit": on_hit,
-                                      "hit_speed": hit_speed, "shape": shape, "density": m.density, "drag": m.drag}, effects=("on_hit",))
+    return Behavior("mcforall:body", {
+        "bounce": m.bounce, "friction": m.friction, "gravity": gravity, "life": life, "on_hit": on_hit, "hit_speed": hit_speed, "shape": shape, "size": size, "density": m.density,
+        "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping},
+        locators=(hang,) if hang else (), effects=("on_hit",), sounds=("knock",))
 
 
 def java(type: str, **params) -> Behavior:

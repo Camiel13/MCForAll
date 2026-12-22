@@ -38,6 +38,9 @@ public sealed interface Part {
 
     record Material(float bounce, float friction, float density) {}
 
+    /** Moves what is near. {@code way}: away, towards, around or along. {@code speed}: blocks per second in the middle. {@code seconds}: 0 is one blow. {@code lift}: blocks per second up. */
+    record Force(float start, String way, float speed, float radius, float seconds, float lift, List<String> what) implements Part {}
+
     /** The lightning of the game itself, only the picture. */
     record Bolt(float start) implements Part {}
 
@@ -81,7 +84,7 @@ public sealed interface Part {
     record Toast(float start, String title, String text, float radius) implements Screen {}
 
     Gson GSON = new Gson();
-    Map<String, Class<? extends Part>> KINDS = Map.ofEntries(Map.entry("glow", Glow.class), Map.entry("blast", Blast.class), Map.entry("rubble", Rubble.class), Map.entry("bolt", Bolt.class),
+    Map<String, Class<? extends Part>> KINDS = Map.ofEntries(Map.entry("glow", Glow.class), Map.entry("blast", Blast.class), Map.entry("rubble", Rubble.class), Map.entry("bolt", Bolt.class), Map.entry("force", Force.class),
             Map.entry("shake", Shake.class), Map.entry("flash", Flash.class), Map.entry("fade", Fade.class), Map.entry("camera", Camera.class), Map.entry("view", View.class),
             Map.entry("lock", Lock.class), Map.entry("hide", Hide.class), Map.entry("haze", Haze.class), Map.entry("sense", Sense.class), Map.entry("title", Title.class), Map.entry("toast", Toast.class));
 

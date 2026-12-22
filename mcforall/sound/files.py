@@ -1,5 +1,7 @@
 """Sounds as samples, and as .ogg files for both platforms."""
 import hashlib
+import math
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,11 +11,14 @@ import numpy as np
 from ..errors import McfaError
 
 RATE = 44100
+NOTES = {"c": -9, "d": -7, "e": -5, "f": -4, "g": -2, "a": 0, "b": 2}
 _SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
 
 
 def _limits(what: str, value, least, most) -> None:
-    if not isinstance(value, (int, float)) or not least <= value <= most:
+    """One number, or keys for what may change on the way."""
+    values = [value] if isinstance(value, (int, float)) or what not in ("volume", "pitch") else [v for v in _keys(f"sound.{what}", value, 200)]
+    if not all(isinstance(v, (int, float)) and least <= v <= most for v in values):
         raise McfaError(f"sound.{what}", f"{value!r} is not possible", f"use {least:g} to {most:g}")
 
 
@@ -44,6 +49,47 @@ def _soft_ends(x) -> np.ndarray:
     x[:n] *= np.linspace(0, 1, n)
     x[len(x) - n:] *= np.linspace(1, 0, n)
     return x
+
+
+def _hz(where: str, v) -> float:
+    if isinstance(v, str):
+        m = re.fullmatch(r"([a-g])([#b]?)(-?\d)", v.lower())
+        if not m:
+            raise McfaError(where, f"{v!r} is not a note", 'write a letter, # or b when needed, and an octave: "a4", "c#5", "eb3"')
+        return 440.0 * 2 ** ((NOTES[m[1]] + {"#": 1, "b": -1, "": 0}[m[2]]) / 12 + int(m[3]) - 4)
+    v = float(v)
+    if not 1 <= v <= 20000:
+        raise McfaError(where, f"{v:g} Hz is not possible", "use 20 to 20000, or a note such as \"a4\"")
+    return v
+
+
+def _keys(where: str, v, n: int, hz: bool = False) -> np.ndarray:
+    """One number, or keys from 0 to 1, as a value per sample. Between frequencies it goes as an ear hears it."""
+    read = (lambda x: math.log(_hz(where, x))) if hz else float
+    if isinstance(v, (int, float)) or hz and isinstance(v, str):
+        out = np.full(n, read(v))
+    else:
+        try:
+            points = sorted((float(at), read(x)) for at, x in v)
+        except (TypeError, ValueError):
+            raise McfaError(where, f"{v!r} is not a number and not a list of keys", "write 300, or [(0, 200), (0.4, 900), (1, 150)] with 0 for the start and 1 for the end") from None
+        out = np.interp(np.linspace(0, 1, n), [p[0] for p in points], [p[1] for p in points])
+    return np.exp(out) if hz else out
+
+
+def _swept(x, gain, size: int = 1024) -> np.ndarray:
+    """Noise through a filter that moves. gain: function (share of the sound, frequencies) -> loudness per frequency."""
+    step, window = size // 4, np.hanning(size + 1)[:-1]
+    padded = np.concatenate([np.zeros(size), x, np.zeros(size)])
+    out, f = np.zeros(len(padded)), np.fft.rfftfreq(size, 1 / RATE)
+    for i in range(0, len(padded) - size, step):
+        u = min(1.0, max(0.0, (i - size / 2) / max(1, len(x))))
+        out[i:i + size] += np.fft.irfft(np.fft.rfft(padded[i:i + size] * window) * gain(u, f), size) * window
+    return out[size:size + len(x)] / 1.5
+
+
+def _at(keys: np.ndarray, u: float) -> float:
+    return float(keys[min(len(keys) - 1, int(u * len(keys)))])
 
 
 class Sound:
@@ -108,21 +154,61 @@ class Sound:
         _limits("after", seconds, 0, 30)
         return self._changed(f"after {seconds}", lambda x: np.concatenate([np.zeros(int(seconds * RATE)), x]))
 
-    def volume(self, times: float) -> "Sound":
-        """Quieter or louder than what it is mixed with. On its own it changes nothing: mod.sound has a volume of its own."""
+    def volume(self, times) -> "Sound":
+        """Quieter or louder than what it is mixed with, or keys for how loud it is from start to end: `volume([(0, 0), (0.7, 1), (1, 0)])` swells. On its own a
+        number changes nothing: mod.sound has a volume of its own."""
         _limits("volume", times, 0, 20)
-        return self._changed(f"volume {times}", lambda x: x * times)
+        return self._changed(f"volume {times}", lambda x: x * (times if isinstance(times, (int, float)) else _keys("sound.volume", times, len(x))))
 
-    def pitch(self, times: float) -> "Sound":
-        """Higher and shorter, or below 1 lower and longer, as a tape that runs faster or slower. 2 is one octave up."""
+    def pitch(self, times) -> "Sound":
+        """Higher and shorter, or below 1 lower and longer, as a tape that runs faster or slower. 2 is one octave up. With keys it changes on the way:
+        `pitch([(0, 1.2), (0.5, 1), (1, 0.7)])` passes by, `pitch([(0, 0.4), (1, 1.5)])` is an engine that starts."""
         _limits("pitch", times, 0.1, 10)
-        return self._changed(f"pitch {times}", lambda x: np.interp(np.arange(0, len(x) - 1, times), np.arange(len(x)), _only(x, 0, RATE / 2.2 / times)))
 
-    def only(self, low: float = 0, high: float = 22050) -> "Sound":
-        """Keep what lies between two frequencies in Hz. `only(high=500)` is behind a wall or under water, `only(low=1500)` is thin and small."""
-        if not 0 <= low < high:
-            raise McfaError("sound.only", f"low={low}, high={high} is not possible", "low has to be below high, both in Hz")
-        return self._changed(f"only {low} {high}", lambda x: _only(x, low, high))
+        def make(x):
+            if isinstance(times, (int, float)):
+                return np.interp(np.arange(0, len(x) - 1, times), np.arange(len(x)), _only(x, 0, RATE / 2.2 / times))
+            fast = _keys("sound.pitch", times, len(x))
+            at = np.cumsum(1 / fast)                   # when each sample is heard
+            return np.interp(np.arange(int(at[-1])), at, _only(x, 0, RATE / 2.2 / max(1.0, fast.max())))
+        return self._changed(f"pitch {times}", make)
+
+    def only(self, low=0, high=22050) -> "Sound":
+        """Keep what lies between two frequencies in Hz. `only(high=500)` is behind a wall or under water, `only(low=1500)` is thin and small. Keys open or close it on the
+        way: `only(high=[(0, 200), (0.4, 6000), (1, 300)])`."""
+        if isinstance(low, (int, float)) and isinstance(high, (int, float)):
+            if not 0 <= low < high:
+                raise McfaError("sound.only", f"low={low}, high={high} is not possible", "low has to be below high, both in Hz")
+            return self._changed(f"only {low} {high}", lambda x: _only(x, low, high))
+        ends = [_keys("sound.only", v if v else 1, 400, hz=True) for v in (low, min(high, 20000) if isinstance(high, (int, float)) else high)]
+        if (ends[1] <= ends[0]).any():
+            raise McfaError("sound.only", "high is not above low everywhere", "give keys that do not cross, both in Hz")
+        return self._changed(f"only {low} {high}", lambda x: _swept(x, lambda u, f: 1 / np.sqrt((1 + (_at(ends[0], u) / np.maximum(f, 1)) ** 6) * (1 + (f / _at(ends[1], u)) ** 6))))
+
+    def far(self, blocks: float = 80) -> "Sound":
+        """As it is heard from so many blocks away: the air has taken the high tones, and it comes back from everywhere. For what carries far, mod.sound makes this by itself with
+        `far=`."""
+        _limits("far", blocks, 0, 1000)
+        return self.only(high=max(160.0, 14000 / (1 + (blocks / 14) ** 1.25))).echo(min(0.85, 0.25 + blocks / 220), min(3.0, 0.7 + blocks / 90)).fade(min(0.08, blocks / 2500))
+
+    def crowd(self, many: int = 5, over: float = 0.3, vary: float = 0.25, seed: int = 1) -> "Sound":
+        """So many of them at about the same time, no two the same: an army that shouts, birds, a volley of arrows, a choir. over: the seconds in which they begin. vary: 0 to 1, how
+        much they differ in pitch and loudness."""
+        _limits("crowd", many, 1, 60)
+        _limits("crowd", over, 0, 10)
+        _limits("crowd", vary, 0, 1)
+
+        def make(x):
+            rng = np.random.default_rng(seed)
+            out = np.zeros(int(over * RATE) + int(len(x) * 2 ** (vary * 0.6)) + 2)
+            for _ in range(int(many)):
+                a, b, c = rng.uniform(-1, 1, 3)
+                one = np.interp(np.arange(0, len(x) - 1, 2 ** (a * vary * 0.6)), np.arange(len(x)), x) * (1 + 0.8 * vary * b)
+                at = int((c + 1) / 2 * over * RATE)
+                one = one[:len(out) - at]
+                out[at:at + len(one)] += one
+            return out / many ** 0.5
+        return self._changed(f"crowd {many} {over} {vary} {seed}", make)
 
     def fade(self, begin: float = 0.0, end: float = 0.0) -> "Sound":
         """Come up in the first `begin` seconds, and go away in the last `end`."""

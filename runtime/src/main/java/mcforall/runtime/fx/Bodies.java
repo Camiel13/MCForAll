@@ -1,17 +1,24 @@
 package mcforall.runtime.fx;
 
-import mcforall.runtime.CarriedMob;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /** Things that fall and bounce: the rules for all of them, and how many a world may have at once. */
@@ -23,6 +30,8 @@ public final class Bodies {
 
     private static final Map<ServerLevel, List<Entity>> LIVE = new WeakHashMap<>(), PIECES = new WeakHashMap<>();
     private static final Map<ServerLevel, long[]> KNOCKED = new WeakHashMap<>();
+    private static final Map<ServerLevel, Set<Mover>> MOVING = new WeakHashMap<>(), BEFORE = new WeakHashMap<>();
+    private static final double STREAM = 2.2, LAVA = 3;     // blocks per second, and as heavy as so much water
 
     /** What one step did. {@code speed}: blocks per tick with which it hit something, 0 when it hit nothing. */
     public record Step(double speed, boolean ground) {}
@@ -39,25 +48,70 @@ public final class Bodies {
         live.add(body);
     }
 
+    /** Something with a body, which joins in with the others in every tick that it is there. */
+    public interface Mover {
+        RigidBody rigid();
+
+        /** All of them moved. */
+        void moved(ServerLevel level);
+    }
+
+    /** It moves at the end of this tick, together with whatever it touches. */
+    public static void join(ServerLevel level, Mover m) {
+        MOVING.computeIfAbsent(level, l -> new LinkedHashSet<>()).add(m);
+    }
+
     static void tick(ServerLevel level) {
         List<Entity> live = LIVE.get(level);
-        if (live == null || live.isEmpty()) return;
-        if (level.getGameTime() % 20 == 0) live.removeIf(Entity::isRemoved);
-        // Those with a body of their own push each other
-        List<RigidBody> free = new ArrayList<>();
-        for (Entity e : live) if (e.isAlive() && e instanceof CarriedMob m && m.body() != null && m.body().rigid() != null) free.add(m.body().rigid());
-        for (int i = 0; i < free.size(); i++) for (int k = i + 1; k < free.size(); k++) RigidBody.collide(free.get(i), free.get(k));
+        if (live != null && level.getGameTime() % 20 == 0) live.removeIf(Entity::isRemoved);
+        Set<Mover> now = MOVING.remove(level), before = now == null ? BEFORE.remove(level) : BEFORE.put(level, now);
+        if (before != null) for (Mover m : before) if (now == null || !now.contains(m)) m.rigid().wake();       // what lay on it falls
+        if (now == null) return;
+        Solver.tick(now.stream().map(Mover::rigid).toList(), 0.05, world(level));
+        now.forEach(m -> m.moved(level));
     }
 
-    /** The solid boxes of the blocks in an area. */
-    public static List<AABB> solid(ServerLevel level, Entity e, AABB area) {
-        List<AABB> out = new ArrayList<>();
-        for (VoxelShape s : level.getBlockCollisions(e, area)) out.addAll(s.toAabbs());
-        return out;
+    /** The blocks and the water of a world, for whatever moves in it. */
+    public static Solver.World world(ServerLevel level) {
+        return new Solver.World() {
+            @Override
+            public List<AABB> solid(AABB area) {
+                List<AABB> out = new ArrayList<>();
+                for (VoxelShape s : level.getBlockCollisions(null, area)) out.addAll(s.toAabbs());
+                return out;
+            }
+
+            @Override
+            public Solver.Fluid fluid(double x, double low, double high, double z) {
+                Solver.Fluid found = null;
+                for (int y = Mth.floor(low); y <= Mth.floor(high); y++) {
+                    BlockPos pos = new BlockPos(Mth.floor(x), y, Mth.floor(z));
+                    FluidState f = level.getFluidState(pos);
+                    if (f.isEmpty()) {
+                        if (found != null) return found;
+                        continue;
+                    }
+                    Vec3 stream = f.getFlow(level, pos).scale(STREAM);
+                    found = new Solver.Fluid(y + f.getHeight(level, pos), f.is(FluidTags.LAVA) ? LAVA : 1, stream.x, stream.z);
+                }
+                return found == null || found.top() < Mth.floor(high) + 0.95 ? found : new Solver.Fluid(1e6, found.density(), found.streamX(), found.streamZ());
+            }
+
+            @Override
+            public Solver.Ground ground(double x, double y, double z) {
+                BlockState s = level.getBlockState(BlockPos.containing(x, y, z));
+                return s.isAir() ? Solver.Ground.PLAIN : new Solver.Ground(Math.clamp((1 - s.getBlock().getFriction()) / 0.4, 0.03, 1), s.is(Blocks.SLIME_BLOCK) ? 0.8 : 0);
+            }
+        };
     }
 
-    /** Whether one more piece may be heard in this tick. */
-    static boolean mayKnock(ServerLevel level) {
+    /** Every piece of rubble that is still there. */
+    static List<Rubble> pieces(ServerLevel level) {
+        return PIECES.getOrDefault(level, List.of()).stream().filter(e -> !e.isRemoved()).map(Rubble.class::cast).toList();
+    }
+
+    /** Whether one more piece or body may be heard in this tick. */
+    public static boolean mayKnock(ServerLevel level) {
         long[] k = KNOCKED.computeIfAbsent(level, l -> new long[2]);
         if (k[0] != level.getGameTime()) {
             k[0] = level.getGameTime();

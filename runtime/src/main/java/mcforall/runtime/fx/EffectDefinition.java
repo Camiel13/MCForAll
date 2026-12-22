@@ -76,9 +76,9 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         return with(parts.stream().filter(p -> p instanceof Part.Screen).toList());
     }
 
-    /** Only what can go on for ever: its particles and sounds. */
+    /** Only what can go on for ever: its particles and sounds, and what it moves. */
     public EffectDefinition quiet() {
-        return with(List.of());
+        return with(parts.stream().filter(p -> p instanceof Part.Force).toList());
     }
 
     private EffectDefinition with(List<Part> parts) {

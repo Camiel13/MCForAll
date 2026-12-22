@@ -69,6 +69,7 @@
 <=1.21.4 | \bisBrightOutside\(\) | isDay()
 <=1.21.4 | \bin\.getStringOr\((\w+), ""\) | in.getString($1)
 <=1.21.4 | \bin\.getIntOr\(("?\w+"?), (-?\w+)\) | (in.contains($1) ? in.getInt($1) : $2)
+<=1.21.4 | \bin\.get(Double|Float)Or\(("\w+"), ([\w.]+)\) | (in.contains($2) ? in.get$1($2) : $3)
 <=1.21.4 | \bin\.getString\(("\w+")\)\. | java.util.Optional.of(in.getString($1)).filter(t -> !t.isEmpty()).
 <=1.21.4 | \bout\.store\( | mcforall.runtime.fx.SavedDataType.store(out,
 <=1.21.4 | \bin\.read\( | mcforall.runtime.fx.SavedDataType.read(in,
@@ -117,3 +118,4 @@
 <=1.21.1 | ^#moj_import <minecraft: | #moj_import <
 <=1.21.1 | \bgetToastManager\(\) | getToasts()
 <=1.21.1 | \bgetDeltaTracker\(\) | getTimer()
+<=1.21.1 | \bsound\.location\(\) | sound.getLocation()

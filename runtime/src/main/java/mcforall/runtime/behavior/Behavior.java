@@ -33,6 +33,9 @@ public interface Behavior {
     /** It lost health, and lives. */
     default void hurt(CarriedMob mob, DamageSource source, float amount) {}
 
+    /** A body hit something, this fast in blocks per second: a block, another body, or who stood in its way. */
+    default void hit(CarriedMob mob, double speed) {}
+
     /** It killed someone. */
     default void killed(CarriedMob mob, LivingEntity victim) {}
 

@@ -87,7 +87,8 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.fire(size, palette, smoke, area)` | something that burns, as long as it plays: a torch, a campfire, a wreck |
 | `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears |
 | `fx.fireworks(color, height, count, size)`, `fx.confetti(colors, count)` | a rocket that opens into stars; scraps that flutter down |
-| `fx.whirl(color, radius, height, turn, debris)`, `fx.swarm(sprite, color, count, radius)` | a tornado, a dust devil; fireflies, gnats, spirits |
+| `fx.whirl(color, radius, height, turn, debris, strength)`, `fx.swarm(sprite, color, count, radius)` | a tornado, a dust devil, which with `strength` takes along who comes near; fireflies, gnats, spirits |
+| `fx.force(way, speed, radius, seconds, lift, what)` | nothing to see: moves players, creatures, items and [bodies](physics.md#blow-pull-and-whirl) away, towards, around or along |
 | `fx.arc(color, length, branches, wild, strikes)`, `fx.ray(color, length, width, seconds)` | [from here to there](#from-here-to-there): electricity, a laser |
 | `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
 

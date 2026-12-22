@@ -47,20 +47,74 @@ mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always
 
 ## Bodies
 
-- `b.body(material, shape, bounce, friction, density, drag, gravity, life, on_hit, hit_speed)` replaces a will of its own. Such an entity falls, bounces,
-  tumbles, rolls, lies still, moves when somebody hits it or walks into it, and pushes other bodies.
+- `b.body(...)` replaces a will of its own. Such an entity falls, bounces, tumbles, rolls, slides on ice, floats and goes along with a stream, moves when somebody hits it
+  or walks into it, and knocks other bodies over. They stack: a wall of crates stands until something hits it.
 - `shape`: `"box"` tumbles over its corners and comes to rest on a side, `"ball"` rolls. Both are as large as the hitbox and turn around the middle of it, so
-  build the model around that point (`mcfa check` says when it is off). `None` stays upright: then clips have to show the movement, `walk` as fast as its
-  `speed` says and `fly` in the air.
+  build the model around that point (`mcfa check` says when it is off). `(width, height, depth)` in blocks is a box of another size: a trunk, a plank. `"model"` takes the
+  shape of the model, in at most eight boxes: a table stands on its legs, and a hammer falls on its head. `None` stays upright: then clips have to show the
+  movement, `walk` as fast as its `speed` says and `fly` in the air.
 - `material` sets the rest: `stone`, `metal`, `wood`, `glass`, `ice`, `dirt`, `flesh`, `rubber`, `slime` or `leaf`. Change one number with
   `b.body(material="stone", bounce=0.4)`, or make your own with `physics.Material(bounce, friction, density, drag)`.
   Something heavy moves less when it is hit, and something lighter than water (density 1) floats.
 - **Try numbers in the game**: `/mcfa physics @e[type=my_mod:stone] bounce 0.5` changes those that are there, and without a number it shows what they have.
   `/mcfa push @e[type=my_mod:stone] 0 8 0` gives a blow in blocks per second. Put what you like in the Python source.
 - `on_hit` plays an effect, with its damage, when it hits a block or a creature faster than `hit_speed`. The body is gone then.
+- `hurt=6` hurts whoever is in its way when it goes faster than `hit_speed`, and throws them aside. It goes on, a little slower.
+- `b.on("hit", over=8, ...)` does anything else when it hits something faster than 8 blocks per second: drop something, turn into another entity, run a command.
+- A blow can be heard, louder when it is harder: the sound of the material, or your own with `knock`.
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws one in an arc that ends at the target, at the clip's mark `throw`.
 - At most 64 bodies per world; the oldest goes first. `/mcfa status` counts them.
 - For something that only has to stand there, use `mod.scenery`: see [projects](projects.md).
+
+## What hangs, swings and turns
+
+`hang` names a locator that stays where it is, while the rest swings around it.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+iron, wood = mat.color("#5b6069", grain=0.2), mat.wood("#a5793f")
+
+# A lamp on its chain: walk into it or hit it, and it swings with its light
+lamp = Model("lamp")
+hanging = lamp.bone("lamp", (0, 32, 0)).locator("top", (0, 32, 0))
+hanging.box((1, 22, 1), iron, center=(0, 21, 0))
+hanging.box((6, 8, 6), mat.color("#ffcf7a"), center=(0, 7, 0))
+mod.entity("lamp", lamp, width=0.5, height=2, behavior=[b.body(shape="model", material="metal", hang="top", life=0)], effects=[fx.light("lamp", 13)])
+
+# A door that only turns around its hinge, and closes by itself
+door = Model("door")
+leaf = door.bone("door", (-8, 16, 0)).locator("hinge", (-8, 16, 0))
+leaf.box((16, 32, 2), wood, center=(0, 16, 0))
+mod.entity("door", door, width=1, height=2, behavior=[b.body(shape="model", material="wood", hang="hinge", axis="y", spring=0.35, damping=0.4, life=0)])
+
+# A crate that breaks when it falls far
+crate = Model("crate")
+crate.bone("crate", pivot=(0, 6, 0)).box((12, 12, 12), wood, center=(0, 6, 0))
+mod.entity("crate", crate, width=0.75, height=0.75, behavior=[
+    b.body(material="wood", life=0), b.on("hit", over=11, effect=fx.rubble(14, size=(0.1, 0.35), block="oak_planks", material="wood"), drop=b.drop("apple", (1, 3)), gone=True)])
+```
+
+- `axis`: leave it out and it swings every way. `"x"` is a swing or a wheel, `"y"` a door, `(1, 0, 1)` any other line.
+- `spring`: how often per second it wants to swing back: a post that sways, a punching bag on its foot. `damping`: 0 swings on for long, 1 stops at once.
+- It hangs where it was put, also after the world is saved. Put it up with `/summon` or `/mcfa spawn` and give its feet the right height: 2 blocks under the ceiling for this lamp.
+
+## Blow, pull and whirl
+
+`fx.force(way, speed, radius, seconds, lift, what)` is a part of an effect that moves whatever is near: players on Java and Bedrock, creatures, items, arrows, boats, bodies and rubble.
+
+```python
+from mcforall import fx, mod
+
+mod.effect("shock", fx.wave(5) + fx.force("away", 12, radius=6, lift=5))                     # one blow
+mod.effect("hole", fx.gather(radius=3, seconds=4) + fx.force("towards", 12, 9, seconds=4) + fx.force("around", 6, 9, seconds=4))
+mod.effect("tornado", fx.whirl(radius=2.2, height=7, strength=11))                           # has its forces already
+mod.effect("fan", fx.trail("puff", "#ffffff", rate=12) + fx.force("along", 9, radius=6, seconds=2, what=("players", "items")))
+```
+
+- `"away"`, `"towards"` and `"around"` the middle, or `"along"` the way of the effect. Together they make new ones.
+- `speed` is what it gives in the middle, in blocks per second, less towards the edge. Nothing goes faster by it, however long it lasts, and something heavy gets there later.
+- An explosion throws bodies and rubble by itself.
 
 ## Rubble
 

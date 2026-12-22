@@ -23,6 +23,7 @@ recover, and texture with material and shadow.
 my_mod/
   mcfa.toml               id, name, version, detail level
   content/*.py            everything the mod contains; run in alphabetical order, may import each other
+  showcase/*.mcfunction   scenes for `mcfa lab showcase`, only if you want them; see lab.md
   bedrock-pack.lock.json  made by build, keep it in git
   dist/                   the results
   .mcfa/                  previews, photos, scene export, event log

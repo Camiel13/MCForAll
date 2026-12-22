@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import McfaError
-from .files import RATE, Sound
+from .files import RATE, Sound, level
 
 _SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -162,3 +162,103 @@ def thud(length: float = 0.4, size: float = 1.0, seed: int = 1) -> Sound:
     earth = _band(rng.normal(size=len(t)), 60, 500) * np.exp(-t / 0.05) * 1.5
     grit = _band(rng.normal(size=len(t)), 900, 3500) * np.exp(-t / 0.09) * 0.16
     return _done(blow + earth + grit, 0.85, 0.08)
+
+
+@_later
+def thunder(near: float = 1.0, length: float = 5.0, seed: int = 1) -> Sound:
+    """Lightning that is heard. near: 1 strikes beside you: air that tears, a crack, and then the rolling; 0 is a storm behind the hills."""
+    rng, t = np.random.default_rng(seed), _time(length)
+    rolling = np.zeros(len(t))
+    begin = 0.12 * near + 0.05
+    for i in range(int(3 + length * 1.6)):              # it comes from all along the bolt, so in pieces that lie over each other
+        at = begin + (0 if i == 0 else rng.uniform(0, length * 0.62))
+        u = np.maximum(0, t - at)
+        wide = rng.uniform(0.18, 0.6)
+        rolling += _band(rng.normal(size=len(t)), 24, rng.uniform(90, 200) + 260 * near * np.exp(-at), 1.4) * (u > 0) * np.minimum(1, u / (0.004 + 0.09 * (1 - near) + 0.03 * i / length)) * np.exp(-u / wide) \
+            * np.exp(-at / length * 1.7) * rng.uniform(0.6, 1.2)
+    rolling = rolling / (rolling.std() + 1e-9) * np.clip(1 + 0.6 * _slow(rng, t, 5), 0.15, 2.2)
+    tear = _band(rng.normal(size=len(t)), 1800, 9500, 1.5) * np.maximum(0, _slow(rng, t, 90)) * _curve(t, (0, 0), (0.02, 0.5), (0.11, 1), (0.16, 0), (length, 0))
+    crack = np.zeros(len(t))
+    for at, loud in [(0.12, 1.0), *((0.12 + rng.uniform(0.03, 0.4), rng.uniform(0.25, 0.6)) for _ in range(4))]:
+        u = np.maximum(0, t - at)
+        crack += (_band(rng.normal(size=len(t)), 300, 8000, 1.2) * np.exp(-u / 0.022) + 0.8 * _band(rng.normal(size=len(t)), 80, 700, 1.3) * np.exp(-u / 0.09)) * (u > 0) * loud
+    both = np.tanh((rolling * 0.42 + near * (tear * 0.8 / (tear.std() * 6 + 1e-9) + crack / (crack.std() * 4 + 1e-9))) * 1.1)
+    return Sound(level(_room(both, rng, 1.4, 0.35) * np.interp(np.arange(len(t) + int(1.4 * RATE)) / RATE, (0, length * 0.7, length + 1.4), (1, 0.8, 0))))
+
+
+@_later
+def zap(length: float = 0.35, size: float = 1.0, seed: int = 1) -> Sound:
+    """Electricity that jumps over. size: 0.4 is a finger on a door handle, 1 a coil, 3 a power line. A long one, `zap(3).looped()`, is a machine that sparks."""
+    rng, t = np.random.default_rng(seed), _time(length)
+    hum = 2 * np.pi * np.cumsum(118 / size ** 0.5 * (1 + 0.05 * _slow(rng, t, 40))) / RATE
+    buzz = np.sign(np.sin(hum)) * np.abs(np.sin(hum)) ** 0.3 + 0.6 * np.sign(np.sin(hum * 2.01 + 1))
+    jumps = np.clip(_slow(rng, t, 55) * 1.6 + 0.5, 0, 1.6) * (np.interp(t * 28, np.arange(int(length * 28) + 3), rng.uniform(0, 1, int(length * 28) + 3)) > 0.25)
+    crackle = _band(rng.normal(size=len(t)) * np.maximum(0, _slow(rng, t, 420)) ** 2, 1500 / size ** 0.5, 12000)
+    loud = np.exp(-t / (length / 2.2)) * np.minimum(1, t / 0.002) if length < 1 else np.minimum(1, t / 0.05) * np.minimum(1, (length - t) / 0.1)
+    tick = _band(rng.normal(size=len(t)), 900, 10000) * np.exp(-t / 0.006)
+    return _done(_band(buzz * jumps, 180 / size ** 0.5, 7000) * 0.7 * loud + crackle / (crackle.std() + 1e-9) * 0.35 * loud * jumps + tick * 1.6, 0.8, 0.03)
+
+
+@_later
+def hum(length: float = 4.0, pitch: float = 110.0, rough: float = 0.2, shine: float = 0.3, seed: int = 1) -> Sound:
+    """Something that goes on: a gate, a crystal, a machine, a spell that is held. pitch: Hz; 45 is a generator, 110 a gate, 330 a crystal. rough: 0 to 1, a purr in it.
+    shine: 0 to 1, thin tones far above it. For as long as an effect plays: fx.hum(sound.hum())."""
+    rng, t = np.random.default_rng(seed), _time(length)
+    x = np.zeros(len(t))
+    for k, loud in ((1, 1), (1.5, 0.35), (2, 0.5), (3, 0.22), (4, 0.12)):
+        for apart in (-0.004, 0.0035):                 # two that are not quite in tune beat slowly
+            x += np.sin(2 * np.pi * pitch * k * (1 + apart) * t + rng.uniform(0, 6) + 0.4 * _slow(rng, t, 1.5)) * loud * (1 + 0.35 * _slow(rng, t, 0.9))
+    if rough:
+        x = np.tanh(x * (1 + 3 * rough)) * (1 + rough * np.sin(2 * np.pi * min(31, pitch / 3) * t))
+    for _ in range(round(shine * 10)):
+        f = pitch * rng.choice((8, 10, 12, 15, 16, 20))
+        if f < 9000:
+            x += np.sin(2 * np.pi * f * t + rng.uniform(0, 6)) * np.maximum(0, _slow(rng, t, 1.1)) * 0.22 * shine
+    air = _band(rng.normal(size=len(t)), pitch * 2, pitch * 9)
+    return Sound(level(x / (np.abs(x).max() + 1e-9) + air / (air.std() + 1e-9) * 0.03))
+
+
+@_later
+def sparkle(length: float = 1.4, pitch: float = 1050.0, rise: float = 1.0, many: float = 16, seed: int = 1) -> Sound:
+    """Small bells that run up or down: magic, a treasure, healing, going up a level. pitch: Hz where they begin. rise: octaves that they go up, below 0 is down. many: per second."""
+    rng, t = np.random.default_rng(seed), _time(length + 0.7)
+    x, steps = np.zeros(len(t)), np.array([0, 2, 4, 7, 9]) / 12        # five notes that never clash
+    for i in range(max(2, round(length * many))):
+        u = (i + rng.uniform(-0.3, 0.3)) / max(1, round(length * many))
+        start = int(max(0, u) * length * RATE)
+        octave = u * rise + rng.uniform(-0.2, 0.35)
+        f = pitch * 2 ** (np.floor(octave) + steps[np.abs(steps - octave % 1).argmin()])
+        s = t[:len(t) - start]
+        for k, loud, fast in ((1, 1, 5), (2.756, 0.4, 10), (5.404, 0.18, 18)):
+            if f * k < 15000:
+                x[start:] += np.sin(2 * np.pi * f * k * s) * np.exp(-s * fast) * np.minimum(1, s / 0.0015) * loud * rng.uniform(0.4, 1)
+    air = _band(rng.normal(size=len(t)), 4000, 11000) * _curve(t, (0, 0), (length * 0.6, 1), (length + 0.7, 0)) * 0.03
+    return _done(_room(x / (np.abs(x).max() + 1e-9) + air, rng, 0.8, 0.45), 0.75, 0.3)
+
+
+@_later
+def rumble(length: float = 3.0, size: float = 1.0, stones: float = 0.5, seed: int = 1) -> Sound:
+    """The ground moves: an earthquake, a heavy door, an avalanche, something large that comes nearer. size: larger is lower. stones: 0 to 1, how much rolls and grinds along."""
+    rng, t = np.random.default_rng(seed), _time(length)
+    deep = _band(rng.normal(size=len(t)), 26, 150 / size ** 0.5, 1.5)
+    deep = deep / deep.std() * np.clip(1 + 0.55 * _slow(rng, t, 7), 0.1, 2)
+    grind = _band(rng.normal(size=len(t)) * np.maximum(0, _slow(rng, t, 38)) ** 2, 160 / size ** 0.5, 1700 / size ** 0.3)
+    loud = np.minimum(1, t / min(0.5, length / 4)) * np.minimum(1, (length - t) / min(0.9, length / 3))
+    return Sound(level(np.tanh((deep + grind / (grind.std() + 1e-9) * stones * 0.6) * 0.55) * loud))
+
+
+@_later
+def splash(size: float = 1.0, seed: int = 1) -> Sound:
+    """Something that falls into water. size: 0.3 is a pebble, 1 a person, 4 a whale."""
+    length = 0.7 + 0.45 * size ** 0.6
+    rng, t = np.random.default_rng(seed), _time(length)
+    big = size ** 0.5
+    slap = _band(rng.normal(size=len(t)), 120 / big, 3800 / big, 1.2) * np.exp(-t / (0.035 * big)) * 2.2
+    spray = _band(rng.normal(size=len(t)), 900 / big ** 0.6, 7500, 1.2) * _curve(t, (0, 0), (0.05, 0.9), (0.2 * big, 0.45), (length, 0)) * (1 + 0.4 * _slow(rng, t, 24))
+    x = slap + spray * 0.55
+    for _ in range(int(14 + 16 * size)):               # bubbles: each a tone that jumps up
+        at, f = rng.exponential(0.22 * big) + 0.03, rng.uniform(260, 1100) / big ** 0.8
+        u = np.maximum(0, t - at)
+        wide = rng.uniform(0.012, 0.05) * big ** 0.5
+        x += np.sin(2 * np.pi * f * (u + u * u / wide * 0.12)) * np.exp(-u / wide) * (u > 0) * rng.uniform(0.15, 0.7)
+    return _done(x, 0.85, 0.15)

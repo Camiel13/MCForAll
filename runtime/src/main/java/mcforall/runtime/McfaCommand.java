@@ -18,6 +18,7 @@ import mcforall.runtime.fx.Bodies;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogZones;
 import mcforall.runtime.fx.LightSpots;
+import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.commands.CommandSourceStack;
@@ -33,6 +34,7 @@ import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -154,6 +156,13 @@ final class McfaCommand {
                             return true;
                         }))))
                 .then(literal("status").executes(McfaCommand::status))
+                .then(literal("sound").then(argument("id", IdentifierArgument.id())
+                        .suggests(ids(() -> Sounds.all().stream()))
+                        .executes(c -> sound(c, c.getSource().getPosition(), 1f))
+                        .then(argument("place", Vec3Argument.vec3())
+                                .executes(c -> sound(c, Vec3Argument.getVec3(c, "place"), 1f))
+                                .then(argument("volume", FloatArgumentType.floatArg(0.05f, 4f))
+                                        .executes(c -> sound(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "volume")))))))
                 .then(literal("effect").then(argument("id", IdentifierArgument.id())
                         .suggests(ids(() -> Effects.all().keySet().stream()))
                         .executes(c -> effect(c, c.getSource().getPosition(), 1f))
@@ -347,6 +356,14 @@ final class McfaCommand {
             Vec3 way = nobody || d.has(mcforall.runtime.fx.Part.Blast.class) ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
             Effects.play(c.getSource().getLevel(), id, at, way, scale, c.getSource().getEntity());
         }
+        c.getSource().sendSuccess(() -> Component.literal("Playing " + id), false);
+        return 1;
+    }
+
+    /** As an effect plays it: with what is heard of it from far, and each time a little different. The command of the game knows nothing of that. */
+    private static int sound(CommandContext<CommandSourceStack> c, Vec3 at, float volume) {
+        Identifier id = IdentifierArgument.getId(c, "id");
+        Sounds.play(c.getSource().getLevel(), Sounds.event(id), at, SoundSource.RECORDS, volume, 1f, p -> true);
         c.getSource().sendSuccess(() -> Component.literal("Playing " + id), false);
         return 1;
     }

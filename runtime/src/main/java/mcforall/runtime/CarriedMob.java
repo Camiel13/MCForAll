@@ -590,6 +590,11 @@ public class CarriedMob extends PathfinderMob {
         return hurt;
     }
 
+    /** Its body hit something, this fast in blocks per second. */
+    public void hit(double speed) {
+        if (behaviors != null) for (Behavior b : behaviors) b.hit(this, speed);
+    }
+
     //? if >=1.21.10
     @Override
     public boolean killedEntity(ServerLevel level, LivingEntity victim, DamageSource source) {
@@ -849,7 +854,14 @@ public class CarriedMob extends PathfinderMob {
             if (!EntityDefinition.holds(a.when(), flags)) continue;
             EffectDefinition has = a.effect() == null ? null : Effects.get(a.effect());
             if (has != null && (tickCount + getId()) % Math.max(2, Math.round(has.length() * 20)) == 0) {
-                Effects.lines(level, has, () -> locator(a.at()) == null ? null : new Stage.Spot(locator(a.at()), locatorDirection(a.at())));
+                java.util.function.Supplier<Stage.Spot> where = () -> isRemoved() || locator(a.at()) == null ? null : new Stage.Spot(locator(a.at()), locatorDirection(a.at()));
+                Effects.lines(level, has, where);
+                Stage.play(level, has.quiet(), where, true, 1f, has.length(), this, this, p -> false, p -> true);
+                for (EffectDefinition.Cue s : has.sounds()) {
+                    Effects.later(level, s.at(), () -> {
+                        if (!isRemoved()) Effects.sound(level, s, position());
+                    });
+                }
             }
             if (a.level() <= 0) continue;
             Vec3 at = locator(a.at());
@@ -897,6 +909,16 @@ public class CarriedMob extends PathfinderMob {
                 Mcfa.MARK.invoker().reached(CarriedMob.this, clip.name(), name);
             }
         });
+    }
+
+    @Override
+    public void playSound(SoundEvent sound, float volume, float pitch) {
+        if (isSilent()) return;
+        if (level() instanceof ServerLevel level && mcforall.runtime.fx.Sounds.special(sound)) {
+            mcforall.runtime.fx.Sounds.play(level, sound, position(), getSoundSource(), volume, pitch, p -> true);
+        } else {
+            super.playSound(sound, volume, pitch);
+        }
     }
 
     /** Hand out the sounds and effects that its clips started since the last call. */

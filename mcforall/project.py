@@ -19,11 +19,14 @@ _active: list["Mod"] = []
 
 @dataclass
 class SoundEntry:
-    """Variants of one sound, of which the game picks one each time. distance: how far it carries, in blocks. subtitle: per language."""
+    """Variants of one sound, of which the game picks one each time. distance: how far it carries, in blocks. subtitle: per language.
+    far: up to where something of it is heard, or 0. vary: how much higher or lower it may be."""
     variants: list
     distance: int
     volume: float
     subtitle: dict
+    far: int = 0
+    vary: float = 0.0
 
 
 @dataclass
@@ -80,20 +83,34 @@ class Mod:
         """A folder for results that are slow to make again."""
         return self.root / ".mcfa" / name if self.root else None
 
-    def sound(self, name: str, *variants, distance: int = 32, volume: float = 1.0, subtitle=None) -> str:
-        """Add a sound, made with `sound.voice(...)`, `sound.hit(...)` and others or read with `sound.from_file`. With more variants the game
-        picks one each time. distance: how far it carries in blocks. volume: 0 to 1. subtitle: the text for players on Java who
+    def sound(self, name: str, *variants, distance: int = 32, volume: float = 1.0, far: int = 0, vary: float = 0.0, subtitle=None) -> str:
+        """Add a sound, made with `sound.voice(...)`, `sound.hit(...)` and others or read with `sound.from_file`. With more variants, also in a list, the game
+        picks one each time. distance: how far it carries in blocks. volume: 0 to 1. far: how many blocks away something of it is still heard, duller and a moment
+        later, as thunder and cannons are: `distance=48, far=200`. vary: how much higher or lower it may be each time, 0.1 is a tenth. subtitle: the text for players on Java who
         turned subtitles on, "Dragon roars", or one per language as for `title` of an entity (default: its name). Returns the
         name, to use in clips, effects, voices and `behavior.on`. `mcfa preview --sound <name>` draws it."""
         from .sound import Sound
         where = f"sound {name!r}"
         self._name(where, name, self.sounds)
+        variants = [v for one in variants for v in (one if isinstance(one, (list, tuple)) else (one,))]
         if not variants or not all(isinstance(v, Sound) for v in variants):
             raise McfaError(where, "it needs at least one sound", 'write for example mod.sound("roar", sound.roar())')
         if not 1 <= distance <= 256 or not 0 < volume <= 1:
             raise McfaError(where, f"distance={distance}, volume={volume} is not possible", "use a distance of 1 to 256 blocks, and a volume above 0, up to 1")
-        self.sounds[name] = SoundEntry(list(variants), int(distance), float(volume), _title(where, name, subtitle, "subtitle"))
+        if far and not distance < far <= 512 or not 0 <= vary <= 0.5:
+            raise McfaError(where, f"far={far}, vary={vary} is not possible", "far is more than distance and at most 512 blocks, and vary is 0 to 0.5")
+        self.sounds[name] = SoundEntry(list(variants), int(distance), float(volume), _title(where, name, subtitle, "subtitle"), int(far), float(vary))
         return name
+
+    def heard(self) -> dict:
+        """All sounds that are shipped: those with `far` have another one, `<name>_far`, for who is far away. A mod may add that one itself."""
+        out = {}
+        for name, s in self.sounds.items():
+            out.setdefault(name, s)
+            if s.far:
+                own = self.sounds.get(f"{name}_far")
+                out[f"{name}_far"] = replace(own, distance=s.far) if own else replace(s, variants=[v.far((s.distance + s.far) / 2) for v in s.variants[:2]], distance=s.far, far=0)
+        return out
 
     def effect(self, name: str, effect) -> str:
         """Add an effect, such as `fx.explosion(...)` or your own `fx.Effect([...])`. Plays with `/mcfa effect <mod id>:<name>`,

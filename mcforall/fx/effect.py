@@ -128,7 +128,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     from forward, 180 is every way. area: radius in which they begin. flat: only sideways, along the ground. ahead: how
     far in front it begins, and with facing="ground" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
     falls like an item, below 0 rises. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
-    {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity. light: adds to what is behind it, instead of covering it (default:
+    {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity; a list of colors is what they go through. light: adds to what is behind it, instead of covering it (default:
     what shines). spin: most degrees per second. angle: how far it is turned at first, in degrees; it then turns exactly `spin` per second (default: any
     angle, for what spins). facing: camera, ground (flat on it), speed (its top where it goes), forward (square to the way of the effect, as a
     slash or a gate) or upright (it turns to the camera but stays straight up: a flame, a pillar of light). orbit: fx.Orbit(...), to go around. collide: stops at blocks and slides
@@ -188,6 +188,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     if facing == "ground" and not ahead:
         ahead = 0.04                                   # in the same place as the ground it would flicker
     sizes = sorted(size.items()) if isinstance(size, dict) else [(0.0, size)]
+    if isinstance(color, (list, tuple)) and len(color) > 1 and all(isinstance(c, str) for c in color):
+        color = {i / (len(color) - 1): c for i, c in enumerate(color)}
     colors = sorted(color.items()) if isinstance(color, dict) else [(0.0, color)]
     return Emitter(sprite, gives_light(sprite) if light is None else bool(light), float(rate), int(burst), float(start),
                    None if length is None else float(length), float(spread), float(area), bool(flat), float(ahead), _range(speed),
@@ -252,6 +254,10 @@ class Effect:
         if not isinstance(other, Effect):
             return NotImplemented
         return Effect([*self.emitters, *other.emitters], [*self.sounds, *other.sounds], length=max(self.length, other.length), parts=[*self.parts, *other.parts])
+
+    def sound(self, name, at: float = 0.0, volume: float = 1.0, pitch: float = 1.0) -> "Effect":
+        """The same with a sound at so many seconds: `fx.arc().sound(sound.zap())`. name: one of mod.sound, a sound itself, or one of the game."""
+        return replace(self, sounds=[*self.sounds, (at, name, volume, pitch)])
 
     def after(self, seconds: float) -> "Effect":
         """The same, but so many seconds later."""

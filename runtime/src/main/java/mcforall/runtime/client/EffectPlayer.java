@@ -7,6 +7,7 @@ import mcforall.runtime.fx.EffectDefinition.Emitter;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.Piece;
+import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.client.Minecraft;
@@ -262,10 +263,13 @@ final class EffectPlayer {
 
     private static void sound(EffectDefinition.Cue s, Vec3 at, Entity entity) {
         Minecraft mc = Minecraft.getInstance();
-        SoundEvent event = SoundEvent.createVariableRangeEvent(s.sound());
-        mc.getSoundManager().play(entity != null
-                ? new EntityBoundSoundInstance(event, SoundSource.NEUTRAL, s.volume(), s.pitch(), entity, world.getRandom().nextLong())
-                : new SimpleSoundInstance(event, SoundSource.NEUTRAL, s.volume(), s.pitch(), RandomSource.create(), at.x, at.y, at.z));
+        float pitch = Sounds.pitch(s.sound(), s.pitch(), world.getRandom().nextFloat());
+        for (Sounds.Heard h : Sounds.heard(s.sound(), s.range(), s.volume(), Math.sqrt(mc.getSoundManager().getListenerTransform().position().distanceToSqr(at)))) {
+            SoundEvent event = SoundEvent.createVariableRangeEvent(h.id());
+            mc.getSoundManager().playDelayed(entity != null
+                    ? new EntityBoundSoundInstance(event, SoundSource.NEUTRAL, h.volume(), pitch, entity, world.getRandom().nextLong())
+                    : new SimpleSoundInstance(event, SoundSource.NEUTRAL, h.volume(), pitch, RandomSource.create(), at.x, at.y, at.z), h.delay());
+        }
     }
 
     /** Sounds and effects of the clips of one creature. */

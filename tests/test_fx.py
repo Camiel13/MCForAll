@@ -360,3 +360,8 @@ def test_a_flash_on_bedrock_is_a_sheet_of_light(make):
     sheet = json.loads(files["particles/screen_flash.particle.json"])["particle_effect"]
     assert sheet["description"]["identifier"] == "made:screen_flash" and sheet["description"]["basic_render_parameters"]["texture"] + ".png" in files
     assert "particles/screen_flash.particle.json" not in pack_files(make("from mcforall import fx\nmod.effect('a', fx.burst())"))
+
+
+def test_colors_in_a_row_are_what_a_particle_goes_through():
+    row, keys = fx.particles("glow", rate=1, color=["#ff0000", "#00ff00", "#0000ff"]), fx.particles("glow", rate=1, color={0: "#ff0000", 0.5: "#00ff00", 1: "#0000ff"})
+    assert row.color == keys.color and len(fx.particles("glow", rate=1, color=("#ff0000", 0.5)).color) == 1

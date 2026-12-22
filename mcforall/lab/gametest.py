@@ -11,7 +11,7 @@ from ..export.items import item_id
 from ..export.java import kind as kind_of
 from ..fx import Rubble
 from ..fx.parts import VIEWS
-from ..model import ir
+from ..model import hull, ir
 from ..project import Mod
 from . import lab, trial
 
@@ -523,6 +523,16 @@ def _scenery(t, e, middle):
 
 def _body(t, mod, kind, e):
     _summon(kind, ",Motion:[0.15,0.0,0.05]", (0.5, G + 6, 0.5))
+    hook = next((hull.body(e, b)["hook"] for b in e.behavior if b.type == "mcforall:body"), None)
+    if hook:
+        first, far = trial.place(ME), 0.0
+        trial.cmd(f"mcfa push {ME} 4 0 3")
+        for _ in range(12):
+            time.sleep(0.2)
+            far = max(far, math.dist(first, trial.place(ME) or (99, 99, 99)))
+        arm = math.hypot(*hook)
+        t.check("hangs from its hook" + (", and swings when it is hit" if arm > 0.1 else ""), min(arm, 0.02) <= far < 2 * arm + 0.2, f"it moves {far:.2f} blocks")
+        return
     lowest, last, end = 9.0, None, time.monotonic() + 15
     while time.monotonic() < end:
         at = trial.place(ME)

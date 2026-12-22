@@ -4,15 +4,13 @@ A value that may change over the sound is one number, or keys from start to end:
 and 1 for the end. Frequencies are in Hz, or notes such as "a4" and "c#5".
 """
 import math
-import re
 
 import numpy as np
 
 from ..errors import McfaError
-from .files import RATE, Sound, level
+from .files import RATE, Sound, _at, _hz, _keys, _swept, level
 from .synth import _band, _later, _slow, _time
 
-NOTES = {"c": -9, "d": -7, "e": -5, "f": -4, "g": -2, "a": 0, "b": 2}
 KINDS = {   # overtones as (times the pitch, loudness, how much sooner it dies), and whether it goes on for as long as you blow
     "pure": (((1, 1, 1),), True),
     "flute": (((1, 1, 1), (2, 0.28, 1), (3, 0.1, 1)), True),
@@ -48,32 +46,6 @@ def _done(x, fade: float = 0.02) -> Sound:
     return Sound(level(x))
 
 
-def _hz(where: str, v) -> float:
-    if isinstance(v, str):
-        m = re.fullmatch(r"([a-g])([#b]?)(-?\d)", v.lower())
-        if not m:
-            raise McfaError(where, f"{v!r} is not a note", 'write a letter, # or b when needed, and an octave: "a4", "c#5", "eb3"')
-        return 440.0 * 2 ** ((NOTES[m[1]] + {"#": 1, "b": -1, "": 0}[m[2]]) / 12 + int(m[3]) - 4)
-    v = float(v)
-    if not 1 <= v <= 20000:
-        raise McfaError(where, f"{v:g} Hz is not possible", "use 20 to 20000, or a note such as \"a4\"")
-    return v
-
-
-def _keys(where: str, v, n: int, hz: bool = False) -> np.ndarray:
-    """One number, or keys from 0 to 1, as a value per sample. Between frequencies it goes as an ear hears it."""
-    read = (lambda x: math.log(_hz(where, x))) if hz else float
-    if isinstance(v, (int, float, str)):
-        out = np.full(n, read(v))
-    else:
-        try:
-            points = sorted((float(at), read(x)) for at, x in v)
-        except (TypeError, ValueError):
-            raise McfaError(where, f"{v!r} is not a number and not a list of keys", "write 300, or [(0, 200), (0.4, 900), (1, 150)] with 0 for the start and 1 for the end") from None
-        out = np.interp(np.linspace(0, 1, n), [p[0] for p in points], [p[1] for p in points])
-    return np.exp(out) if hz else out
-
-
 def _soft(x) -> np.ndarray:
     """Round off the corners between keys."""
     at = np.linspace(0, len(x) - 1, 361)
@@ -91,21 +63,6 @@ def _pick(where: str, what: str, name: str, table) -> tuple:
     if name not in table:
         raise McfaError(where, f"{what}={name!r} is not known", f"use {', '.join(sorted(table))}")
     return table[name]
-
-
-def _swept(x, gain, size: int = 1024) -> np.ndarray:
-    """Noise through a filter that moves. gain: function (share of the sound, frequencies) -> loudness per frequency."""
-    step, window = size // 4, np.hanning(size + 1)[:-1]
-    padded = np.concatenate([np.zeros(size), x, np.zeros(size)])
-    out, f = np.zeros(len(padded)), np.fft.rfftfreq(size, 1 / RATE)
-    for i in range(0, len(padded) - size, step):
-        u = min(1.0, max(0.0, (i - size / 2) / max(1, len(x))))
-        out[i:i + size] += np.fft.irfft(np.fft.rfft(padded[i:i + size] * window) * gain(u, f), size) * window
-    return out[size:size + len(x)] / 1.5
-
-
-def _at(keys: np.ndarray, u: float) -> float:
-    return float(keys[min(len(keys) - 1, int(u * len(keys)))])
 
 
 @_later

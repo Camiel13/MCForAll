@@ -30,6 +30,7 @@
 - Rubble does not turn on Bedrock, and mist does not fade near the ground there.
 - Fog on Bedrock changes in four steps.
 - Baked physics expects flat ground and goes the same way every time.
+- Nobody can stand on a body of `b.body`: who walks into it pushes it away. For something to stand on there is `mod.scenery(solid=...)`.
 - Bedrock players hit the main box; the server works out which part they aimed at.
 - When another mod adds entity types, Fabric may refuse Bedrock players: see [install](install.md).
 - Shader packs (Iris) were never tried with the models, effects and lights of the runtime.

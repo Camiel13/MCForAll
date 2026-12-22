@@ -113,7 +113,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         }
         if (ray != null) ray(doer, level, hand.at(), at);
         if (sound != null) {
-            level.playSound(null, at.x, at.y, at.z, sound, doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
+            mcforall.runtime.fx.Sounds.play(level, sound, at, doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f, p -> true);
         }
         if (touches()) touch(doer, level, aim, look, done);
         for (int i = 0; toss != null && i < count; i++) toss(doer, level, hand, self ? null : aim);
