@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import paths
 from ..errors import McfaError
 from ..fx.parts import Part
-from . import lab
+from . import lab, trial
 
 
 def _library() -> Path:
@@ -58,7 +58,7 @@ def run(mods: list, packs: list[Path]) -> tuple[bool, str]:
     modules = _library()
     if not lab._until(lambda: "BedrockBot" not in lab.command("list")[0], 20, 0.5):
         raise McfaError("lab bot", "the bot of an earlier run is still in the game", "wait a moment, and try again")
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+    with trial.no_craters(), tempfile.NamedTemporaryFile("w", suffix=".json") as f:
         json.dump(spec(mods, packs), f)
         f.flush()
         try:

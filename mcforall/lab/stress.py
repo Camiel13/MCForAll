@@ -153,6 +153,7 @@ def heal_and_protect(tag: str) -> None:
     )
 
 
+@trial.no_craters()
 def run(entity_type: str, clips: list, jars: list, item: "str | None" = "saddle", flies: bool = True, seconds: float = 60, seed: int = 1, max_air_seconds: float = 60, tag: str = "t") -> trial.Trial:
     """clips: names to play. jars: what the client needs to join again. item, flies: as in its behavior ride(item=...) and fly(...). The same seed gives the same steps."""
     rng = random.Random(seed)

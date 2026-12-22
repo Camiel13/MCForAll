@@ -31,6 +31,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from typing import Any, Callable
 
 from . import lab
@@ -44,6 +45,16 @@ def clear(radius: int = 48) -> None:
     """Remove every entity near the middle of the test world. Also in the corners of the square that lab.clear() looks at, where scenery can stand by itself."""
     cmd(f"execute positioned 0 {lab.GROUND} 0 run kill @e[type=!minecraft:player,distance=..{math.ceil(radius * 1.5)}]")
     lab.clear(radius)
+
+
+@contextmanager
+def no_craters():
+    """While this lasts, explosions leave the ground whole: what comes next would stand in the hole. Also a decorator."""
+    cmd("gamerule mob_griefing false")
+    try:
+        yield
+    finally:
+        cmd("gamerule mob_griefing true")
 
 
 class Trial:
@@ -337,6 +348,7 @@ __all__ = [
     "fresh_entity",
     "hold",
     "look",
+    "no_craters",
     "number",
     "passed",
     "place",

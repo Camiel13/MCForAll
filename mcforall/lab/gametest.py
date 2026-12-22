@@ -657,11 +657,12 @@ def _fogs(t, mod: Mod):
         t.check(f"{name} comes and goes", bool(came and went))
 
 
+@trial.no_craters()
 def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
     """Try all that is in these mods, or only the entities with these names."""
     t = trial.Trial("the mods in the game")
     trial.setup_viewer()
-    trial.cmd("gamerule advance_time false", "tick rate 20", "gamerule mob_griefing false",       # no craters: the next one would fall in
+    trial.cmd("gamerule advance_time false", "tick rate 20",
               f"fill -16 {G - 1} -16 16 {G - 1} 16 minecraft:grass_block", f"fill -16 {G - 3} -16 16 {G - 2} 16 minecraft:dirt", f"fill -16 {G} -16 16 {G + 20} 16 minecraft:air")
     for mod in mods:
         for e in mod.entities.values():
@@ -678,7 +679,6 @@ def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
     t.check("nothing stays behind", trial.until(lambda: not any(_status().values()), 15, 0.3), _status())
     ms = float(re.search(r"per tick: ([\d.]+)ms", trial.cmd("tick query")[0])[1])
     t.check("the server keeps up", ms < 25, f"{ms} ms per tick")
-    trial.cmd("gamerule mob_griefing true")
     errors = [x for w in ("server", "client") for x in lab.log(w, errors=True) if not any(h in x for h in HARMLESS)]
     t.check("no errors in the logs", not errors, errors[:3])
     return t
