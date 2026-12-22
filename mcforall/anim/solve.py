@@ -19,7 +19,7 @@ class Scene:
         self._model = ir.Model("", clip.model.detail, bones, {}, None)
         self._clip = ir.Clip(clip.name, clip.length, "hold", tracks)
         names = [b.name for b in bones]
-        self.matrices = [dict(zip(names, m)) for m in bone_poses(self._model, self._clip, times)]
+        self.matrices = [{None: np.eye(4), **dict(zip(names, m))} for m in bone_poses(self._model, self._clip, times)]        # None: what hangs on nothing
 
     def angles(self, bone: str) -> list[tuple]:
         """What the clip already turns this bone, per sample, in degrees on top of its rest pose."""
@@ -30,7 +30,7 @@ class Scene:
         """The same moments with this bone in its rest place."""
         other = object.__new__(Scene)
         other.times, other.loop, other.bones, other.missed = self.times, self.loop, self.bones, self.missed
-        other.matrices = [{bone: np.eye(4)}] * len(self.times)
+        other.matrices = [{None: np.eye(4), bone: np.eye(4)}] * len(self.times)
         return other
 
 
@@ -59,11 +59,12 @@ def crouch(legs, paths, pace: float):
             return float((np.linalg.norm(away + down * up, axis=1) - longest).max())
         if short(0) <= ROOM or limit <= 0:
             return {}
-        down = next((d for d in np.arange(0.25, limit, 0.25) if short(d) <= -0.03 * most.min()), limit)      # not quite straight, or a knee snaps
+        loose = None in hang                           # legs that hang on nothing have no body to bring down
+        down = 0.0 if loose else next((d for d in np.arange(0.25, limit, 0.25) if short(d) <= -0.03 * most.min()), limit)      # not quite straight, or a knee snaps
         if short(down) > 0.1:
             half = min(math.sqrt(max(0.0, (0.95 * m) ** 2 - (e[0] - j[0][0]) ** 2 - (j[0][1] - e[1] - down) ** 2)) - abs(e[2] - j[0][2]) for m, e, j in zip(most, ends, joints))
             scene.fits.update({leg.bones[-1].name: max(0.0, 2 * half / pace) for leg in legs})
-        return {(b, "position"): [(0.0, -float(down), 0.0)] * len(scene.times) for b in _carry(scene.bones, hang)}
+        return {} if loose else {(b, "position"): [(0.0, -float(down), 0.0)] * len(scene.times) for b in _carry(scene.bones, hang)}
     return solver
 
 

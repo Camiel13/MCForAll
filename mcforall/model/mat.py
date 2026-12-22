@@ -5,6 +5,7 @@ Write your own as `def material(patch) -> colors_rgb`, returning an array of sha
 also an RGB array of shape `(height, width, 3)` with values `0..255` (not a 2D mask).
 """
 import colorsys
+import math
 from pathlib import Path
 from typing import NamedTuple
 
@@ -243,6 +244,43 @@ def feathers(base, size: float = 4.0, tip=None, contrast: float = 1.0, seed: int
         out = _lit(base, 1 + (light - 1) * contrast)
         return out if tip is None else out * (1 - w[..., None]) + _lit(tip, 1 + (light - 1) * contrast) * w[..., None]
     return paint
+
+
+def feather(base, tip=None, bars=None, bar: float = 5.0, tips: float = 0.25, seed: int = 0):
+    """One feather that fills a flat box, with a shaft, fine barbs and a round end: for wings (rig.feathered), a tail, a crest, a quill, a hat.
+
+    The shaft runs along the longest side, and the round end is at the far end from the pivot of its bone, or at the high end. tip: color of the last part, `tips` of its length.
+    bars: color of bands across it, `bar` pixels apart. Example, a tail feather: `bone.box((4, 0, 14), {"up": mat.feather("#7a4a2a", "#f0e6d0")}, center=(0, 9, 7))`.
+    """
+    base = rgb(base)
+    tip, bars = (rgb(c) if c is not None else None for c in (tip, bars))
+
+    def paint(p):
+        way = p.longest
+        t = p.along(way)
+        if p.root is not None and p.root["xyz".index(way)] > sum(p.span(way)) / 2:
+            t = 1 - t
+        wide = next(a for a in "xzy" if a != way and p.long(a) > 0.01)
+        s, long = 2 * p.along(wide) - 1, max(p.long(way), 1e-6)
+        end = min(0.45, 0.6 * p.long(wide) / long)                                   # as round as it is wide
+        stays = np.abs(s) <= np.sqrt(np.clip(1 - (np.clip(t - (1 - end), 0, 1) / end) ** 2, 0, 1)) + 0.02
+        barbs = np.sin((t * long * 1.6 + np.abs(s) * p.long(wide) * 0.9) * 2.4 + seed)
+        light = 1.02 + 0.05 * barbs - 0.16 * np.abs(s) ** 2 + (p.grain(seed) - 0.5) * 0.1 - 0.12 * np.clip(1 - t * 3, 0, 1)
+        out = np.broadcast_to(base, (*p.shape, 3))
+        if bars is not None:
+            on = _soft((np.sin(t * long / bar * math.tau - np.abs(s) * 1.2 + seed) - 0.2) * 2.2)[..., None]
+            out = out * (1 - on) + bars * on
+        if tip is not None:
+            on = _soft((t - (1 - tips) + 0.05 * barbs) * long * 0.6 + 0.5)[..., None]
+            out = out * (1 - on) + tip * on
+        shaft = np.abs(s) * p.long(wide) / 2 < 0.55 / p.density
+        out = _lit(out, np.where(shaft, light * 1.22, light))
+        return np.dstack([out, np.where(stays, 255.0, 0.0)])
+    return paint
+
+
+def _soft(u) -> np.ndarray:
+    return np.clip(u, 0, 1)
 
 
 def cloth(base, fold: float = 5.0, contrast: float = 1.0, seed: int = 0):

@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from ..behavior import ATTACKS
 from ..errors import McfaError
 from ..model import ir
 from ..model.builder import swap_side
@@ -121,19 +122,40 @@ def _items(mod: Mod):
         if (it.picture[..., 3] > 127).mean() < 0.05:
             yield Issue("warn", where, "its picture is nearly empty", "draw it larger: from edge to edge, as the items of the game")
         for b in it.does:
-            p, what = b.params, f"{where}, on({b.params['event']!r})"
-            for key in b.effects:
-                owner, _, short = (p[key] or "").partition(":")
-                if owner == mod.id and short not in mod.effects:
-                    yield Issue("error", what, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
-                elif key == "ray" and owner == mod.id and (live := sum(e.burst or e.rate * e.life[1] for e in mod.effects[short].emitters) * p["reach"] / RAY) > PARTICLES:
-                    yield Issue("warn", what, f"a ray of {p['reach']:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / p['reach'])} or fewer, or a shorter reach")
-            if p["sound"] and (problem := _sound(mod, p["sound"])):
-                yield Issue("error", what, *problem)
-            for key in b.kinds:
-                owner, _, short = (p[key] or "").partition(":")
-                if owner == mod.id and short not in mod.entities:
-                    yield Issue("error", what, f"{key}: {short!r} is not a creature of this mod", f"use one of: {', '.join(mod.entities) or 'none yet'}")
+            yield from _deed(mod, f"{where}, on({b.params['event']!r})", b, b.params["reach"])
+
+
+def _deed(mod: Mod, where: str, b, reach: float):
+    """What an item does when something happens, or a creature at a moment of its attack. reach: blocks that a ray may go."""
+    p = b.params
+    for key in b.effects:
+        owner, _, short = (p[key] or "").partition(":")
+        if owner == mod.id and short not in mod.effects:
+            yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
+        elif key == "ray" and owner == mod.id and (live := sum(e.burst or e.rate * e.life[1] for e in mod.effects[short].emitters) * reach / RAY) > PARTICLES:
+            yield Issue("warn", where, f"a ray of {reach:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / reach)} or fewer, or a shorter reach")
+    if p["sound"] and (problem := _sound(mod, p["sound"])):
+        yield Issue("error", where, *problem)
+    for key in b.kinds:
+        owner, _, short = (p[key] or "").partition(":")
+        if owner == mod.id and short not in mod.entities:
+            yield Issue("error", where, f"{key}: {short!r} is not a creature of this mod", f"use one of: {', '.join(mod.entities) or 'none yet'}")
+
+
+def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None"):
+    """An attack that somebody put together: the marks that its steps wait for, and what they do."""
+    for s in b.params["steps"]:
+        what, marks, until = f"{where}, attack {b.params['clip']!r}, at({s.params['marks'][0]!r})", s.params["marks"], s.params["until"]
+        yield from _deed(mod, what, s, b.params["range"][1])
+        if clip is None:
+            continue
+        if missing := [m for m in (*marks, *([until] if until else ())) if m not in clip.marks]:
+            yield Issue("error", what, f"clip {clip.name!r} has no mark {missing[0]!r}, so this never {'ends' if missing[0] == until else 'happens'}",
+                        f"add clip.mark({missing[0]!r}, at=...)" + (f", or use one of: {', '.join(sorted(clip.marks))}" if clip.marks else ""))
+        elif until and (late := [m for m in marks if clip.marks[m] >= clip.marks[until]]):
+            yield Issue("error", what, f"it goes on until {until!r} at {clip.marks[until]:g}s, but {late[0]!r} is at {clip.marks[late[0]]:g}s", "let the mark where it ends come later")
+        elif s.params["leap"] and not 0.25 <= (air := min(clip.marks[until] - clip.marks[m] for m in marks)) <= 3:
+            yield Issue("warn", what, f"a leap of {air:.2g} seconds {'is hardly off the ground' if air < 1 else 'goes higher than a house'}", f"leave 0.4 to 1.2 seconds between the marks {marks[0]!r} and {until!r}")
 
 
 def _behavior(mod: Mod, e: ir.Entity):
@@ -173,6 +195,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             owner, _, short = (p[key] or "").partition(":")
             if owner == mod.id and short not in mod.effects:
                 yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
+        if b.type == "mcforall:attack":
+            yield from _steps(mod, where, b, clips.get(p["clip"]))
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
         if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on"}:
@@ -215,7 +239,7 @@ def _life(mod: Mod, e: ir.Entity):
             other = p["become"].removeprefix(f"{mod.id}:")
             if other not in mod.entities:
                 yield Issue("error", where, f"it becomes {other!r}, which is not in this mod", f"use one of: {', '.join(n for n in mod.entities if n != e.name) or 'none yet'}")
-    attacks = [b for b in behaviors if b.type in ("mcforall:melee", "mcforall:breath", "mcforall:throw")]
+    attacks = [b for b in behaviors if b.type in ATTACKS]
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
 

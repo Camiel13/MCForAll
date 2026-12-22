@@ -331,8 +331,10 @@ def test_one_number_is_enough_for_a_size():
     made = []
     for one, two, three in ((4, 2, 6), ((4, 4, 4), (2, 2), (6, 6, 6))):
         bone = Model("m").bone("a").box(one, "#808080").beam((0, 0, 0), (0, 9, 0), two, "#808080", axis="y")
-        made.append([(c.origin, c.size) for c in shape.round(bone, three, "#808080", center=(0, 20, 0)).cubes])
-    assert made[0] == made[1] and len(made[0]) == 5
+        shape.row(shape.ring(shape.round(bone, three, "#808080", center=(0, 20, 0)), 9, two, "#808080"), [(0, 30, 0)], one, "#808080")
+        shape.eyes(bone, two, mat.eye(), "#808080", v=0.5)
+        made.append([(c.origin, c.size) for b in bone.model._bones for c in b.cubes])
+    assert made[0] == made[1] and len(made[0]) > 20
 
 
 def test_a_piece_knows_how_the_whole_shape_runs():
@@ -349,3 +351,15 @@ def test_a_piece_knows_how_the_whole_shape_runs():
     m.bone("c").beam((-1, 80, 0), (1, 80, 0), 6, look, axis="x")
     m.bake()
     assert set(seen) == {"x"} and len(seen["x"]) == 6
+
+
+@pytest.mark.parametrize("center, far", [((0, 0, 8), 0), ((0, 0, -8), -1)])
+def test_a_feather_is_round_at_the_end_away_from_its_pivot(center, far):
+    m = Model("m")
+    m.bone("tail").box((5, 0, 14), {"up": mat.feather("#804020", "#ffffff", bars="#000000")}, center=center)
+    model = m.bake()
+    x, y, w, h = model.bones[0].cubes[0].uv["up"]
+    art = model.texture[y:y + h, x:x + w].astype(float)
+    end, root = art[far], art[-1 - far]
+    assert end[0, 3] == 0 and root[0, 3] == 255 and end[w // 2, 3] == 255          # corners gone at the end only
+    assert end[w // 2, :3].mean() > root[w // 2, :3].mean() + 60                 # and the tip has its color

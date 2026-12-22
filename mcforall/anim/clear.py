@@ -26,9 +26,7 @@ def names_of(what, model, where: str) -> list[str]:
         if model.find(what) is None:
             raise McfaError(where, f"there is no bone {what!r}", f"use one of {', '.join(b.name for b in model._bones[:8])}")
         return [what]
-    if hasattr(what, "webs"):
-        return [b.name for b in (what.arm, what.forearm, *(b for f in what.fingers for b in f), *what.webs)]
-    if hasattr(what, "joints"):
+    if hasattr(what, "webs") or hasattr(what, "joints"):
         return [b.name for b in what.bones]
     if hasattr(what, "cubes"):
         return [what.name]
@@ -281,7 +279,7 @@ def fold_room(model, wing, pose, others, first=None, gap: float = 0.15) -> tuple
         inside = sum(clash.depth(a, b, poses, 1 + len(clash.points[a][0]) // 400, gap).sum(1) for a, b in pairs)
         return inside * 20 + [sum((abs(v - r) * p) ** (1 if k > 1 else 2) for k, (v, r, p) in enumerate(zip(o, ROOM, PRICE))) for o in options]
     best = first or ROOM
-    for _ in range(3):                                 # one choice at a time, until none gets better
+    for _ in range(8):                                 # one choice at a time, until none gets better
         before = best
         for k, choices in enumerate(CHOICES):
             options = [best] + [(*best[:k], float(v), *best[k + 1:]) for v in choices if v != best[k]]

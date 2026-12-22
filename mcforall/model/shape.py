@@ -210,8 +210,7 @@ def row(bone, places, size, material, lean=0.0, sink: float = SINK, out=(0, 1, 0
     if not places:
         raise McfaError(where, "it has no places", "give spots, points, or two points and count=5")
     points = np.array([p.point if isinstance(p, Spot) else vec(p, where) for p in places], float)
-    if isinstance(size, (int, float)):
-        raise McfaError(where, f"size is one number, {size!r}", "write it as (across, away from the surface, along the row)")
+    size = (size,) * 3 if isinstance(size, (int, float)) else size
     sizes = [size] if isinstance(size[0], (int, float)) else list(size)
     sizes = np.array([vec(s, where + " size") for s in sizes])
     leans = [float(lean)] if isinstance(lean, (int, float)) else [float(v) for v in lean]
@@ -264,7 +263,7 @@ def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: fl
     Example: shape.eyes(head, (2.5, 2), mat.eye(), SKIN, side="left", u=0.4, v=0.3, brow=20)
     """
     try:
-        wide, high = (float(x) for x in size)
+        wide, high = (float(x) for x in ((size, size) if isinstance(size, (int, float)) else size))
     except (TypeError, ValueError):
         raise McfaError(f"eyes on bone {head.name!r}", f"size is {size!r}", "write it as (width, height) of one eye; its place is u and v, or at=(x, y, z)") from None
     _above_zero(f"eyes on bone {head.name!r}", width=wide, height=high)
@@ -340,7 +339,7 @@ def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, i
 
 def digits(bone, count: int, length: float, thickness: float, material, claw=None, side: str = "front", v: float = -1.0, spread: float = 24.0,
            droop: float = 0.0, width: float = 0.8) -> Bone:
-    """Toes, fingers or claws in a fan on the boxes that a foot or hand has.
+    """Toes, fingers or claws in a fan on the boxes that a foot or hand has. One without boxes gets a small one at its pivot, on the ground when it is that low.
 
     length, thickness: in pixels. claw: material for a claw at the end of each. side, v: where they start, as in shape.spot; the default
     is low on the front. side="down" gives fingers on a hand that hangs. spread: degrees between the outer ones. droop: degrees
@@ -348,6 +347,11 @@ def digits(bone, count: int, length: float, thickness: float, material, claw=Non
     Example: shape.digits(leg.foot, 3, 3, 1.6, SKIN, claw=mat.claw())
     """
     _above_zero(f"digits on bone {bone.name!r}", count=count, length=length, thickness=thickness)
+    if not bone.cubes:
+        size = np.array([thickness * (0.9 * count + 0.4), thickness * 1.1, thickness * 1.8])
+        place = np.array(bone.pivot, float)
+        place[1] = size[1] / 2 + STEP if place[1] < size[1] else place[1]
+        settle(bone, tuple(size), material, tuple(place), None)
     begin = [spot(bone, side, (k / max(1, count - 1) * 2 - 1) * width if count > 1 else 0.0, v) for k in range(count)]
     out = np.array(SIDES[side], float)
     turns = LEFT if side in ("front", "back", "up", "down") else FRONT
@@ -378,7 +382,7 @@ def ring(bone, radius: float, size, material, axis: str = "x", center=None, coun
     """
     where, count = f"ring on bone {bone.name!r}", count or bone.model.detail.pick(8, 12, 16)
     try:
-        wide, thick = (float(v) for v in size)
+        wide, thick = (float(v) for v in ((size, size) if isinstance(size, (int, float)) else size))
     except (TypeError, ValueError):
         raise McfaError(where, f"size is {size!r}", "write it as (width along the axis, thickness)") from None
     if axis not in ("x", "y", "z") or count < 3 or not 0 < thick < radius or not wide > 0 or spokes < 0:

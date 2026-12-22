@@ -3,10 +3,11 @@ import json
 
 import pytest
 
-from mcforall import behavior as b
+from mcforall import behavior as b, fx
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
-from mcforall.export.java import definition as gecko_definition
+from mcforall.export.java import definition as gecko_definition, params
+from mcforall.model import ir
 
 BEAST = """from mcforall import behavior as b
 m = Model('m')
@@ -87,3 +88,65 @@ def test_mistakes_in_python_say_what_to_do():
         b.java("dig")
     with pytest.raises(McfaError):
         b.hunt(players="sometimes")
+
+
+ATTACK = """
+from mcforall import behavior as b, fx, sound
+m = Model('m')
+m.bone('body', (0, 8, 0)).box((8, 8, 8), STONE, center=(0, 8, 0)).locator('fist', (0, 6, -6))
+c = m.clip('slam', 1.4).rotate('body', {0: (0, 0, 0), 0.4: (-20, 0, 0), 0.9: (30, 0, 0), 1.4: (0, 0, 0)})
+c.mark('up', 0.3).mark('down', 0.9)
+"""
+
+
+def test_an_attack_of_your_own(make):
+    project = make(ATTACK + """
+mod.entity('minion', m, behavior=[b.hunt()])
+mod.entity('m', m, behavior=[b.hunt(), b.on('low', flag='angry'), b.attack('slam',
+    b.at('up', leap=True, until='down', sound=sound.whoosh()),
+    b.at('down', radius=4, damage=8, push=10, inflict=('slowness', 3), effect=fx.burst(), flag='tired'),
+    b.at(['up', 'down'], to='spot', effect=fx.burst('spark')),
+    b.at('down', at='fist', throw='snowball', summon='minion', count=2), when='angry', cooldown=5)])
+""")
+    assert not check(project)
+    data = params(project, project.entities["m"].behavior[2])
+    assert data["range"] == [0, 16] and data["clip"] == "slam" and data["cooldown"] == 5
+    up, down, spot, throw = data["steps"]
+    assert (up["to"], up["leap"], up["until"], up["marks"]) == ("target", True, "down", ["up"])
+    assert (down["to"], down["at"], down["radius"], down["inflict"]) == ("self", "feet", 4, [["minecraft:slowness", 3, 1]])
+    assert (spot["to"], spot["at"], spot["marks"]) == ("spot", "feet", ["up", "down"])
+    assert (throw["to"], throw["at"], throw["from"], throw["throw"], throw["summon"]) == ("target", "hand", "fist", "minecraft:snowball", "made:minion")
+    assert up["sound"] and down["effect"] != spot["effect"] and all(e.split(":")[1] in project.effects for e in (down["effect"], spot["effect"]))
+    assert ir.states(project.entities["m"]) == ["angry", "tired"]
+
+
+def test_how_far_an_attack_reaches():
+    assert b.attack("a", b.at("hit", radius=5, damage=1)).params["range"] == [0, 4]
+    assert b.attack("a", b.at("hit", damage=1)).params["range"] == [0, 16]
+    assert b.attack("a", b.at("go", dash=9, radius=1, damage=3, until="stop")).params["range"] == [0, 16]
+    assert b.attack("a", b.at("hit", heal=4), range=(3, 9)).params["range"] == [3, 9]
+
+
+@pytest.mark.parametrize("step, cause", [
+    ("b.at('hit', damage=3)", "no mark 'hit', so this never happens"),
+    ("b.at('up', leap=True, until='land')", "no mark 'land', so this never ends"),
+    ("b.at('down', leap=True, until='up')", "it goes on until 'up' at 0.3s, but 'down' is at 0.9s"),
+    ("b.at('down', damage=1, at='claw')", "'claw', which is not a locator"),
+    ("b.at('down', summon='made:ghost')", "summon: 'ghost' is not a creature of this mod"),
+    ("b.at('down', sound='nothing')", "nothing"),
+    ("b.at('down', effect='nothing')", "there is no effect 'nothing'"),
+    ("b.at('down', ray=fx.burst(count=400))", "a ray of 16 blocks has about")])
+def test_mistakes_in_an_attack(make, step, cause):
+    assert any(cause in i.cause for i in check(make(ATTACK + f"mod.entity('m', m, behavior=[b.hunt(), b.attack('slam', {step})])"))), step
+
+
+@pytest.mark.parametrize("call, cause", [
+    ("b.attack('a')", "it has no steps"), ("b.attack('a', b.hunt())", "is not a step"), ("b.attack('a', b.at('hit', heal=1), range=(5, 2))", "range=(5, 2)"),
+    ("b.at('hit')", "nothing happens at 'hit'"), ("b.at('hit', damage=1, to='self')", "would hurt itself"), ("b.at('up', leap=True)", "leap goes on for a while"),
+    ("b.at('up', dash=4)", "dash goes on for a while"), ("b.at('up', damage=1, every=1)", "every goes on for a while"), ("b.at('up', leap=True, until='x', radius=3)", "does nothing else"),
+    ("b.at('up', damage=1, to='me')", "to='me' is not known"), ("b.at('up', teleport=True, to='self')", "needs a place to go to"), ("b.at('up', damage=-1)", "damage=-1"),
+    ("b.at([], damage=1)", "is not a mark"), ("b.at('up', dash=4, until='x', to='target')", "goes to the target by itself")])
+def test_an_attack_that_cannot_be(call, cause):
+    with pytest.raises(McfaError) as e:
+        eval(call)
+    assert cause in str(e.value)

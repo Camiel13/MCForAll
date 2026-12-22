@@ -71,6 +71,7 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         _body(t, mod, kind, e)
     else:
         _creature(t, kind, e, types)
+        _attacks(t, mod, kind, e)
         _dies(t, mod, kind, e)
         swim = next((b.params for b in e.behavior if b.type == "mcforall:swim"), None)
         if swim:
@@ -166,10 +167,50 @@ def _use_item(t, mod: Mod, it):
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule mob_drops true", "gamerule natural_health_regeneration true")
 
 
-def _outcomes(mod: Mod, p: dict, who: str) -> dict:
-    """What has to be true a moment later, for everything that an item does and that the server can tell."""
+def _attacks(t, mod: Mod, kind: str, e):
+    """The attacks that the mod put together itself, on a cow that stands still: does each begin, and does everything happen that its steps say?"""
+    mine = [b.params for b in e.behavior if b.type == "mcforall:attack"]
+    if mine and not any(b.type == "mcforall:hunt" for b in e.behavior):
+        print("not checked: its attacks, because nothing starts them without behavior.hunt()", flush=True)
+        return
+    for p in mine:
+        trial.clear()
+        clip, (near, far) = p["clip"], p["range"]
+        away = e.width / 2 + near + min(4.0, (far - near) * 0.6)
+        trial.cmd(f"summon minecraft:cow 0.5 {G} {0.5 + away:.1f} {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}", f"attribute {OTHER} minecraft:movement_speed base set 0",
+                  f"attribute {OTHER} minecraft:max_health base set 400", f"data merge entity {OTHER} {{Health:300f}}")
+        _summon(kind)
+        trial.until(_there, 3)
+        if p["when"]:
+            trial.cmd(f"mcfa flag {ME} {p['when'].lstrip('!')} {str(not p['when'].startswith('!')).lower()}")
+        time.sleep(0.5)                                                     # the game forgets a blow in the first tick of its life
+        trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {OTHER}")
+        index = list(e.model.clips).index(clip)
+        if trial.until(lambda: (v := trial.find_entity(kind)) and v["action"] == index, 15, 0.05) is None:
+            t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
+            continue
+        said, start, late = {}, trial.place(ME), {}
+        for s in (s.params for s in p["steps"]):
+            for to, test in _outcomes(mod, s | {"heal": s["heal"] and not s["radius"]}, ME if s["to"] == "self" and not s["radius"] else OTHER, ME).items():
+                said.setdefault(f"{s['marks'][0]}: {to}", test)
+            if s["leap"]:
+                said[f"{s['marks'][0]}: leaps"] = lambda: trial.place(ME)[1] > G + 0.25
+                said[f"{s['until']}: lands there"] = lambda up=f"{s['marks'][0]}: leaps": up not in late and (q := trial.place(ME))[1] < G + 0.1 and math.dist(q[::2], trial.place(OTHER)[::2]) < e.width + 1.5
+            if s["dash"]:
+                said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
+            if s["flag"]:
+                said[f"{s['marks'][0]}: flag {s['flag']}"] = lambda s=s: ("true" in trial.cmd(f"mcfa flag {ME} {s['flag'].lstrip('!')}")[0].lower()) != s["flag"].startswith("!")
+        end, late = time.time() + e.model.clips[clip].length + 3, dict(said)
+        while late and time.time() < end:
+            late = {what: test for what, test in late.items() if not test()}
+        t.check(f"attack {clip}: {', '.join(said) or 'begins'}", not late, f"not: {', '.join(late)}" if late else "")
+    trial.clear()
+
+
+def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
+    """What has to be true a moment later, for everything that an item or an attack does and that the server can tell."""
     health, at = trial.number(who, "Health"), trial.place(who)
-    start = trial.place(lab.VIEWER)
+    start = trial.place(doer)
     return {k: test for k, test in {
         "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
         "heal": p["heal"] and (lambda: trial.number(who, "Health") > health),
@@ -178,8 +219,8 @@ def _outcomes(mod: Mod, p: dict, who: str) -> dict:
            for x in p["inflict"]},
         "push": (abs(p["push"]) >= 4 or abs(p["lift"]) >= 6) and (lambda: math.dist(trial.place(who), at) > 0.3),
         f"throw {p['throw']}": p["throw"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['throw'])}]")),
-        f"summon {p['summon']}": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_other]")),
-        "teleport": p["teleport"] and (lambda: math.dist(trial.place(lab.VIEWER), start) > 0.7)}.items() if test}
+        f"summon {p['summon']}": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_other,tag=!mcfa_test]")),
+        "teleport": p["teleport"] and (lambda: math.dist(trial.place(doer), start) > 0.7)}.items() if test}
 
 
 def _made(t, it, name: str):

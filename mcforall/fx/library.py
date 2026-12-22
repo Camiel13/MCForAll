@@ -1,8 +1,12 @@
 """Ready-made effects. Every number is a parameter of fx.particles, so copy one to make your own."""
+import functools
+import inspect
+
 import numpy as np
 
 from ..errors import McfaError
 from .effect import Blast, Effect, Flash, Orbit, Rubble, particles
+from .sprites import Sprite
 
 # core, hot, middle, dark, smoke, dust
 PALETTES = {
@@ -12,6 +16,23 @@ PALETTES = {
     "poison": ("#f7ffd0", "#c8f04a", "#5fb81e", "#1f5a14", "#2a3320", "#7c8a55"),
     "void": ("#ffe8ff", "#e08cff", "#8a2be2", "#31095e", "#17101f", "#5a4a68"),
 }
+
+
+def _any_order(make):
+    """A color, a sprite and numbers say themselves what they are, so they may come in any order: wave(3, "#59e0c8") is wave("#59e0c8", 3)."""
+    names = list(inspect.signature(make).parameters)
+
+    @functools.wraps(make)
+    def made(*given, **more):
+        named = {}
+        for v in given:
+            kind = "color" if isinstance(v, (list, tuple)) or isinstance(v, str) and v[:1] == "#" else "sprite" if isinstance(v, (str, Sprite)) else None
+            name = kind if kind in names else next((n for n in names if n not in ("color", "sprite", *named, *more)), None)
+            if name is None or name in named or name in more:
+                return make(*given, **more)                                     # that cannot be: let Python say so
+            named[name] = v
+        return make(**named, **more)
+    return made
 
 
 def palette(value) -> tuple:
@@ -195,6 +216,7 @@ def _bolt(random, height: float, branches: int) -> list:
     return [(*((at + aim * piece / 2) * grow), *aim, piece * grow * 1.45) for at, aim, piece in pieces]
 
 
+@_any_order
 def mist(color: str = "#c9d3da", area: float = 8.0, height: float = 1.6, density: float = 1.0) -> Effect:
     """Ground fog: large, slow, soft clouds over a square of `area` blocks to every side. Let a fog zone bring it
     (`mod.fog(..., mist=...)`) or a creature (`effects=[fx.loop(...)]`). density: 1 is a thick layer."""
@@ -205,6 +227,7 @@ def mist(color: str = "#c9d3da", area: float = 8.0, height: float = 1.6, density
     ], length=2.0)
 
 
+@_any_order
 def smoke_bank(color: str = "#3d3a38", area: float = 5.0, height: float = 4.0, density: float = 1.0) -> Effect:
     """A thick, slow bank of smoke that hangs in the air and drifts up a little."""
     return Effect([
@@ -213,6 +236,7 @@ def smoke_bank(color: str = "#3d3a38", area: float = 5.0, height: float = 4.0, d
     ], length=2.0)
 
 
+@_any_order
 def steam(length: float = 3.0, color: str = "#e8edf0", density: float = 1.0) -> Effect:
     """A jet of steam from wherever it is put, that swells and dissolves. length: how far it reaches in blocks."""
     v = float(length)
@@ -233,6 +257,7 @@ def _fading(where: str, color, strong: float = 0.9, begin: float = 0.0) -> dict:
     return ({0: (colors[0], 0)} if begin else {}) | keys | ({0.6: (colors[0], strong)} if len(colors) == 1 and begin < 0.6 else {}) | {1: (colors[-1], 0)}
 
 
+@_any_order
 def burst(sprite="star", color="#ffe9a0", count: int = 16, size: float = 0.25, speed: float = 4.0, spread: float = 180.0, gravity: float = 0.0,
           life: float = 0.8, spin: float = 0.0) -> Effect:
     """Some of one kind that fly apart: a hit, a pop, coins out of a chest, leaves from a kick, hearts. color: one, or a list that they go through. speed: how far
@@ -241,6 +266,7 @@ def burst(sprite="star", color="#ffe9a0", count: int = 16, size: float = 0.25, s
                              size={0: size, 0.6: size, 1: size * 0.3}, color=_fading("fx.burst", color), spin=spin, collide=gravity > 0)], length=0.1)
 
 
+@_any_order
 def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, life: float = 0.7, drift: float = 0.2, gravity: float = 0.0, spin: float = 0.0) -> Effect:
     """What something that moves leaves behind: a comet, a spell, a wing tip, dust under wheels. Put it on a locator with `clip.effect(...)` or
     `effects=[fx.loop(fx.trail(...), "tail")]`. drift: how fast it wanders off, in blocks per second. life: seconds, so also how long the trail is."""
@@ -248,6 +274,7 @@ def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, 
                              color=_fading("fx.trail", color, 0.8), spin=spin)], length=2.0)
 
 
+@_any_order
 def aura(sprite="star", color="#ffe9a0", radius: float = 1.0, height: float = 1.6, rate: float = 14, size: float = 0.22, turn: float = 90, arms: int = 0, life: float = 1.6) -> Effect:
     """Something that goes around a creature or a thing and rises: a blessing, a curse, fireflies, a whirl of leaves. height: how far it rises, below 0
     comes down, 0 is a halo. turn: degrees per second. arms: 2 or 3 draw spirals, 0 is everywhere. For `effects=[fx.loop(fx.aura(...), "middle")]`."""
@@ -256,6 +283,7 @@ def aura(sprite="star", color="#ffe9a0", radius: float = 1.0, height: float = 1.
                              size={0: size * 0.4, 0.3: size, 1: size * 0.4}, color=_fading("fx.aura", color, 0.9, 0.15), spin=60)], length=2.0)
 
 
+@_any_order
 def gather(sprite="glow", color=("#ffffff", "#8fd8ff"), radius: float = 2.5, seconds: float = 1.2, rate: float = 60, size: float = 0.25, turn: float = 160) -> Effect:
     """Light or dust that is drawn in from all sides to one point, that grows: the moment before a spell or a shot. seconds: how long. Let what follows start
     then: `fx.gather(seconds=1) + fx.burst(speed=8).after(1)`."""
@@ -268,6 +296,7 @@ def gather(sprite="glow", color=("#ffffff", "#8fd8ff"), radius: float = 2.5, sec
     ], length=seconds)
 
 
+@_any_order
 def fall(sprite="flake", color="#ffffff", area: float = 8.0, height: float = 6.0, speed: float = 1.5, rate: "float | None" = None, size: float = 0.14, sway: float = 0.4,
          spin: float = 60.0) -> Effect:
     """What comes down over a place: snow, leaves, petals, rain, ash. It begins up to `height` blocks above the effect, over `area` blocks to every side. speed: blocks per
@@ -279,6 +308,7 @@ def fall(sprite="flake", color="#ffffff", area: float = 8.0, height: float = 6.0
                              facing="speed" if fast else "camera", collide=True)], length=2.0)
 
 
+@_any_order
 def splash(color: str = "#8fc4e8", size: float = 1.0) -> Effect:
     """Something that lands in water, mud, lava or slime: drops that fly up and fall back, a ring on the surface, and spray. size: 1 is a stone, 4 a whale."""
     s = float(size)
@@ -291,6 +321,7 @@ def splash(color: str = "#8fc4e8", size: float = 1.0) -> Effect:
     ], length=0.1)
 
 
+@_any_order
 def slash(color="#dff2ff", size: float = 2.5, angle: float = -25.0, seconds: float = 0.28, sprite="slash", ahead: float = 1.0, marks: int = 1) -> Effect:
     """The mark that a blade or a claw leaves in the air: a crescent that turns, square to the way of the effect. angle: how it leans, in degrees; 0 is level, 90 from top to bottom,
     -180 comes from below. marks: how many beside each other; 3 are claws. Two blows: `fx.slash(angle=-40) + fx.slash(angle=140).after(0.2)`. Start it in the clip at the
@@ -306,6 +337,7 @@ def slash(color="#dff2ff", size: float = 2.5, angle: float = -25.0, seconds: flo
     ], length=seconds)
 
 
+@_any_order
 def wave(color="#ffe9a0", radius: float = 4.0, seconds: float = 0.6, sprite="ring", ahead: float = 0.1, facing: str = "ground") -> Effect:
     """A ring that runs out over the ground: a stomp, a call, a shield that breaks. radius: how far it comes. facing: "forward" sends it square to the way of the effect."""
     colors = [color] if isinstance(color, str) else list(color)
@@ -313,6 +345,7 @@ def wave(color="#ffe9a0", radius: float = 4.0, seconds: float = 0.6, sprite="rin
                              color={0: (colors[0], 0.95), 0.5: (colors[-1], 0.6), 1: (colors[-1], 0)})], length=seconds)
 
 
+@_any_order
 def circle(color="#c79bff", radius: float = 2.0, seconds: float = 3.0, sprite="circle", turn: float = 40.0, motes: float = 14, facing: str = "ground") -> Effect:
     """A picture that opens on the ground, turns, and goes out, with sparks that rise from its edge: a summoning, a trap, a healing place, a gate (sprite="spiral",
     facing="forward"). motes: how many sparks per second. sprite: one of your own is a sign that nobody else has."""

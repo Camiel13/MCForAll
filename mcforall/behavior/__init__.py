@@ -16,6 +16,7 @@ from ..model.ir import Drop, Voice, Wild
 PLAYERS = ("always", "hurt", "never")
 SHAPES = ("box", "ball", None)
 EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night")
+ATTACKS = ("mcforall:melee", "mcforall:breath", "mcforall:throw", "mcforall:attack")
 BAR_COLORS = ("pink", "blue", "red", "green", "yellow", "purple", "white")
 
 
@@ -32,6 +33,10 @@ class Behavior:
     kinds: tuple = ()                                  # params that name any creature: of this mod, of the game, or a tag
     items: tuple = ()                                  # the same for items
     sets: tuple = ()                                   # flags that it changes
+
+    def parts(self) -> list:
+        """This one, and the steps that it is made of."""
+        return [self, *self.params.get("steps", ())]
 
 
 @dataclass
@@ -174,6 +179,101 @@ def breath(clip: str, damage: float = 3, range: float = 9, angle: float = 18, at
     return Behavior("mcforall:breath", {"clip": clip, "damage": damage, "range": range, "angle": angle, "at": at, "burn": burn,
                                         "cooldown": cooldown, "from": start, "to": stop, "inflict": _inflict("behavior.breath", inflict),
                                         "when": _when("behavior.breath", when)}, (clip,), (at,) if at else ())
+
+
+def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" = None, when: "str | None" = None) -> Behavior:
+    """An attack that you put together yourself: at the marks of its clip it does what the steps say, each made with `behavior.at(mark, ...)`.
+
+    range: how far away its enemy may be when it begins, in blocks from the locator `at`: the most, or (least, most). Default: what the steps can reach.
+    cooldown: seconds after the clip before it does this again. at: the locator that things leave from, and the middle of what happens around it (default: its own middle).
+    A jump that shakes the ground: `attack("slam", at("up", leap=True, until="down"), at("down", radius=4, damage=8, push=12, lift=8, effect=fx.wave(4)))`.
+    A strike that can be seen coming: `attack("call", at("aim", to="spot", effect=fx.circle(2)), at("hit", to="spot", radius=2, damage=9, effect=fx.lightning()))`.
+    """
+    where = "behavior.attack"
+    if not steps or not all(isinstance(s, Behavior) and s.type == "mcforall:step" for s in steps):
+        raise McfaError(where, "it has no steps" if not steps else f"{next(s for s in steps if getattr(s, 'type', None) != 'mcforall:step')!r} is not a step",
+                        'give what it does, for example behavior.at("hit", radius=3, damage=6)')
+    if range is None:
+        around = [s.params["radius"] for s in steps if s.params["to"] == "self" and s.params["radius"] and not s.params["dash"]]
+        far = 16 if any(s.params["to"] != "self" or s.params["dash"] for s in steps) or not around else max(around) * 0.8
+        range = (0, far)
+    near, far = range if isinstance(range, (list, tuple)) and len(range) == 2 else (0, range)
+    if not all(isinstance(v, (int, float)) for v in (near, far)) or not 0 <= near < far <= 128:
+        raise McfaError(where, f"range={range!r} is not possible", "use the most, or (least, most), in blocks up to 128")
+    return Behavior("mcforall:attack", {"clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _when(where, when), "steps": list(steps)}, (clip,),
+                    tuple(n for n in (at, *(s.params["from"] for s in steps)) if n), sets=tuple(n for s in steps for n in s.sets))
+
+
+def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0,
+       lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
+       leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None) -> Behavior:
+    """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
+
+    to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; or "spot", the ground where its enemy stood when the clip began, so
+    who keeps moving gets away. Default: "target" for what needs one, and "self" for a radius, a dash, and what it does to itself (heal, summon, flag, sounds). radius:
+    everyone within so many blocks around that place instead; around itself that is around the locator.
+
+    What it does, all that you give: effect: a name or `fx...`. at: where that comes out: a locator, and it goes to the target; "spot", the place that it is for; or
+    "feet", on the ground there. Default: the ground for "spot" and for a radius around itself, the target for "target", else the locator of the attack. A thing that is thrown and a ray
+    leave from the locator too. ray: an effect that comes in a row from there to the target: a small `fx.burst(...)` becomes a beam. sound: a name or `sound...`.
+    damage, heal: points, two for a heart. burn: seconds on fire. inflict: `("poison", 5, 2)`, as in melee; on "self" a strength of its own, such as `("speed", 6, 2)`.
+    push: blocks per second away from it, below 0 towards it. lift: the same, straight up. throw: `count` of an entity, in an arc to the target at `speed` blocks per second and up to `spread`
+    degrees aside: one of this mod, such as a bomb with body(), or "arrow", "snowball", "small_fireball". summon: `count` creatures that fight along, while fewer than `most` are
+    within 32 blocks. teleport: it goes there itself; behind its target when there is room. flag: on ("angry") or off ("!angry"). run: a command, as this creature at that place.
+
+    until: another mark, up to which it goes on. leap: it jumps, and comes down at the target or the spot exactly at that mark. dash: it runs at so many blocks per second, straight
+    to where its target was at the start. Something that flies or swims does those two only on the ground. With a radius everyone who comes that near in the meantime is touched once; with `every`, all of it happens again and again,
+    so many seconds apart: a beam, a rain of arrows. The game itself counts at most two blows per second on one creature.
+    It does nothing to its rider, to friends, or to creatures of its own mod that it does not fight. Players on Bedrock see and feel the same.
+    """
+    where = "behavior.at"
+    marks = [mark] if isinstance(mark, str) else list(mark)
+    if not marks or not all(isinstance(m, str) and m for m in marks):
+        raise McfaError(where, f"{mark!r} is not a mark", 'use the name of a mark of the clip, such as "hit", or a list of names')
+    aims = teleport or ray is not None or throw or leap or at == "spot" or (damage or burn or inflict or push or lift) and not radius
+    to = to or ("self" if dash or not aims else "target")
+    if to not in ("target", "self", "spot"):
+        raise McfaError(where, f"to={to!r} is not known", 'use "target", "self" or "spot"')
+    if (leap or dash or every) and not until:
+        raise McfaError(where, f"{'leap' if leap else 'dash' if dash else 'every'} goes on for a while", 'say until which mark: until="land"')
+    if leap and (to == "self" or damage or burn or push or lift or radius or inflict or dash):
+        raise McfaError(where, "a leap goes to its target or to the spot, and does nothing else", 'put the blow in a step of its own at the mark where it lands: at("land", radius=3, damage=6)')
+    if dash and to == "target":
+        raise McfaError(where, "a dash goes to the target by itself", 'leave out to=, and use a radius for whom it runs into')
+    if damage and to == "self" and not radius:
+        raise McfaError(where, "damage with to='self' would hurt itself", 'use to="target", or a radius for everyone around it')
+    if not (leap or dash or flag):
+        _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
+    if ray is not None and to == "self" or teleport and to == "self":
+        raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="target" or to="spot"')
+    place = at or ("feet" if to == "spot" or to == "self" and radius else "spot" if to == "target" and not throw and ray is None else "hand")
+    flag = _when(where, flag)
+    params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
+              "dash": _within(where, "dash", dash, -100, 100), "flag": flag}
+    return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
+                teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
+
+
+def _something(where: str, moment: str, *given) -> None:
+    if not any(g is not None and g != 0 and g != () and g is not False for g in given):
+        raise McfaError(where, f"nothing happens {moment}", "give effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport or run")
+
+
+def _within(where: str, name: str, value, low: float, high: float):
+    if not isinstance(value, (int, float)) or not low <= value <= high:
+        raise McfaError(where, f"{name}={value!r} is not possible", f"use a number from {low} to {high}")
+    return value
+
+
+def _deed(where: str, type: str, params: dict, effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius, sets=()) -> Behavior:
+    """What an item and an attack have in common: things that somebody does at one moment. Not for content files."""
+    for name, value, low, high in (("damage", damage, 0, 1000), ("heal", heal, 0, 1000), ("burn", burn, 0, 600), ("push", push, -100, 100), ("lift", lift, -100, 100),
+                                   ("speed", speed, 0, 200), ("radius", radius, 0, 32), ("spread", spread, 0, 90), ("count", count, 1, 32), ("most", most, 1, 64)):
+        _within(where, name, value, low, high)
+    return Behavior(type, {**params, "effect": effect, "at": at, "ray": ray, "sound": sound, "damage": damage, "heal": heal, "burn": burn, "inflict": _inflict(where, inflict),
+                           "push": push, "lift": lift, "throw": throw and _names(where, throw, own=True)[0], "speed": speed, "summon": summon and _names(where, summon, own=True)[0],
+                           "count": count, "most": most, "teleport": bool(teleport), "run": run and run.lstrip("/"), "radius": radius, "spread": spread},
+                    effects=("effect", "ray"), sounds=("sound",), kinds=("throw", "summon"), sets=sets)
 
 
 def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 12, turn: float = 120, low: float = 4, high: float = 14) -> Behavior:

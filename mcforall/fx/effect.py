@@ -12,11 +12,12 @@ SOFT = {"cloud": 0.5, "smoke": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
 
 
 def _rgba(where: str, value) -> tuple[float, float, float, float]:
-    """"#rrggbb" or "#rrggbbaa", or (color, opacity)."""
+    """"#rrggbb", "#rgb" or "#rrggbbaa", or (color, opacity)."""
     opacity = 1.0
     if isinstance(value, (tuple, list)) and len(value) == 2:
         value, opacity = value
     text = str(value).lstrip("#")
+    text = "".join(2 * c for c in text) if len(text) in (3, 4) else text
     try:
         parts = [int(text[i:i + 2], 16) / 255 for i in range(0, len(text), 2)]
         if len(parts) not in (3, 4) or not 0 <= opacity <= 1:

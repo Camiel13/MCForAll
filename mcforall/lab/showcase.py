@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from .. import download
+from ..behavior import ATTACKS
 from ..errors import McfaError
 from ..model import ir
 from ..project import Mod
@@ -88,7 +89,7 @@ def _switches(entity: ir.Entity, who: str) -> list:
 def _creature(world: World, mod: Mod, e: ir.Entity):
     tag, room = _tag(mod, e.name), max(3.0, e.width * 1.5)
     who, types = f"@e[tag={tag}]", {b.type for b in e.behavior}
-    count = len(_switches(e, who)) + 2 + ("mcforall:ride" in types) + any(t in types for t in ("mcforall:melee", "mcforall:breath", "mcforall:throw"))
+    count = len(_switches(e, who)) + 2 + ("mcforall:ride" in types) + bool(types & {*ATTACKS})
 
     def build(x, z, side):
         look = 90 if side > 0 else -90
@@ -100,7 +101,7 @@ def _creature(world: World, mod: Mod, e: ir.Entity):
         if "mcforall:ride" in types:
             item = next(b.params.get("item") for b in e.behavior if b.type == "mcforall:ride")
             signs.append(("Get a saddle", [f"give @s {item}" if item else "tellraw @s \"Click on it with an empty hand\""]))
-        if any(t in types for t in ("mcforall:melee", "mcforall:breath", "mcforall:throw")):
+        if bool(types & {*ATTACKS}):
             foe = f'summon minecraft:husk {x} {G} {z + room + 3} {{Tags:["{tag}_foe"],PersistenceRequired:1b,Health:20f}}'
             signs.append(("Fight", [f"kill @e[tag={tag}_foe]", *free, foe, foe, f"damage @e[tag={tag},limit=1] 1 minecraft:mob_attack by @e[tag={tag}_foe,limit=1]"]))
         return signs

@@ -278,7 +278,7 @@ class Mod:
             raise McfaError(where, f"voice={voice!r} is not a voice", "use behavior.voice(ambient=..., hurt=..., death=...)")
         return replace(voice, **{k: self._inner_sound(where, f"{name}_{k}", getattr(voice, k)) for k in ("ambient", "hurt", "death", "step")})
 
-    def _behavior(self, entity: str, i: int, b, what: str = "entity"):
+    def _behavior(self, entity: str, i, b, what: str = "entity"):
         """Effects and sounds that a behavior was given get a name, and names of this mod get its id."""
         params = dict(getattr(b, "params", {}))
         for key in getattr(b, "effects", ()):
@@ -289,6 +289,8 @@ class Mod:
         for key in (*getattr(b, "effects", ()), *getattr(b, "entities", ())):
             if params.get(key) and ":" not in params[key]:
                 params[key] = f"{self.id}:{params[key]}"
+        if params.get("steps"):
+            params["steps"] = [self._behavior(entity, f"{i}_{k}", s, what) for k, s in enumerate(params["steps"])]
         return replace(b, params=params) if params else b
 
     @staticmethod

@@ -1,0 +1,249 @@
+package mcforall.runtime;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import mcforall.runtime.behavior.Names;
+import mcforall.runtime.fx.Effects;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Something that somebody does at one moment, made of whatever was asked for: an effect, a blow on one or on everyone around, a push, a thing that is thrown or called, a jump
+ * through space. A player does it with an item (item.on in Python), a creature in an attack (behavior.at), with the same words.
+ */
+public record Deed(Identifier effect, String at, Identifier ray, SoundEvent sound, float damage, float heal, float burn, List<Inflict> inflict, double push, double lift, Identifier toss, double speed,
+                   double spread, Identifier summon, int count, int most, boolean teleport, String run, double radius) {
+    private static final int AROUND = 32;
+    private static final Vec3 UP = new Vec3(0, 1, 0);
+    private static final double RAY = 0.8, RAY_SPEED = 60;          // blocks between its effects, as in the checker, and blocks per second
+
+    public record Inflict(MobEffect effect, int ticks, int level) {}
+
+    /** What it is about: a place, the way it goes, and who is there, or null. */
+    public record Aim(Vec3 at, Vec3 way, LivingEntity who) {}
+
+    public static Deed of(JsonObject o) {
+        List<Inflict> inflict = new ArrayList<>();
+        for (JsonElement e : o.getAsJsonArray("inflict")) {
+            JsonArray a = e.getAsJsonArray();
+            inflict.add(new Inflict(Names.value(BuiltInRegistries.MOB_EFFECT, Identifier.parse(a.get(0).getAsString()), "effect"), Math.round(a.get(1).getAsFloat() * 20), a.get(2).getAsInt() - 1));
+        }
+        return new Deed(id(o, "effect"), text(o, "at"), id(o, "ray"), Life.sound(o.get("sound")), (float) number(o, "damage"), (float) number(o, "heal"), (float) number(o, "burn"), List.copyOf(inflict),
+                number(o, "push") / 20, number(o, "lift") / 20, id(o, "throw"), number(o, "speed") / 20, number(o, "spread"), id(o, "summon"), (int) number(o, "count"), (int) number(o, "most"),
+                o.get("teleport").getAsBoolean(), text(o, "run"), number(o, "radius"));
+    }
+
+    public static String text(JsonObject o, String key) {
+        return !o.has(key) || o.get(key).isJsonNull() ? null : o.get(key).getAsString();
+    }
+
+    private static Identifier id(JsonObject o, String key) {
+        String s = text(o, key);
+        return s == null ? null : Identifier.parse(s);
+    }
+
+    public static double number(JsonObject o, String key) {
+        double v = o.get(key).getAsDouble();
+        if (!Double.isFinite(v)) throw new IllegalArgumentException(key + " is not a number");
+        return v;
+    }
+
+    /** The first creature or block that somebody looks at, or null. */
+    public static Aim look(LivingEntity by, double reach) {
+        Vec3 from = by.getEyePosition(), look = by.getLookAngle(), to = from.add(look.scale(reach));
+        BlockHitResult wall = by.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, by));
+        if (wall.getType() == HitResult.Type.BLOCK) to = wall.getLocation();
+        LivingEntity who = null;
+        double nearest = Double.MAX_VALUE;
+        Vec3 at = to;
+        for (Entity e : by.level().getEntities(by, new AABB(from, to).inflate(1), e -> e.isPickable() && !e.isSpectator() && e != by.getVehicle())) {
+            LivingEntity body = e instanceof LivingEntity l ? l : e instanceof BodyPart part ? part.parent : null;
+            if (body == null || !body.isAlive() || body == by.getVehicle()) continue;
+            Vec3 hit = e.getBoundingBox().inflate(0.25).contains(from) ? from : e.getBoundingBox().inflate(0.25).clip(from, to).orElse(null);
+            if (hit == null || hit.distanceToSqr(from) >= nearest) continue;
+            nearest = hit.distanceToSqr(from);
+            who = body;
+            at = hit;
+        }
+        if (who == null && wall.getType() != HitResult.Type.BLOCK) return null;
+        return new Aim(at, who != null ? look : Vec3.atLowerCornerOf(wall.getDirection().getUnitVec3i()), who);
+    }
+
+    /** Whether it does something to those whom it reaches, and not only to the world. */
+    public boolean touches() {
+        return damage > 0 || heal > 0 || burn > 0 || push != 0 || lift != 0 || !inflict.isEmpty();
+    }
+
+    /** All of it. {@code aim}: what it is for, which may be the doer itself. {@code hand}: where things and rays leave from, and which way it looks.
+     * {@code done}: see touch. */
+    public void run(LivingEntity doer, ServerLevel level, Aim aim, Aim hand, Set<LivingEntity> done) {
+        Vec3 at = aim.at(), look = hand.way();
+        LivingEntity who = aim.who();
+        boolean self = who == doer;
+        if (effect != null) {
+            switch (this.at) {
+                case "feet" -> Effects.play(level, effect, who == null ? at : who.position().add(0, 0.05, 0), UP, 1f, doer);
+                case "spot" -> Effects.play(level, effect, at, aim.way(), 1f, doer);
+                default -> Effects.play(level, effect, hand.at(), look, 1f, doer);
+            }
+        }
+        if (ray != null) ray(doer, level, hand.at(), at);
+        if (sound != null) {
+            level.playSound(null, at.x, at.y, at.z, sound, doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
+        }
+        if (touches()) touch(doer, level, aim, look, done);
+        for (int i = 0; toss != null && i < count; i++) toss(doer, level, hand, self ? null : aim);
+        if (summon != null) call(doer, level, self ? doer.position().add(new Vec3(look.x, 0, look.z).normalize().scale(doer.getBbWidth() / 2 + 1.7)) : at);
+        if (teleport) go(doer, level, aim, look);
+        if (run != null) {
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(doer).withLevel(level)
+                    .withPosition(self ? doer.position() : at).withRotation(doer.getRotationVector()).withSuppressedOutput(), run);
+        }
+    }
+
+    /** What it does to whom it is for, or to everyone around that place. {@code done}: who had it already and is left out, or null. */
+    public void touch(LivingEntity doer, ServerLevel level, Aim aim, Vec3 look, Set<LivingEntity> done) {
+        Vec3 middle = aim.at();
+        List<LivingEntity> to = radius <= 0 ? aim.who() == null ? List.of() : List.of(aim.who())
+                : level.getEntitiesOfClass(LivingEntity.class, new AABB(middle, middle).inflate(radius),
+                        e -> e != doer && e.isAlive() && !e.isSpectator() && !(e instanceof CarriedMob m && m.definition().scenery())
+                                && e.getBoundingBox().distanceToSqr(middle) <= radius * radius);
+        for (LivingEntity e : to) if (done == null || done.add(e)) touch(doer, level, e, look);
+    }
+
+    private void touch(LivingEntity doer, ServerLevel level, LivingEntity e, Vec3 look) {
+        boolean self = e == doer;
+        if (heal > 0 && (self || doer instanceof Player || kin(doer, e))) e.heal(heal);
+        if (!self && spares(doer, e)) return;
+        if (damage > 0) e.hurtServer(level, doer instanceof Player ? level.damageSources().indirectMagic(doer, doer) : level.damageSources().mobAttack(doer), damage);
+        if (burn > 0) e.igniteForSeconds(burn);
+        for (Inflict i : inflict) if (i.effect() != null) e.addEffect(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(i.effect()), i.ticks(), i.level()), doer);
+        if (push == 0 && lift == 0) return;
+        Vec3 flat = look.multiply(1, 0, 1), way = e.position().subtract(doer.position()).multiply(1, 0, 1);
+        way = self ? doer instanceof Player ? look : flat : way.lengthSqr() < 1e-4 ? flat : way.normalize();
+        if (self) e.resetFallDistance();
+        e.push(way.x * push, way.y * push + lift, way.z * push);
+        e.hurtMarked = true;                               // tell its client, or nothing happens to a player
+    }
+
+    /** Whether it does nobody harm: a friend, a rider, somebody of its own kind that it is not fighting. */
+    private static boolean spares(LivingEntity doer, LivingEntity e) {
+        if (doer instanceof CarriedMob m) return m.hasPassenger(e) || m.trusts(e) || kin(m, e) && m.getTarget() != e;
+        if (!(doer instanceof Player p)) return false;
+        return e instanceof CarriedMob m ? m.trusts(p) : e instanceof Player other && !p.canHarmPlayer(other);
+    }
+
+    /** Creatures of the same mod belong together, unless one of them is somebody's. */
+    private static boolean kin(LivingEntity a, LivingEntity b) {
+        return a instanceof CarriedMob x && b instanceof CarriedMob y && java.util.Objects.equals(x.owner(), y.owner()) && x.definition().id().getNamespace().equals(y.definition().id().getNamespace());
+    }
+
+    /** The same effect again and again on the way there: it seems to fly. */
+    private void ray(LivingEntity doer, ServerLevel level, Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        double far = way.length();
+        for (double at = 0; at < far; at += RAY) {
+            Vec3 spot = from.add(way.scale(at / far));
+            Effects.later(level, (float) (at / RAY_SPEED), () -> Effects.play(level, ray, spot, way, 1f, doer));
+        }
+    }
+
+    /** Something flies out of the hand, to a place or, without one, straight ahead. */
+    private void toss(LivingEntity doer, ServerLevel level, Aim hand, Aim to) {
+        EntityType<?> type = Names.value(BuiltInRegistries.ENTITY_TYPE, toss, "entity");
+        Entity e = type == null ? null : type.create(level, EntitySpawnReason.TRIGGERED);
+        if (e == null) return;
+        mcforall.runtime.behavior.Body body = e instanceof CarriedMob m ? m.body() : null;
+        Vec3 v = hand.way().normalize().scale(speed);
+        if (to != null) {
+            Vec3 middle = to.who() == null ? to.at() : to.who().getBoundingBox().getCenter();
+            v = arc(hand.at(), middle, to.who() == null ? Vec3.ZERO : to.who().getKnownMovement().multiply(1, 0, 1), speed, body != null ? body.gravity() : e.getGravity());
+        }
+        double off = Math.toRadians(spread) * v.length();
+        if (off > 0) v = v.add((doer.getRandom().nextDouble() * 2 - 1) * off, (doer.getRandom().nextDouble() * 2 - 1) * off, (doer.getRandom().nextDouble() * 2 - 1) * off);
+        e.snapTo(hand.at().x, hand.at().y - e.getBbHeight() / 2, hand.at().z, doer.getYRot(), doer.getXRot());
+        if (e instanceof Projectile shot) shot.setOwner(doer);
+        if (body != null) body.thrownBy(doer);
+        e.setDeltaMovement(v);
+        level.addFreshEntity(e);
+    }
+
+    /** The low arc that ends at a place, a little ahead of who walks there. Out of reach it throws as hard as it takes. In blocks per tick. */
+    public static Vec3 arc(Vec3 from, Vec3 to, Vec3 walks, double speed, double g) {
+        Vec3 aim = to, v = Vec3.ZERO;
+        for (int i = 0; i < 2; i++) {
+            Vec3 way = aim.subtract(from);
+            double d = Math.max(0.1, way.horizontalDistance()), h = way.y, s = speed;
+            double needed = Math.sqrt(g * (h + Math.sqrt(h * h + d * d)));
+            if (s < needed * 1.02) s = needed * 1.02;
+            double root = Math.sqrt(Math.max(0, s * s * s * s - g * (g * d * d + 2 * h * s * s)));
+            double angle = g < 1e-6 ? Math.atan2(h, d) : Math.atan2(s * s - root, g * d);
+            double flat = s * Math.cos(angle);
+            v = new Vec3(way.x / d * flat, s * Math.sin(angle), way.z / d * flat);
+            aim = to.add(walks.scale(Math.min(d / Math.max(flat, 1e-3), 30) * 0.7));
+        }
+        return v;
+    }
+
+    private void call(LivingEntity doer, ServerLevel level, Vec3 at) {
+        EntityType<?> type = Names.value(BuiltInRegistries.ENTITY_TYPE, summon, "entity");
+        if (type == null) return;
+        int there = level.getEntities(type, new AABB(doer.position(), doer.position()).inflate(AROUND), Entity::isAlive).size();
+        for (int i = 0; i < Math.min(count, most - there); i++) {
+            Entity e = type.create(level, EntitySpawnReason.MOB_SUMMONED);
+            if (e == null) return;
+            double turn = i * 2.4, far = i == 0 ? 0 : 0.6 * Math.sqrt(i) + e.getBbWidth() / 2;
+            e.snapTo(at.x + Math.cos(turn) * far, at.y + 0.05, at.z + Math.sin(turn) * far, doer.getYRot() + (doer instanceof Player ? 180 : 0), 0);
+            if (!level.noCollision(e)) e.snapTo(doer.getX(), doer.getY() + 0.1, doer.getZ(), e.getYRot(), 0);
+            if (e instanceof CarriedMob m) {
+                if (doer instanceof CarriedMob by) m.owner(by.owner());
+                else if (m.definition().has("mcforall:tame") || m.definition().has("mcforall:ride")) m.owner(doer.getUUID());
+            }
+            level.addFreshEntity(e);
+            if (doer instanceof Mob by && e instanceof Mob m && by.getTarget() != null) m.setTarget(by.getTarget());      // they fight along
+        }
+    }
+
+    /** Through space, to a place where it fits: in front of a block, and beside a creature, behind it when there is room. */
+    private static void go(LivingEntity doer, ServerLevel level, Aim aim, Vec3 look) {
+        LivingEntity who = aim.who();
+        List<Vec3> spots = new ArrayList<>();
+        if (doer instanceof ServerPlayer) {
+            spots.add(who != null ? aim.at().subtract(look.scale(1.2)) : aim.at().add(aim.way().scale(0.35)).add(0, aim.way().y < 0 ? -doer.getBbHeight() : 0, 0));
+        } else if (who == null) {
+            spots.add(aim.at().add(0, 0.05, 0));
+        } else {
+            Vec3 on = look.multiply(1, 0, 1).normalize().scale((who.getBbWidth() + doer.getBbWidth()) / 2 + 0.8);
+            for (Vec3 off : List.of(on, on.scale(-1), new Vec3(on.z, 0, -on.x), new Vec3(-on.z, 0, on.x))) spots.add(who.position().add(off).add(0, 0.05, 0));
+        }
+        for (Vec3 spot : spots) {
+            if (!level.noCollision(doer, doer.getBoundingBox().move(spot.subtract(doer.position())))) continue;
+            doer.teleportTo(spot.x, spot.y, spot.z);
+            doer.resetFallDistance();
+            return;
+        }
+    }
+}

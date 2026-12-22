@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..behavior import Behavior, _inflict, _names
+from ..behavior import Behavior, _deed, _names, _something, _within
 from ..errors import McfaError
 
 EVENTS = ("used", "hit", "eaten", "held")
@@ -48,7 +48,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     `fx.burst(...)` becomes a beam. sound: a name or `sound...`.
     damage, heal: points, two for a heart. burn: seconds on fire. inflict: `("slowness", 5, 2)`, as in behavior.melee. push: blocks per second away from the player; for
     "self" where the player looks: a dash, and below 0 a jump back. lift: the same, straight up. throw: `count` of an entity from the hand, at `speed` blocks per
-    second and up to `spread` degrees aside: one of this mod, such as a bomb with behavior.body(), or "snowball", "arrow", "small_fireball". summon: `count`
+    second and up to `spread` degrees aside, and with "aim" in an arc that ends there: one of this mod, such as a bomb with behavior.body(), or "snowball", "arrow", "small_fireball". summon: `count`
     creatures at that place, while fewer than `most` are within 32 blocks; one that can be tamed or ridden is the player's. teleport: the player goes there.
     run: a command, as the player at that place, without output.
 
@@ -63,26 +63,19 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     to = to or ("aim" if event == "hit" or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
-    if not (effect is not None or ray is not None or sound is not None or damage or heal or burn or inflict or push or lift or throw or summon or teleport or run):
-        raise McfaError(where, f"nothing happens on {event!r}", "give effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport or run")
+    _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
     round_it = radius and (to == "self" or event == "hit")
     at = at or ("feet" if round_it or event in ("held", "eaten") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
         raise McfaError(where, f"at={at!r} is not known", f"use {', '.join(PLACES)}")
-    for name, value, low, high in (("damage", damage, 0, 1000), ("heal", heal, 0, 1000), ("burn", burn, 0, 600), ("push", push, -100, 100), ("lift", lift, -100, 100),
-                                   ("speed", speed, 0, 200), ("reach", reach, 1, 128), ("radius", radius, 0, 32), ("spread", spread, 0, 90), ("cooldown", cooldown, 0, 3600),
-                                   ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("count", count, 1, 32), ("most", most, 1, 64), ("cost", cost or 0, 0, 64)):
-        if not isinstance(value, (int, float)) or not low <= value <= high:
-            raise McfaError(where, f"{name}={value!r} is not possible", f"use a number from {low} to {high}")
+    for name, value, low, high in (("reach", reach, 1, 128), ("cooldown", cooldown, 0, 3600), ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cost", cost or 0, 0, 64)):
+        _within(where, name, value, low, high)
     if damage and to == "self" and not radius:
         raise McfaError(where, "damage with to='self' would hurt the player who holds it", 'use to="aim", or a radius for everyone around the player')
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
-    return Behavior("mcforall:item", {
-        "event": event, "to": to, "effect": effect, "at": at, "ray": ray, "sound": sound, "damage": damage, "heal": heal, "burn": burn, "inflict": _inflict(where, inflict),
-        "push": push, "lift": lift, "throw": throw and _names(where, throw, own=True)[0], "speed": speed, "summon": summon and _names(where, summon, own=True)[0],
-        "count": count, "most": most, "teleport": bool(teleport), "run": run and run.lstrip("/"), "reach": reach, "radius": radius, "spread": spread,
-        "cooldown": cooldown, "every": every, "chance": chance, "cost": cost}, effects=("effect", "ray"), sounds=("sound",), kinds=("throw", "summon"))
+    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost},
+                effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 
 
 def recipe(*rows, count: int = 1, **what) -> Recipe:

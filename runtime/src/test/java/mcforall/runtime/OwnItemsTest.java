@@ -31,9 +31,9 @@ class OwnItemsTest {
         assertTrue(a.aim());
         assertEquals(30, a.cooldown());
         assertEquals(1, a.every(), "at least once per tick");
-        assertEquals(0.5, a.push(), 1e-9, "blocks per tick");
+        assertEquals(0.5, a.deed().push(), 1e-9, "blocks per tick");
         assertEquals(-1, a.cost(), "nothing said: what is usual for this item");
-        assertNull(a.toss());
+        assertNull(a.deed().toss());
     }
 
     @Test

@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from mcforall import attack, chains, gait, mat, motion, rig, wings
+from mcforall.check.checks import check
 from mcforall.check.overlap import find
 from mcforall.check.motion import FOOT_SLIP, sinks, slips
 from mcforall.anim.solve import euler
@@ -318,3 +319,60 @@ def test_wheels_roll_over_the_ground():
     assert under[2] == pytest.approx(2 * 16 * 0.02, abs=0.05)                  # its lowest point goes along with the ground
     with pytest.raises(McfaError, match="seconds long"):
         gait.roll(m.clip("wrong", one * 1.4, loop=True, speed=2), big)
+
+
+@pytest.mark.parametrize("joints", [((4, 8, 0), (4, 2, 0)), ((4, 8, 0), (4, 5, 1), (4, 2, 0)), ((4, 8, 0), (9, 9, 0), (12, 1, 0))])
+def test_legs_that_hang_on_nothing_walk_as_well(joints):
+    m = Model("m")
+    legs = [rig.leg(m, "left_leg", joints).dress([2] * (len(joints) - 1), "#808080")]
+    legs[0].bones[-1].box((3, 1.5, 4), "#808080", center=(joints[-1][0], 0.75, 0))
+    legs.append(legs[0].mirrored())
+    gait.walk(m.clip("walk", 1, loop=True, speed=1), legs, lift=1)
+    gait.stand(m.clip("idle", 1, loop=True), legs)
+    turned = m.bake().clips["walk"].tracks["left_leg_foot" if len(joints) > 2 else legs[0].bones[0].name]
+    assert turned
+
+
+FEATHERS = """from mcforall import gait, rig, wings
+m = Model('m')
+body = m.bone('body', (0, 12, 0)).box((8, 8, 16), STONE, center=(0, 12, 0))
+left = rig.feathered(body, 'left_wing', (3.6, 15, -4), 9, 10, 22, STONE, mat.feather('#554433', '#221100'))
+both = [left, left.mirrored()]
+wings.fold(m.clip('idle', 2, loop=True), both)
+wings.beat(m.clip('fly', 1, loop=True), both, body=body)
+half = m.clip('open', 1)
+wings.fold(half, both, lambda t: 1 - t)
+mod.entity('m', m, width=0.6, height=1)
+"""
+
+
+@pytest.mark.parametrize("detail", ["lite", "standard", "epic"])
+def test_a_wing_with_feathers_folds_beside_the_body(make, detail):
+    project = make(FEATHERS, detail=detail)
+    assert [i for i in check(project) if "box" not in i.cause] == []
+    model = project.entities["m"].model
+    n = {b.name: k for k, b in enumerate(model.bones)}
+    at = lambda clip, t: Surface(model).points(model.clips[clip], t)
+    flat, away = at("fly", 0.25), at("idle", 0)
+    assert np.abs(flat[..., 0]).max() > 34 and np.abs(away[..., 0]).max() < 16          # spread, and closed
+    assert away[..., 2].max() > 14 and away[..., 1].min() > 2                           # to the back, and off the ground
+    places = away.reshape(-1, 3)
+    assert np.abs(places[places[:, 2] > 16, 0]).max() < np.abs(places[:, 0]).max() - 3   # closing in on the tail
+    for clip, t in (("idle", 0), ("fly", 0.3), ("open", 0.5)):                          # and both sides are the same
+        places = at(clip, t).reshape(-1, 3)
+        assert np.allclose(sorted(np.round(places[:, 0], 2)), sorted(np.round(-places[:, 0], 2)), atol=0.05)
+    assert sum(name.startswith("left_wing") for name in n) == 19                        # the skeleton is the same on every level
+    assert sum(len(b.cubes) for b in model.bones if b.name.startswith("left_wing")) == (19 if detail == "lite" else 35)
+
+
+def test_a_wing_opens_without_a_jump(make):
+    model = make(FEATHERS).entities["m"].model
+    tips = np.array([Surface(model).points(model.clips["open"], t).reshape(-1, 3) for t in np.arange(0, 1.001, 0.05)])
+    assert np.linalg.norm(np.diff(tips, axis=0), axis=2).max() < 7
+
+
+def test_a_wing_with_feathers_says_what_is_wrong():
+    body = Model("m").bone("body", (0, 12, 0)).box(8, "#808080")
+    for wrong in ({"count": (1, 2, 3)}, {"count": (4, 4)}, {"length": 0}):
+        with pytest.raises(McfaError):
+            rig.feathered(body, "left_wing", (4, 14, 0), **({"arm": 5, "forearm": 6, "length": 9, "bone": "#808080", "feather": "#808080"} | wrong))

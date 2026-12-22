@@ -183,9 +183,9 @@ def test_boxes_of_a_shape_move_out_of_the_plane_of_others():
 
 
 @pytest.mark.parametrize("call", [
-    lambda b: shape.eyes(b, (1, 2, 3), mat.eye(), STONE), lambda b: shape.eyes(b, 2, mat.eye(), STONE), lambda b: shape.eyes(b, (1, 0), mat.eye(), STONE),
+    lambda b: shape.eyes(b, (1, 2, 3), mat.eye(), STONE), lambda b: shape.eyes(b, 0, mat.eye(), STONE), lambda b: shape.eyes(b, (1, 0), mat.eye(), STONE),
     lambda b: shape.mouth(b, (0, 3, 0), 4, 0, STONE), lambda b: shape.digits(b, 0, 2, 1, STONE), lambda b: shape.spots(b, "up", (0, 0), (0, 1), 0),
-    lambda b: shape.round(b, (5, 5, 5), STONE, axis="w"), lambda b: shape.row(b, [(0, 9, 0)], 3, STONE),
+    lambda b: shape.round(b, (5, 5, 5), STONE, axis="w"), lambda b: shape.row(b, [], 3, STONE),
     lambda b: shape.loft(b, [((0, 0, 0), 5, 5), ((0, 0, 0), 6, 6)], STONE), lambda b: mat.palette(7), lambda b: mat.palette("brown"),
     lambda b: mat.stripes(STONE, STONE, axis="w"), lambda b: mat.fade(STONE, STONE, axis="w"), lambda b: mat.worn(7),
 ])
@@ -239,3 +239,11 @@ def test_a_belt_goes_around_the_waist_and_not_around_the_last_piece():
     corners = Solids([SimpleNamespace(name="belt", cubes=body.cubes[before:], pivot=body.pivot, rotation=None)]).corners().reshape(-1, 3)
     low, high = corners.min(0), corners.max(0)
     assert np.allclose([low[1], high[1]], [9.2, 10.8], atol=0.1) and 7 < high[0] - low[0] < 8.6 and 6 < high[2] - low[2] < 7.6
+
+
+@pytest.mark.parametrize("pivot", [(2, 0.8, 0), (2, 9, 0)])
+def test_toes_on_a_foot_without_boxes(pivot):
+    foot = Model("m").bone("foot", pivot)
+    shape.digits(foot, 3, 3, 1.2, STONE, claw=STONE)
+    low = min(c.origin[1] for c in foot.cubes)
+    assert len(foot.cubes) >= 4 and (0 <= low < 0.1 if pivot[1] < 1 else 8 < low < 9)

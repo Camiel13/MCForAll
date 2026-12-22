@@ -107,6 +107,8 @@ def params(mod: Mod, b) -> dict:
     for key in b.items:
         if out[key]:
             out[key] = item_id(mod, out[key]) if isinstance(out[key], str) else [item_id(mod, n) for n in out[key]]
+    if out.get("steps"):
+        out["steps"] = [params(mod, s) for s in out["steps"]]
     if out.get("drop"):
         out["drop"] = [item_id(mod, out["drop"][0]), *out["drop"][1:]]
     return out

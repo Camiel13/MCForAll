@@ -1,25 +1,43 @@
-"""Wings of rig.wing: folding, and a beat that runs from the shoulder to the fingertips."""
+"""Wings of rig.wing and rig.feathered: folding, and a beat that runs from the shoulder to the fingertips."""
 import math
 
+import numpy as np
+
 from ..model.builder import swap_side
+from ..model.pose import rotation_matrix
 from .clear import ROOM, fold_room
 from .motion import swing
+from .solve import euler, nearest
 
 # Directions in the plane of the wing when folded, in degrees from outward to straight back
 FOLDED = {"arm": 78.0, "forearm": -18.0, "finger": 139.0, "fan": 7.5, "roll": 70.0, "out": 24.0}
+# The same for a wing with feathers: it hangs beside the body with its upper side out, the wrist in front, and all feathers to the back over each other.
+# Per row: the first feather and the last
+PLUMED = {"arm": 74.0, "forearm": -78.0, "hand": 84.0, "roll": -80.0, "in": 13.0}
+ROWS = {"hand": (84.0, 79.0), "forearm": (82.0, 90.0), "arm": (88.0, 94.0)}
 
 
 def _pose(wing, fold: float, lift: float = 0.0, sweep: float = 0.0, twist: float = 0.0, bend=(0.0, 0.0, 0.0), room=ROOM):
     """Rotation, scale and shift per bone. fold: 0 spread, 1 folded. lift: degrees up from the shoulder. sweep: degrees back.
     twist: front edge down. bend: extra lift of the forearm, the fingers and the fingertips. room: see clear.py."""
-    s = wing.side
-    plane = {k: FOLDED[k] * fold for k in ("arm", "forearm")}
-    roll = (FOLDED["roll"] - room[0]) * fold + lift
+    s, to = wing.side, PLUMED if wing.feathers else FOLDED
+    plane = {k: to[k] * fold for k in ("arm", "forearm")}
+    roll = (to["roll"] - math.copysign(room[0], to["roll"])) * (fold ** 2 if wing.feathers else fold) + lift
 
     def turn(x, back, up):
         return x, -back * s, -up * s
     out = {wing.arm.name: (turn(twist, plane["arm"] + sweep, roll), None, (room[3] * fold * s, room[4] * fold, 0.0)),
            wing.forearm.name: (turn(0, plane["forearm"] - plane["arm"], bend[0]), None, None)}
+    if wing.feathers:
+        flat = out[wing.arm.name]                      # and the whole wing turns in, to the tail
+        inward = rotation_matrix(0, -to["in"] * s * fold ** 2, 0) @ rotation_matrix(*flat[0])
+        out[wing.arm.name] = (tuple(float(v) for v in nearest(euler(inward), np.array(flat[0], float))), *flat[1:])
+        out[wing.hand.name] = (turn(0, (to["hand"] - to["forearm"]) * fold, bend[1] + room[1] * fold), None, None)
+        for f in wing.feathers:
+            first, last = ROWS[f.row]
+            back = first + (last - first) * f.share - to[f.row] - f.angle            # its owner turns as well
+            out[f.bone.name] = (turn(0, back * fold, bend[2] * {"hand": 0.8, "forearm": 0.3, "arm": 0.1}[f.row]), None, None)
+        return out
     webs = iter(wing.webs)
     n = len(wing.fingers)
     for k, (finger, angle) in enumerate(zip(wing.fingers, wing.angles)):

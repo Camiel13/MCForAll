@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..errors import McfaError
+from . import ir
 from .builder import Bone, along, flip, settle, swap_side, vec
 
 
@@ -133,8 +134,18 @@ class Arm(Limb):
 
 
 @dataclass
+class Feather:
+    """One feather of a wing, on a bone of its own. row: "hand", "forearm" or "arm". angle: how far it points backwards, in degrees. share: 0 for the first of its row, the one
+    furthest out, to 1 for the last."""
+    bone: Bone
+    row: str
+    angle: float
+    share: float
+
+
+@dataclass
 class Wing:
-    """A wing with an arm, a forearm, fingers of two bones each and skin between them, modelled flat and spread.
+    """A wing with an arm and a forearm, modelled flat and spread: with fingers of two bones each and skin between them, or with a hand and feathers.
 
     side: +1 for the left wing, -1 for the right one. angles: how far every finger points backwards, in degrees.
     """
@@ -145,13 +156,21 @@ class Wing:
     fingers: list[Chain]
     angles: list[float]
     webs: list[Bone] = field(default_factory=list)     # skin of every finger and then of the forearm and the arm
+    hand: "Bone | None" = None
+    feathers: list[Feather] = field(default_factory=list)
+
+    @property
+    def bones(self) -> list[Bone]:
+        """All its bones."""
+        return [self.arm, self.forearm, *([self.hand] if self.hand else ()), *(b for f in self.fingers for b in f), *self.webs, *(f.bone for f in self.feathers)]
 
     def mirrored(self) -> "Wing":
         """The same wing on the other side, with its boxes."""
         model, swap = self.arm.model, lambda b: self.arm.model.find(swap_side(b.name))
         model.mirror(self.arm)
         fingers = [Chain(swap_side(c.name), [swap(b) for b in c.bones], [flip(p) for p in c.points]) for c in self.fingers]
-        return Wing(swap_side(self.name), -self.side, swap(self.arm), swap(self.forearm), fingers, self.angles, [swap(b) for b in self.webs])
+        return Wing(swap_side(self.name), -self.side, swap(self.arm), swap(self.forearm), fingers, self.angles, [swap(b) for b in self.webs],
+                    swap(self.hand) if self.hand else None, [Feather(swap(f.bone), f.row, f.angle, f.share) for f in self.feathers])
 
 
 def chain(parent: Bone, name: str, points, light: "str | None" = None, density: "float | None" = None) -> Chain:
@@ -287,3 +306,53 @@ def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers,
     # Runs on under the skin of the forearm, so that no gap opens when the elbow bends
     webs.append(sheet(upper, "web", (x, z), (elbow[0] + depth * 0.5, z + far), low - 0.16, trailing))
     return Wing(name, 1, upper, lower, parts, list(angles), webs)
+
+
+def feathered(parent: Bone, name: str, shoulder, arm: float, forearm: float, length: float, bone, feather, covert=None, count=(7, 6, 3), thickness: float = 3.0,
+              light: "str | None" = None, density: "float | None" = None) -> Wing:
+    """A wing with feathers on the left side, spread flat: a bird, a griffin, a winged horse, an angel. Use `.mirrored()` for the right one. `wings.beat`, `wings.fold` and
+    `wings.pose` move it like any wing: every feather has a bone of its own, so it closes like a fan.
+
+    arm, forearm: lengths in pixels, about as long as each other. length: of the longest feather, near the tip; the others follow from it. bone: material of the arm, such as
+    mat.feathers. feather: material of the long feathers, such as mat.feather. covert: material of the short row on top of them (default: the same), which `lite` leaves out. count: how
+    many on the hand, the forearm and the arm. thickness: of the arm. Long and narrow glides, short and broad flutters.
+    Example: `rig.feathered(body, "left_wing", (3, 18, -4), 9, 10, 22, mat.feathers("#6b4a32"), mat.feather("#54382a", "#2a1c16"), mat.feather("#8a6448"))`
+    """
+    where = f"wing {name!r}"
+    count, short_row = tuple(count), parent.model.detail != ir.Detail.LITE
+    if len(count) != 3 or not all(isinstance(n, int) and 1 <= n <= 14 for n in count) or count[0] < 2:
+        raise McfaError(where, f"count={count!r} is not possible", "use three whole numbers up to 14: feathers on the hand (2 or more), the forearm and the arm")
+    for what, value in (("arm", arm), ("forearm", forearm), ("length", length), ("thickness", thickness)):
+        if not value > 0:
+            raise McfaError(where, f"{what}={value!r} is not possible", "use a number above 0")
+    x, y, z = shoulder = vec(shoulder, f"{where} shoulder")
+    t, reach = thickness, length * 0.3
+    elbow, wrist, end = (x + arm, y, z), (x + arm + forearm, y, z), (x + arm + forearm + reach, y, z)
+    upper = parent.bone(f"{name}_arm", shoulder, light=light, density=density)
+    upper.beam(shoulder, elbow, (t * 1.1, t * 1.7), bone, axis="x", extend=t * 0.3)
+    lower = upper.bone(f"{name}_forearm", elbow)
+    lower.beam(elbow, wrist, (t, t * 1.45), bone, axis="x", extend=t * 0.35, inflate=-0.02)
+    hand = lower.bone(f"{name}_hand", wrist)
+    hand.beam(wrist, end, (t * 0.8, t * 1.1), bone, axis="x", extend=t * 0.2, inflate=-0.04)
+    owners, feathers = {"hand": hand, "forearm": lower, "arm": upper}, []
+    high, step, total = y + t * 0.55, 0.08, 0          # above the arm, each a hair over the one before it, and the short row over all of them
+    # Per row: the way of the first and the last feather, their lengths, and where they stand on the bone, from its end to its beginning
+    rows = {"hand": ((4, 74), lambda u: 1 - 0.18 * max(0, 0.25 - u) / 0.25 - 0.34 * max(0, u - 0.25) ** 1.3, (end[0] - t * 0.2, wrist[0])),
+            "forearm": ((80, 92), lambda u: 0.7 - 0.08 * u, (wrist[0] - forearm / count[1] * 0.6, elbow[0] + forearm / count[1] * 0.2)),
+            "arm": ((93, 96), lambda u: 0.58 - 0.2 * u, (elbow[0] - arm / count[2] * 0.3, x + arm * 0.45))}
+    for (row, (angles, size, (first, last))), n in zip(rows.items(), count):
+        for k in range(n):
+            u = k / max(1, n - 1)
+            angle, long, at = angles[0] + (angles[1] - angles[0]) * u ** 0.85, length * size(u), first + (last - first) * u
+            wide = max(abs(first - last) / max(1, n - 1) * 1.7, long * math.tan(math.radians((angles[1] - angles[0]) / max(1, n - 1))) * 0.75, t * 0.9)
+            root = (at, high + step * total, z + t * 0.2)
+            total += 1
+            one = owners[row].bone(f"{name}_{row}_feather{k + 1}", root, rotation=(0, -angle, 0))
+            one.box((long, 0, wide), {"up": feather}, center=(at + long / 2 - t * 0.2, root[1], root[2]))
+            short = long * (0.42 if row == "hand" else 0.5)
+            if short_row:
+                one.box((short, 0, wide * 1.04), {"up": covert if covert is not None else feather}, center=(at + short / 2 - t * 0.2, root[1] + step * sum(count), root[2]))
+            feathers.append(Feather(one, row, angle, u))
+    lower.touches(upper)                               # folded they lie against each other
+    hand.touches(upper, lower)
+    return Wing(name, 1, upper, lower, [], [], [], hand, feathers)

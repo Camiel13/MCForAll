@@ -151,22 +151,23 @@ def roll(clip, wheels):
     return clip
 
 
-def tuck(clip, legs, amount=1.0, back: float = 14.0, up: float = 9.0, toes: float = 50.0):
+def tuck(clip, legs, amount=1.0, back: "float | None" = None, up: "float | None" = None, toes: float = 50.0):
     """Pull the legs up under the body, for flying. The feet then follow the body instead of the ground.
 
     amount: 0 stands on the ground, 1 is pulled up; a number or a function of the time. back, up: how far every foot goes
-    from its place under the body, in pixels. toes: how far they point down.
+    from its place under the body, in pixels (default: what fits the leg, 14 and 9 at most). toes: how far they point down.
     """
     at = amount if callable(amount) else (lambda t: amount)
     for leg in legs:
-        clip.solve(_tucked(leg, at, back, up, toes))
+        high = leg.joints[0][1] - leg.joints[-1][1]
+        clip.solve(_tucked(leg, at, min(14.0, 0.75 * high) if back is None else back, min(9.0, 0.5 * high) if up is None else up, toes))
     return clip
 
 
 def _tucked(leg, amount, back, up, toes):
     def solver(scene):
         front = leg.joints[-1][2] < 0
-        shift = (-leg.joints[-1][0] * 0.12, up + (2 if front else 0), back * (0.75 if front else 1.0), toes)
+        shift = (-leg.joints[-1][0] * 0.12, up * (1.22 if front else 1), back * (0.75 if front else 1.0), toes)
         # As if the body stands still: the feet keep their place under it
         high = plant(leg, lambda t: shift)(scene.still(scene.bones[leg.bones[0].name].parent))
         if all(amount(t) >= 1 for t in scene.times):
