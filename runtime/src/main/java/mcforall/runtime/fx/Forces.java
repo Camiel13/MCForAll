@@ -1,7 +1,9 @@
 package mcforall.runtime.fx;
 
 import mcforall.runtime.CarriedMob;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -10,6 +12,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -22,25 +26,37 @@ final class Forces {
 
     private static final double FALLS = 1.6;             // blocks per second that everything falls faster in a tick: lifting takes at least that
 
+    /** In which tick a player last got something. Their own game moves them and tells a moment later how fast, so what comes in the same tick goes on from what they got. */
+    private static final Map<Entity, Integer> GOT = new WeakHashMap<>();
+
     private Forces() {}
 
     static void blow(ServerLevel level, Part.Force f, Supplier<Stage.Spot> where, float scale, Entity source, float left) {
         Stage.Spot spot = where.get();
         if (spot == null) return;
         double radius = f.radius() * scale, most = f.seconds() == 0 ? 1 : QUICK;
+        int now = level.getServer().getTickCount();
         for (Entity e : level.getEntities(source, AABB.ofSize(spot.at(), radius * 2, radius * 2, radius * 2))) {
             if (!takes(f.what(), e) || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))) continue;
-            Vec3 v = e instanceof Player ? e.getKnownMovement() : e.getDeltaMovement(), more = more(f, spot, e.getBoundingBox().getCenter(), v.scale(20), radius, most).scale(0.05);
+            boolean fresh = e instanceof ServerPlayer && !Integer.valueOf(now).equals(GOT.get(e));
+            Vec3 v = fresh ? e.getKnownMovement() : e.getDeltaMovement();
+            Vec3 went = e instanceof ServerPlayer ? v : new Vec3(e.getX() - e.xo, v.y, e.getZ() - e.zo);
+            Vec3 more = more(f, spot, e.getBoundingBox().getCenter(), v.scale(20), went.scale(20), radius, most).scale(0.05);
             if (more.lengthSqr() < 1e-6) continue;
-            if (e instanceof Player) e.setDeltaMovement(v);
+            if (fresh) e.setDeltaMovement(v);
             e.push(more.x, more.y, more.z);
             if (more.y > 0) e.resetFallDistance();
-            e.hurtMarked = true;
+            if (e instanceof ServerPlayer p) {               // at once: until the next tick the server slows down what it thinks that they do
+                GOT.put(p, now);
+                p.connection.send(new ClientboundSetEntityMotionPacket(p));
+            } else {
+                e.hurtMarked = true;
+            }
         }
         if (f.what().contains("bodies")) {
             for (Rubble r : Bodies.pieces(level)) {
                 RigidBody b = r.body();
-                Vec3 more = more(f, spot, new Vec3(b.at.x, b.at.y, b.at.z), new Vec3(b.velocity.x, b.velocity.y, b.velocity.z), radius, most);
+                Vec3 v = new Vec3(b.velocity.x, b.velocity.y, b.velocity.z), more = more(f, spot, new Vec3(b.at.x, b.at.y, b.at.z), v, v, radius, most);
                 if (more.lengthSqr() > 1e-3) b.push(new Vector3d(more.x, more.y, more.z), new Vector3d(0, b.hy * 0.3, 0));
             }
         }
@@ -64,8 +80,11 @@ final class Forces {
         return what.contains(e instanceof LivingEntity ? "creatures" : "items");
     }
 
-    /** What its speed changes, in blocks per second. {@code most}: the share of the speed of this force that may come in one time. */
-    static Vec3 more(Part.Force f, Stage.Spot spot, Vec3 at, Vec3 v, double radius, double most) {
+    /**
+     * What its speed changes, in blocks per second. {@code went}: how fast it really moved, before the ground slowed it down to {@code v}: that is made good, or on the ground
+     * it would never come near the speed that was asked. {@code most}: the share of the speed of this force that may come in one time.
+     */
+    static Vec3 more(Part.Force f, Stage.Spot spot, Vec3 at, Vec3 v, Vec3 went, double radius, double most) {
         Vec3 out = at.subtract(spot.at());
         double far = out.length();
         if (far > radius) return Vec3.ZERO;
@@ -76,14 +95,16 @@ final class Forces {
             case "towards" -> far < 1e-3 ? Vec3.ZERO : out.scale(-Math.min(1, far / NEAR) / far);
             default -> far < 1e-3 ? new Vec3(0, 1, 0) : out.scale(1 / far);
         };
-        Vec3 more = give(way, f.speed() * less, v, most);
+        Vec3 more = give(way, f.speed() * less, v, went, most);
         if (f.lift() == 0) return more;
-        Vec3 up = give(new Vec3(0, Math.signum(f.lift()), 0), Math.abs(f.lift()) * less, v, most);
+        Vec3 up = give(new Vec3(0, Math.signum(f.lift()), 0), Math.abs(f.lift()) * less, v, v, most);
         return more.add(up).add(0, f.lift() > 0 && most < 1 && up.y > 0 ? FALLS : 0, 0);
     }
 
-    private static Vec3 give(Vec3 way, double speed, Vec3 v, double most) {
-        double lacks = speed * way.length() - (way.lengthSqr() < 1e-9 ? 0 : v.dot(way.normalize()));
-        return lacks <= 0 ? Vec3.ZERO : way.normalize().scale(Math.min(lacks, speed * most));
+    private static Vec3 give(Vec3 way, double speed, Vec3 v, Vec3 went, double most) {
+        if (way.lengthSqr() < 1e-9) return Vec3.ZERO;
+        Vec3 there = way.normalize();
+        double has = v.dot(there), lacks = speed * way.length() - has, lost = Math.max(0, went.dot(there) - Math.max(0, has));
+        return lacks <= 0 ? Vec3.ZERO : there.scale(Math.min(lacks, speed * most + lost));
     }
 }

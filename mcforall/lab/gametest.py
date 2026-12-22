@@ -10,7 +10,7 @@ import time
 from ..export.items import item_id
 from ..export.java import kind as kind_of
 from ..fx import Rubble
-from ..fx.parts import VIEWS
+from ..fx.parts import VIEWS, Force
 from ..model import hull, ir
 from ..project import Mod
 from . import lab, trial
@@ -607,7 +607,36 @@ def _effects(t, mod: Mod):
         t.check(name, bool(shown and flies), "" if shown and flies else "no particles" if not shown else "no rubble")
     _screens(t, mod, [n for n in names if any(p.SCREEN for p in mod.effects[n].parts)])
     longest = max(max([e.lasts(), *(r.start + r.life for r in e.of(Rubble))]) for e in (mod.effects[n] for n in names))
+    for name in names:
+        _pulls(t, f"{mod.id}:{name}", mod.effects[name])
     t.check("and they end", trial.until(lambda: lab.client_view()["effects"] == 0 and _status()["rubble"] == 0, longest + 8, 0.3), _status())
+
+
+def _pulls(t, name: str, effect):
+    """A real player on the ground comes along with a force, about as fast as was asked. Their own game moves them, so it takes other code than a creature."""
+    forces = sorted((p for p in effect.of(Force) if p.way in ("away", "towards") and "players" in p.what), key=lambda p: p.start)
+    if not forces:
+        return
+    f, into = forces[0], forces[0].way == "towards"
+    lasts = min([f.seconds, 1.2, *(p.start - f.start for p in forces[1:])])
+    far = min(f.radius * 0.6, 6) if into else min(1.5, f.radius / 3)
+    speed = f.speed * (1 - (far / f.radius) ** 2)
+    want = min(0.45 * speed * lasts if f.seconds else 0.05 * speed, far - 1 if into else f.radius * 0.8 - far)
+    if any(p.way == "around" for p in effect.of(Force)):     # then it ends in a circle around the middle
+        want = min(want, 0.6)
+    if want < 0.3 or f.seconds and lasts < 0.5:             # too little to see
+        return
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 30 4 true", f"tp {lab.VIEWER} 0.5 {G} {0.5 - far:.2f} 0 0")
+    lab.wake(f.start + lasts + 3)
+    time.sleep(0.6)
+    trial.cmd(f"mcfa effect {name} 0.5 {G + 0.5} 0.5")
+    most, until = 0.0, time.monotonic() + f.start + lasts + 0.7
+    while time.monotonic() < until:
+        x, _, z = trial.place(lab.VIEWER)
+        most = max(most, (far - math.hypot(x - 0.5, z - 0.5)) * (1 if into else -1))
+    t.check(f"{name} moves a player {f.way}", most >= want, f"{most:.1f} blocks, at least {want:.1f} expected")
+    trial.cmd(f"gamemode spectator {lab.VIEWER}", f"effect clear {lab.VIEWER}")
+    time.sleep(max(p.start + p.seconds for p in effect.of(Force)) - f.start - min(lasts, f.seconds))       # or the next one feels it too
 
 
 # How to see on the client that a part is there. Java has no tips, touch controls or paper doll
