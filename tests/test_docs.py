@@ -7,8 +7,9 @@ from mcforall import paths
 from mcforall.check.checks import check
 from mcforall.export.build import build
 
-PAGES = [p for p in (*sorted((paths.TOOL_ROOT / "docs").glob("*.md")), *(paths.TOOL_ROOT / n for n in ("README.md", "AGENTS.md", "CLAUDE.md", "NOTICE.md"))) if p.is_file()]
-local = pytest.mark.skipif(not (paths.TOOL_ROOT / "docs").is_dir(), reason="the docs are not part of the repository")
+PUBLIC = [*sorted((paths.TOOL_ROOT / "docs").glob("*.md")), paths.TOOL_ROOT / "README.md", paths.TOOL_ROOT / "NOTICE.md"]
+PAGES = PUBLIC + [p for p in (*sorted((paths.TOOL_ROOT / "dev").glob("*.md")), paths.TOOL_ROOT / "AGENTS.md", paths.TOOL_ROOT / "CLAUDE.md") if p.is_file()]
+local = pytest.mark.skipif(not (paths.TOOL_ROOT / "dev").is_dir(), reason="notes about working on the tool are not part of the repository")
 EXAMPLES = [(p.name, code) for p in PAGES for code in re.findall(r"```python\n(.*?)```", p.read_text(), re.S)]
 
 
@@ -26,6 +27,18 @@ def test_links(page):
         assert link.startswith("http") or (page.parent / link).exists(), link
 
 
+@pytest.mark.parametrize("page", PUBLIC, ids=lambda p: p.name)
+def test_public_pages_stay_public(page):
+    """Nothing that only exists on the computer of whoever works on the tool."""
+    text = page.read_text()
+    assert re.findall(r"(?<!\w)dev/|\]\([^)]*(?:AGENTS|CLAUDE|GEMINI)\.md|`tests/", text) == []
+
+
+def test_readme_leads_to_every_page():
+    text = (paths.TOOL_ROOT / "README.md").read_text()
+    assert [p.name for p in PUBLIC if p.parent.name == "docs" and f"](docs/{p.name})" not in text] == []
+
+
 def test_readme_names_the_versions():
     text = (paths.TOOL_ROOT / "README.md").read_text()
     named = re.search(r"## Versions\n(.*?)\n## ", text, re.S)[1]
@@ -40,8 +53,8 @@ def test_agents_is_short():
 
 
 @local
-@pytest.mark.parametrize("page", ["AGENTS.md", "docs/extending.md", "docs/decisions.md", "docs/limits.md"])
+@pytest.mark.parametrize("page", ["AGENTS.md", "dev/extending.md", "dev/decisions.md", "dev/runtime.md", "dev/versions.md"])
 def test_named_files_exist(page):
     """Instructions that point to files that moved are worse than none."""
-    for name in re.findall(r"`((?:mcforall|runtime|tests|template|docs)/[\w./]*)`", (paths.TOOL_ROOT / page).read_text()):
+    for name in re.findall(r"`((?:mcforall|runtime|tests|template|docs|dev)/[\w./]*)`", (paths.TOOL_ROOT / page).read_text()):
         assert (paths.TOOL_ROOT / name).exists(), name

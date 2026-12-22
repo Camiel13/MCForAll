@@ -1,0 +1,131 @@
+# Effects and sounds
+
+An effect is a set of particles with sound, real light, camera shake and damage. It works on its own or from a creature, on Java and
+Bedrock, from the same numbers.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod, sound
+
+mod.sound("roar", sound.roar(2.2, seed=1), sound.roar(2.0, seed=2), distance=48)      # the game picks a variant
+mod.sound("fire", sound.fire(1.5))
+mod.effect("breath", fx.fire_breath(palette="frost", length=6, sound="fire"))
+mod.effect("blast", fx.explosion(size=3, strength=12, sound=mod.sound("boom", sound.explosion(3))))
+mod.effect("dust", fx.Effect([
+    fx.particles("smoke", rate=20, length=1.5, spread=60, speed=(0.5, 1.5), drag=1, gravity=-0.5, life=(0.8, 1.4),
+                 size={0: 0.2, 1: 0.9}, color={0: ("#b8a88c", 0.6), 1: ("#b8a88c", 0)}, spin=40),
+]))
+
+toad = Model("toad")
+body = toad.bone("body", pivot=(0, 3, 0))
+body.box((8, 6, 8), mat.color("#5c7a3a"), center=(0, 3, 0))
+body.locator("mouth", (0, 3, -4))
+toad.clip("idle", 2, loop=True).rotate("body", {0: (0, 0, 0), 1: (2, 0, 0), 2: (0, 0, 0)}, ease="smooth")
+toad.clip("spit", 2).rotate("body", {0: (0, 0, 0), 0.4: (-12, 0, 0), 0.6: (6, 0, 0), 2: (0, 0, 0)}, ease="smooth") \
+    .effect("breath", "mouth", start=0.5, end=1.6).sound("roar", at=0.1, pitch=1.3).mark("fire", at=0.5).mark("stop", at=1.6)
+mod.entity("toad", toad, width=0.6, height=0.5, behavior=[b.hunt(players="hurt"), b.breath("spit", damage=2, range=6, at="mouth")])
+```
+
+- **From a clip**: `clip.effect(name, locator, start, end)`, or with `fx.burst(...)` itself in place of a name, follows the locator, along with every turn of the head. It goes the way the
+  locator looks: forward in the model.
+- **On its own**: `/mcfa effect my_mod:blast ~ ~ ~ 1.5` (place and scale), or from Java `Mcfa.effect("my_mod:blast").play(level, at)`: see [in a mod of your own](integrate.md).
+- **Always**, for as long as a creature is there: `mod.entity(..., effects=[fx.loop("dust", "vent")])`, with the name of a locator or a bone, or the bone itself. An effect alone comes out of its body. See [light](light.md) and [fog](fog.md).
+- Palettes: `fire`, `frost`, `soul`, `poison`, `void`, or six colors of your own: core, hot, middle, dark, smoke, dust.
+- `fx.particles` is the building block, and there are general ones with a sprite and a color: see [your own effects](#your-own-effects).
+- **In a place, for good**: `/mcfa ambient place vent my_mod:dust ~ ~ ~` lets it go on there; it is saved with the world. `/mcfa ambient list` and
+  `/mcfa ambient remove vent`.
+- **Soft edges**: clouds, smoke, fire and glows fade out just before the ground, a wall or a creature, so that no line shows where they meet. `soft=` on
+  `fx.particles` says how far before, as a share of the size; 0 is a hard edge. Java only: on Bedrock ground mist starts a little higher instead.
+- Look at it with `mcfa preview --effect blast` (a sheet by day and by night, with a small cross where the effect starts; `--moving 4` lets it fly along, for a trail), then in the
+  game with `mcfa lab film`.
+- `mcfa check` warns about effects with too many particles at once. `lite` has half as many, `epic` half as many more.
+
+## Your own effects
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod, shape, sound
+
+rune = fx.sprite(["..X..", ".X.X.", "X.X.X", ".X.X.", "..X.."], ["XXXXX", "X...X", "..X..", "X...X", "XXXXX"])       # two little pictures; each particle takes one
+mod.effect("runes", fx.Effect([
+    fx.particles(rune, rate=6, life=3, size={0: 0.1, 0.2: 0.3, 1: 0.3}, color={0: ("#c79bff", 0), 0.2: "#c79bff", 0.8: "#8a5cff", 1: ("#8a5cff", 0)}, attach=True, light=True,
+                 orbit=fx.Orbit(radius=0.9, turn=60, rise={0: 0, 0.2: 0.3, 1: 0.5})),
+], length=3))
+mod.sound("cast", sound.tune("a4 e5 a5", 0.09, "chime") + sound.whoosh(0.9, 0.7).volume(0.4))
+mod.effect("cast", fx.gather(color=["#ffffff", "#c79bff"], seconds=0.9) + (fx.circle("#c79bff", 1.6, 2.5) + fx.burst("star", "#e8d5ff", 24, speed=6)).after(0.9))
+mod.effect("claws", fx.slash("#ffffff", marks=3) + fx.slash("#ffffff", angle=150, marks=3).after(0.25))
+mod.effect("autumn", fx.fall("leaf", ["#c8742a", "#8a3d1a"], area=6, height=5, speed=0.9, size=0.3))
+mod.effect("comet", fx.trail("star", ["#ffffff", "#8fd8ff", "#3a5cff"], rate=50, size=0.5, life=1))
+
+stone = mat.stone("#5c5a66")
+altar = Model("altar")
+foot = altar.bone("foot")
+foot.box((14, 3, 14), stone, center=(0, 1.5, 0))
+shape.round(foot, (8, 9, 8), stone, center=(0, 7, 0))
+foot.box((12, 2, 12), stone, center=(0, 12, 0))
+gem = altar.bone("gem", pivot=(0, 19, 0))
+gem.box((4, 6, 4), mat.glow("#c79bff"), center=(0, 19, 0), rotation=(0, 45, 0))
+gem.locator("gem", (0, 19, 0))
+altar.clip("idle", 4, loop=True).rotate(gem, {0: (0, 0, 0), 4: (0, 360, 0)}).move(gem, {0: (0, 0, 0), 2: (0, 1.5, 0), 4: (0, 0, 0)}, ease="smooth")
+mod.scenery("altar", altar, width=0.9, height=1.4, effects=[fx.loop("runes", "gem"), fx.light("gem", 9, "#c79bff")],
+            behavior=[b.on("used", effect="cast", sound="cast", at="gem", cooldown=3)])
+```
+
+A color, a sprite, a palette, a block and numbers may come in any order: `fx.wave(3, "#59e0c8")` is `fx.wave("#59e0c8", 3)`.
+
+| Effect | Is |
+|---|---|
+| `fx.burst(sprite, color, count, size, speed, spread, gravity)` | some that fly apart: a hit, coins, hearts, feathers |
+| `fx.trail(sprite, color, rate, size, life)` | what something that moves leaves behind |
+| `fx.aura(sprite, color, radius, height, turn, arms)` | around a creature or a thing; with `arms` a spiral, with `height=0` a halo |
+| `fx.gather(sprite, color, radius, seconds)` | drawn in from all sides, before something big |
+| `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
+| `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground |
+| `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
+
+- **A color** is one, or a list that every particle goes through: `["#ffffff", "#8fd8ff", "#1c4fb0"]`. White first and dark last looks like heat.
+- **Sprites**: `glow`, `flame`, `smoke`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`, `heart`, `note`,
+  or your own with `fx.sprite`: rows of characters, a function, or a .png.
+- **Around something**: `orbit=fx.Orbit(radius, turn, rise, arms, sweep, around)` on `fx.particles`. A tornado is `Orbit(radius={0: 0.3, 1: 2}, rise={0: 0, 1: 4}, turn=400)`.
+- **Which way**: from a clip or a locator it goes where that looks; what the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes
+  where you look.
+- Good ones have **layers**: something bright and short, something colored that lasts, and a few slow ones that stay behind. Add them with `+` and `.after()`.
+
+## Explosions and lightning
+
+```python
+from mcforall import Model, fx, mat, mod, sound
+
+mod.sound("boom", sound.explosion(4))
+mod.effect("blast", fx.explosion(3, strength=12, sound="boom", rubble=6))                              # everything, with pieces of blocks that fly away
+mod.effect("puff", fx.explosion(2, "frost", strength=0, shake=0, phases=("flash", "shockwave", "smoke")))
+mod.effect("mine", fx.explosion(4, blocks=True, sound="boom") + fx.phase("smoke", 7).after(0.4))       # a crater, and more smoke later
+mod.effect("bolt", fx.lightning(24, "#b9a4ff", branches=5, damage=8))
+
+keg = Model("keg")
+keg.bone("keg", pivot=(0, 5, 0)).box((8, 10, 8), mat.color("#70502f"), center=(0, 5, 0))
+mod.entity("keg", keg, width=0.5, height=0.65, on_death="mine")
+```
+
+- **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
+  Effects add up with `+`, and `.after(seconds)` lets one come later.
+- **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
+- **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing.
+- **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
+- `fx.lightning(height, color, branches, damage, width, vanilla)` strikes at the place where you play it. `vanilla=True` shows the ordinary bolt of the
+  game, for both platforms, without its fire. Lines such as a bolt start from the server (`/mcfa effect`, `on_hit`, `on_death`), not from a clip.
+
+## Sounds
+
+An effect takes the name of a sound: `fx.explosion(3, sound="boom")`, or more of them with `fx.Effect(sounds=[(0, "crack", 1, 1), (0.4, "rumble", 0.7, 1)])` as (seconds, sound,
+volume, pitch). How to make one: [sounds.md](sounds.md).
+
+## What each player gets
+
+| | Java with the mod | Bedrock through Geyser |
+|---|---|---|
+| Particles | played by the client itself, smooth at any speed of the server | particles of the pack, from Bedrock's own animation or one packet |
+| Light | the server shows a light block for a moment; the world does not change | the same |
+| Shake | moves the camera; the player's "damage tilt" setting weakens it | Bedrock's camera shake |
+| Sound | from the client jar | from the pack |
+
+Effects that the server starts (`/mcfa effect`) reach Bedrock through a packet that Geyser's API does not offer. If a Geyser update changes it,
+the log says so once and they see vanilla particles in about the same color instead. A Java player without the mod always sees those.

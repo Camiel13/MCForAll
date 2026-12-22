@@ -57,6 +57,14 @@ def test_unknown_names_list_the_choices(probe_root, capsys):
     assert "use one of: probe" in run(capsys, "preview", "wolf", "--project", probe_root)[1].err
 
 
+def test_docs_are_found_from_a_project(capsys):
+    found = json.loads(run(capsys, "docs", "--json")[1].out)["pages"]
+    assert {"models", "effects", "integrate"} <= set(found) and all(found.values())
+    assert "# Effects" in run(capsys, "docs", "effects.md")[1].out
+    code, said = run(capsys, "docs", "efects")
+    assert code == 1 and "did you mean effects?" in said.err
+
+
 def test_list_and_describe_cover_the_api(capsys):
     names = json.loads(run(capsys, "list", "--json")[1].out)["items"]
     assert {

@@ -1,0 +1,24 @@
+# Commands in the game
+
+For operators, in the game or with `mcfa lab cmd`:
+
+```
+/summon my_mod:wolf
+/mcfa list                                   entities and their clips
+/mcfa play @e[type=my_mod:wolf] bite         play a clip
+/mcfa pose @e[type=my_mod:wolf] bite 0.35    freeze a clip at a moment
+/mcfa effect my_mod:blast ~ ~ ~5 1.5         play an effect at a place, at a scale
+/mcfa go @e[type=my_mod:wolf] 10 -60 4       walk, fly or swim there
+/mcfa fly @e[type=my_mod:wolf] up            take off (down: land), for creatures with fly()
+/mcfa fog place pond my_mod:swamp -20 60 -20 20 72 20    a fog zone between two corners (also: list, remove pond)
+/mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent)
+/mcfa give my_mod:wolf @s                    the item that puts one in the world
+/mcfa wild my_mod:wolf                       where it appears by itself, and whether it can here
+/mcfa place my_mod:lamp                      put one down on the blocks, facing you; /mcfa remove takes the nearest away
+/mcfa physics @e[type=my_mod:rock] bounce 0.4    change how it bounces, slides or weighs; without a number: show it
+/mcfa push @e[type=my_mod:rock] 0 8 0        a blow, in blocks per second
+/mcfa status                                 lights, light changes per tick, bodies, rubble, fog zones and ambient effects in this world
+/mcfa flag @e[type=my_mod:wolf] saddled true inspect or toggle a flag: bones, lights and effects follow it
+```
+
+The Java of another mod does the same without commands: [in a mod of your own](integrate.md).

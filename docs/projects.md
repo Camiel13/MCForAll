@@ -1,0 +1,97 @@
+# Projects
+
+## Making a mod
+
+```
+mcfa new my_mod && cd my_mod      # a small walking lantern to start from
+mcfa check                        # mistakes, with place, cause and fix
+mcfa preview                      # .mcfa/preview/: every side, and a contact sheet per clip
+mcfa review                       # what deserves a look: a sheet with every part up close, and numbers
+mcfa build                        # dist/: client jar, server jar, .mcpack
+mcfa lab start                    # a test world with this mod
+mcfa lab test                     # tries everything in the mod in the real game
+mcfa lab showcase                 # a world in which a person tries everything by clicking on signs
+```
+
+Every command has `--json`, `--project` and `--detail`. For every model and clip: check, preview, open the images and look, improve at least two things, and look
+again. Done means: a recognizable shape, no holes or flickering faces, loops without a jump, feet that do not slide, attacks that wind up, hit and
+recover, and texture with material and shadow.
+
+## Files
+
+```
+my_mod/
+  mcfa.toml               id, name, version, detail level
+  content/*.py            everything the mod contains; run in alphabetical order, may import each other
+  bedrock-pack.lock.json  made by build, keep it in git
+  dist/                   the results
+  .mcfa/                  previews, photos, scene export, event log
+```
+
+```toml
+[project]
+id = "my_mod"        # lowercase letters, digits and _; also the namespace in the game
+name = "My mod"
+version = "0.1.0"
+detail = "standard"  # lite, standard or epic
+minecraft = "26.2"   # or a list: ["26.2", "1.21.4"], see versions.md
+
+# What players read in the list of mods (Java) and of packs (Bedrock). All of it may be left out.
+description = "Machines that walk"
+authors = ["Somebody"]
+license = "MIT"
+homepage = "https://example.org"     # also: source, issues
+icon = "cart"                        # an entity, or a square .png such as "icon.png"; without it the first entity
+```
+
+An entity needs a model, and a locator for every seat:
+
+```python
+from mcforall import Model, mat, mod
+
+cart = Model("cart")
+bed = cart.bone("bed", pivot=(0, 4, 0))
+bed.box((14, 4, 20), mat.color("#8a6238", grain=0.2), center=(0, 6, 0))
+bed.locator("driver", (0, 8, -4)).locator("guest", (0, 8, 5))
+mod.entity("cart", cart, width=1.1, height=0.6, health=30, speed=0.2, seats=["driver", "guest"])
+```
+
+In the game it is `my_mod:cart`: `/summon my_mod:cart`.
+
+### Scenery
+
+Furniture, lamps, statues, machines: things that only stand there. They have clips, flags, lights, effects and fog like any entity, but nobody can hit
+them, push them or aim at them.
+
+```python
+from mcforall import Model, fx, mat, mod
+
+brazier = Model("brazier")
+brazier.bone("bowl", pivot=(0, 0, 0)).box((12, 10, 12), mat.color("#4b4f55"), center=(0, 5, 0)).locator("fire", (0, 11, 0))
+mod.effect("flames", fx.Effect([fx.particles("flame", rate=14, spread=20, speed=(0.4, 1), life=(0.4, 0.8), size={0: 0.5, 1: 0.1}, color={0: "#ffb050", 1: ("#c03010", 0)})]))
+mod.scenery("brazier", brazier, width=0.8, height=0.7, solid=True, effects=[fx.light("fire", flicker=0.3), fx.loop("flames", "fire")])
+```
+
+- `solid=True` fills its blocks with invisible barriers, `(wide, high, deep)` says how many, `False` lets everybody walk through.
+- `/mcfa place my_mod:brazier` puts it in front of you, straight on the blocks and facing you. `/mcfa remove` takes the nearest one away, with its barriers.
+- A model of an even number of blocks wide stands on the line between two blocks; with `/mcfa place` that goes by itself.
+
+A project may also hold only effects, fogs or sounds.
+
+## Building
+
+`mcfa build` first checks; errors stop it, warnings do not. It writes to `dist/`:
+
+- `<id>-<version>+<minecraft>-client.jar` for Java players: the content and the MCForAll runtime in one file.
+- `<id>-<version>+<minecraft>-server.jar` for the server: the content, the runtime and the Bedrock pack.
+- `<id>-<version>.mcpack`: that same Bedrock pack on its own.
+
+Both jars also hold every other mod they need, listed in their `included-mods.txt`: Fabric API, and for servers from 26.1 Geyser, Floodgate,
+ViaFabric and cloud. They are downloaded once. Without them: `--no-bundle`, or `bundle = false` in `mcfa.toml`. The lab does not use `dist/`, but
+builds small files in `.mcfa/lab/`.
+
+Where they go: [install](install.md). Every [version of Minecraft](versions.md) needs its runtime once: `cd runtime && ./gradlew build -Pminecraft=<version>`.
+
+Building twice gives the same bytes. Bedrock players only download a pack again when its version changes, so the pack
+version goes up by itself with every change of content. `bedrock-pack.lock.json` remembers it: without that file the
+count starts over and players can keep an old pack.

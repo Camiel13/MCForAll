@@ -63,6 +63,7 @@ def _parser() -> argparse.ArgumentParser:
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     add("list", _list, "show the API", common)
     add("describe", _describe, "explain parts of the API", common).add_argument("names", nargs="+", metavar="name")
+    add("docs", _docs, "show the pages that explain a subject with examples, or read them", common).add_argument("pages", nargs="*", metavar="page")
     from .lab.commands import add_parser
     add_parser(sub, project)
     return p
@@ -260,6 +261,15 @@ def _list(args):
 def _describe(args):
     from .describe import describe
     text = ("\n\n" + "-" * 60 + "\n\n").join(describe(n) for n in args.names)
+    return {"text": text}, text, True
+
+
+def _docs(args):
+    from .describe import page, pages
+    if not args.pages:
+        found = pages()
+        return {"pages": found}, "\n".join([*(f"{k:10} {v}" for k, v in found.items()), "read one with `mcfa docs <page>`"]), True
+    text = "\n\n".join(page(n) for n in args.pages)
     return {"text": text}, text, True
 
 

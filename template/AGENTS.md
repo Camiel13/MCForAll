@@ -14,5 +14,6 @@ A Minecraft mod made with MCForAll. Everything is in `content/*.py`; `mcfa.toml`
 For a mod that has Java of its own and only wants some things from here: `mcfa link <folder of that mod>` instead of `mcfa build`. It writes `mcfa/` there, with the
 names of everything as a Java class and a page about how to call it.
 
-`mcfa list` shows the API and `mcfa describe <name>` explains one part: `shape`, `mat`, `rig` and `life` do most of the work for a model that looks good. Keep `bedrock-pack.lock.json` in git: without it
+`mcfa docs` shows pages about a subject, with examples that work: start with `mcfa docs modeling` for a model that looks good. `mcfa list` shows the API and `mcfa describe <name>` explains one
+part: `shape`, `mat`, `rig` and `life` do most of the work for a model. Keep `bedrock-pack.lock.json` in git: without it
 Bedrock players keep an old pack.

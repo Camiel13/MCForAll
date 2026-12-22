@@ -88,9 +88,6 @@ def play(roots: list[Path], version: str) -> bool:
 
 
 def main(pages: list[str], version: str, only_shipped: bool = False) -> int:
-    if not (paths.TOOL_ROOT / "docs").is_dir():
-        print("error: there is no docs folder, and its examples are the mods to try")
-        return 1
     roots = write(paths.cache_dir() / "docs_mods", pages)
     if not roots:
         print(f"error: no examples with something for the game on: {', '.join(pages)}")

@@ -1,4 +1,4 @@
-"""`mcfa list` and `mcfa describe`: the public API straight from its docstrings."""
+"""`mcfa list` and `mcfa describe`: the public API straight from its docstrings. `mcfa docs`: the pages about a subject."""
 import difflib
 import inspect
 import re
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import mcforall
 
+from . import paths
 from .errors import McfaError
 
 
@@ -79,6 +80,20 @@ def describe(name: str) -> str:
             parts = [f"  {k} - {summary(v)}" for a in above for k, v in items.items() if k.startswith(a + ".")]
             out += ["\n".join(parts)] if parts else []
     return "\n\n".join(out)
+
+
+def pages() -> dict[str, str]:
+    """The pages in docs/ and their titles."""
+    return {p.stem: p.read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ") for p in sorted((paths.TOOL_ROOT / "docs").glob("*.md"))}
+
+
+def page(name: str) -> str:
+    """The text of one page."""
+    name = name.removesuffix(".md").lower()
+    if name not in pages():
+        close = near(name, pages())
+        raise McfaError(f"docs {name!r}", "there is no such page", (f"did you mean {' or '.join(close)}? " if close else "") + "`mcfa docs` shows them all, and `mcfa describe` explains a function")
+    return (paths.TOOL_ROOT / "docs" / f"{name}.md").read_text(encoding="utf-8")
 
 
 def near(name: str, names, most: int = 3) -> list[str]:

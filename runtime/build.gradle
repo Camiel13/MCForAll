@@ -36,7 +36,7 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Code that differs per version of the game, see docs/versions.md:
+// Code that differs per version of the game:
 //   blocks in the source:  //? if >=26.3   ...   //? else   ...   //? end     (lines that are off begin with //~)
 //   whole files:           src/versions/<version>/{java,resources}: for that version and older ones, or "<version>+" and newer
 //   other names:           src/versions/names.txt
