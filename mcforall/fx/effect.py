@@ -3,32 +3,12 @@ import math
 from dataclasses import dataclass, field, replace
 
 from ..errors import McfaError
-from ..materials import material as _material
+from .parts import Blast, Bolt, Flash, Glow, Part, Rubble, Shake, between as _range, rgba as _rgba
 from .sprites import Sprite, check_name, gives_light
 
 FACINGS = ("camera", "ground", "speed", "forward")
 # How far before the ground, a wall or a creature a sprite begins to fade, as a share of its size
 SOFT = {"cloud": 0.5, "smoke": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
-
-
-def _rgba(where: str, value) -> tuple[float, float, float, float]:
-    """"#rrggbb", "#rgb" or "#rrggbbaa", or (color, opacity)."""
-    opacity = 1.0
-    if isinstance(value, (tuple, list)) and len(value) == 2:
-        value, opacity = value
-    text = str(value).lstrip("#")
-    text = "".join(2 * c for c in text) if len(text) in (3, 4) else text
-    try:
-        parts = [int(text[i:i + 2], 16) / 255 for i in range(0, len(text), 2)]
-        if len(parts) not in (3, 4) or not 0 <= opacity <= 1:
-            raise ValueError
-    except ValueError:
-        raise McfaError(where, f"{value!r} is not a color", 'use "#rrggbb", "#rrggbbaa" or ("#rrggbb", opacity)') from None
-    return (*(round(p, 4) for p in parts[:3]), round((parts[3] if len(parts) == 4 else 1.0) * opacity, 4))
-
-
-def _range(v) -> tuple[float, float]:
-    return (float(v), float(v)) if isinstance(v, (int, float)) else (float(v[0]), float(v[1]))
 
 
 @dataclass
@@ -149,100 +129,40 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    None if angle is None else float(angle))
 
 
-@dataclass
-class Blast:
-    """What an effect does to the world. damage: in the middle; it gets less with the distance, and blocks give cover.
-    radius: in blocks. blocks: makes a crater (off by default): each block holds out as long as vanilla says, and nothing
-    breaks while the game rule mobGriefing is off. fire: leaves fire behind, by the same rule."""
-    damage: float = 10.0
-    radius: float = 4.0
-    knockback: float = 1.0
-    blocks: bool = False
-    fire: bool = False
-
-
-@dataclass
-class Rubble:
-    """Pieces of blocks that fly away: of what lies around the place, or of `block`. They tumble, bounce, lie still and
-    shrink away; they never drop anything and are never put back.
-
-    count: how many, up to 64. speed: blocks per second. life: seconds. block: such as "minecraft:glass". size: in blocks,
-    one number or (smallest, largest). rough: 0 are cubes, 0.8 are splinters. spin: how fast they turn, in degrees per
-    second. spread: degrees around the way of the effect, 180 is every way. material: how they bounce and slide, a name
-    from physics.MATERIALS or physics.material(...). dust: some dust and a knock where one lands.
-    """
-    count: int = 8
-    speed: float = 9.0
-    life: float = 5.0
-    block: "str | None" = None
-    size: "float | tuple[float, float]" = (0.2, 0.5)
-    rough: float = 0.35
-    spin: float = 540.0
-    spread: float = 70.0
-    material: object = "stone"
-    dust: bool = True
-
-    def __post_init__(self):
-        self.size, self.material = _range(self.size), _material(self.material)
-        if not 0 < self.count <= 64:
-            raise McfaError("rubble", f"{self.count} pieces is not possible", "use 1 to 64: every piece is an entity")
-        if not 0.05 <= self.size[0] <= self.size[1] <= 4:
-            raise McfaError("rubble", f"size {self.size} is not possible", "use 0.05 to 4 blocks, the smallest first")
-        for key, high in (("rough", 0.9), ("spread", 180), ("spin", 2000), ("speed", 60), ("life", 60)):
-            if not 0 <= getattr(self, key) <= high:
-                raise McfaError("rubble", f"{key} {getattr(self, key)} is not possible", f"use 0 to {high}")
-
-
-@dataclass
-class Flash:
-    """The whole view lights up for a moment. strength: 0 to 1, close by. radius: in blocks. Players who hide lightning
-    flashes in their settings do not see it."""
-    color: str = "#ffffff"
-    strength: float = 0.5
-    seconds: float = 0.25
-    radius: float = 24.0
-
-
-@dataclass(repr=False)
+@dataclass(init=False, repr=False)
 class Effect:
-    """Particles, sounds, light, shake and damage that belong together. Add two with +, and start one later with
-    `effect.after(0.3)`.
+    """Particles, sounds, light, damage and effects on the screen that belong together. Add two with +, and start one later with `effect.after(0.3)`.
 
-    sounds: list of (seconds, sound, volume, pitch), or only sounds, which come at once. glow: (light level 1..15, seconds, blocks ahead) of
-    real light on the blocks around it. shake: (strength, seconds, radius in blocks); strength 1 is a heavy blow close by. What you leave
-    out at the end of these is 1 for volume and pitch, and else (12, 0.5, 0) and (0.5, 0.3, 16). length: seconds
-    that streams go on when nothing else says so. flash: fx.Flash. rubble: fx.Rubble. bolt: a vanilla lightning bolt,
-    only the picture.
+    sounds: list of (seconds, sound, volume, pitch), or only sounds, which come at once. What you leave out at the end is 1. length: seconds that streams go on
+    when nothing else says so. The rest comes at the start, one of each or a list of them: glow: (light level 1..15, seconds, blocks ahead) of real light on the
+    blocks around it. shake: (strength, seconds, radius in blocks); strength 1 is a heavy blow close by. blast: fx.Blast. flash: fx.Flash. rubble: fx.Rubble.
+    bolt: a vanilla lightning bolt, only the picture. parts: all of these, each with its own `start`.
     """
-    emitters: list[Emitter] = field(default_factory=list)
-    sounds: list = field(default_factory=list)
-    glow: "tuple[int, float, float] | None" = None
-    shake: "tuple[float, float, float] | None" = None
-    blast: "Blast | None" = None
-    length: float = 2.0
-    flash: "Flash | None" = None
-    rubble: "Rubble | None" = None
-    bolt: bool = False
+    emitters: list[Emitter]
+    sounds: list
+    parts: list[Part]
+    length: float
 
-    def __repr__(self) -> str:
-        return f"<effect of {', '.join(dict.fromkeys(getattr(e, 'sprite', '?') for e in self.emitters)) or 'no particles'}>"
-
-    def __post_init__(self):
-        if isinstance(self.emitters, Emitter):
-            self.emitters = [self.emitters]
+    def __init__(self, emitters=(), sounds=(), glow=None, shake=None, blast=None, length: float = 2.0, flash=None, rubble=None, bolt: bool = False, parts=()):
+        self.emitters = [emitters] if isinstance(emitters, Emitter) else list(emitters)
         for e in self.emitters:
             if not isinstance(e, Emitter):
                 raise McfaError("effect", f"{e!r} is not a kind of particle", "make it with fx.particles(...)")
-        several = isinstance(self.sounds, (list, tuple))
-        self.sounds = [self._filled("sounds", s if isinstance(s, (list, tuple)) else (0.0, s), (0.0, None, 1.0, 1.0)) for s in (self.sounds if several else [self.sounds])]
-        self.glow = self.glow and self._filled("glow", self.glow, (12, 0.5, 0.0))
-        self.shake = self.shake and self._filled("shake", self.shake, (0.5, 0.3, 16.0))
-        if self.glow and not 1 <= self.glow[0] <= 15:
-            raise McfaError("effect", f"light level {self.glow[0]} is not possible", "use 1 to 15")
-        if self.flash:
-            _rgba("flash", self.flash.color)
-            if not 0 < self.flash.strength <= 1:
-                raise McfaError("flash", f"strength {self.flash.strength} is not possible", "use a number above 0, up to 1")
+        self.sounds = [self._filled("sounds", s if isinstance(s, (list, tuple)) else (0.0, s), (0.0, None, 1.0, 1.0)) for s in (sounds if isinstance(sounds, (list, tuple)) else [sounds])]
+        self.length = float(length)
+        self.parts = list(parts)
+        for what, given, kind, whole in (("glow", glow, Glow, (12, 0.5, 0.0)), ("shake", shake, Shake, (0.5, 0.3, 16.0)), ("blast", blast, Blast, None), ("flash", flash, Flash, None),
+                                         ("rubble", rubble, Rubble, None), ("bolt", bolt and Bolt(), Bolt, None)):
+            for one in given if isinstance(given, list) else [given] if given else []:
+                self.parts.append(one if isinstance(one, kind) or whole is None else kind(*self._filled(what, one, whole)))
+                if not isinstance(self.parts[-1], kind):
+                    raise McfaError("effect", f"{what}: {one!r:.60} does not fit", f"give fx.{kind.__name__}(...)")
+        for p in self.parts:
+            if not isinstance(p, Part):
+                raise McfaError("effect", f"{p!r:.60} is not a part of an effect", "add two effects with +: fx.burst() + fx.shake()")
+
+    def __repr__(self) -> str:
+        return f"<effect of {', '.join(dict.fromkeys([str(e.sprite) for e in self.emitters] + [p.kind for p in self.parts])) or 'nothing that shows'}>"
 
     @staticmethod
     def _filled(what: str, given, whole: tuple) -> tuple:
@@ -253,24 +173,26 @@ class Effect:
             raise McfaError("effect", f"{what}: {given!r:.60} does not fit", f"give {order}; what is last may be left out")
         return out + whole[len(out):]
 
+    def of(self, kind) -> list:
+        """Its parts of one kind, such as fx.Blast."""
+        return [p for p in self.parts if isinstance(p, kind)]
+
     def __add__(self, other: "Effect") -> "Effect":
-        """Both at once. Of light, shake, flash, damage and rubble, which there can be one of, the strongest stays."""
+        """Both at once, with all that is in them."""
         if not isinstance(other, Effect):
             return NotImplemented
-
-        def most(a, b, size):
-            return a if b is None or a is not None and size(a) >= size(b) else b
-        return Effect([*self.emitters, *other.emitters], [*self.sounds, *other.sounds], most(self.glow, other.glow, lambda g: g[0]),
-                      most(self.shake, other.shake, lambda s: s[0]), most(self.blast, other.blast, lambda b: b.damage),
-                      max(self.length, other.length), most(self.flash, other.flash, lambda f: f.strength),
-                      most(self.rubble, other.rubble, lambda r: r.count), self.bolt or other.bolt)
+        return Effect([*self.emitters, *other.emitters], [*self.sounds, *other.sounds], length=max(self.length, other.length), parts=[*self.parts, *other.parts])
 
     def after(self, seconds: float) -> "Effect":
-        """The same particles and sounds, but later. Light, shake, flash, damage and rubble always come at the start."""
+        """The same, but so many seconds later."""
         if seconds < 0:
             raise McfaError("effect.after", f"{seconds} seconds is not possible", "use 0 or more")
-        return replace(self, emitters=[replace(e, start=e.start + seconds) for e in self.emitters],
-                       sounds=[(t + seconds, *rest) for t, *rest in self.sounds], length=self.length + seconds)
+        return Effect([replace(e, start=e.start + seconds) for e in self.emitters], [(t + seconds, *rest) for t, *rest in self.sounds], length=self.length + seconds,
+                      parts=[replace(p, start=p.start + seconds) for p in self.parts])
+
+    def over(self) -> float:
+        """Seconds until everything in it is over, but for what lies around after a blast."""
+        return max([self.lasts(), *(t for t, *_ in self.sounds), *(p.start + p.lasts() for p in self.parts)])
 
     def lasts(self) -> float:
         """Seconds until its last particle is gone."""

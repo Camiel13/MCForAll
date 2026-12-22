@@ -17,8 +17,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.ExplosionDamageCalculator;
@@ -56,10 +54,8 @@ public final class Effects {
 
         void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length);
 
-        default void shake(ServerPlayer player, float strength, float seconds) {}
-
-        /** The whole view lights up. {@code color}: 0xRRGGBB. */
-        default void flash(ServerPlayer player, int color, float strength, float seconds) {}
+        /** A part of an effect that begins on the screen of this player now, see {@link PartPayload}. */
+        default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {}
 
         /** Go from one fog to another; null is clear air. */
         default void fog(ServerPlayer player, FogDefinition from, FogDefinition to) {}
@@ -103,6 +99,7 @@ public final class Effects {
             }
         }
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
             LightSpots.tick(level);
             Bodies.tick(level);
@@ -138,32 +135,22 @@ public final class Effects {
             McForAll.LOGGER.warn("[MCForAll] there is no effect {}", id);
             return false;
         }
-        return play(level, d, at, forward, scale, source, true);
+        return play(level, d, at, forward, scale, source);
     }
 
-    /** {@code whole}: false for only its particles and sounds, see {@link EffectDefinition#quiet}. */
-    static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, boolean whole) {
-        return play(level, d, at, forward, scale, source, whole, p -> true, null, d.length());
+    static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source) {
+        return play(level, d, at, forward, scale, source, null, null, d.length());
     }
 
-    /** {@code to}: who of the players nearby gets it. {@code on}: it goes along with the middle of this one, or null. {@code length}: how long its streams go on. */
-    public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, boolean whole, Predicate<ServerPlayer> to, Entity on, float length) {
+    /** {@code only}: who of the players nearby gets it, or null for all. {@code on}: it goes along with the middle of this one, or null. {@code length}: how long its streams go on. */
+    public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length) {
+        Predicate<ServerPlayer> to = only == null ? p -> true : only;
         Identifier id = d.id();
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         int seed = level.getRandom().nextInt(1 << 20);
         for (ServerPlayer player : around(level, at, to)) {
             if (plays(player)) {
-                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, scale, length, seed, whole, on == null ? 0 : on.getId() + 1));
-                continue;
-            }
-            double distance = player.getEyePosition().distanceTo(at);
-            if (d.shake() != null) {
-                float near = shake(d.shake(), scale, distance);
-                if (near > 0.02f) other.shake(player, near, d.shake().seconds());
-            }
-            if (d.flash() != null) {
-                float near = flash(d.flash(), scale, distance);
-                if (near > 0.02f) other.flash(player, d.flash().color(), near, d.flash().seconds());
+                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, scale, length, seed, on == null ? 0 : on.getId() + 1));
             }
         }
         for (int i = 0; i < d.emitters().size(); i++) {
@@ -189,18 +176,14 @@ public final class Effects {
             }));
         }
         for (EffectDefinition.Cue cue : d.sounds()) later(level, cue.at(), () -> sound(level, cue, on == null ? at : middle(on), to));
-        if (d.glow() != null) {
-            LightSpots.shine(level, at.add(way.scale(d.glow().ahead() * scale + 0.5)), d.glow().level(), Math.max(1, Math.round(d.glow().seconds() * 20)), true);
-        }
-        if (d.bolt()) {
-            LightningBolt bolt = new LightningBolt(EntityTypes.LIGHTNING_BOLT, level);
-            bolt.setVisualOnly(true);
-            bolt.setPos(at.x, at.y, at.z);
-            level.addFreshEntity(bolt);
-        }
-        if (d.rubble() != null) Rubble.scatter(level, d.rubble(), at, way, scale); // before a crater takes the blocks away
-        if (d.blast() != null) blast(level, d.blast(), at.add(way.scale(0.3)), scale, source);
+        Stage.play(level, d, () -> on == null ? new Stage.Spot(at, way) : on.isRemoved() ? null : new Stage.Spot(middle(on), way), on != null, scale, length, source, on,
+                only != null ? only : p -> about(p, source) || p == on, to);
         return true;
+    }
+
+    /** Whether something that this one does is about a player: it is them, or they ride it. */
+    public static boolean about(ServerPlayer player, Entity source) {
+        return source != null && (player == source || source.getControllingPassenger() == player);
     }
 
     /** Lets the particles, sounds and light of an effect go along with somebody. It stops after so many seconds, when they are gone, or when you run what this returns. */
@@ -213,8 +196,8 @@ public final class Effects {
     private static void along(Entity who, EffectDefinition d, Vec3 way, float scale, long left, long age, Predicate<ServerPlayer> to, boolean[] stopped) {
         if (stopped[0] || left <= 0 || who.isRemoved() || !(who.level() instanceof ServerLevel level)) return;
         int round = Math.max(2, Math.round(d.length() * 20));
-        if (age % round == 0) play(level, d.quiet(), middle(who), way, scale, null, false, to, who, Math.min(round, left) / 20f);
-        if (d.glow() != null && age % 3 == 0) LightSpots.shine(level, middle(who), d.glow().level(), 5, false);
+        if (age % round == 0) play(level, d.quiet(), middle(who), way, scale, null, to, who, Math.min(round, left) / 20f);
+        if (d.light() > 0 && age % 3 == 0) LightSpots.shine(level, middle(who), d.light(), 5, false);
         later(level, 0.05f, () -> along(who, d, way, scale, left - 1, age + 1, to, stopped));
     }
 
@@ -230,18 +213,6 @@ public final class Effects {
     private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length) {
         if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length);
         else PlainParticles.show(player, d, emitter, at, way, scale, length);
-    }
-
-    /** How hard the camera shakes at a distance, 0 to the strength of the effect. */
-    public static float shake(EffectDefinition.Shake shake, float scale, double distance) {
-        double near = Math.max(0, 1 - distance / (shake.radius() * Math.max(scale, 0.1)));
-        return (float) (shake.strength() * Math.min(scale, 2) * near * near);
-    }
-
-    /** How bright a flash is at a distance, 0 to its strength. */
-    public static float flash(EffectDefinition.Flash flash, float scale, double distance) {
-        double near = Math.max(0, 1 - distance / (flash.radius() * Math.max(scale, 0.1)));
-        return (float) (flash.strength() * Math.sqrt(near));
     }
 
     /** A sound for players whose own client does not play it. */
@@ -269,7 +240,7 @@ public final class Effects {
         else LATER.add(new Later(level, level.getGameTime() + ticks, run));
     }
 
-    private static void blast(ServerLevel level, EffectDefinition.Blast blast, Vec3 at, float scale, Entity source) {
+    static void blast(ServerLevel level, Part.Blast blast, Vec3 at, float scale, Entity source) {
         double radius = blast.radius() * scale;
         LivingEntity owner = source instanceof LivingEntity l ? l : null;
         DamageSource damage = level.damageSources().explosion(source, owner);

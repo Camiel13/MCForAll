@@ -61,6 +61,11 @@ public final class FogZones {
         }
     }
 
+    /** A fog that one player sees wherever they are. */
+    private record Veil(Identifier fog, ServerLevel level, long until) {}
+
+    private static final Map<UUID, Veil> VEILS = new HashMap<>();
+
     private record Ball(Identifier fog, Vec3 at, double radius, long until) {}
 
     /** The placed zones of one world. */
@@ -92,7 +97,10 @@ public final class FogZones {
             }
         }
         PayloadTypeRegistry.clientboundPlay().register(FogPayload.TYPE, FogPayload.CODEC);
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> INSIDE.remove(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            INSIDE.remove(handler.getPlayer().getUUID());
+            VEILS.remove(handler.getPlayer().getUUID());
+        });
         ServerTickEvents.END_LEVEL_TICK.register(FogZones::tick);
     }
 
@@ -127,6 +135,11 @@ public final class FogZones {
         BALLS.computeIfAbsent(level, l -> new HashMap<>()).put(key, new Ball(fog, at, radius, level.getGameTime() + 20));
     }
 
+    /** A fog before the eyes of one player for so many seconds, wherever they go. */
+    static void veil(ServerPlayer player, Identifier fog, float seconds) {
+        if (ALL.containsKey(fog) && player.level() instanceof ServerLevel level) VEILS.put(player.getUUID(), new Veil(fog, level, level.getGameTime() + Math.round(seconds * 20)));
+    }
+
     /** The fog that this player is in, or null. */
     public static Identifier inside(ServerPlayer player) {
         return INSIDE.get(player.getUUID());
@@ -139,7 +152,9 @@ public final class FogZones {
         if (!balls.isEmpty()) balls.values().removeIf(b -> b.until() < now);
         Collection<Zone> zones = zones(level);
         for (ServerPlayer player : level.players()) {
-            Identifier fog = at(player.getEyePosition(), zones, balls.values());
+            Veil veil = VEILS.get(player.getUUID());
+            if (veil != null && (veil.level() != level || veil.until() < now || !player.isAlive())) VEILS.remove(player.getUUID(), veil);
+            Identifier fog = VEILS.containsKey(player.getUUID()) ? veil.fog() : at(player.getEyePosition(), zones, balls.values());
             Identifier old = INSIDE.get(player.getUUID());
             if (java.util.Objects.equals(fog, old)) continue;
             if (fog == null) INSIDE.remove(player.getUUID());

@@ -7,6 +7,7 @@ import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.FogPayload;
+import mcforall.runtime.fx.PartPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -36,12 +37,19 @@ public final class McForAllClient implements ClientModInitializer {
             //? end
         }
         ClientPlayNetworking.registerGlobalReceiver(EffectPayload.TYPE, (payload, context) -> EffectPlayer.receive(payload));
+        ClientPlayNetworking.registerGlobalReceiver(PartPayload.TYPE, (payload, context) -> Director.receive(payload));
         ClientPlayNetworking.registerGlobalReceiver(FogPayload.TYPE, (payload, context) -> Haze.set(payload.fog().orElse(null)));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Haze.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            Haze.clear();
+            Director.clear();
+        }));
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.all().keySet().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
-        Glare.register();
+        Cover.register();
+        //? if >=1.21.6
+        HudParts.register();
+        //? end
         //? if <1.21.3
         //~ Shaders.register();
         //? end

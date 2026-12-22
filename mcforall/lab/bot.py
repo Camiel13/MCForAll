@@ -1,5 +1,6 @@
 """A Bedrock player without a screen, that checks what the server sends: `mcfa lab bot`."""
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from .. import paths
 from ..errors import McfaError
+from ..fx.parts import Part
 from . import lab
 
 
@@ -25,11 +27,6 @@ def _library() -> Path:
     return folder / "node_modules"
 
 
-def _sees(flash) -> bool:
-    """Whether it is bright enough where the bot stands, 10 blocks away: see Effects.flash and BedrockEffects.LEAST_FLASH."""
-    return flash.strength * max(0, 1 - 10 / flash.radius) ** 0.5 > 0.35
-
-
 def spec(mods: list, packs: list[Path]) -> dict:
     """What the bot should see."""
     return {
@@ -39,7 +36,8 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
-        "flashes": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.flash and _sees(x.flash)],
+        "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys(p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
+                    for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
     }
 

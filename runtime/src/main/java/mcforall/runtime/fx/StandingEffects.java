@@ -65,10 +65,10 @@ public final class StandingEffects {
         for (Place p : places(level)) {
             EffectDefinition d = Effects.get(p.effect());
             if (d == null || level.players().stream().noneMatch(q -> q.distanceToSqr(p.at()) < SEEN * SEEN)) continue;
-            if (d.glow() != null) LightSpots.lamp(level, "standing:" + p.name(), p.at(), d.glow().level(), 20);
+            if (d.light() > 0) LightSpots.lamp(level, "standing:" + p.name(), p.at(), d.light(), 20);
             int every = Math.max(2, Math.round((p.every() > 0 ? p.every() : d.length()) * 20));
             // Not all at the same moment
-            if ((now + (p.name().hashCode() & 0xffff)) % every == 0) Effects.play(level, d.quiet(), p.at(), p.way(), p.scale(), null, false);
+            if ((now + (p.name().hashCode() & 0xffff)) % every == 0) Effects.play(level, d.quiet(), p.at(), p.way(), p.scale(), null);
         }
     }
 }

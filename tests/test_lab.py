@@ -327,10 +327,11 @@ def test_the_bot_knows_what_should_arrive(make):
     from mcforall import paths
     from mcforall.lab import bot
     m = make("from mcforall import fx\nm = Model('m')\nm.bone('a').box((8, 8, 8), STONE, center=(0, 4, 0))\nm.clip('idle', 1, loop=True)\n"
-             "mod.entity('cat', m, width=0.5, height=0.5)\nmod.scenery('post', m)\nmod.effect('puff', fx.phase('smoke'))\nmod.fog('haze', mist=fx.mist())\n")
+             "mod.entity('cat', m, width=0.5, height=0.5)\nmod.scenery('post', m)\nmod.effect('puff', fx.phase('smoke'))\nmod.fog('haze', mist=fx.mist())\n"
+             "mod.effect('dream', fx.fade() + fx.burst() + fx.haze('haze', 2).after(1))\n")
     s = bot.spec([m], [paths.TOOL_ROOT / "a.mcpack"])
     assert [(e["id"], e["width"], e["clip"]) for e in s["entities"]] == [("made:cat", 0.5, "idle"), ("made:post", 0, "idle")]
-    assert s["effects"] == ["made:puff"] and s["fogs"] == ["made:haze"] and Path(s["packs"][0]).is_absolute()
+    assert s["effects"] == ["made:puff", "made:dream"] and s["screens"] == [{"id": "made:dream", "kinds": ["fade", "haze"], "lasts": 3}] and s["fogs"] == ["made:haze"] and Path(s["packs"][0]).is_absolute()
 
 
 def test_install_warns_about_another_runtime(tmp_path):
@@ -376,13 +377,6 @@ def test_bot_sees_what_geyser_refused():
     from mcforall.lab import bot
     assert bot.missing(["[17:29:52] [Server thread/WARN]: [MCForAll] Geyser camera flash failed; Bedrock players go without it (x)", "[17:29:52] [Server thread/INFO]: fine"]) \
         == ["Geyser camera flash failed; Bedrock players go without it (x)"]
-
-
-def test_bot_expects_only_flashes_that_reach_it():
-    from mcforall import fx
-    from mcforall.lab import bot
-    assert bot._sees(fx.Flash("#ffffff", strength=0.6, radius=48))
-    assert not bot._sees(fx.Flash("#ffffff", strength=0.35, radius=16)) and not bot._sees(fx.Flash("#ffffff", strength=1, radius=8))
 
 
 def test_options_say_their_version(tmp_path):

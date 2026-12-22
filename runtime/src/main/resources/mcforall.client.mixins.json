@@ -8,6 +8,11 @@
     //? end
     "CameraMixin",
     "ClientPacketListenerMixin",
+    "FeetMixin",
+    "HeadMixin",
+    //? if <1.21.6
+    //~ "GuiMixin",
+    //? end
     //? if >=1.21.9
     "QuadParticleFeatureRendererMixin",
     //? end

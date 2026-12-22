@@ -36,29 +36,29 @@ public final class Rubble extends Display.BlockDisplay {
     private int left, puffs = 3;
     private boolean shown;
 
-    private Rubble(ServerLevel level, BlockState state, RigidBody body, EffectDefinition.Rubble r, int ticks) {
+    private Rubble(ServerLevel level, BlockState state, RigidBody body, Part.Rubble r, int ticks) {
         super(EntityTypes.BLOCK_DISPLAY, level);
         this.state = state;
         this.body = body;
         this.dust = r.dust();
         this.left = ticks;
-        body.bounce = r.bounce();
-        body.friction = r.friction();
-        body.density = r.density();
+        body.bounce = r.material().bounce();
+        body.friction = r.material().friction();
+        body.density = r.material().density();
         setBlockState(state);
         setPosRotInterpolationDuration(SMOOTH);
         setTransformationInterpolationDuration(SMOOTH);
     }
 
     /** Throw pieces of the blocks around a place into the air. Nothing is taken away there. {@code forward}: the middle of where they go. */
-    public static void scatter(ServerLevel level, EffectDefinition.Rubble r, Vec3 at, Vec3 forward, float scale) {
+    public static void scatter(ServerLevel level, Part.Rubble r, Vec3 at, Vec3 forward, float scale) {
         RandomSource random = level.getRandom();
         List<BlockState> found = blocks(level, r, at);
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         Vec3 side = Math.abs(way.y) > 0.99 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0).cross(way).normalize(), up = way.cross(side);
         boolean bedrock = level.players().stream().anyMatch(p -> p.distanceToSqr(at) < 96 * 96 && Effects.other().knows(p));
         for (int i = 0; i < r.count(); i++) {
-            float size = (r.sizeLow() + (r.sizeHigh() - r.sizeLow()) * random.nextFloat()) * (float) Math.sqrt(scale);
+            float size = (r.size()[0] + (r.size()[1] - r.size()[0]) * random.nextFloat()) * (float) Math.sqrt(scale);
             RigidBody b = RigidBody.box(size * rough(r, random), size * rough(r, random), size * rough(r, random));
             double a = random.nextDouble() * Math.PI * 2, cos = 1 - random.nextDouble() * (1 - Math.cos(Math.toRadians(r.spread()))), sin = Math.sqrt(Math.max(0, 1 - cos * cos));
             Vec3 go = way.scale(cos).add(side.scale(Math.cos(a) * sin)).add(up.scale(Math.sin(a) * sin));
@@ -84,15 +84,15 @@ public final class Rubble extends Display.BlockDisplay {
         }
     }
 
-    private static float rough(EffectDefinition.Rubble r, RandomSource random) {
+    private static float rough(Part.Rubble r, RandomSource random) {
         return 1 - r.rough() * random.nextFloat();
     }
 
     /** The block of the effect, or whole blocks from around the place. */
-    private static List<BlockState> blocks(ServerLevel level, EffectDefinition.Rubble r, Vec3 at) {
+    private static List<BlockState> blocks(ServerLevel level, Part.Rubble r, Vec3 at) {
         List<BlockState> found = new ArrayList<>();
         if (r.block() != null) {
-            found.add(BuiltInRegistries.BLOCK.getValue(r.block()).defaultBlockState());
+            found.add(BuiltInRegistries.BLOCK.getValue(Part.id(r.block())).defaultBlockState());
             return found;
         }
         BlockPos middle = BlockPos.containing(at);

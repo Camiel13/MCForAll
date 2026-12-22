@@ -1,5 +1,8 @@
 """Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
+import numpy as np
+
 from ..fx.effect import Effect, Emitter, _rgba, at
+from ..fx.parts import Flash
 from ..fx.sprites import Sheet, cover
 from ..project import Mod
 from .files import json_bytes, png_bytes
@@ -48,9 +51,8 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
 
 def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
     height, width = art.java.shape[:2] if art else (16, 16)
-    b = effect.blast
     return {
-        "format": 5, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
+        "format": 6, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
         "length": number(effect.length),
         "emitters": [{
             "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),
@@ -64,25 +66,22 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
             "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
         } for e in effect.emitters],
         "sounds": cues(mod, effect.sounds),
-        "glow": [effect.glow[0], *numbers(effect.glow[1:])] if effect.glow else None,
-        "shake": numbers(effect.shake) if effect.shake else None,
-        "blast": {"damage": number(b.damage), "radius": number(b.radius), "knockback": number(b.knockback), "blocks": b.blocks, "fire": b.fire} if b else None,
-        "flash": [*(number(v) for v in _rgba("flash", effect.flash.color)[:3]), number(effect.flash.strength), number(effect.flash.seconds),
-                  number(effect.flash.radius)] if effect.flash else None,
-        "rubble": _rubble(effect.rubble) if effect.rubble else None,
-        "bolt": effect.bolt,
+        "parts": [_part(mod, p) for p in effect.parts],
     }
+
+
+def _part(mod: Mod, part) -> dict:
+    def plain(v):
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in v.items()}
+        return [plain(x) for x in v] if isinstance(v, (list, tuple)) else number(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    data = plain(part.data())
+    return data | {"fog": f"{mod.id}:{part.fog}"} if part.kind == "haze" else data
 
 
 def _orbit(o) -> dict:
     return {"radius": [number(v) for key in o.radius for v in key], "rise": [number(v) for key in o.rise for v in key], "turn": number(o.turn),
             "arms": o.arms, "sweep": number(o.sweep), "around": o.around}
-
-
-def _rubble(r) -> dict:
-    return {"count": r.count, "size": numbers(r.size), "rough": number(r.rough), "speed": number(r.speed), "spin": number(r.spin),
-            "spread": number(r.spread), "life": number(r.life), "block": r.block if r.block is None or ":" in r.block else f"minecraft:{r.block}",
-            "bounce": number(r.material.bounce), "friction": number(r.material.friction), "density": number(r.material.density), "dust": r.dust}
 
 
 def java_fogs(mod: Mod) -> dict[str, bytes]:
@@ -115,6 +114,9 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
             files[f"particles/{name}_{i}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}", e, effect, art, texture))
             if name in looping:
                 files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop=True))
+    if any(effect.of(Flash) for effect in mod.effects.values()):
+        files[f"{texture}_white.png"] = png_bytes(np.full((4, 4, 4), 255, np.uint8))
+        files["particles/screen_flash.particle.json"] = json_bytes(_screen_flash(mod.id, f"{texture}_white"))
     if mod.sounds:
         entries = {}
         for name, s in mod.sounds.items():
@@ -124,6 +126,23 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
                 files[f"sounds/{mod.id}/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
         files["sounds/sound_definitions.json"] = json_bytes({"format_version": "1.20.20", "sound_definitions": entries})
     return files
+
+
+def _screen_flash(mod_id: str, texture: str) -> dict:
+    """A sheet of light before the eyes of one player, for fx.Flash: large enough to stay before them when they turn, and it fades as Cover.java does."""
+    return {"format_version": "1.10.0", "particle_effect": {
+        "description": {"identifier": f"{mod_id}:screen_flash", "basic_render_parameters": {"material": "particles_blend", "texture": texture}},
+        "components": {
+            "minecraft:emitter_initialization": {"creation_expression": "v.time = v.time ?? 0.25; v.strength = v.strength ?? 0.5; v.r = v.r ?? 1; v.g = v.g ?? 1; v.b = v.b ?? 1;"},
+            "minecraft:emitter_local_space": {"position": True, "rotation": False, "velocity": False},
+            "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+            "minecraft:emitter_rate_instant": {"num_particles": 1},
+            "minecraft:emitter_shape_point": {},
+            "minecraft:particle_initial_speed": 0,
+            "minecraft:particle_lifetime_expression": {"max_lifetime": "v.time"},
+            "minecraft:particle_appearance_billboard": {"size": [8, 8], "facing_camera_mode": "rotate_xyz", "uv": {"texture_width": 4, "texture_height": 4, "uv": [1, 1], "uv_size": [2, 2]}},
+            "minecraft:particle_appearance_tinting": {"color": ["v.r", "v.g", "v.b", "v.strength * math.pow(1 - v.particle_age / v.particle_lifetime, 2)"]},
+        }}}
 
 
 def _between(low: float, high: float, random: str) -> "str | float":

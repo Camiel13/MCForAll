@@ -101,7 +101,7 @@ Data packs, command blocks and mods with a setting for a command can do the same
 | | |
 |---|---|
 | Java player with the mod | everything |
-| Java player with nothing installed | effects made of particles of the game, in about the same color, place and size; no shaking and no flash. Fog and own sounds are missing, an own item looks like a potato, and creatures and scenery look like an illusioner |
+| Java player with nothing installed | effects made of particles of the game, in about the same color, place and size; on the screen only titles and what they sense, such as darkness. Fog and own sounds are missing, an own item looks like a potato, and creatures and scenery look like an illusioner |
 | Java player with Fabric API and without the mod | the same, when there are no creatures or scenery in it. With those Fabric refuses them |
 | Bedrock player | everything, when the server has Geyser: [install](install.md) |
 

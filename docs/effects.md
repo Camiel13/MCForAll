@@ -1,6 +1,6 @@
 # Effects and sounds
 
-An effect is a set of particles with sound, real light, camera shake and damage. It works on its own or from a creature, on Java and
+An effect is a set of particles with sound, real light, damage, and what it does to [the camera and the screen](screen.md). It works on its own or from a creature, on Java and
 Bedrock, from the same numbers.
 
 ```python
@@ -106,7 +106,7 @@ mod.entity("keg", keg, width=0.5, height=0.65, on_death="mine")
 ```
 
 - **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
-  Effects add up with `+`, and `.after(seconds)` lets one come later.
+  Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
 - **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
 - **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing.
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
@@ -124,8 +124,7 @@ volume, pitch). How to make one: [sounds.md](sounds.md).
 |---|---|---|
 | Particles | played by the client itself, smooth at any speed of the server | particles of the pack, from Bedrock's own animation or one packet |
 | Light | the server shows a light block for a moment; the world does not change | the same |
-| Shake | moves the camera; the player's "damage tilt" setting weakens it | Bedrock's camera shake |
 | Sound | from the client jar | from the pack |
 
-Effects that the server starts (`/mcfa effect`) reach Bedrock through a packet that Geyser's API does not offer. If a Geyser update changes it,
+What happens on the screen is in [the camera and the screen](screen.md). Effects that the server starts (`/mcfa effect`) reach Bedrock through a packet that Geyser's API does not offer. If a Geyser update changes it,
 the log says so once and they see vanilla particles in about the same color instead. A Java player without the mod always sees those.

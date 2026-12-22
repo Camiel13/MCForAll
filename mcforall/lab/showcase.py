@@ -10,6 +10,7 @@ from pathlib import Path
 from .. import download
 from ..behavior import ATTACKS
 from ..errors import McfaError
+from ..fx import Blast
 from ..model import ir
 from ..project import Mod
 
@@ -147,7 +148,7 @@ def _entity(world: World, mod: Mod, e: ir.Entity):
 
 
 def _effects(world: World, mod: Mod, names: list[str], breaks: bool):
-    size = max(e.blast.radius if e.blast else 3.0 for e in (mod.effects[n] for n in names))
+    size = max([3.0, *(b.radius for n in names for b in mod.effects[n].of(Blast))])
     room = min(12.0, max(5.0, size * 1.3))
 
     def build(x, z, side):
@@ -187,7 +188,7 @@ def plan(mods: list[Mod]) -> World:
                 _entity(world, mod, e)
         own = [n for n in mod.effects if n not in mod.inner]
         for breaks in (False, True):
-            names = [n for n in own if bool(mod.effects[n].blast and mod.effects[n].blast.blocks) == breaks]
+            names = [n for n in own if any(b.blocks for b in mod.effects[n].of(Blast)) == breaks]
             for i in range(0, len(names), 12):
                 _effects(world, mod, names[i:i + 12], breaks)
     for mod in mods:                                   # at the end, with room around them: fog reaches over what stands next to it

@@ -8,16 +8,16 @@ import net.minecraft.world.phys.Vec3;
 
 /** Tells a Java client with this mod to play an effect at a place. {@code forward}: the way it goes.
  * {@code seed}: which shape, for effects that have a few. {@code on}: one more than the id of the entity that it goes along with, or 0. */
-public record EffectPayload(Identifier effect, Vec3 at, Vec3 forward, float scale, float length, int seed, boolean whole, int on) implements CustomPacketPayload {
+public record EffectPayload(Identifier effect, Vec3 at, Vec3 forward, float scale, float length, int seed, int on) implements CustomPacketPayload {
     public static final Type<EffectPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("mcforall", "effect"));
     public static final StreamCodec<RegistryFriendlyByteBuf, EffectPayload> CODEC = StreamCodec.of((out, p) -> {
         out.writeIdentifier(p.effect);
         write(out, p.at);
         write(out, p.forward);
         out.writeFloat(p.scale).writeFloat(p.length);
-        out.writeVarInt(p.seed).writeBoolean(p.whole);
+        out.writeVarInt(p.seed);
         out.writeVarInt(p.on);
-    }, in -> new EffectPayload(in.readIdentifier(), read(in), read(in), in.readFloat(), in.readFloat(), in.readVarInt(), in.readBoolean(), in.readVarInt()));
+    }, in -> new EffectPayload(in.readIdentifier(), read(in), read(in), in.readFloat(), in.readFloat(), in.readVarInt(), in.readVarInt()));
 
     private static void write(RegistryFriendlyByteBuf out, Vec3 v) {
         out.writeDouble(v.x).writeDouble(v.y).writeDouble(v.z);

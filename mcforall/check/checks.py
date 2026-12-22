@@ -5,6 +5,7 @@ import numpy as np
 
 from ..behavior import ATTACKS
 from ..errors import McfaError, meant
+from ..fx.parts import Glow, Haze
 from ..model import ir
 from ..model.builder import swap_side
 from ..model.pose import Surface, bone_matrices, sample
@@ -46,6 +47,8 @@ def check(mod: Mod) -> list[Issue]:
     out += list(_sounds(mod)) + list(_items(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
+        out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
+                for p in effect.of(Haze) if p.fog not in mod.fogs]
         live = sum(e.burst or e.rate * e.life[1] for e in effect.emitters)
         if live > PARTICLES:
             out.append(Issue("warn", f"effect {name!r}", f"it has about {live:.0f} particles at once", f"stay under {PARTICLES}: fewer, larger ones look the same"))
@@ -263,7 +266,7 @@ def _attached(mod: Mod, e: ir.Entity):
     for f in e.fogs:
         if ":" not in f.fog and f.fog not in mod.fogs:
             yield Issue("error", where, f"effects: there is no fog {f.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
-    lamps, most, level = sum(1 for a in e.attached if a.level or a.effect in mod.effects and mod.effects[a.effect].glow), e.model.detail.pick(1, 3, 6), e.model.detail.name.lower()
+    lamps, most, level = sum(1 for a in e.attached if a.level or a.effect in mod.effects and mod.effects[a.effect].of(Glow)), e.model.detail.pick(1, 3, 6), e.model.detail.name.lower()
     if lamps > most:
         yield Issue("warn", where, f"it carries {lamps} lights; {level} does well with up to {most}", "leave some out on this level, or use level=0 for only the glow")
     for flag in ir.flags(e):

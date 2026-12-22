@@ -13,30 +13,11 @@ import java.util.List;
  * times in seconds. {@code length}: how long streams go on when nothing else says so.
  */
 public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth, float sheetHeight, float length,
-                               List<Emitter> emitters, List<Cue> sounds, Glow glow, Shake shake, Blast blast,
-                               Flash flash, Rubble rubble, boolean bolt) {
-    public static final int FORMAT = 5;
+                               List<Emitter> emitters, List<Cue> sounds, List<Part> parts) {
+    public static final int FORMAT = 6;
 
     /** A sound at a second. */
     public record Cue(float at, Identifier sound, float volume, float pitch, float range) {}
-
-    /** Real light on the blocks around it. {@code ahead}: how far in front of the effect. */
-    public record Glow(int level, float seconds, float ahead) {}
-
-    public record Shake(float strength, float seconds, float radius) {}
-
-    public record Blast(float damage, float radius, float knockback, boolean blocks, boolean fire) {}
-
-    /** The view lights up. {@code color}: 0xRRGGBB. */
-    public record Flash(int color, float strength, float seconds, float radius) {}
-
-    /**
-     * Pieces of blocks that fly away. {@code size}: in blocks, the smallest and the largest. {@code rough}: how uneven, 0 is
-     * a cube. {@code speed}: blocks per second. {@code spin}: degrees per second. {@code spread}: degrees around forward.
-     * {@code block}: which, or null for those around it. {@code dust}: also a sound and some dust where one lands.
-     */
-    public record Rubble(int count, float sizeLow, float sizeHigh, float rough, float speed, float spin, float spread, float life,
-                         Identifier block, float bounce, float friction, float density, boolean dust) {}
 
     /** One piece of a line: its middle, the way it goes, and its length. */
     public static final int PIECE = 7;
@@ -76,12 +57,25 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
 
     /** Only what one player can have alone: not what it does to the world. */
     public EffectDefinition personal() {
-        return new EffectDefinition(id, sheet, sheetWidth, sheetHeight, length, emitters, sounds, null, shake, null, flash, null, false);
+        return with(parts.stream().filter(p -> p instanceof Part.Screen).toList());
     }
 
     /** Only what can go on for ever: its particles and sounds. */
     public EffectDefinition quiet() {
-        return new EffectDefinition(id, sheet, sheetWidth, sheetHeight, length, emitters, sounds, null, null, null, null, null, false);
+        return with(List.of());
+    }
+
+    private EffectDefinition with(List<Part> parts) {
+        return new EffectDefinition(id, sheet, sheetWidth, sheetHeight, length, emitters, sounds, parts);
+    }
+
+    public boolean has(Class<? extends Part> kind) {
+        return parts.stream().anyMatch(kind::isInstance);
+    }
+
+    /** The level of its brightest light, or 0. */
+    public int light() {
+        return parts.stream().mapToInt(p -> p instanceof Part.Glow g ? g.level() : 0).max().orElse(0);
     }
 
     public static EffectDefinition parse(JsonObject json) {
@@ -104,33 +98,14 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
                     e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit")), e.has("plain") ? e.get("plain").getAsString() : "dust"));
         }
         float[] size = floats(json, "sheet_size");
-        JsonObject blast = object(json, "blast");
-        float[] glow = json.get("glow").isJsonNull() ? null : floats(json, "glow"), shake = json.get("shake").isJsonNull() ? null : floats(json, "shake");
+        List<Part> parts = new ArrayList<>();
+        for (JsonElement p : json.getAsJsonArray("parts")) parts.add(Part.parse(p.getAsJsonObject()));
         return new EffectDefinition(Identifier.parse(json.get("id").getAsString()), Identifier.parse(json.get("sheet").getAsString()), size[0], size[1],
-                number(json, "length"), List.copyOf(emitters), cues(json.getAsJsonArray("sounds")),
-                glow == null ? null : new Glow((int) glow[0], glow[1], glow[2]), shake == null ? null : new Shake(shake[0], shake[1], shake[2]),
-                blast == null ? null : new Blast(number(blast, "damage"), number(blast, "radius"), number(blast, "knockback"),
-                        blast.get("blocks").getAsBoolean(), blast.get("fire").getAsBoolean()),
-                flash(json), rubble(object(json, "rubble")), json.get("bolt").getAsBoolean());
+                number(json, "length"), List.copyOf(emitters), cues(json.getAsJsonArray("sounds")), List.copyOf(parts));
     }
 
     private static Orbit orbit(JsonObject o) {
         return o == null ? null : new Orbit(floats(o, "radius"), floats(o, "rise"), number(o, "turn"), o.get("arms").getAsInt(), number(o, "sweep"), o.get("around").getAsString());
-    }
-
-    private static Flash flash(JsonObject json) {
-        if (json.get("flash").isJsonNull()) return null;
-        float[] f = floats(json, "flash");
-        return new Flash(Math.round(f[0] * 255) << 16 | Math.round(f[1] * 255) << 8 | Math.round(f[2] * 255), f[3], f[4], f[5]);
-    }
-
-    private static Rubble rubble(JsonObject r) {
-        if (r == null) return null;
-        JsonElement block = r.get("block");
-        float[] size = floats(r, "size");
-        return new Rubble(r.get("count").getAsInt(), size[0], size[1], number(r, "rough"), number(r, "speed"), number(r, "spin"), number(r, "spread"),
-                number(r, "life"), block.isJsonNull() ? null : Identifier.parse(block.getAsString()), number(r, "bounce"), number(r, "friction"),
-                number(r, "density"), r.get("dust").getAsBoolean());
     }
 
     private static float[][] paths(JsonArray lines) {

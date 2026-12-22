@@ -9,6 +9,8 @@ import time
 
 from ..export.items import item_id
 from ..export.java import kind as kind_of
+from ..fx import Rubble
+from ..fx.parts import VIEWS
 from ..model import ir
 from ..project import Mod
 from . import lab, trial
@@ -569,10 +571,45 @@ def _effects(t, mod: Mod):
         effect, before = mod.effects[name], lab.client_view()["effects_started"]
         trial.cmd(f"mcfa effect {mod.id}:{name} 0.5 {G + 0.5} 0.5")
         shown = trial.until(lambda: lab.client_view()["effects_started"] > before, 2, 0.05) if effect.emitters else True
-        flies = trial.until(lambda: _status()["rubble"] > 0, 2, 0.05) if effect.rubble else True
+        flies = trial.until(lambda: _status()["rubble"] > 0, 2, 0.05) if effect.of(Rubble) else True
         t.check(name, bool(shown and flies), "" if shown and flies else "no particles" if not shown else "no rubble")
-    longest = max(max(e.lasts(), (e.rubble.life if e.rubble else 0)) for e in (mod.effects[n] for n in names))
+    _screens(t, mod, [n for n in names if any(p.SCREEN for p in mod.effects[n].parts)])
+    longest = max(max([e.lasts(), *(r.start + r.life for r in e.of(Rubble))]) for e in (mod.effects[n] for n in names))
     t.check("and they end", trial.until(lambda: lab.client_view()["effects"] == 0 and _status()["rubble"] == 0, longest + 8, 0.3), _status())
+
+
+# How to see on the client that a part is there. Java has no tips, touch controls or paper doll
+SEEN = {
+    "shake": lambda p, s, v: s["shakes"],
+    "fade": lambda p, s, v: s["covered"] > 0,
+    "camera": lambda p, s, v: s["film"],
+    "view": lambda p, s, v: s["film"] or s["view"].startswith(VIEWS[p.of]),
+    "lock": lambda p, s, v: s["no_look"] >= p.look and s["no_walk"] >= p.walk,
+    "hide": lambda p, s, v: set(p.what) - {"tips", "touch", "paper_doll"} <= set(s["hidden"]),
+    "haze": lambda p, s, v: v["fog"] > 0.5,
+}
+
+
+def _screens(t, mod: Mod, names: list[str]):
+    """Every part that belongs to the screen is there at its moment for whom it is about, and the player has everything back at the end."""
+    def calm():
+        v = lab.client_view()
+        return v["fog"] < 0.1 and not any(v["screen"][k] for k in v["screen"] if k != "view")
+    trial.until(calm, max([mod.effects[n].over() for n in names], default=0) + 6, 0.2)          # they were played for everybody just now
+    before = lab.client_view()["screen"]["view"]
+    for name in names:
+        effect = mod.effects[name]
+        left = {p.kind: p for p in effect.parts if p.kind in SEEN}
+        trial.cmd(f"execute as {lab.VIEWER} at @s run mcfa effect {mod.id}:{name} ~ ~ ~")
+
+        def all_came():
+            v = lab.client_view()
+            for kind in [k for k, p in left.items() if SEEN[k](p, v["screen"], v)]:
+                del left[kind]
+            return not left
+        t.check(f"{name} on the screen", trial.until(all_came, effect.over() + 2, 0.05), f"never seen: {', '.join(left)}" if left else "")
+        back = trial.until(lambda: calm() and lab.client_view()["screen"]["view"] == before, effect.over() + 6, 0.2)
+        t.check("  and all is given back", back, "" if back else str(lab.client_view()["screen"]))
 
 
 def _fogs(t, mod: Mod):

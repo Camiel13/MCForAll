@@ -12,6 +12,7 @@ from mcforall.errors import McfaError
 from mcforall.export.bedrock import pack_files
 from mcforall.export.effects import FOG_STEPS
 from mcforall.export.java import java_files
+from mcforall.fx.parts import Bolt
 from mcforall.model.pose import Surface
 from mcforall.project import Mod, activate
 
@@ -99,8 +100,8 @@ def test_mistakes_say_what_to_do(make):
 def test_phases_add_up_to_the_whole():
     parts = sum((len(fx.phase(p, 3).emitters) for p in fx.PHASES), 0)
     whole = fx.explosion(3)
-    assert parts == len(whole.emitters) and whole.blast and not whole.blast.blocks
-    assert not fx.phase("smoke").blast and len(fx.explosion(3, phases=("smoke",)).emitters) == len(fx.phase("smoke", 3).emitters)
+    assert parts == len(whole.emitters) and whole.of(fx.Blast) and not whole.of(fx.Blast)[0].blocks
+    assert not fx.phase("smoke").parts and len(fx.explosion(3, phases=("smoke",)).emitters) == len(fx.phase("smoke", 3).emitters)
 
 
 def test_later_is_later_and_adding_keeps_both():
@@ -115,7 +116,7 @@ def test_lightning_reaches_the_place_and_is_the_same_every_time():
     assert bolt == again and bolt != fx.lightning(12, seed=4)
     ends = [np.array(line)[:, 1] for e in bolt.emitters for line in e.paths]
     assert ends and all(10.5 < y.max() < 12.1 and y.min() < 1 for y in ends)     # the middles of the pieces
-    assert fx.lightning(vanilla=True).bolt
+    assert fx.lightning(vanilla=True).of(Bolt)
 
 
 def tower():
@@ -211,9 +212,9 @@ def test_rubble_has_its_own_size_spin_and_material():
         mod.effect("bang", fx.explosion(4, rubble=fx.Rubble(5, size=0.7, material="wood")))
         mod.effect("plain", fx.explosion(4, rubble=6))
     files = java_files(mod)
-    wall, bang, plain = (json.loads(files[f"mcforall/effects/{n}.json"])["rubble"] for n in ("wall", "bang", "plain"))
-    assert wall["size"] == [0.1, 0.9] and wall["block"] == "minecraft:glass" and wall["bounce"] == 0.5 and wall["density"] == 1.1 and wall["spin"] == 90
-    assert bang["size"] == [0.7, 0.7] and bang["density"] == 0.65
+    wall, bang, plain = (next(p for p in json.loads(files[f"mcforall/effects/{n}.json"])["parts"] if p["kind"] == "rubble") for n in ("wall", "bang", "plain"))
+    assert wall["size"] == [0.1, 0.9] and wall["block"] == "minecraft:glass" and wall["material"]["bounce"] == 0.5 and wall["material"]["density"] == 1.1 and wall["spin"] == 90
+    assert bang["size"] == [0.7, 0.7] and bang["material"]["density"] == 0.65
     assert plain["count"] == 6 and plain["size"][0] < plain["size"][1] and plain["spin"] > 0
 
 

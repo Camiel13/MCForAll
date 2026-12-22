@@ -1,6 +1,7 @@
 """Java side: the models and definitions that the runtime mod reads."""
 import numpy as np
 
+from ..fx.parts import Glow
 from ..model import ir
 from ..model.pose import Surface
 from ..paths import TOOL_VERSION, VERSIONS, fits
@@ -83,7 +84,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "on_death": f"{mod.id}:{e.on_death}" if e.on_death else None,
         "hurt_clip": e.hurt_clip, "death_clip": e.death_clip,
         "attached": [{"at": a.at, "effect": f"{mod.id}:{a.effect}" if a.effect else None, "when": a.when, "flicker": number(a.flicker),
-                      "level": a.level or (mod.effects[a.effect].glow or (0,))[0] if a.effect else a.level} for a in e.attached],
+                      "level": a.level or max([g.level for g in mod.effects[a.effect].of(Glow)], default=0) if a.effect else a.level} for a in e.attached],
         "light_every": e.model.detail.pick(6, 3, 2),
         "fogs": [{"fog": a.fog if ":" in a.fog else f"{mod.id}:{a.fog}", "radius": number(a.radius), "when": a.when} for a in e.fogs],
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,

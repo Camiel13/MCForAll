@@ -11,7 +11,7 @@ import mcforall.runtime.behavior.Names;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.LightSpots;
-import mcforall.runtime.fx.Rubble;
+import mcforall.runtime.fx.Stage;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Pose;
 import mcforall.runtime.rig.Rig;
@@ -82,7 +82,6 @@ public class CarriedMob extends PathfinderMob {
     private int base = -1;                             // a looping clip that someone chose, or -1 to follow its movement
     private int actionTicks;
     private int standing = STANDING_TICKS;
-    private final List<Shining> shining = new ArrayList<>();
 
     // Made while the superclass is built (registerGoals), so these have no initial value of their own
     private List<Behavior> behaviors;
@@ -99,9 +98,6 @@ public class CarriedMob extends PathfinderMob {
     private boolean wild;                                  // it appeared by itself
     private UUID served;                                   // the player whose main hand just did something here
     private String resting;                                // a looping clip while it stands still
-
-    /** An effect of a clip that throws light until a tick. */
-    private record Shining(EffectDefinition effect, String locator, int run, int until) {}
 
     private static Consumer<CarriedMob> beforeSent = m -> {};
 
@@ -881,9 +877,10 @@ public class CarriedMob extends PathfinderMob {
                 EffectDefinition d = Effects.get(cue.effect());
                 if (d == null) return;
                 for (EffectDefinition.Cue s : d.sounds()) Effects.later(level, s.at(), () -> Effects.sound(level, s, position()));
-                Vec3 out = d.rubble() == null ? null : locator(cue.locator());
-                if (out != null) Rubble.scatter(level, d.rubble(), out, locatorDirection(cue.locator()), 1f);
-                if (d.glow() != null) shining.add(new Shining(d, cue.locator(), run, tickCount + Math.round((cue.end() - cue.start()) * 20)));
+                Stage.play(level, d, () -> {
+                    Vec3 at = isRemoved() || !plays(run) ? null : locator(cue.locator());
+                    return at == null ? null : new Stage.Spot(at, locatorDirection(cue.locator()));
+                }, true, 1f, cue.end() - cue.start(), CarriedMob.this, CarriedMob.this, p -> Effects.about(p, CarriedMob.this), p -> true);
             }
 
             @Override
@@ -892,12 +889,6 @@ public class CarriedMob extends PathfinderMob {
                 Mcfa.MARK.invoker().reached(CarriedMob.this, clip.name(), name);
             }
         });
-        shining.removeIf(s -> tickCount >= s.until() || !plays(s.run()));
-        if (tickCount % 3 != 0) return;
-        for (Shining s : shining) {
-            Vec3 at = locator(s.locator());
-            if (at != null) LightSpots.shine(level, at.add(locatorDirection(s.locator()).scale(s.effect().glow().ahead())), s.effect().glow().level(), 5, false);
-        }
     }
 
     /** Hand out the sounds and effects that its clips started since the last call. */

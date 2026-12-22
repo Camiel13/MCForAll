@@ -5,15 +5,16 @@ import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogDefinition;
 import mcforall.runtime.fx.FogZones;
+import mcforall.runtime.fx.Part;
 import mcforall.runtime.fx.PlainParticles;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.bedrock.camera.CameraFade;
-import org.geysermc.geyser.api.bedrock.camera.CameraShake;
 import org.geysermc.geyser.api.connection.GeyserConnection;
 
 import java.awt.Color;
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Effects for Bedrock players.
  *
  * <p>Geyser 2.12.2 exposes no public API for spawning custom resource-pack particles (nor for sending arbitrary Bedrock
- * packets). Camera shake uses the public {@code GeyserConnection.camera()} API directly. For particles, the primary
+ * packets). What happens on the screen goes by the public {@code GeyserConnection.camera()}, see {@link BedrockScreen}. For particles, the primary
  * route mirrors Geyser's own {@code ParticleMapping} by caching reflective handles to {@code SpawnParticleEffectPacket}
  * (checking shaded and unshaded package names), {@code DimensionUtils.javaToBedrock(GeyserSession)} (honoring custom
  * Nether dimension IDs), and {@code GeyserSession.sendUpstreamPacket(BedrockPacket)}.
@@ -43,15 +44,16 @@ final class BedrockEffects implements Effects.Other {
     private static final String PACKETS = "org.cloudburstmc.protocol.bedrock.packet.";
     private static final String SHADED = "org.geysermc.geyser.shaded.";
     private static final int MAX_FAILURES = 5;
-    private static final float LEAST_FLASH = 0.3f;
+    /** Blocks before the eyes: nearer than any wall can be. */
+    private static final double FLASH_AWAY = 0.35;
     /** In seconds. Geyser refuses a fade that is shorter. */
-    private static final float SHORTEST_FLASH = 0.5f;
+    private static final float SHORTEST_FADE = 0.5f;
 
     private boolean packetReady;
     private int failures;                                // in a row; effects are only shown from the server thread
     private final AtomicBoolean fallbackWarned = new AtomicBoolean();
-    private final AtomicBoolean shakeWarned = new AtomicBoolean();
-    private final AtomicBoolean flashWarned = new AtomicBoolean();
+    private final AtomicBoolean screenWarned = new AtomicBoolean();
+    private final BedrockScreen screen = new BedrockScreen();
     private final AtomicBoolean fogWarned = new AtomicBoolean();
     private final Map<UUID, Integer> fogTurn = new HashMap<>();
 
@@ -147,43 +149,52 @@ final class BedrockEffects implements Effects.Other {
         float safeLength = Math.max(0.05f, length);
         Vec3 dir = forward.lengthSqr() > 1e-6 ? forward.normalize() : new Vec3(0, 1, 0);
 
-        if (packetReady) {
-            try {
-                Object p = packetCtor.newInstance();
-                setIdentifier.invoke(p, effect.id() + "_" + emitter);
-                setPosition.invoke(p, vectorFrom.invoke(null, (float) at.x, (float) at.y, (float) at.z));
-                setDimensionId.invoke(p, dimensionId(connection, player));
-                setUniqueEntityId.invoke(p, -1L);
-                setMolangVariablesJson.invoke(p, Optional.of("[" + String.join(",",
-                        variable("scale", safeScale),
-                        variable("time", safeLength),
-                        variable("fx", dir.x),
-                        variable("fy", dir.y),
-                        variable("fz", dir.z)) + "]"));
-                sendUpstream.invoke(connection, p);
-                failures = 0;
-                return;
-            } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
-                if (++failures >= MAX_FAILURES) {
-                    packetReady = false;
-                    warnFallback("sending failed " + failures + " times in a row: " + (e.getCause() != null ? e.getCause() : e));
-                }
-            }
-        }
+        if (send(connection, player, effect.id() + "_" + emitter, at, -1, variable("scale", safeScale), variable("time", safeLength), variable("fx", dir.x), variable("fy", dir.y), variable("fz", dir.z))) return;
         PlainParticles.show(player, effect, emitter, at, dir, safeScale, safeLength);
     }
 
-    /** Bedrock can only cover the whole view with one color, so weak flashes are left out and the others are short. */
-    @Override
-    public void flash(ServerPlayer player, int color, float strength, float seconds) {
-        GeyserConnection connection = connection(player);
-        if (connection == null || strength < LEAST_FLASH) return;
+    /** Starts a particle of a pack. {@code on}: the id that Bedrock knows an entity by, from which {@code at} is then measured, or -1. Returns whether it went out. */
+    private boolean send(GeyserConnection connection, ServerPlayer player, String name, Vec3 at, long on, String... variables) {
+        if (!packetReady) return false;
         try {
-            connection.camera().sendCameraFade(CameraFade.builder().color(new Color(color)).fadeInSeconds(0f).fadeHoldSeconds(0f)
-                    .fadeOutSeconds(Math.clamp(seconds * strength, SHORTEST_FLASH, 1f)).build());
-        } catch (LinkageError | RuntimeException e) {
-            warnOnce(flashWarned, "camera flash", e);
+            Object p = packetCtor.newInstance();
+            setIdentifier.invoke(p, name);
+            setPosition.invoke(p, vectorFrom.invoke(null, (float) at.x, (float) at.y, (float) at.z));
+            setDimensionId.invoke(p, dimensionId(connection, player));
+            setUniqueEntityId.invoke(p, on);
+            setMolangVariablesJson.invoke(p, Optional.of("[" + String.join(",", variables) + "]"));
+            sendUpstream.invoke(connection, p);
+            failures = 0;
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            if (++failures >= MAX_FAILURES) {
+                packetReady = false;
+                warnFallback("sending failed " + failures + " times in a row: " + (e.getCause() != null ? e.getCause() : e));
+            }
+            return false;
         }
+    }
+
+    @Override
+    public void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {
+        GeyserConnection connection = connection(player);
+        if (connection == null) return;
+        try {
+            if (part instanceof Part.Flash f) flash(connection, player, effect, f, strength);
+            else screen.show(player, connection, part, at, yaw, scale, strength, on);
+        } catch (LinkageError | RuntimeException e) {
+            warnOnce(screenWarned, "effects on the screen", e);
+        }
+    }
+
+    /** Geyser only covers a view completely. A sheet of light before the eyes, that goes along with them, can be as weak as it has to be, and fades as on Java. */
+    private void flash(GeyserConnection connection, ServerPlayer player, EffectDefinition effect, Part.Flash f, float strength) {
+        Vec3 before = player.getViewVector(1f).scale(FLASH_AWAY).add(0, player.getEyeHeight(), 0);
+        if (send(connection, player, effect.id().getNamespace() + ":screen_flash", before, connection.entities().playerEntity().geyserId(), variable("time", f.seconds()), variable("strength", strength),
+                variable("r", (f.color() >> 16 & 255) / 255f), variable("g", (f.color() >> 8 & 255) / 255f), variable("b", (f.color() & 255) / 255f))) return;
+        if (strength < 0.3f) return;
+        connection.camera().sendCameraFade(CameraFade.builder().color(new Color(f.color())).fadeInSeconds(0f).fadeHoldSeconds(0f)
+                .fadeOutSeconds(Math.clamp(f.seconds() * strength, SHORTEST_FADE, 1f)).build());
     }
 
     /**
@@ -220,7 +231,7 @@ final class BedrockEffects implements Effects.Other {
         return id != null && FogZones.get(id) != null;
     }
 
-    private static GeyserConnection connection(ServerPlayer player) {
+    static GeyserConnection connection(ServerPlayer player) {
         GeyserApi api = GeyserApi.api();
         return api == null || player == null ? null : api.connectionByUuid(player.getUUID());
     }
@@ -235,22 +246,5 @@ final class BedrockEffects implements Effects.Other {
 
     private static String variable(String name, double value) {
         return String.format(Locale.ROOT, "{\"name\":\"variable.%s\",\"value\":{\"type\":\"float\",\"value\":%.4f}}", name, value);
-    }
-
-    @Override
-    public void shake(ServerPlayer player, float strength, float seconds) {
-        if (player == null || !Float.isFinite(strength) || !Float.isFinite(seconds) || seconds <= 0f) return;
-        GeyserApi api = GeyserApi.api();
-        if (api == null) return;
-        GeyserConnection connection = api.connectionByUuid(player.getUUID());
-        if (connection == null) return;
-        try {
-            connection.camera().shakeCamera(Math.min(strength * 0.6f, 4f), seconds, CameraShake.POSITIONAL);
-            connection.camera().shakeCamera(Math.min(strength * 0.4f, 4f), seconds, CameraShake.ROTATIONAL);
-        } catch (LinkageError | RuntimeException e) {
-            if (shakeWarned.compareAndSet(false, true)) {
-                McForAll.LOGGER.warn("[MCForAll] Geyser camera shake failed; Bedrock players will not feel screen shake ({})", e.toString());
-            }
-        }
     }
 }

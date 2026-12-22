@@ -100,7 +100,7 @@ public final class Mcfa {
 
         public boolean play(ServerLevel level, Vec3 at) {
             if (effect == null) return false;
-            return Effects.play(level, only == null ? effect : effect.personal(), at, way, scale, by, true, to(), null, effect.length());
+            return Effects.play(level, only == null ? effect : effect.personal(), at, way, scale, by, only == null ? null : to(), null, effect.length());
         }
 
         /** Where the middle of somebody is now. It stays there, also when they go. */

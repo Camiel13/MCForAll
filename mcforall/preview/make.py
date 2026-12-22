@@ -187,17 +187,18 @@ def preview_effect(name: str, effect, root: Path, times=None, moving: float = 0.
     of a creature and goes the way that this looks; what the server plays in a place goes up (default: a jet is carried)."""
     import math
     from ..fx.effect import at
+    from ..fx.parts import Blast, Shake
     from .effects import Swarm, frames
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
-    if effect.bolt and not effect.emitters:                            # such as the lightning of the game itself: nothing to draw
+    if effect.parts and not effect.emitters:                           # such as the lightning of the game itself, or a camera: nothing to draw
         return None
-    last = effect.lasts()
-    front = bool(effect.blast or effect.shake or any(e.facing == "forward" for e in effect.emitters))
-    times = sorted(times) if times else [0.05, 0.1, 0.2, 0.4, last * 0.35, last * 0.7] if effect.blast or effect.shake else [last * k / 6 for k in (0.4, 1, 2, 3, 4.5, 5.6)]
+    last, blow = effect.lasts(), bool(effect.of(Blast) or effect.of(Shake))
+    front = bool(blow or any(e.facing == "forward" for e in effect.emitters))
+    times = sorted(times) if times else [0.05, 0.1, 0.2, 0.4, last * 0.35, last * 0.7] if blow else [last * k / 6 for k in (0.4, 1, 2, 3, 4.5, 5.6)]
     if carried is None:
         carried = any(e.rate and e.spread < 30 and e.speed[1] > 2 for e in effect.emitters) or any(e.facing == "forward" for e in effect.emitters)
-    forward = (0.0, 1.0, 0.0) if effect.blast or effect.shake or not carried else (0.0, 0.0, -1.0) if front else (0.0, 0.0, 1.0)
+    forward = (0.0, 1.0, 0.0) if blow or not carried else (0.0, 0.0, -1.0) if front else (0.0, 0.0, 1.0)
     way = (0.0, moving * 0.25, moving)
     swarm, points = Swarm(effect, forward, floor=None, moving=way), [np.zeros((1, 3))]
     for t in times:

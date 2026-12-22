@@ -62,8 +62,7 @@ def test_check_finds_names_that_do_not_exist(loud):
 
 
 def test_a_blast_changes_no_blocks_unless_asked():
-    assert fx.explosion().blast.blocks is False and fx.explosion(blocks=True).blast.blocks is True
-    assert fx.explosion(strength=0).blast is None
+    assert [e.of(fx.Blast)[0].blocks for e in (fx.explosion(), fx.explosion(blocks=True))] == [False, True] and not fx.explosion(strength=0).of(fx.Blast)
 
 
 def test_mistakes_are_explained():
@@ -234,8 +233,45 @@ def test_what_is_last_may_be_left_out(make):
     from mcforall.export.java import java_files
     project = make("from mcforall import fx, sound\nmod.effect('a', fx.Effect(fx.particles('glow', burst=3), sounds=[(0.2, sound.hit()), 'block.bell.use'], glow=9, shake=(0.3, 1)))")
     a = project.effects["a"]
-    assert [(t, *how) for t, _, *how in a.sounds] == [(0.2, 1.0, 1.0), (0.0, 1.0, 1.0)] and a.glow == (9, 0.5, 0.0) and a.shake == (0.3, 1, 16.0)
+    assert [(t, *how) for t, _, *how in a.sounds] == [(0.2, 1.0, 1.0), (0.0, 1.0, 1.0)] and a.parts == [fx.Glow(9, 0.5, 0.0), fx.Shake(0.3, 1, 16.0)]
     assert "mcforall/effects/a.json" in java_files(project)
     for wrong in ({"sounds": [(0.2,)]}, {"sounds": [("late", "block.bell.use")]}, {"shake": (1, 2, 3, 4)}, {"glow": ("bright",)}):
         with pytest.raises(McfaError):
             fx.Effect([], **wrong)
+
+
+def test_every_part_has_its_own_moment(make):
+    """Two blows, light that comes back, and a camera: + keeps them all and .after moves them all."""
+    both = fx.explosion(2) + (fx.explosion(3) + fx.fade() + fx.camera(fx.shot(hold=1))).after(1.5)
+    assert [(p.kind, p.start) for p in both.parts if p.kind in ("blast", "shake", "fade", "camera")] == [("shake", 0), ("blast", 0), ("shake", 1.5), ("blast", 1.5), ("fade", 1.5), ("camera", 1.5)]
+    assert both.over() == pytest.approx(max(both.lasts(), 1.5 + 1 + 1 + 0.6))
+    mod = make("from mcforall import fx\nmod.fog('gas')\nmod.effect('a', fx.haze('gas', 3) + fx.view('front', 2) + fx.title('Hi', color='#ff8000') + fx.camera(fx.circling(turn=90, seconds=3)))")
+    parts = json.loads(java_files(mod)["mcforall/effects/a.json"])["parts"]
+    assert [p["kind"] for p in parts] == ["haze", "view", "title", "camera"] and parts[0]["fog"] == "made:gas" and parts[1]["of"] == "third_person_front" and parts[2]["color"] == 0xff8000
+    shots = parts[3]["shots"]
+    assert shots[0]["at"] == [-6, 2, 0] and shots[0]["seconds"] == 0 and shots[-1]["at"][2] == pytest.approx(-6, abs=0.01) and sum(s["seconds"] for s in shots) == pytest.approx(3, abs=0.01)
+
+
+@each("wrong, word", [
+    (lambda: fx.fade(into=0, hold=0, out=0.2), "half a second"), (lambda: fx.camera(), "places"), (lambda: fx.camera((1, 2, 3)), "fx.shot"),
+    (lambda: fx.shot(ease="wobbly"), "in_out_"), (lambda: fx.shot((0, 1, 0)), "stands on"), (lambda: fx.shot((1, 2)), "ahead"), (lambda: fx.view("above"), "behind"),
+    (lambda: fx.lock(look=False, walk=False), "nothing"), (lambda: fx.hide("hearts"), "hotbar"), (lambda: fx.sense("drunk"), "nausea"), (lambda: fx.title(), "words"),
+    (lambda: fx.shake(99), "0 to 10"), (lambda: fx.view(seconds=900), "0.1 to 120"), (lambda: fx.fade(radius=-1), "radius"), (lambda: fx.Effect(blast=fx.Flash()), "Blast"),
+    (lambda: fx.Effect(parts=[fx.shake()]), r"\+"),
+])
+def test_mistakes_on_the_screen_are_explained(wrong, word):
+    with pytest.raises(McfaError, match=word):
+        wrong()
+
+
+def test_a_fog_on_the_screen_has_to_exist(make):
+    mod = make("from mcforall import fx\nmod.effect('a', fx.haze('gas'))")
+    assert any("no fog 'gas'" in i.cause for i in check(mod))
+
+
+def test_a_flash_on_bedrock_is_a_sheet_of_light(make):
+    """One in every pack that has a flash, and none in the others."""
+    files = pack_files(make("from mcforall import fx\nmod.effect('a', fx.flash())"))
+    sheet = json.loads(files["particles/screen_flash.particle.json"])["particle_effect"]
+    assert sheet["description"]["identifier"] == "made:screen_flash" and sheet["description"]["basic_render_parameters"]["texture"] + ".png" in files
+    assert "particles/screen_flash.particle.json" not in pack_files(make("from mcforall import fx\nmod.effect('a', fx.burst())"))

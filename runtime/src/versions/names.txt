@@ -26,6 +26,7 @@
 <26.2 | CompareOp\.GREATER_THAN_OR_EQUAL | CompareOp.LESS_THAN_OR_EQUAL
 <26.2 | new TextureTarget\("mcforall depth", main\.width, main\.height, true, GpuFormat\.RGBA8_UNORM\) | new TextureTarget("mcforall depth", main.width, main.height, true)
 <26.2 | \bEntityTypes\b | EntityType
+<26.2 | \bmc\.gui\.toastManager\(\) | mc.getToastManager()
 <=1.21.11 | \.withColorTargetState\(new ColorTargetState\((\S+)\)\) | .withBlend($1)
 <=1.21.11 | \.withDepthStencilState\(new DepthStencilState\(CompareOp\.LESS_THAN_OR_EQUAL, false\)\) | .withDepthWrite(false)
 <=1.21.11 | ^import .*\.(ColorTargetState|DepthStencilState|CompareOp);$ |
@@ -114,3 +115,5 @@
 <=1.21.1 | \bnew TextureTarget\(main\.width, main\.height, true\) | new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX)
 <=1.21.1 | \bnet\.minecraft\.util\.TriState\.FALSE\b | false
 <=1.21.1 | ^#moj_import <minecraft: | #moj_import <
+<=1.21.1 | \bgetToastManager\(\) | getToasts()
+<=1.21.1 | \bgetDeltaTracker\(\) | getTimer()

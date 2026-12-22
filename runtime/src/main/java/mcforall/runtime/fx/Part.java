@@ -1,0 +1,97 @@
+package mcforall.runtime.fx;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import net.minecraft.resources.Identifier;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What an effect does besides its particles and sounds, as {@code mcforall/fx/parts.py} writes it: the names are the same there. Every part begins
+ * {@code start} seconds after the effect. Distances are in blocks, times in seconds, colors 0xRRGGBB.
+ */
+public sealed interface Part {
+    float start();
+
+    /** Something on the screen of a player. {@code radius}: for whom, around the effect; 0 is only for the player whom it is about. */
+    sealed interface Screen extends Part {
+        float radius();
+    }
+
+    /** A screen part that is over after so many seconds. */
+    sealed interface Timed extends Screen {
+        float seconds();
+    }
+
+    /** Real light on the blocks around it. {@code ahead}: how far in front of the effect. */
+    record Glow(float start, int level, float seconds, float ahead) implements Part {}
+
+    record Blast(float start, float damage, float radius, float knockback, boolean blocks, boolean fire) implements Part {}
+
+    /**
+     * Pieces of blocks that fly away. {@code size}: the smallest and the largest. {@code rough}: how uneven, 0 is a cube. {@code spin}: degrees per
+     * second. {@code spread}: degrees around forward. {@code block}: which, or null for those around it. {@code dust}: also a sound and some dust
+     * where one lands.
+     */
+    record Rubble(float start, int count, float[] size, float rough, float speed, float spin, float spread, float life, String block, Material material, boolean dust) implements Part {}
+
+    record Material(float bounce, float friction, float density) {}
+
+    /** The lightning of the game itself, only the picture. */
+    record Bolt(float start) implements Part {}
+
+    record Shake(float start, float strength, float seconds, float radius, String way) implements Timed {}
+
+    /** The view lights up. */
+    record Flash(float start, int color, float strength, float seconds, float radius) implements Timed {}
+
+    /** The view goes to one color and comes back. */
+    record Fade(float start, int color, float into, float hold, float out, float radius) implements Screen {}
+
+    /** {@code at}, {@code look}: ahead, up and to the right of what it is about. */
+    record Shot(double[] at, double[] look, float seconds, String ease, float hold) {}
+
+    record Camera(float start, List<Shot> shots, float back, String around, boolean follow, float radius) implements Screen {
+        public boolean ofViewer() {
+            return around.equals("viewer");
+        }
+
+        /** Without the way back. */
+        public float scene() {
+            float t = 0;
+            for (Shot s : shots) t += s.seconds() + s.hold();
+            return t;
+        }
+    }
+
+    /** {@code of}: third_person, third_person_front or first_person. */
+    record View(float start, float seconds, float radius, String of) implements Timed {}
+
+    record Lock(float start, float seconds, float radius, boolean look, boolean walk) implements Timed {}
+
+    record Hide(float start, float seconds, float radius, List<String> what) implements Timed {}
+
+    record Haze(float start, float seconds, float radius, String fog) implements Timed {}
+
+    record Sense(float start, float seconds, float radius, String what, float strength) implements Timed {}
+
+    record Title(float start, String text, String under, String bar, int color, float into, float hold, float out, float radius) implements Screen {}
+
+    record Toast(float start, String title, String text, float radius) implements Screen {}
+
+    Gson GSON = new Gson();
+    Map<String, Class<? extends Part>> KINDS = Map.ofEntries(Map.entry("glow", Glow.class), Map.entry("blast", Blast.class), Map.entry("rubble", Rubble.class), Map.entry("bolt", Bolt.class),
+            Map.entry("shake", Shake.class), Map.entry("flash", Flash.class), Map.entry("fade", Fade.class), Map.entry("camera", Camera.class), Map.entry("view", View.class),
+            Map.entry("lock", Lock.class), Map.entry("hide", Hide.class), Map.entry("haze", Haze.class), Map.entry("sense", Sense.class), Map.entry("title", Title.class), Map.entry("toast", Toast.class));
+
+    static Part parse(JsonObject json) {
+        Class<? extends Part> kind = KINDS.get(json.get("kind").getAsString());
+        if (kind == null) throw new IllegalArgumentException("unknown part " + json.get("kind") + " of an effect: rebuild the mod, or install the matching MCForAll version");
+        return GSON.fromJson(json, kind);
+    }
+
+    static Identifier id(String name) {
+        return name == null ? null : Identifier.parse(name);
+    }
+}

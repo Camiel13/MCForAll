@@ -62,6 +62,7 @@ final class LabReport {
         root.addProperty("light", client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, net.minecraft.core.BlockPos.containing(client.player.getEyePosition())));
         root.addProperty("effects", EffectPlayer.running());
         root.addProperty("effects_started", EffectPlayer.started());
+        root.add("screen", Director.report());
         root.addProperty("fps", client.getFps());
         root.addProperty("aims_at", client.crosshairPickEntity == null ? null : client.crosshairPickEntity.getId() + "");
         JsonArray entities = new JsonArray();

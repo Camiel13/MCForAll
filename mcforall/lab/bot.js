@@ -1,7 +1,8 @@
 // A program that joins the lab as a Bedrock player and checks what it receives. It cannot show how it looks.
 // Started by bot.py with one argument, a JSON file:
 //   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60, "viewer": name,
-//    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when"}], "effects": [ids], "flashes": [ids], "fogs": [ids]}
+//    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when"}], "effects": [ids],
+//    "screens": [{"id", "kinds", "lasts"}], "fogs": [ids]}
 const { createHash } = require('crypto')
 const { execFileSync } = require('child_process')
 const fs = require('fs')
@@ -121,11 +122,35 @@ async function main () {
   for (const id of spec.effects) {
     const space = id.split(':')[0] + ':'
     const particle = until('spawn_particle_effect', 'particles', p => p.particle_name.startsWith(space), 6000)
-    const flash = spec.flashes.includes(id) ? until('camera_instruction', 'flash', p => p.fade, 6000) : null
-    if (flash) flash.catch(() => {})     // it is looked at below
     cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
     await comes(`effect ${id}`, particle, p => p.particle_name)
-    if (flash) await comes('  with its flash', flash, p => plain(p.fade))
+  }
+  // What belongs to the screen: the packet with which it begins, and the one with which it is over
+  // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"
+  const said = p => plain(p), SCREEN = {
+    shake: ['camera_shake', p => p.action === 'add'],
+    flash: ['spawn_particle_effect', p => p.particle_name.endsWith(':screen_flash')],
+    fade: ['camera_instruction', p => p.fade],
+    camera: ['camera_instruction', p => p.instruction_set?.position, 'camera_instruction', p => p.clear],
+    view: ['camera_instruction', p => p.instruction_set, 'camera_instruction', p => p.clear],
+    lock: ['update_client_input_locks', () => true, 'update_client_input_locks', () => true],
+    hide: ['set_hud', p => p.visibility === 'hide', 'set_hud', p => p.visibility !== 'hide'],
+    haze: ['player_fog', p => p.stack.length > 0, 'player_fog', p => p.stack.length === 0],
+    sense: ['mob_effect', p => p.event_id === 'add', 'mob_effect', p => p.event_id === 'remove'],
+    title: ['set_title', p => /title|bar/.test(p.type)],
+    toast: ['toast_request', () => true]
+  }
+  for (const { id, kinds, lasts } of spec.screens) {
+    const begins = kinds.filter(k => SCREEN[k]).map(k => [k, until(SCREEN[k][0], k, SCREEN[k][1], lasts * 1000 + 6000)])
+    const ends = []
+    for (const [k, begin] of begins) {
+      begin.catch(() => {})
+      if (SCREEN[k][2]) ends.push([k, begin.then(() => wait(50)).then(() => until(SCREEN[k][2], `end of ${k}`, SCREEN[k][3], lasts * 1000 + 6000))])
+    }
+    for (const [, end] of ends) end.catch(() => {})
+    cmd(`execute as ${ME} at @s run mcfa effect ${id} ~ ~ ~`)
+    for (const [k, begin] of begins) await comes(`screen of ${id}: ${k}`, begin, said)
+    for (const [k, end] of ends) await comes(`  ${k} is given back`, end)
   }
   for (const id of spec.fogs) {
     const inside = until('player_fog', 'fog', p => plain(p.stack).includes(id), 8000)

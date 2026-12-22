@@ -57,7 +57,7 @@ public final class PlainParticles {
     }
 
     static ParticleOptions choose(EffectDefinition effect, int emitter, EffectDefinition.Emitter e, float scale) {
-        if (effect.blast() != null && emitter == 0) return scale >= 0.8f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION;
+        if (effect.has(Part.Blast.class) && emitter == 0) return scale >= 0.8f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION;
         float[] c = new float[4];
         for (int k = 0; k < 4; k++) c[k] = Math.clamp(EffectDefinition.Emitter.at(e.color(), 4, k, LATER), 0f, 1f);
         boolean grey = Math.max(c[0], Math.max(c[1], c[2])) - Math.min(c[0], Math.min(c[1], c[2])) < 0.12f;

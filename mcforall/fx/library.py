@@ -5,7 +5,8 @@ import inspect
 import numpy as np
 
 from ..errors import McfaError
-from .effect import Blast, Effect, Flash, Orbit, Rubble, particles
+from .effect import Effect, Orbit, particles
+from .parts import Blast, Flash, Rubble
 from .sprites import Sprite
 
 # core, hot, middle, dark, smoke, dust

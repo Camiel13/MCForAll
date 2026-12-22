@@ -338,7 +338,7 @@ final class McfaCommand {
             c.getSource().sendFailure(Component.literal("There is no effect " + id + "; there are: " + Effects.all().keySet()));
             return 0;
         }
-        Vec3 way = d.blast() != null ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
+        Vec3 way = d.has(mcforall.runtime.fx.Part.Blast.class) ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
         Effects.play(c.getSource().getLevel(), id, at, way, scale, c.getSource().getEntity());
         c.getSource().sendSuccess(() -> Component.literal("Playing " + id), false);
         return 1;

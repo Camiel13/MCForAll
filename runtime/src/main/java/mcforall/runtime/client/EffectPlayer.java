@@ -84,14 +84,11 @@ final class EffectPlayer {
         };
         started++;
         RUNNING.add(new Running(d, here, on, p.scale(), p.length(), p.seed()));
-        if (!p.whole()) return;
-        if (d.flash() != null) Glare.start(d.flash(), p.scale(), p.at());
-        if (d.shake() != null) Shake.start(d.shake(), p.scale(), p.at());
     }
 
     /** Once per tick, after the entities have moved. */
     static void tick(ClientLevel level) {
-        Shake.tick();
+        Director.tick(level);
         if (level != world) {
             RUNNING.clear();
             CARRIED.clear();
@@ -281,8 +278,6 @@ final class EffectPlayer {
             };
             started++;
             RUNNING.add(new Running(d, mouth, mob, 1f, cue.end() - cue.start(), run));
-            if (d.flash() != null && mouth.at() != null) Glare.start(d.flash(), 1f, mouth.at());
-            if (d.shake() != null && mouth.at() != null) Shake.start(d.shake(), 1f, mouth.at());
         }
     }
 
