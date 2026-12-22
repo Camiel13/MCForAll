@@ -242,7 +242,8 @@ def _reacts(t, mod, kind, e, at):
         if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20:
             continue
         trial.clear()
-        trial.cmd("kill @e[type=item]", f"gamemode {'spectator' if event != 'used' else 'survival' if p['use'] else 'creative'} {lab.VIEWER}", "time set " + ("noon" if event == "night" else "midnight" if event == "day" else "noon"))
+        mode = "survival" if event == "used" and p["use"] else "creative" if event in ("used", "near", "away") else "spectator"        # nobody comes near as a spectator
+        trial.cmd("kill @e[type=item]", f"gamemode {mode} {lab.VIEWER}", "time set " + ("noon" if event == "night" else "midnight" if event == "day" else "noon"))
         far = max(2.0, e.width / 2 + 1.5)
         trial.look(at[0], G + 1.62, at[2] - (far if event in ("used", "away") else max(12, p["within"] + 6)), (at[0], G + e.height / 2, at[2]), floor=False)
         still = "" if e.scenery or event in ("every", "target") else ",NoAI:1b"
