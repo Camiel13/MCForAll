@@ -178,9 +178,9 @@ def _loaded(args) -> list:
 def _test(args):
     from . import gametest
     mods = _loaded(args)
-    unknown = [n for n in args.entities if not any(n in m.entities for m in mods)]
-    if unknown:
-        raise McfaError("lab test", f"there is no entity {unknown[0]!r}", f"use one of: {', '.join(n for m in mods for n in m.entities)}")
+    names = [n for m in mods for n in (*m.entities, *m.items)]
+    if unknown := [n for n in args.entities if n not in names]:
+        raise McfaError("lab test", f"there is no entity or item {unknown[0]!r}", f"use one of: {', '.join(names)}")
     return _report(args, "test", lambda: gametest.run(mods, args.entities))
 
 

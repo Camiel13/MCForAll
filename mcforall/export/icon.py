@@ -18,20 +18,37 @@ BRIGHTER = 1.2                     # beside the flat items of the game it would 
 
 def picture(e: ir.Entity, size: int = SIZE) -> np.ndarray:
     """(size, size, 4) uint8: the entity as it stands, as large as it fits. A pixel is there when half of it is covered."""
-    model = e.model
-    clip = model.clips.get(e.moves.get("idle") or e.default_clip or "")    # at rest a wing is often spread, and then the rest gets small
+    clip = e.model.clips.get(e.moves.get("idle") or e.default_clip or "")  # at rest a wing is often spread, and then the rest gets small
+    return still(e.model, size, clip, {b.params["flag"] for b in e.behavior if getattr(b, "params", {}).get("event") == "spawn" and b.params["flag"]})   # as it comes into the world
+
+
+def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 0) -> np.ndarray:
+    """A picture of a model as in `picture`. roll: degrees that it leans to the right, for a tool that is held by its lower left corner."""
     if not model.cube_count:
         return np.zeros((size, size, 4), np.uint8)
-    flags = {b.params["flag"] for b in e.behavior if getattr(b, "params", {}).get("event") == "spawn" and b.params["flag"]}     # as it comes into the world
     finer = FINER if size <= SIZE else 3
     camera = render.fit(model, YAW, PITCH, ((clip, 0.0),), fov=20.0)
-    dark, light = (np.asarray(render.render(model, camera, (size * finer,) * 2, clip, 0.0, ground=False, background=(v, v, v), smooth=1, flags=flags), np.float32) for v in (0, 255))
+    dark, light = (np.asarray(render.render(model, camera, (size * finer,) * 2, clip, 0.0, ground=False, background=(v, v, v), smooth=1, flags=set(flags)), np.float32) for v in (0, 255))
     there = (np.abs(light - dark).max(2) < 128).astype(np.float32)
+    if roll:
+        dark, there = _leaning(dark, there, roll)
     small = there.reshape(size, finer, size, finer).mean((1, 3))
     color = (dark * there[..., None]).reshape(size, finer, size, finer, 3).mean((1, 3)) / np.maximum(small, 1e-6)[..., None]
     out = np.dstack([np.clip(np.round(color * BRIGHTER), 0, 255), np.where(small >= 0.5, 255, 0)]).astype(np.uint8)
     out[out[..., 3] == 0] = 0
     return out
+
+
+def _leaning(color: np.ndarray, there: np.ndarray, roll: float) -> tuple[np.ndarray, np.ndarray]:
+    """The same picture turned to the right, and as large as fits."""
+    side = len(there)
+    whole = Image.fromarray(np.dstack([np.clip(color, 0, 255), there * 255]).astype(np.uint8)).rotate(-roll, Image.Resampling.NEAREST, expand=True)
+    left, top, right, bottom = whole.getchannel("A").getbbox()
+    room = max(right - left, bottom - top)
+    out = Image.new("RGBA", (room, room))
+    out.paste(whole.crop((left, top, right, bottom)), ((room - right + left) // 2, (room - bottom + top) // 2))
+    turned = np.asarray(out.resize((side, side), Image.Resampling.NEAREST), np.float32)
+    return turned[..., :3], turned[..., 3] / 255
 
 
 def mod_icon(mod) -> "bytes | None":
@@ -53,4 +70,9 @@ def _mod_icon(mod) -> "bytes | None":
             return png_bytes(np.asarray(image.convert("RGBA")))
     if icon and icon not in names:
         raise McfaError("mcfa.toml", f"icon {icon!r} is no entity of this mod", f"use {' or '.join(names) or 'a .png'}, or the path of a .png")
-    return png_bytes(picture(mod.entities[icon or names[0]], LARGE)) if names else None
+    if names:
+        return png_bytes(picture(mod.entities[icon or names[0]], LARGE))
+    if not mod.items:
+        return None
+    art = next(iter(mod.items.values())).picture
+    return png_bytes(np.kron(art, np.ones((max(1, LARGE // len(art)),) * 2 + (1,), np.uint8)))

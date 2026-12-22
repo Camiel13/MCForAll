@@ -68,6 +68,7 @@ class Mod:
         self.minecraft = paths.PINNED["default"]
         self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
+        self.items: dict = {}
         self.effects: dict = {}
         self.sounds: dict[str, SoundEntry] = {}
         self.fogs: dict[str, Fog] = {}
@@ -152,7 +153,7 @@ class Mod:
         """
         from .fx.attached import Around, Attached
         where = f"entity {name!r}"
-        self._name(where, name, self.entities)
+        self._name(where, name, {**self.entities, **self.items})
         baked = model.bake()
         moves = self._moves(where, baked, moves)
         if default_clip is None:
@@ -202,6 +203,38 @@ class Mod:
         e.scenery, e.solid, e.hurt_clip, e.death_clip = True, tuple(solid) if solid else None, None, None
         return e
 
+    def item(self, name: str, picture, title=None, tool: bool = False, lore=(), glint: bool = False, stack: int = 64, lasts: int = 0, damage: "float | None" = None,
+             swings: "float | None" = None, food=None, recipe=None, does=()):
+        """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
+
+        picture: `item.draw(...)`, a Model, or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
+        handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
+        together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
+        blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`.
+        does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
+        """
+        from .item import Recipe, _picture
+        from .model.ir import Item
+        where = f"item {name!r}"
+        self._name(where, name, {**self.items, **self.entities})
+        food = tuple(food) if food else None
+        if food and (len(food) not in (2, 3) or not 0 <= food[0] <= 20 or not 0 <= food[1] <= 40):
+            raise McfaError(where, f"food={food!r} is not possible", "use (points, saturation), such as (5, 6) for bread, and up to 20 points")
+        if not 1 <= stack <= 99 or not 0 <= lasts <= 100000 or damage is not None and not 0 <= damage <= 1000 or swings is not None and not 0.1 <= swings <= 20:
+            raise McfaError(where, f"stack={stack}, lasts={lasts}, damage={damage}, swings={swings} is not possible", "use a stack of 1 to 99, and 0.1 to 20 swings per second")
+        if recipe is not None and not isinstance(recipe, Recipe):
+            raise McfaError(where, f"recipe={recipe!r} is not a recipe", 'use item.recipe(" E", "S ", E="ender_pearl", S="stick")')
+        lore = [lore] if isinstance(lore, str) else list(lore)
+        for b in (does := [does] if hasattr(does, "params") else list(does)):
+            if getattr(b, "type", None) != "mcforall:item":
+                raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for an item", 'use item.on("used", ...)')
+            if b.params["event"] == "eaten" and not food:
+                raise McfaError(where, 'on("eaten") never happens: it is no food', "add food=(points, saturation)")
+        self.items[name] = Item(name, _title(where, name, title), _picture(where, picture, tool, self.root), bool(tool), lore, bool(glint), 1 if lasts else int(stack), int(lasts),
+                                damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
+                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)])
+        return name
+
     def _inner_effect(self, name: str, effect) -> str:
         self.inner.add(name)
         return self.effect(name, effect)
@@ -224,14 +257,14 @@ class Mod:
             raise McfaError(where, f"voice={voice!r} is not a voice", "use behavior.voice(ambient=..., hurt=..., death=...)")
         return replace(voice, **{k: self._inner_sound(where, f"{name}_{k}", getattr(voice, k)) for k in ("ambient", "hurt", "death", "step")})
 
-    def _behavior(self, entity: str, i: int, b):
+    def _behavior(self, entity: str, i: int, b, what: str = "entity"):
         """Effects and sounds that a behavior was given get a name, and names of this mod get its id."""
         params = dict(getattr(b, "params", {}))
         for key in getattr(b, "effects", ()):
             if params.get(key) is not None and not isinstance(params[key], str):
                 params[key] = self._inner_effect(f"{entity}_{key}_{i}", params[key])
         for key in getattr(b, "sounds", ()):
-            params[key] = self._inner_sound(f"entity {entity!r}", f"{entity}_{key}_{i}", params.get(key))
+            params[key] = self._inner_sound(f"{what} {entity!r}", f"{entity}_{key}_{i}", params.get(key))
         for key in (*getattr(b, "effects", ()), *getattr(b, "entities", ())):
             if params.get(key) and ":" not in params[key]:
                 params[key] = f"{self.id}:{params[key]}"

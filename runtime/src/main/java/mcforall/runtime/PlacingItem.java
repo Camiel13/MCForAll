@@ -50,12 +50,18 @@ public final class PlacingItem {
         return Component.translatableWithFallback("entity." + d.id().getNamespace() + "." + d.id().getPath(), d.life().title());
     }
 
-    private static EntityType<?> type(ItemStack stack) {
+    /** Which entity it puts in the world, or null when it is something else. */
+    public static Identifier id(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return null;
         CompoundTag in = data.copyTag();
         String id = in.getStringOr(NOTE, "");
-        return id.isEmpty() ? null : CarriedTypes.type(Identifier.parse(id));
+        return id.isEmpty() ? null : Identifier.parse(id);
+    }
+
+    private static EntityType<?> type(ItemStack stack) {
+        Identifier id = id(stack);
+        return id == null ? null : CarriedTypes.type(id);
     }
 
     static void register() {

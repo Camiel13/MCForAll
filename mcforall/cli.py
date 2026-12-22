@@ -39,8 +39,8 @@ def _parser() -> argparse.ArgumentParser:
 
     add("new", _new, "start a project in a new folder", common).add_argument("name", type=Path)
     add("check", _check, "find mistakes in the project", project)
-    s = add("preview", _preview, "draw models, clips, effects and sounds as PNG, without Minecraft", project)
-    s.add_argument("entity", nargs="?")
+    s = add("preview", _preview, "draw models, clips, items, effects and sounds as PNG, without Minecraft", project)
+    s.add_argument("entity", nargs="?", help="or the name of an item")
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
     s.add_argument("--moving", type=float, default=0.0, metavar="SPEED", help="with --effect: it goes along at so many blocks per second, to see what it leaves behind")
@@ -151,14 +151,22 @@ def _preview(args):
         written = [trail_sheet(e, args.clip, args.trail, args.root, shot)]
         events.emit(args.root, "preview", "ok", images=written)
         return {"images": written}, str(written[0]), True
+    if args.entity in mod.items or mod.items and not (args.entity or args.clip or args.effect or args.sound or shot.name):
+        from .preview.items import preview_items
+        items = [preview_items(mod, [args.entity] if args.entity else list(mod.items), args.root)]
+        if args.entity:
+            events.emit(args.root, "preview", "ok", images=items)
+            return {"images": items}, str(items[0]), True
+    else:
+        items = []
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
     if args.sound and args.sound not in mod.sounds:
         raise McfaError("preview", f"there is no sound {args.sound!r}", f"use one of: {', '.join(mod.sounds) or 'none yet'}")
-    written = []
+    written = items
     if args.sound or not (args.entity or args.clip or args.effect or shot.name):
         from .preview.sounds import preview_sound
-        written = [w for n in ([args.sound] if args.sound else mod.sounds) for w in preview_sound(n, mod.sounds[n], args.root, mod.cache("sounds"))]
+        written += [w for n in ([args.sound] if args.sound else mod.sounds) for w in preview_sound(n, mod.sounds[n], args.root, mod.cache("sounds"))]
     if not (args.entity or args.clip or args.sound or shot.name):
         from .preview.make import preview_effect
         carried = {e for m in mod.entities.values() for e in [*(a.effect for a in m.attached), *(c[2] for clip in m.model.clips.values() for c in clip.effects)]}

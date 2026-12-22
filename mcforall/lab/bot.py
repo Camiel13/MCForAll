@@ -36,6 +36,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND, "viewer": lab.VIEWER,
         "mcfa": [sys.executable, "-m", "mcforall"],
         "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
+        "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
         "flashes": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.flash and _sees(x.flash)],

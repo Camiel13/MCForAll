@@ -8,6 +8,7 @@
     //~ "LivingEntityAccessor",
     //? end
     "FallingBlockAccessor",
+    "ItemStackMixin",
     "LevelMixin",
     "ServerLevelMixin"
   ],

@@ -30,8 +30,9 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
     icons = {}
     for e in mod.entities.values():
         files.update(_entity(mod, e))
-        files[f"textures/items/{mod.id}/{e.name}.png"] = png_bytes(picture(e))
-        icons[f"{mod.id}.{e.name}"] = {"textures": f"textures/items/{mod.id}/{e.name}"}
+    for name, art in [(e.name, picture(e)) for e in mod.entities.values()] + [(it.name, it.picture) for it in mod.items.values()]:
+        files[f"textures/items/{mod.id}/{name}.png"] = png_bytes(art)
+        icons[f"{mod.id}.{name}"] = {"textures": f"textures/items/{mod.id}/{name}"}
     if icons:
         files["textures/item_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.items", "texture_data": icons})
     if icon := mod_icon(mod):

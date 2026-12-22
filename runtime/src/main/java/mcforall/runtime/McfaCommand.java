@@ -54,7 +54,7 @@ import static net.minecraft.commands.Commands.literal;
  * {@code /mcfa list}, {@code /mcfa play <targets> <clip>}, {@code /mcfa pose <targets> <clip> <seconds>} and
  * {@code /mcfa go <targets> <place>}, {@code /mcfa fly <targets> up|down}, {@code /mcfa flag <targets> <name> [<value>]}
  * {@code /mcfa effect <id> [<place>] [<scale>]}, {@code /mcfa fog place|remove|list}, {@code /mcfa ambient place|remove|list},
- * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}, {@code /mcfa give <entity> [<players>]},
+ * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}, {@code /mcfa give <entity or item> [<players> [<count>]]},
  * {@code /mcfa wild <entity> [<place>]}
  * and {@code /mcfa status}.
  */
@@ -139,9 +139,10 @@ final class McfaCommand {
                         .executes(c -> placeEntity(c, c.getSource().getPosition()))
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> placeEntity(c, Vec3Argument.getVec3(c, "place"))))))
                 .then(literal("give").then(argument("entity", IdentifierArgument.id())
-                        .suggests(ids(() -> CarriedTypes.all().values().stream().map(EntityDefinition::id)))
-                        .executes(c -> give(c, List.of(c.getSource().getPlayerOrException())))
-                        .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"))))))
+                        .suggests(ids(() -> Stream.concat(CarriedTypes.all().values().stream().map(EntityDefinition::id), OwnItems.all().keySet().stream())))
+                        .executes(c -> give(c, List.of(c.getSource().getPlayerOrException()), 1))
+                        .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), 1))
+                                .then(argument("count", FloatArgumentType.floatArg(1, 99)).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count")))))))
                 .then(literal("wild").then(argument("entity", IdentifierArgument.id())
                         .suggests(ids(() -> CarriedTypes.all().values().stream().filter(d -> d.life().wild() != null).map(EntityDefinition::id)))
                         .executes(c -> wild(c, c.getSource().getPosition()))
@@ -264,14 +265,15 @@ final class McfaCommand {
         return type;
     }
 
-    /** The item that puts one in the world. */
-    private static int give(CommandContext<CommandSourceStack> c, Collection<ServerPlayer> players) {
+    /** An item of a mod, or the one that puts an entity in the world. */
+    private static int give(CommandContext<CommandSourceStack> c, Collection<ServerPlayer> players, int count) {
         Identifier id = IdentifierArgument.getId(c, "entity");
-        EntityType<?> type = known(c, id);
-        if (type == null) return 0;
+        EntityType<?> type = OwnItems.all().containsKey(id) ? null : known(c, id);
+        if (type == null && !OwnItems.all().containsKey(id)) return 0;
         for (ServerPlayer p : players) {
-            ItemStack stack = PlacingItem.of(CarriedTypes.definition(type));
             ServerLevel level = (ServerLevel) p.level();
+            ItemStack stack = type == null ? OwnItems.stack(id, count, level.registryAccess()) : PlacingItem.of(CarriedTypes.definition(type));
+            if (type != null) stack.setCount(Math.min(count, stack.getMaxStackSize()));
             if (!p.getInventory().add(stack)) p.spawnAtLocation(level, stack);
         }
         c.getSource().sendSuccess(() -> Component.literal(players.size() + " got " + id), true);

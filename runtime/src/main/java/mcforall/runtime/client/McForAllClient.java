@@ -3,6 +3,7 @@ package mcforall.runtime.client;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.FogPayload;
@@ -39,9 +40,13 @@ public final class McForAllClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> Haze.clear());
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
+        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.all().keySet().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
         Glare.register();
         //? if <1.21.3
         //~ Shaders.register();
+        //? end
+        //? if <1.21.4
+        //~ ItemPictures.register();
         //? end
         if (System.getProperty("mcforall.lab") != null) LabReport.start(System.getProperty("mcforall.lab"));
     }

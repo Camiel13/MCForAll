@@ -46,10 +46,11 @@ public final class McForAll implements ModInitializer {
         CarriedTypes.registerAll();
         Spawns.register();
         PlacingItem.register();
+        OwnItems.register();
         Effects.register();
         FogZones.register();
-        LOGGER.info("[MCForAll] {} entities: {}, {} effects: {}", CarriedTypes.all().size(),
-                CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), Effects.all().size(), Effects.all().keySet());
+        LOGGER.info("[MCForAll] {} entities: {}, {} items: {}, {} effects: {}", CarriedTypes.all().size(),
+                CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), OwnItems.all().size(), OwnItems.all().keySet(), Effects.all().size(), Effects.all().keySet());
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             CarriedTypes.allowClientsWithoutFabric();

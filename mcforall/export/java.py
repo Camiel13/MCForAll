@@ -9,6 +9,7 @@ from .effects import cues, java_effects, sound_id
 from .files import json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
+from .items import item_files, item_id, picture_files
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 
@@ -22,12 +23,14 @@ def java_files(mod: Mod) -> dict[str, bytes]:
             files[f"{assets}/textures/entity/{e.name}_glow.png"] = png_bytes(e.model.glow)
         files[f"mcforall/models/{e.name}.json"] = json_bytes({"faces": faces(e.model)}, compact=True)
         files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
-        files[f"{assets}/textures/item/{e.name}.png"] = png_bytes(picture(e))
-        files[f"{assets}/models/item/{e.name}.json"] = json_bytes({"parent": "minecraft:item/generated", "textures": {"layer0": f"{mod.id}:item/{e.name}"}})
-        files[f"{assets}/items/{e.name}.json"] = json_bytes({"model": {"type": "minecraft:model", "model": f"{mod.id}:item/{e.name}"}})
+        files |= picture_files(mod, e.name, picture(e))
+    files |= item_files(mod)
     if icon := mod_icon(mod):
         files[f"{assets}/icon.png"] = icon
     words = {language: {f"entity.{mod.id}.{name}": text for name, text in names.items()} for language, names in titles(mod).items()}
+    for name, it in mod.items.items():
+        for language, text in it.title.items():
+            words.setdefault(language, {})[f"item.{mod.id}.{name}"] = text
     for name, s in mod.sounds.items():
         for language, text in s.subtitle.items():
             words.setdefault(language, {})[f"subtitles.{mod.id}.{name}"] = text
@@ -74,7 +77,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
         "rig": rig(mod, e.model),
-        "behavior": [{"type": b.type, **_params(mod, b)} for b in e.behavior],
+        "behavior": [{"type": b.type, **params(mod, b)} for b in e.behavior],
         "parts": [{"name": p.name, "bone": p.bone, "center": numbers(p.center), "width": number(p.width), "height": number(p.height),
                    "damage": number(p.damage)} for p in e.parts],
         "on_death": f"{mod.id}:{e.on_death}" if e.on_death else None,
@@ -93,7 +96,7 @@ def _sound(mod: Mod, name: "str | None"):
     return None if name is None else [sound_id(mod, name), mod.sounds[name].distance if name in mod.sounds else 0]
 
 
-def _params(mod: Mod, b) -> dict:
+def params(mod: Mod, b) -> dict:
     """The settings of a behavior, with every name whole."""
     out = dict(b.params)
     for key in b.sounds:
@@ -101,6 +104,11 @@ def _params(mod: Mod, b) -> dict:
     for key in b.kinds:
         if out[key]:
             out[key] = kind(mod, out[key]) if isinstance(out[key], str) else [kind(mod, n) for n in out[key]]
+    for key in b.items:
+        if out[key]:
+            out[key] = item_id(mod, out[key]) if isinstance(out[key], str) else [item_id(mod, n) for n in out[key]]
+    if out.get("drop"):
+        out["drop"] = [item_id(mod, out["drop"][0]), *out["drop"][1:]]
     return out
 
 
@@ -114,7 +122,7 @@ def _life(mod: Mod, e: ir.Entity) -> dict:
     return {
         "title": e.title["en_us"], "xp": e.xp, "states": ir.states(e),
         "attributes": {n: number(x) for n, x in e.attributes.items()}, "takes": {n: number(x) for n, x in e.takes.items()},
-        "drops": [[d.item, d.least, d.most, number(d.chance), d.looting] for d in e.drops],
+        "drops": [[item_id(mod, d.item), d.least, d.most, number(d.chance), d.looting] for d in e.drops],
         "voice": {**{k: _sound(mod, getattr(v, k)) for k in ("ambient", "hurt", "death", "step")}, "quiet": v.quiet, "every": round(v.every * 20),
                   "volume": number(v.volume), "pitch": number(v.pitch)} if v else None,
         "wild": {"biomes": w.biomes, "weight": w.weight, "least": w.least, "most": w.most, "monster": w.monster, "light": w.light, "water": w.water, "low": w.low,

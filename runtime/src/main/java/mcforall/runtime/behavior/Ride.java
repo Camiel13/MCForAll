@@ -12,7 +12,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -26,7 +25,7 @@ import net.minecraft.world.phys.Vec3;
  * rider falls slowly.
  */
 public final class Ride implements Behavior {
-    private final Item item;
+    private final Names.Items item;                      // none: no saddle needed
     private final double walk, fly, swim;
     private final float turn;
     private final String attack;
@@ -35,8 +34,7 @@ public final class Ride implements Behavior {
     private boolean swung;
 
     Ride(CarriedMob mob, Behaviors.Params p) {
-        String name = p.text("item", null);
-        item = name == null ? null : BuiltInRegistries.ITEM.getValue(Identifier.parse(name));
+        item = Names.items(p.json(), "item");
         walk = Behaviors.clampFinite(p.number("walk", 5), 5, 0, 60) / 20;
         fly = Behaviors.clampFinite(p.number("fly", 0), 0, 0, 60);
         swim = Behaviors.clampFinite(p.number("swim", 0), 0, 0, 40);
@@ -48,7 +46,7 @@ public final class Ride implements Behavior {
     public InteractionResult interact(CarriedMob mob, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (player.isSecondaryUseActive() || player.isSpectator() || mob.isDeadOrDying() || mob.isRemoved()) return InteractionResult.PASS;
-        if (item != null && !saddled && stack.is(item)) {
+        if (!item.none() && !saddled && item.has(stack)) {
             if (!player.level().isClientSide()) {
                 saddled = true;
                 flagSynced = true;
@@ -62,7 +60,7 @@ public final class Ride implements Behavior {
             }
             return InteractionResult.SUCCESS;
         }
-        if ((item == null || saddled && stack.isEmpty()) && !mob.isVehicle()) {
+        if ((item.none() || saddled && stack.isEmpty()) && !mob.isVehicle()) {
             if (!player.level().isClientSide()) player.startRiding(mob);
             return InteractionResult.SUCCESS;
         }

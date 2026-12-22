@@ -14,6 +14,7 @@ from .motion import FOOT_SLIP, sinks, slips
 from .planes import describe_box, flicker
 
 PARTICLES = 400   # at once, for one effect
+RAY = 0.8         # blocks between the effects of a ray, as in OwnItems
 MAX_TURN = 1200  # degrees per second; faster reads as a glitch
 SHAKE, TIMES = 12.0, 3   # degrees from one sample to the next, and turns back in a row, that make a bone tremble
 FAR = 1.5        # pixels that a foot or hand may stay away from its place
@@ -34,10 +35,10 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.effects or mod.fogs or mod.sounds):
-        return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.effect(...) or mod.fog(...) in a content file")]
+    if not (mod.entities or mod.items or mod.effects or mod.fogs or mod.sounds):
+        return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_entity(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_attached(mod, e))]
-    out += list(_sounds(mod))
+    out += list(_sounds(mod)) + list(_items(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
         live = sum(e.burst or e.rate * e.life[1] for e in effect.emitters)
@@ -110,6 +111,28 @@ def _cues(mod: Mod, e: ir.Entity):
                             "play it from the server: on_hit, on_death, `/mcfa effect` or Effects.play")
             if locator not in locators:
                 yield Issue("error", where, f"effect {name!r} comes out of {locator!r}, which is not a locator", "add it with bone.locator(name, (x, y, z))")
+
+
+def _items(mod: Mod):
+    """What items do, and whether there is something to see of them."""
+    for it in mod.items.values():
+        where = f"item {it.name!r}"
+        if (it.picture[..., 3] > 127).mean() < 0.05:
+            yield Issue("warn", where, "its picture is nearly empty", "draw it larger: from edge to edge, as the items of the game")
+        for b in it.does:
+            p, what = b.params, f"{where}, on({b.params['event']!r})"
+            for key in b.effects:
+                owner, _, short = (p[key] or "").partition(":")
+                if owner == mod.id and short not in mod.effects:
+                    yield Issue("error", what, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
+                elif key == "ray" and owner == mod.id and (live := sum(e.burst or e.rate * e.life[1] for e in mod.effects[short].emitters) * p["reach"] / RAY) > PARTICLES:
+                    yield Issue("warn", what, f"a ray of {p['reach']:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / p['reach'])} or fewer, or a shorter reach")
+            if p["sound"] and (problem := _sound(mod, p["sound"])):
+                yield Issue("error", what, *problem)
+            for key in b.kinds:
+                owner, _, short = (p[key] or "").partition(":")
+                if owner == mod.id and short not in mod.entities:
+                    yield Issue("error", what, f"{key}: {short!r} is not a creature of this mod", f"use one of: {', '.join(mod.entities) or 'none yet'}")
 
 
 def _behavior(mod: Mod, e: ir.Entity):

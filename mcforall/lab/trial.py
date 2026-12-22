@@ -26,7 +26,9 @@ Phase 1 lessons baked into these helpers:
 from __future__ import annotations
 
 import math
+import os
 import re
+import subprocess
 import sys
 import time
 from typing import Any, Callable
@@ -253,6 +255,16 @@ def click(button: int = 1, *, settle_ticks: int = 1) -> None:
     lab.click(button)
     if settle_ticks > 0:
         lab.wait_for_view(lambda v: v["tick"] >= start_tick + settle_ticks, f"click tick +{settle_ticks}", 5)
+
+
+def press(seconds: float, button: int = 3) -> None:
+    """Hold a button of the mouse, as for eating."""
+    lab.wake()
+    env = {**os.environ, "DISPLAY": lab.DISPLAY}
+    for what, wait in (("mousedown", seconds), ("mouseup", 0)):
+        subprocess.run(["xdotool", what, str(button)], env=env, check=True, capture_output=True)
+        time.sleep(wait)
+    wait_ticks(1, 5)
 
 
 def hold(key: str, seconds: float, *, settle_ticks: int = 1) -> None:

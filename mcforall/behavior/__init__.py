@@ -30,6 +30,7 @@ class Behavior:
     entities: tuple = ()                               # params that name an entity
     sounds: tuple = ()                                 # params that name a sound, or are one
     kinds: tuple = ()                                  # params that name any creature: of this mod, of the game, or a tag
+    items: tuple = ()                                  # the same for items
     sets: tuple = ()                                   # flags that it changes
 
 
@@ -96,7 +97,7 @@ def flee(of=(), within: float = 8, hurt: bool = True, speed: float = 1.5, when: 
 
 def lure(item, speed: float = 1.2, when: "str | None" = None) -> Behavior:
     """Come to a player who holds one of these items, such as "wheat" or `["carrot", "#flowers"]`."""
-    return Behavior("mcforall:lure", {"item": _names("behavior.lure", item, ("empty",)), "speed": speed, "when": _when("behavior.lure", when)})
+    return Behavior("mcforall:lure", {"item": _names("behavior.lure", item, ("empty",), own=True), "speed": speed, "when": _when("behavior.lure", when)}, items=("item",))
 
 
 def tame(item, chance: float = 0.33, follow: float = 1.3, sit: "str | None" = None, defend: bool = True) -> Behavior:
@@ -104,8 +105,8 @@ def tame(item, chance: float = 0.33, follow: float = 1.3, sit: "str | None" = No
     collar can be `visible_when="tame"`. It follows its owner at `follow` times its speed (0: it stays), and appears beside them when
     they are far away. sit: a looping clip; the owner lets it sit and stand with an empty hand, sneaking when it has ride() too, and
     the flag "sitting" is on meanwhile. defend: with attacks, it fights who fights its owner."""
-    return Behavior("mcforall:tame", {"item": _names("behavior.tame", item), "chance": chance, "follow": follow, "sit": sit, "defend": defend},
-                    (sit,) if sit else (), sets=("tame", "sitting") if sit else ("tame",))
+    return Behavior("mcforall:tame", {"item": _names("behavior.tame", item, own=True), "chance": chance, "follow": follow, "sit": sit, "defend": defend},
+                    (sit,) if sit else (), sets=("tame", "sitting") if sit else ("tame",), items=("item",))
 
 
 def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str | None" = None) -> Behavior:
@@ -137,7 +138,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     if use not in (None, "consume", "wear"):
         raise McfaError(where, f"use={use!r} is not known", 'use "consume" or "wear", or leave it out')
     if isinstance(drop, str):
-        drop = Drop(_names(where, drop)[0])
+        drop = Drop(_names(where, drop, own=True)[0])
     if drop is not None and not isinstance(drop, Drop):
         raise McfaError(where, f"drop={drop!r} is not something to drop", 'use a name such as "bone", or behavior.drop("bone", (1, 3))')
     if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run)) and not heal:
@@ -147,8 +148,8 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
         "event": event, "clip": clip, "effect": effect, "sound": sound, "at": at, "flag": flag, "toggle": toggle,
         "drop": [drop.item, drop.least, drop.most, drop.chance, 0] if drop else None, "heal": heal,
         "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
-        "item": _names(where, item, ("empty",)), "use": use, "within": within, "below": below, "every": every, "chance": chance, "cooldown": cooldown,
-        "when": _when(where, when)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), sets=sets)
+        "item": _names(where, item, ("empty",), own=True), "use": use, "within": within, "below": below, "every": every, "chance": chance, "cooldown": cooldown,
+        "when": _when(where, when)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
 def melee(clip: str, damage: float = 6, reach: float = 2.0, at: "str | None" = None, cooldown: float = 1.5, knockback: float = 0.5, inflict=(),
@@ -195,7 +196,7 @@ def ride(item: "str | None" = "minecraft:saddle", walk: float = 5, fly: float = 
     walk, fly, swim: blocks per second (0 for fly and swim: the speed of fly() and swim()). turn: degrees per second. attack: a clip that a swing of
     the rider's arm plays, such as a breath. Keys: forward and back, jump to take off and climb, back in the air to sink
     and land, sprint for speed, sneak to get off."""
-    return Behavior("mcforall:ride", {"item": item, "walk": walk, "fly": fly, "swim": swim, "turn": turn, "attack": attack}, (attack,) if attack else (), sets=("saddled",))
+    return Behavior("mcforall:ride", {"item": item, "walk": walk, "fly": fly, "swim": swim, "turn": turn, "attack": attack}, (attack,) if attack else (), sets=("saddled",), items=("item",))
 
 
 def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, range: float = 20, cooldown: float = 3, spread: float = 0.0,
@@ -257,7 +258,7 @@ def drop(item: str, count=1, chance: float = 1.0, looting: int = 0) -> Drop:
     least, most = (count, count) if isinstance(count, int) else count
     if not 0 <= least <= most <= 640 or not 0 < chance <= 1 or not 0 <= looting <= 64:
         raise McfaError("behavior.drop", f"count={count!r}, chance={chance!r}, looting={looting!r} is not possible", "use a number or (least, most), and a chance above 0 and up to 1")
-    return Drop(_names("behavior.drop", item)[0], int(least), int(most), float(chance), int(looting))
+    return Drop(_names("behavior.drop", item, own=True)[0], int(least), int(most), float(chance), int(looting))
 
 
 

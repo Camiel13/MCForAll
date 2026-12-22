@@ -102,6 +102,8 @@
 <=1.21.1 | \(target, level\) -> | target ->
 <=1.21.1 | \bInteractionResult\.SUCCESS_SERVER\b | InteractionResult.SUCCESS
 <=1.21.1 | \bregistry\.getValue\( | registry.get(
+<=1.21.1 | \bgetUnitVec3i\(\) | getNormal()
+<=1.21.1 | \baddCooldown\(stack, | addCooldown(stack.getItem(),
 <=1.21.1 | \bBuiltInRegistries\.(\w+)\.getValue\( | BuiltInRegistries.$1.get(
 <=1.21.1 | \brider\.getLastClientInput\(\) | Input.of(rider)
 <=1.21.1 | \bnet\.minecraft\.util\.ARGB\b | net.minecraft.util.FastColor

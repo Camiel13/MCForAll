@@ -5,6 +5,7 @@ import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.ClipState;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.OwnItems;
 import mcforall.runtime.fx.BedrockRubble;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.rig.Pose;
@@ -29,6 +30,8 @@ import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemBedrockOptions;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemDefinition;
+import org.geysermc.geyser.api.item.custom.v2.component.java.JavaFoodProperties;
+import org.geysermc.geyser.api.item.custom.v2.component.java.JavaItemDataComponents;
 import org.geysermc.geyser.api.pack.PackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
 import org.joml.Quaternionfc;
@@ -132,6 +135,7 @@ public final class GeyserBridge implements EventRegistrar {
 
     /** The items that put our entities in the world, with their own name and picture. */
     private void defineItems(GeyserDefineCustomItemsEvent event) {
+        defineOwnItems(event);
         for (EntityDefinition d : CarriedTypes.all().values()) {
             try {
                 event.register(org.geysermc.geyser.api.util.Identifier.of("minecraft", "vex_spawn_egg"), CustomItemDefinition
@@ -139,6 +143,23 @@ public final class GeyserBridge implements EventRegistrar {
                         .bedrockOptions(CustomItemBedrockOptions.builder().icon(d.id().getNamespace() + "." + d.id().getPath())).build());
             } catch (RuntimeException e) {
                 McForAll.LOGGER.error("[MCForAll] Geyser did not accept the item of {}, so Bedrock players go without it", d.id(), e);
+            }
+        }
+    }
+
+    /** Items to carry. Bedrock wants to know beforehand how many go together, whether they wear down and whether you can eat them. */
+    private void defineOwnItems(GeyserDefineCustomItemsEvent event) {
+        for (OwnItems.Kind k : OwnItems.all().values()) {
+            try {
+                CustomItemDefinition.Builder b = CustomItemDefinition.builder(id(k.id(), k.id().getPath() + "_item"), id(k.id(), k.id().getPath())).displayName(k.title())
+                        .bedrockOptions(CustomItemBedrockOptions.builder().icon(k.id().getNamespace() + "." + k.id().getPath()).displayHandheld(k.tool()).allowOffhand(true))
+                        .component(JavaItemDataComponents.MAX_STACK_SIZE, k.most());
+                if (k.lasts() > 0) b.component(JavaItemDataComponents.MAX_DAMAGE, k.lasts());
+                if (k.food() > 0) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()));
+                else b.removeComponent(JavaItemDataComponents.FOOD).removeComponent(JavaItemDataComponents.CONSUMABLE);
+                event.register(org.geysermc.geyser.api.util.Identifier.of("minecraft", "poisonous_potato"), b.build());
+            } catch (RuntimeException e) {
+                McForAll.LOGGER.error("[MCForAll] Geyser did not accept the item {}, so Bedrock players see a potato", k.id(), e);
             }
         }
     }

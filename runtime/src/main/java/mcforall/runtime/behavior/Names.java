@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.OwnItems;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -27,14 +28,16 @@ public final class Names {
 
     private Names() {}
 
-    /** What a list of items asks for. {@code empty}: also an empty hand. */
-    public record Items(Set<Item> items, List<TagKey<Item>> tags, boolean empty) {
+    /** What a list of items asks for. {@code own}: items of our mods, which are something else to the game. {@code empty}: also an empty hand. */
+    public record Items(Set<Item> items, Set<Identifier> own, List<TagKey<Item>> tags, boolean empty) {
         public boolean none() {
-            return items.isEmpty() && tags.isEmpty() && !empty;
+            return items.isEmpty() && own.isEmpty() && tags.isEmpty() && !empty;
         }
 
         public boolean has(ItemStack stack) {
-            return stack.isEmpty() ? empty : items.contains(stack.getItem()) || tags.stream().anyMatch(stack::is);
+            if (stack.isEmpty()) return empty;
+            OwnItems.Kind k = OwnItems.kind(stack);
+            return k != null ? own.contains(k.id()) : items.contains(stack.getItem()) || tags.stream().anyMatch(stack::is);
         }
     }
 
@@ -51,8 +54,11 @@ public final class Names {
     }
 
     public static Items items(JsonObject json, String key) {
-        List<String> names = strings(json, key);
-        return new Items(Set.copyOf(values(BuiltInRegistries.ITEM, names, "item")), tags(Registries.ITEM, names), names.contains("empty"));
+        List<String> names = new ArrayList<>(json.has(key) && json.get(key).isJsonPrimitive() ? List.of(json.get(key).getAsString()) : strings(json, key));
+        Set<Identifier> own = new HashSet<>();
+        for (String n : names) if (!n.startsWith("#") && n.contains(":") && OwnItems.all().containsKey(Identifier.parse(n))) own.add(Identifier.parse(n));
+        names.removeIf(n -> own.stream().anyMatch(id -> id.toString().equals(n)));
+        return new Items(Set.copyOf(values(BuiltInRegistries.ITEM, names, "item")), Set.copyOf(own), tags(Registries.ITEM, names), names.contains("empty"));
     }
 
     public static Kinds kinds(JsonObject json, String key) {

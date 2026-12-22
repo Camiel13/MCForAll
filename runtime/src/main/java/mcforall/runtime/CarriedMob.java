@@ -437,9 +437,14 @@ public class CarriedMob extends PathfinderMob {
 
     public void drop(ServerLevel level, Life.Drop d, int looting) {
         if (getRandom().nextFloat() >= d.chance()) return;
-        Item item = Names.value(BuiltInRegistries.ITEM, d.item(), "item");
+        boolean own = OwnItems.all().containsKey(d.item());
+        Item item = own ? null : Names.value(BuiltInRegistries.ITEM, d.item(), "item");
         int n = d.least() + getRandom().nextInt(d.most() - d.least() + 1) + (looting > 0 && d.looting() > 0 ? getRandom().nextInt(looting * d.looting() + 1) : 0);
-        for (; item != null && n > 0; n -= 64) spawnAtLocation(level, new ItemStack(item, Math.min(n, 64)));
+        while ((own || item != null) && n > 0) {
+            ItemStack stack = own ? OwnItems.stack(d.item(), n, level.registryAccess()) : new ItemStack(item, Math.min(n, 64));
+            n -= Math.max(1, stack.getCount());
+            spawnAtLocation(level, stack);
+        }
     }
 
     @Override

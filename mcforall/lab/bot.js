@@ -109,8 +109,9 @@ async function main () {
     cmd('mcfa remove @e[tag=bot]')
     await comes('  and goes away', gone)
   }
-  const items = spec.entities.length ? plain((await registry)?.itemstates || []) : ''
-  for (const e of spec.entities) {
+  const things = [...spec.entities, ...spec.items]
+  const items = things.length ? plain((await registry)?.itemstates || []) : ''
+  for (const e of things) {
     show(`the item of ${e.id} is known`, items.includes(`"${e.id}_item"`))
     const slot = until('inventory_slot', 'item', p => p.item?.network_id > 0, 6000)
     cmd(`mcfa give ${e.id} ${ME}`)

@@ -216,6 +216,25 @@ class Wild:
 
 
 @dataclass
+class Item:
+    """Something to carry. title: per language. picture: (size, size, 4) uint8. tool: held at its lower left corner. stack: how many go together. lasts: uses,
+    or 0. damage, swings: of a blow and per second, or None as with a bare hand. food: (points, saturation, always), or None. does: what item.on made."""
+    name: str
+    title: dict
+    picture: np.ndarray
+    tool: bool = False
+    lore: list = field(default_factory=list)
+    glint: bool = False
+    stack: int = 64
+    lasts: int = 0
+    damage: "float | None" = None
+    swings: "float | None" = None
+    food: "tuple[int, float, bool] | None" = None
+    recipe: object = None
+    does: list = field(default_factory=list)
+
+
+@dataclass
 class Part:
     """A hitbox that follows a bone. center: model pixels at rest. width, height: blocks."""
     name: str

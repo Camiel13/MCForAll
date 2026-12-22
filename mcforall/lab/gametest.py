@@ -7,6 +7,7 @@ import math
 import re
 import time
 
+from ..export.items import item_id
 from ..export.java import kind as kind_of
 from ..model import ir
 from ..project import Mod
@@ -89,6 +90,107 @@ def _item(t, kind, e):
     trial.cmd(f"mcfa remove @e[type={kind}]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}")
 
 
+OTHER = "@e[tag=mcfa_other,limit=1]"
+lab.OLD_RULES.update(mob_drops="doMobLoot", natural_health_regeneration="naturalRegeneration")
+
+
+def _own(mod: Mod, name: str) -> bool:
+    return name.partition(":")[2] in mod.items and name.startswith(f"{mod.id}:") or name in mod.items
+
+
+def _hold(mod: Mod, name: "str | None", count: int = 1):
+    """Put an item of the game or of this mod in the hand of the viewer, and nothing else."""
+    if name and _own(mod, name):
+        trial.cmd(f"clear {lab.VIEWER}", f"mcfa give {mod.id}:{name.partition(':')[2] or name} {lab.VIEWER} {count}")
+    else:
+        trial.cmd(f"clear {lab.VIEWER}", f"item replace entity {lab.VIEWER} weapon.mainhand with {name or 'minecraft:air'} {count if name else 1}")
+
+
+def _hand(test: str) -> bool:
+    return trial.passed(f"execute if items entity {lab.VIEWER} weapon.mainhand *[{test}]")
+
+
+def _use_item(t, mod: Mod, it):
+    """An item of the mod with a real player: does it do what it says, does it cost what it should, and can it be made?"""
+    me, name = f"{mod.id}:{it.name}", f'custom_data~{{mcforall_item:"{mod.id}:{it.name}"}}'
+    t.section(f"{me} (item)")
+    lab.clear()
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", "time set noon", "gamerule mob_drops false",
+              "gamerule natural_health_regeneration false")       # only the item may heal
+    _hold(mod, me, it.stack)
+    if not t.check("a player gets it", trial.until(lambda: _hand(name), 3) is not None):
+        return
+    for i, b in enumerate(it.does):
+        p = b.params
+        if p["chance"] < 1:
+            continue
+        lab.clear()
+        aim, far = p["to"] == "aim" or p["event"] == "hit", 2.5 if p["event"] == "hit" else 4.5
+        trial.cmd("kill @e[type=item]", f"effect clear {lab.VIEWER}", f"summon minecraft:cow 0.5 {G} {far - 1.5:.1f} {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}",
+                  f"attribute {OTHER} minecraft:movement_speed base set 0", f"attribute {OTHER} minecraft:max_health base set 200", f"data merge entity {OTHER} {{Health:100f}}",
+                  f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true")
+        target = OTHER if aim or p["radius"] else lab.VIEWER
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G + (0.7 if aim else 12), far - 1.5), floor=False)
+        _hold(mod, me, it.stack)
+        time.sleep(max(0.4, p["cooldown"] if any(x.params["event"] == p["event"] for x in it.does[:i]) else 0))
+        if p["heal"]:
+            trial.cmd(f"damage {target} 8 minecraft:generic")
+            time.sleep(0.6)
+        said = _outcomes(mod, p, target)
+        if p["event"] == "used":
+            trial.click(3)
+        elif p["event"] == "hit":
+            trial.click(1)
+        elif p["event"] == "eaten":
+            trial.cmd(f"effect give {lab.VIEWER} minecraft:hunger 2 200 true")
+            time.sleep(1.5)
+            trial.press(2.2)
+        for what, test in said.items():
+            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "held" else 0), 0.05) is not None)
+        cost = p["cost"] if p["cost"] is not None else int(it.lasts > 0)
+        if cost and p["event"] == "used":
+            t.check(f"  costs {cost}", trial.until(lambda: _hand(f"damage~{{damage:{{min:{cost}}}}}") if it.lasts > cost else not _hand(f"count={it.stack}"), 2) is not None)
+    if it.food:
+        trial.cmd(f"effect give {lab.VIEWER} minecraft:hunger 3 200 true")
+        time.sleep(2.5)
+        _hold(mod, me, it.stack)
+        time.sleep(0.4)
+        trial.press(2.2)
+        t.check("can be eaten", trial.until(lambda: not _hand(f"count={it.stack}"), 2) is not None)
+    if it.recipe and not any(n[0] == "#" for n in it.recipe.what.values()):
+        _made(t, it, name)
+    lab.clear()
+    trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule mob_drops true", "gamerule natural_health_regeneration true")
+
+
+def _outcomes(mod: Mod, p: dict, who: str) -> dict:
+    """What has to be true a moment later, for everything that an item does and that the server can tell."""
+    health, at = trial.number(who, "Health"), trial.place(who)
+    start = trial.place(lab.VIEWER)
+    return {k: test for k, test in {
+        "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
+        "heal": p["heal"] and (lambda: trial.number(who, "Health") > health),
+        "burn": p["burn"] and (lambda: trial.number(who, "Fire") > 0),
+        **{f"inflict {x[0]}": (lambda x=x: trial.passed(f'execute if entity {who[:-1] if who[0] == "@" else f"@a[name={who}"},nbt={{active_effects:[{{id:"{x[0]}"}}]}}]'))
+           for x in p["inflict"]},
+        "push": (abs(p["push"]) >= 4 or abs(p["lift"]) >= 6) and (lambda: math.dist(trial.place(who), at) > 0.3),
+        f"throw {p['throw']}": p["throw"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['throw'])}]")),
+        f"summon {p['summon']}": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_other]")),
+        "teleport": p["teleport"] and (lambda: math.dist(trial.place(lab.VIEWER), start) > 0.7)}.items() if test}
+
+
+def _made(t, it, name: str):
+    """In a real crafter: the game itself reads the recipe."""
+    width = max(map(len, it.recipe.rows), default=3)
+    slots = [(y * 3 + x, it.recipe.what[c]) for y, row in enumerate(it.recipe.rows) for x, c in enumerate(row) if c != " "] or list(enumerate(it.recipe.what.values()))
+    trial.cmd("kill @e[type=item]", f"setblock 6 {G} 6 minecraft:crafter[orientation=up_north]{{Items:[{','.join(f'{{Slot:{s}b,id:\"{n}\",count:1}}' for s, n in slots)}]}}")
+    time.sleep(0.3)
+    trial.cmd(f"setblock 7 {G} 6 minecraft:redstone_block")
+    want = f'{{Item:{{count:{it.recipe.count},components:{{"minecraft:custom_data":{{mcforall_item:"{name.split(chr(34))[1]}"}}}}}}}}'
+    t.check("can be made", trial.until(lambda: trial.passed(f"execute if entity @e[type=item,nbt={want}]"), 5) is not None, f"{len(slots)} things in {width} columns")
+    trial.cmd(f"setblock 7 {G} 6 minecraft:air", f"setblock 6 {G} 6 minecraft:air", "kill @e[type=item]")
+
+
 def _reacts(t, mod, kind, e, at):
     """Everything in behavior.on that always happens: let it happen, and see whether it does what it says."""
     for b in (b for b in e.behavior if b.type == "mcforall:on" and b.params["chance"] >= 1):
@@ -111,11 +213,11 @@ def _reacts(t, mod, kind, e, at):
             trial.cmd(f"mcfa flag {ME} {f.lstrip('!')} {str(f.startswith('!')).lower()}")
         flags = {f: _flag(f) for f in b.sets}
         time.sleep(0.3)
-        _happens(event, p, e, at)
+        _happens(mod, event, p, e, at)
         said = {
             "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
             "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
-            "drop": p["drop"] and p["drop"][1] and (lambda: trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{id:"{p["drop"][0]}"}}}}]')),
+            "drop": p["drop"] and p["drop"][1] and (lambda: trial.passed("execute if entity @e[type=item]")),
             "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test]")),
             "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])}]")),
             "clip": p["clip"] and not p["become"] and (lambda: (v := trial.find_entity(kind)) and list(e.model.clips).index(p["clip"]) in (v["action"], v["base"])),
@@ -130,11 +232,11 @@ def _flag(name: str) -> bool:
     return "true" in trial.cmd(f"mcfa flag {ME} {name}")[0].lower()
 
 
-def _happens(event, p, e, at):
+def _happens(mod, event, p, e, at):
     if event == "used":
         item = next((i for i in p["item"] if not i.startswith("#")), "empty")
         if item != "empty":
-            trial.cmd(f"item replace entity {lab.VIEWER} weapon.mainhand with {item}")
+            _hold(mod, item)
             time.sleep(0.3)
         trial.click(3)
     elif event in ("hurt", "target"):
@@ -164,8 +266,8 @@ def _with_players(t, mod, kind, e):
             continue
         lab.clear()
         near = 1.6 + e.width / 2 if what == "tame" else min(p["within"] - 1, 4 + e.width / 2) if what == "flee" and others else 7 + e.width / 2
-        trial.cmd("time set noon", f"clear {lab.VIEWER}", f"gamemode survival {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 60 4 true",
-                  f"item replace entity {lab.VIEWER} weapon.mainhand with {item or 'minecraft:air'} {64 if item else 1}")
+        trial.cmd("time set noon", f"clear {lab.VIEWER}", f"gamemode survival {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 60 4 true")
+        _hold(mod, item, 64)
         trial.look(0.5, G + 1.62, 0.5 - near, (0.5, G + min(1.4, e.height / 2), 0.5), floor=False)
         _summon(kind, ",NoAI:1b" if what == "tame" else "")
         if when:
@@ -329,7 +431,8 @@ def _dies(t, mod, kind, e):
     trial.cmd(f"damage {ME} 100000 minecraft:player_attack by {lab.VIEWER}")
     trial.until(lambda: not _there(), 8)
     for d in sure:
-        t.check(f"leaves {d.item}", trial.until(lambda: trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{id:"{d.item}"}}}}]'), 3, 0.05) is not None)
+        own = f'components:{{"minecraft:custom_data":{{mcforall_item:"{mod.id}:{d.item}"}}}}' if _own(mod, d.item) else f'id:"{item_id(mod, d.item)}"'
+        t.check(f"leaves {d.item}", trial.until(lambda: trial.passed(f"execute if entity @e[type=item,nbt={{Item:{{{own}}}}}]"), 3, 0.05) is not None)
     if e.xp:
         t.check("gives experience", trial.until(lambda: trial.passed("execute if entity @e[type=experience_orb]"), 2, 0.05) is not None)
     trial.cmd("kill @e[type=item]", "kill @e[type=experience_orb]")
@@ -433,6 +536,9 @@ def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
         for e in mod.entities.values():
             if not only or e.name in only:
                 _entity(t, mod, e)
+        for it in mod.items.values():
+            if not only or it.name in only:
+                _use_item(t, mod, it)
         if not only:
             _effects(t, mod)
             _fogs(t, mod)
