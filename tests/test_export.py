@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from conftest import each
 from mcforall import paths, project
 from mcforall.errors import McfaError
 from mcforall.export.bedrock import LOCK, pack_files
@@ -207,7 +208,7 @@ def test_old_versions_leave_dist(probe_root):
     assert sorted(p.name for p in (probe_root / "dist").iterdir()) == ["probe-0.2.0+26.2-client.jar", "probe-0.2.0+26.2-server.jar", "probe-0.2.0.mcpack"]
 
 
-@pytest.mark.parametrize("old, new, text", [
+@each("old, new, text", [
     ('id = "probe"', 'id = "Pro be"', "is not allowed"),
     ('id = "probe"', "", "'id' is missing"),
     ('"standard"', '"huge"', "unknown level"),
@@ -215,7 +216,7 @@ def test_old_versions_leave_dist(probe_root):
 ])
 def test_mistakes_in_the_project_file(probe_root, old, new, text):
     toml = probe_root / "mcfa.toml"
-    toml.write_text(toml.read_text().replace(old, new))
+    toml.write_text((paths.TOOL_ROOT / "tests" / "probe" / "mcfa.toml").read_text().replace(old, new))
     with pytest.raises(project.McfaError, match=text.replace("[", r"\[")):
         project.load(probe_root)
 
@@ -317,10 +318,10 @@ def test_a_mod_says_what_it_is(probe_root):
     assert client[about["icon"]] == pack["pack_icon.png"] and Image.open(io.BytesIO(pack["pack_icon.png"])).getpixel((5, 5)) == (0x33, 0x66, 0x99, 255)
 
 
-@pytest.mark.parametrize("line, text", [('naem = "x"', "did you mean name"), ("description = 3", 'description = "..."'), ('icon = "nobody"', "nobody")])
+@each("line, text", [('naem = "x"', "did you mean name"), ("description = 3", 'description = "..."'), ('icon = "nobody"', "nobody")])
 def test_mistakes_in_mcfa_toml(probe_root, line, text):
     toml = probe_root / "mcfa.toml"
-    toml.write_text(toml.read_text() + line + "\n")
+    toml.write_text((paths.TOOL_ROOT / "tests" / "probe" / "mcfa.toml").read_text() + line + "\n")
     with pytest.raises(McfaError) as e:
         build(project.load(probe_root))
     assert text in str(e.value)

@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from conftest import each
 from mcforall import behavior as b, fx
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
@@ -62,7 +63,7 @@ def test_a_hitbox_takes_the_cubes_below_its_bone_that_no_other_one_takes(make):
     assert without_head["center"][2] > alone["center"][2]             # so its centre moves back
 
 
-@pytest.mark.parametrize("entity, level, text", [
+@each("entity, level, text", [
     ("behavior=['run']", "error", "is not a behavior"),
     ("behavior=[b.melee('chomp')]", "error", "plays clip 'chomp'"),
     ("behavior=[b.melee('bite', at='nose')]", "error", "works from 'nose'"),
@@ -127,7 +128,7 @@ def test_how_far_an_attack_reaches():
     assert b.attack("a", b.at("hit", heal=4), range=(3, 9)).params["range"] == [3, 9]
 
 
-@pytest.mark.parametrize("step, cause", [
+@each("step, cause", [
     ("b.at('hit', damage=3)", "no mark 'hit', so this never happens"),
     ("b.at('up', leap=True, until='land')", "no mark 'land', so this never ends"),
     ("b.at('down', leap=True, until='up')", "it goes on until 'up' at 0.3s, but 'down' is at 0.9s"),
@@ -140,7 +141,7 @@ def test_mistakes_in_an_attack(make, step, cause):
     assert any(cause in i.cause for i in check(make(ATTACK + f"mod.entity('m', m, behavior=[b.hunt(), b.attack('slam', {step})])"))), step
 
 
-@pytest.mark.parametrize("call, cause", [
+@each("call, cause", [
     ("b.attack('a')", "it has no steps"), ("b.attack('a', b.hunt())", "is not a step"), ("b.attack('a', b.at('hit', heal=1), range=(5, 2))", "range=(5, 2)"),
     ("b.at('hit')", "nothing happens at 'hit'"), ("b.at('hit', damage=1, to='self')", "would hurt itself"), ("b.at('up', leap=True)", "leap goes on for a while"),
     ("b.at('up', dash=4)", "dash goes on for a while"), ("b.at('up', damage=1, every=1)", "every goes on for a while"), ("b.at('up', leap=True, until='x', radius=3)", "does nothing else"),

@@ -1,7 +1,10 @@
 """Poses, small life, the path of a bone in the preview, and clips that look stiff."""
+import copy
+
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, Model, life, mat, rig, shape
 from mcforall.anim.clip import EASE
 from mcforall.check.review import movement
@@ -83,7 +86,7 @@ def test_back_goes_too_far_and_hold_waits():
     assert [hold(x) for x in (0, 0.5, 0.99, 1)] == [0, 0, 0, 1]
 
 
-@pytest.mark.parametrize("call, words", [
+@each("call, words", [
     (lambda m: m.pose("rest", {}), "taken"),
     (lambda m: m.pose("up", {"nose": 3}), "no bone or chain 'nose'"),
     (lambda m: m.clip("a", 1).poses({0.4: "up"}), "there is no pose 'up'"),
@@ -93,7 +96,7 @@ def test_back_goes_too_far_and_hold_waits():
 ])
 def test_mistakes_with_poses_are_told(cat, call, words):
     with pytest.raises(McfaError, match=words):
-        call(cat)
+        call(copy.deepcopy(cat))
 
 
 def test_breathing_starts_in_the_chest_and_comes_back(cat):

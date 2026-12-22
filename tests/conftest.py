@@ -1,3 +1,4 @@
+import inspect
 import shutil
 import zipfile
 from pathlib import Path
@@ -5,6 +6,27 @@ from pathlib import Path
 import pytest
 
 from mcforall import download, paths, project
+
+
+def each(names: str, cases):
+    """parametrize, as one test: for a row of small cases. It tries them all and tells which ones fail."""
+    names = [n.strip() for n in names.split(",")]
+
+    def around(test):
+        def run(**fixtures):
+            wrong = []
+            for case in cases:
+                values = case if len(names) > 1 else (case,)
+                try:
+                    test(**dict(zip(names, values, strict=True)), **fixtures)
+                except (Exception, pytest.fail.Exception) as e:
+                    wrong.append(f"{', '.join(map(str, values))}: {type(e).__name__} {e}")
+            assert not wrong, "\n".join(wrong)
+        takes = inspect.signature(test)
+        run.__signature__ = takes.replace(parameters=[p for p in takes.parameters.values() if p.name not in names])
+        run.__name__, run.__doc__ = test.__name__, test.__doc__
+        return run
+    return around
 
 
 @pytest.fixture(autouse=True)

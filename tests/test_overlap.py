@@ -1,6 +1,6 @@
 """Parts that go through each other in a clip are found; joints, bowls and what is meant to be so are not."""
 import numpy as np
-import pytest
+from conftest import each
 
 from mcforall.check import overlap
 from mcforall.check.checks import check
@@ -31,11 +31,11 @@ def test_an_arm_that_swings_into_the_body_is_found_at_its_worst_moment(make):
     assert overlap.find(make(ARM.format("", 40 * share)).entities["m"]) == [] and 0 < share < 0.8
 
 
-@pytest.mark.parametrize("more, angle", [
+@each("more, angle", [
     ("", -90),                                                             # away from the body
     ("arm.touches(body)", 40),                                             # said to be meant
     ("arm.bone('left_hand', (6.6, 6, 0)).touches('body')\narm.touches('body')", 40),
-], ids=["free", "meant", "meant below"])
+])
 def test_silent_when_it_is_right(make, more, angle):
     assert check(make(ARM.format(more, angle))) == []
 
@@ -92,7 +92,7 @@ def test_an_open_box_is_not_solid_unless_its_opening_is_covered(make):
     assert overlap.find(make(BOWL.format("()", ".box((10.2, 2, 10.2), STONE, center=(0, 8.5, 0))")).entities["m"])
 
 
-@pytest.mark.parametrize("first, second, found", [("'open'", "'!open'", False), ("'open'", "'other'", True), ("None", "'open'", True)])
+@each("first, second, found", [("'open'", "'!open'", False), ("'open'", "'other'", True), ("None", "'open'", True)])
 def test_bones_that_never_show_together_cannot_meet(make, first, second, found):
     e = make(f"""
 m = Model("m")

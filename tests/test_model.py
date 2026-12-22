@@ -4,6 +4,7 @@ import itertools
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import Detail, McfaError, Model, mat, rig, shape
 from mcforall.model import ir
 from mcforall.model.bake import _pack
@@ -65,7 +66,7 @@ def test_packing_never_overlaps():
         assert used.max() == 1 and used.sum() == sum(w * h for w, h in sizes)
 
 
-@pytest.mark.parametrize("detail", list(Detail))
+@each("detail", list(Detail))
 def test_every_face_gets_its_own_paint(probe, detail):
     m = Model("m", detail, shade=0)
     colors = dict(zip(ir.FACES, ("#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff")))
@@ -83,7 +84,7 @@ def test_open_faces_have_no_texture():
     assert list(m.bake().bones[0].cubes[0].uv) == ["up"]
 
 
-@pytest.mark.parametrize("action, text", [
+@each("action, text", [
     (lambda m: (m.bone("a"), m.bone("a")), "two bones called 'a'"),
     (lambda m: m.bone("a").box((1, 1), GREY), "expected three numbers"),
     (lambda m: m.bone("a").box((1, 1, 1), {"top": GREY}), "unknown face 'top'"),
@@ -353,7 +354,7 @@ def test_a_piece_knows_how_the_whole_shape_runs():
     assert set(seen) == {"x"} and len(seen["x"]) == 6
 
 
-@pytest.mark.parametrize("center, far", [((0, 0, 8), 0), ((0, 0, -8), -1)])
+@each("center, far", [((0, 0, 8), 0), ((0, 0, -8), -1)])
 def test_a_feather_is_round_at_the_end_away_from_its_pivot(center, far):
     m = Model("m")
     m.bone("tail").box((5, 0, 14), {"up": mat.feather("#804020", "#ffffff", bars="#000000")}, center=center)

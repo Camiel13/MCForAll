@@ -5,6 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, Model, mat, sound
 from mcforall.check.checks import Issue, check
 from mcforall.cli import main
@@ -14,7 +15,7 @@ from mcforall.sound import loudness
 BOX = "m = Model('m')\na = m.bone('a')\na.box((4, 4, 4), STONE)\n"
 
 
-@pytest.mark.parametrize("source, level, text", [
+@each("source, level, text", [
     ("", "error", "defines nothing"),
     (BOX + "mod.entity('m', m, width=0)", "error", "hitbox"),
     (BOX + "mod.entity('m', m, health=0)", "error", "health"),
@@ -81,7 +82,7 @@ def test_a_creature_that_outruns_its_walk_clip_slides(make):
     assert check(make(SCUTTLE.format(0.2))) == []
 
 
-@pytest.mark.parametrize("second, says", [
+@each("second, says", [
     ("a.box((2, 4, 2), STONE)", "boxes 1 (4x4x4 at 0,0,0) and 2 (2x4x2 at 0,0,0) of bone 'a' share a plane (up side) and will flicker"),
     ("m.bone('b').box((2, 4, 2), STONE, center=(0, 0, 1))", "box 1 (4x4x4 at 0,0,0) of bone 'a' and box 1 (2x4x2 at 0,0,1) of bone 'b' share"),
     ("b = m.bone('b')\nb.box((2, 4, 2), STONE, center=(0, 9, 0))\nm.clip('c', 1, loop=True).move('b', {0: (0, -9, 0)})", "box 1 (2x4x2 at 0,9,0) of bone 'b' share a plane"),
@@ -132,7 +133,7 @@ def _encode_pcm(samples: np.ndarray, channels: int = 1) -> bytes:
     return run.stdout
 
 
-@pytest.mark.parametrize("samples, level, text", [
+@each("samples, level, text", [
     (_tone(0.0), "warn", "silent"),
     (_tone(0.05), "warn", "too quiet"),
     (_tone(0.8), "warn", "very loud"),
@@ -218,7 +219,7 @@ def test_check_json_includes_sound_warnings(tmp_path, capsys):
     assert "too quiet" in payload["issues"][0]["cause"]
 
 
-@pytest.mark.parametrize("turn, mark, warns", [(85, None, True), (85, 0.55, False), (85, 0.2, True), (140, 0.55, True)])
+@each("turn, mark, warns", [(85, None, True), (85, 0.55, False), (85, 0.2, True), (140, 0.55, True)])
 def test_a_blow_may_be_fast(make, turn, mark, warns):
     project = make(f"""
 m = Model('m')
@@ -230,7 +231,7 @@ mod.entity('m', m)
     assert any("snaps" in i.cause for i in check(project)) == warns
 
 
-@pytest.mark.parametrize("speed, slide, said", [(2.4, 14, False), (2.4, 20, True), (0.5, 14, True)])
+@each("speed, slide, said", [(2.4, 14, False), (2.4, 20, True), (0.5, 14, True)])
 def test_how_far_a_foot_may_slide_grows_with_the_speed(make, speed, slide, said):
     """Who walks fast lands and leaves fast, and nobody sees that."""
     found = check(make(f"""
@@ -245,7 +246,7 @@ mod.entity('m', m)
     assert any("slides" in i.cause for i in found) == said, found
 
 
-@pytest.mark.parametrize("cause, fix, said", [
+@each("cause, fix, said", [
     ("unknown sprite 'snowflake'", "use one of: glow, flake, drop, or draw one", "did you mean 'flake'? Use one of: glow, flake"),
     ("unknown sprite 'electricity_spark'", "use one of: glow, spark", "did you mean 'spark'?"), ("unknown side 'fornt'", "use front, back, left", "did you mean 'front'? Use front"), ("clip 'bite' does not exist", "use one of: idle, walk", "use one of: idle, walk"),
     ("it becomes 'x'", "use x, y or z", "use x, y or z"), ("size='abc' is wrong", "give a number", "give a number")])

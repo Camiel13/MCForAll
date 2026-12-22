@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, Model, chains, mat, rig, shape
 from mcforall.check.checks import check
 from mcforall.model.ir import Detail
@@ -45,8 +46,8 @@ mod.entity("m", m)
 """
 
 
-@pytest.mark.parametrize("level", LEVELS)
-@pytest.mark.parametrize("name", CASES)
+@each("level", LEVELS)
+@each("name", CASES)
 def test_every_shape_is_clean_on_every_level_and_mirrored(make, name, level):
     source = f"""
 from mcforall import shape
@@ -67,7 +68,7 @@ mod.entity("m", m)"""
     assert all(len(c.uv) for b in model.bones for c in b.cubes)
 
 
-@pytest.mark.parametrize("level", LEVELS)
+@each("level", LEVELS)
 def test_a_face_with_eyes_and_a_mouth(make, level):
     m = make("from mcforall import shape\n" + FACE, level)
     assert check(m) == []
@@ -91,7 +92,7 @@ def test_lids_hide_behind_the_eye_and_cover_it_when_shut(make):
     assert sorted(round(float(x), 2) for x in eye.center[1:, 0]) == [-2.0, 2.0]
 
 
-@pytest.mark.parametrize("side, u, v, point, normal", [
+@each("side, u, v, point, normal", [
     ("front", 0, 0, (0, 10, -5), (0, 0, -1)), ("front", 1, 1, (4, 13, -5), (0, 0, -1)), ("back", -1, 0, (-4, 10, 5), (0, 0, 1)),
     ("left", 1, -1, (4, 7, -5), (1, 0, 0)), ("right", 0, 0, (-4, 10, 0), (-1, 0, 0)), ("up", 0.5, 0.5, (2, 13, -2.5), (0, 1, 0)), ("down", 0, -1, (0, 7, 5), (0, -1, 0)),
 ])
@@ -159,7 +160,7 @@ def test_a_tip_makes_a_point_and_lean_goes_along_the_row():
     assert s.center[tip, 2] > s.center[base, 2] + 0.5                             # it leans to the end, at z = 5
 
 
-@pytest.mark.parametrize("call, text", [
+@each("call, text", [
     ("shape.spot(m.bone('x'), 'front')", "no boxes yet"),
     ("shape.spot(b, 'top')", "unknown side 'top'"),
     ("shape.loft(b, [((0, 0, 0), 3, 3)], STONE)", "fewer than two sections"),
@@ -186,7 +187,7 @@ def test_boxes_of_a_shape_move_out_of_the_plane_of_others():
     assert free.cubes[0].size == (6, 6, 4)
 
 
-@pytest.mark.parametrize("call", [
+@each("call", [
     lambda b: shape.eyes(b, (1, 2, 3), mat.eye(), STONE), lambda b: shape.eyes(b, 0, mat.eye(), STONE), lambda b: shape.eyes(b, (1, 0), mat.eye(), STONE),
     lambda b: shape.mouth(b, (0, 3, 0), 4, 0, STONE), lambda b: shape.digits(b, 0, 2, 1, STONE), lambda b: shape.spots(b, "up", (0, 0), (0, 1), 0),
     lambda b: shape.round(b, (5, 5, 5), STONE, axis="w"), lambda b: shape.row(b, [], 3, STONE),
@@ -199,7 +200,7 @@ def test_a_wrong_call_says_what_to_write(call):
     assert len(told.value.fix) > 10
 
 
-@pytest.mark.parametrize("axis", ["x", "y", "z"])
+@each("axis", ["x", "y", "z"])
 def test_a_ring_is_closed_and_as_large_as_asked(axis):
     b = Model("m").bone("b", (3, 10, 1))
     shape.ring(b, 8, (2, 1.5), STONE, axis=axis)
@@ -226,7 +227,7 @@ def test_eyes_lie_flat_beside_a_snout():
     assert Solids([head]).center[1][:2] == pytest.approx((2, 15), abs=1e-6)
 
 
-@pytest.mark.parametrize("at, out", [((2, 5, -4), (0, 0, -1)), ((4, 5, -1), (1, 0, 0)), ((2, 8, 1), (0, 1, 0))])
+@each("at, out", [((2, 5, -4), (0, 0, -1)), ((4, 5, -1), (1, 0, 0)), ((2, 8, 1), (0, 1, 0))])
 def test_eyes_look_out_of_the_side_that_their_point_is_on(at, out):
     m = Model("m")
     head = m.bone("head", (0, 4, 0)).box(8, STONE, center=(0, 4, 0))
@@ -245,7 +246,7 @@ def test_a_belt_goes_around_the_waist_and_not_around_the_last_piece():
     assert np.allclose([low[1], high[1]], [9.2, 10.8], atol=0.1) and 7 < high[0] - low[0] < 8.6 and 6 < high[2] - low[2] < 7.6
 
 
-@pytest.mark.parametrize("pivot", [(2, 0.8, 0), (2, 9, 0)])
+@each("pivot", [(2, 0.8, 0), (2, 9, 0)])
 def test_toes_on_a_foot_without_boxes(pivot):
     foot = Model("m").bone("foot", pivot)
     shape.digits(foot, 3, 3, 1.2, STONE, claw=STONE)
@@ -285,7 +286,7 @@ def test_growing_twice_gives_the_same_and_another_seed_something_else():
     assert [t.point for t in a] == [t.point for t in b] != [t.point for t in c]
 
 
-@pytest.mark.parametrize("wrong", [{"forks": 9}, {"split": 0}, {"lead": 2}, {"flat": "up"}, {"thickness": (1, 2, 3)}, {"length": 0}, {"forks": 7, "split": 4, "lead": 0},
+@each("wrong", [{"forks": 9}, {"split": 0}, {"lead": 2}, {"flat": "up"}, {"thickness": (1, 2, 3)}, {"length": 0}, {"forks": 7, "split": 4, "lead": 0},
                                    {"way": (0, 0, 1), "flat": "z"}])
 def test_growing_says_what_is_wrong(wrong):
     with pytest.raises(McfaError):
@@ -311,7 +312,7 @@ def test_what_is_strewn_lies_on_the_surface_and_stays_off_small_parts():
     assert heights == pytest.approx([1] * 9)                                             # all level, as wide as you said
 
 
-@pytest.mark.parametrize("way", ["x", "y", "z"])
+@each("way", ["x", "y", "z"])
 def test_bands_go_around_a_body_in_the_way_that_it_is_made(way):
     def body(axis):
         b, one = Model("m").bone("b", (0, 0, 0)), np.eye(3)["xyz".index(way)]

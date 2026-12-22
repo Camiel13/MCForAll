@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import Model, behavior as b, fx, mat, physics, rig
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
@@ -66,7 +67,7 @@ def test_fog_on_bedrock_comes_up_in_steps(mill):
     assert len({s["minecraft:fog_settings"]["description"]["identifier"] for s in steps}) == FOG_STEPS
 
 
-@pytest.mark.parametrize("make, text", [
+@each("make, text", [
     (dict(effects=[fx.light("nose")]), "'nose' is not a locator"),
     (dict(effects=[fx.loop("smoke", "middle")]), "no effect 'smoke'"),
     (dict(effects=[fx.loop(fx.lightning(), "middle")]), "cannot be carried"),
@@ -83,7 +84,7 @@ def test_finds(make, text):
     assert any(text in f"{i.where} {i.cause}" for i in check(mod)), check(mod)
 
 
-@pytest.mark.parametrize("make", [
+@each("make", [
     lambda: fx.explosion(phases=("flash", "banana")), lambda: fx.phase("banana"), lambda: fx.light("a", 16), lambda: fx.light("a", flicker=2),
     lambda: fx.fog_around("a", 0), lambda: b.body(material="cheese"), lambda: b.body(shape="cone"), lambda: fx.Rubble(size=(2, 1)),
     lambda: fx.Rubble(count=500), lambda: fx.rubble(rough=2), lambda: fx.particles("cloud", rate=1, soft=9), lambda: b.body(bounce=1.2), lambda: b.body(friction=-1),
@@ -180,7 +181,7 @@ def test_a_chain_hangs_down_and_its_loop_closes():
     assert 13 < low < 20
 
 
-@pytest.mark.parametrize("call, text", [
+@each("call, text", [
     (lambda c, n: physics.collapse(c, n), "loop"), (lambda c, n: physics.hang(c, ["nope"]), "nope"), (lambda c, n: physics.hang(c, []), "no bones"),
     (lambda c, n: physics.hang(c, n, damping=0), "damping"),
 ])

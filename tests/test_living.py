@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from conftest import each
 from mcforall import behavior as b
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
@@ -106,7 +107,7 @@ mod.scenery('lamp', m, solid=True, effects=[fx.light('top', when='lit')], behavi
         make("from mcforall import behavior as b\nm = Model('m')\nm.bone('a').box((4, 4, 4), STONE, center=(0, 2, 0))\nmod.scenery('x', m, behavior=[b.wander()])\n")
 
 
-@pytest.mark.parametrize("bad, says", [
+@each("bad, says", [
     ("behavior=[b.wander(when='angry')]", "nothing here turns that on"),
     ("behavior=[b.flee(), b.melee('bite')]", "hardly ever uses its attacks"),
     ("behavior=[b.tame('bone', sit='bite')]", "does not loop"),
@@ -120,7 +121,7 @@ def test_mistakes_that_the_check_finds(make, bad, says):
     assert says in issues(make(BODY + f"mod.entity('cub', model('cub'), {bad})\n"))
 
 
-@pytest.mark.parametrize("bad", [
+@each("bad", [
     "title={'dutch': 'Beer'}", "title=''", "drops=[4]", "attributes={'health': 4}", "attributes={'armour': 4}", "takes={'water': 2}", "takes={'fire': -1}",
     "wild='plains'", "voice='growl'", "voice=b.voice(hurt=4)",
 ])
@@ -130,7 +131,7 @@ def test_an_entity_says_what_it_cannot_do(make, bad):
     assert "not possible" in e.value.cause or "is not a" in e.value.cause or "to drop" in e.value.cause
 
 
-@pytest.mark.parametrize("bad", [
+@each("bad", [
     lambda: b.on("jump", clip="x"), lambda: b.on("hurt"), lambda: b.on("used", clip="x", use="eat"), lambda: b.on("hurt", drop=4), lambda: b.wander(when="so angry"),
     lambda: b.drop("bone", (3, 1)), lambda: b.drop("bone", chance=0), lambda: b.drop("Bone"), lambda: b.wild("plains", kind="fish"), lambda: b.wild("plains", light="dim"),
     lambda: b.wild("plains", group=(0, 2)), lambda: b.wild("plains", height=(10, 0)), lambda: b.voice(pitch=4), lambda: b.boss("black"), lambda: b.boss(parts=3),
@@ -165,7 +166,7 @@ fish('carp', behavior=[b.swim(3, land='gasp'), b.wander(swim=0.9)], wild=b.wild(
     assert d["life"]["wild"]["water"] and d["life"]["wild"]["light"] == "any" and d["behavior"][1]["swim"] == 0.9
 
 
-@pytest.mark.parametrize("behavior, more, says", [("b.swim(land='gasp')", "", "no looping clip swim"), ("b.wander()", ", wild=b.wild('#is_ocean', place='water')", "cannot swim")])
+@each("behavior, more, says", [("b.swim(land='gasp')", "", "no looping clip swim"), ("b.wander()", ", wild=b.wild('#is_ocean', place='water')", "cannot swim")])
 def test_mistakes_about_water(make, behavior, more, says):
     assert says in issues(make(BODY + f"mod.entity('cub', model('cub'), behavior=[{behavior}]{more})"))
 
@@ -192,7 +193,7 @@ mod.scenery('stump', rock('stump'), behavior=[b.on('every', every=60, become='ge
     assert stump["behavior"][1]["cost"] == 3 and stump["behavior"][1]["gone"] is True and stump["life"]["wild"] is None
 
 
-@pytest.mark.parametrize("bad, says", [
+@each("bad, says", [
     ("mod.scenery('x', rock('x'), wild=b.wild('plains'))", "behavior.scatter"), ("mod.entity('x', rock('x'), wild=b.scatter('plains'))", "behavior.wild"),
     ("b.scatter('plains', place='sky')", "place='sky'"), ("b.scatter('plains', chunks=0)", "chunks=0"), ("b.on('used', use='consume', cost=0, gone=True)", "cost=0"),
 ])

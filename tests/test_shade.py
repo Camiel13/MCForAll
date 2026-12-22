@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, Model, mat
 from mcforall.model.ir import Detail
 from mcforall.model.paint import Patch
@@ -140,7 +141,7 @@ def test_rest_poses_count_for_what_is_up():
     assert side[-1, 5] > 1.1 * side[-3, 5] and side[0, 5] < side[-3, 5]
 
 
-@pytest.mark.parametrize("value", [-1, 3, "strong"])
+@each("value", [-1, 3, "strong"])
 def test_wrong_strength(value):
     with pytest.raises(McfaError, match="shade"):
         Model("m", Detail.LITE, shade=value)
@@ -160,7 +161,7 @@ MATERIALS = {
 }
 
 
-@pytest.mark.parametrize("name", MATERIALS)
+@each("name", MATERIALS)
 def test_materials_paint_every_face_of_every_size(name):
     for density, shaded in ((1, True), (2, False), (4, True)):
         for size in ((0.4, 0.4, 0.4), (1, 9, 3), (12, 5, 0)):
@@ -220,7 +221,7 @@ mod.entity("m", m)"""
         assert (colors[:, 0] > 200).any() and (colors[:, 2] > 200).any(), material
 
 
-@pytest.mark.parametrize("width, columns", [(2, [0]), (3, [1]), (4, [1, 2]), (5, [2])])
+@each("width, columns", [(2, [0]), (3, [1]), (4, [1, 2]), (5, [2])])
 def test_a_small_eye_has_a_pupil(width, columns):
     """Without one it is a lamp. With two texels the pupil is on the side of the nose, which is the right side of the picture for the right eye."""
     color, light = mat.eye(iris="#ffffff", hot="#ffffff")(Patch((0, 0, 0), (width, 3, 1), 0, "north", width, 3, 1))
@@ -277,7 +278,7 @@ def test_a_picture_keeps_its_drawing(tmp_path):
     assert (made[2:4, 2:4] == (0, 0, 255)).all() and (made[2:4, 4:6, 2] < 30).all()
 
 
-@pytest.mark.parametrize("wrong, text", [
+@each("wrong, text", [
     (lambda: mat.picture("#000", ["Xo"]), "has no color"), (lambda: mat.picture("#000", "none.png"), "does not exist"), (lambda: mat.picture("#000", []), "nothing"),
     (lambda: mat.over("#000", "#fff", "top"), "up"), (lambda: mat.cells("#000", 0), "above 0"), (lambda: mat.bricks(wide=0), "above 0")])
 def test_mistakes_in_materials(wrong, text):

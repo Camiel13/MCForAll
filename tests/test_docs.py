@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from conftest import each
 from mcforall import paths
 from mcforall.check.checks import check
 from mcforall.export.build import build
@@ -14,20 +15,20 @@ EXAMPLES = [(p.name, code) for p in PAGES for code in re.findall(r"```python\n(.
 
 
 @pytest.mark.parametrize("page, code", EXAMPLES, ids=[p for p, _ in EXAMPLES])
-@pytest.mark.parametrize("detail", ["lite", "epic"])
+@each("detail", ["lite", "epic"])
 def test_example(make, page, code, detail):
     m = make(code, detail)
     assert check(m) == []
     assert build(m)["server"].is_file()
 
 
-@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
+@each("page", PAGES)
 def test_links(page):
     for link in re.findall(r"\]\(([^)#]+)\)", page.read_text()):
         assert link.startswith("http") or (page.parent / link).exists(), link
 
 
-@pytest.mark.parametrize("page", PUBLIC, ids=lambda p: p.name)
+@each("page", PUBLIC)
 def test_public_pages_stay_public(page):
     """Nothing that only exists on the computer of whoever works on the tool."""
     text = page.read_text()
@@ -53,7 +54,7 @@ def test_agents_is_short():
 
 
 @local
-@pytest.mark.parametrize("page", ["AGENTS.md", "dev/extending.md", "dev/decisions.md", "dev/runtime.md", "dev/versions.md"])
+@each("page", ["AGENTS.md", "dev/extending.md", "dev/decisions.md", "dev/runtime.md", "dev/versions.md"])
 def test_named_files_exist(page):
     """Instructions that point to files that moved are worse than none."""
     for name in re.findall(r"`((?:mcforall|runtime|tests|template|docs|dev)/[\w./]*)`", (paths.TOOL_ROOT / page).read_text()):

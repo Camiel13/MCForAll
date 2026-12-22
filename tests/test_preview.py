@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import fx, mat
 from mcforall.preview.make import SIDES, Shot, preview, preview_effect
 from mcforall.preview.render import fit, render
@@ -10,7 +11,7 @@ FACES = {"front": (180, 0, "#d8443c"), "back": (0, 0, "#3f7fd6"), "right side": 
          "left side": (90, 0, "#48a84e"), "above": (180, 89, "#d9d4c8"), "below": (180, -89, "#8a4fc0")}
 
 
-@pytest.mark.parametrize("side", FACES)
+@each("side", FACES)
 def test_each_side_shows_its_own_face(probe, side):
     yaw, pitch, color = FACES[side]
     m = probe.entities["probe"].model
@@ -51,7 +52,7 @@ def _filled(image, background=(255, 0, 255)):
     return (np.ptp(columns) + 1) / image.width, (np.ptp(rows) + 1) / image.height
 
 
-@pytest.mark.parametrize("size", [(40, 3, 4), (3, 40, 4), (4, 4, 40), (9, 9, 9)])
+@each("size", [(40, 3, 4), (3, 40, 4), (4, 4, 40), (9, 9, 9)])
 def test_a_model_fills_the_picture_from_every_side(make, size):
     m = make(f"m = Model('m')\nm.bone('a').box({size}, STONE, center=(7, 30, -5))\nmod.entity('m', m)", "lite").entities["m"].model
     for _, yaw, pitch in SIDES:

@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import item, paths
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
@@ -109,7 +110,7 @@ mod.item('leaning', staff, tool=True)
         make("m = Model('m')\nx = m.bone('x', (0, 0, 0))\nm.bone('y', (0, 0, 0)).box(4, STONE)\nmod.item('x', x)")
 
 
-@pytest.mark.parametrize("bad", [
+@each("bad", [
     lambda: item.on("dropped", heal=1), lambda: item.on("used"), lambda: item.on("used", "self", damage=4), lambda: item.on("used", "self", teleport=True), lambda: item.on("used", "self", ray="boom"), lambda: item.on("used", heal=1, at="head"), lambda: item.on("used", heal=1, to="you"),
     lambda: item.on("used", heal=-1), lambda: item.recipe(), lambda: item.recipe("ABCD", A="stick", B="stick", C="stick", D="stick"), lambda: item.recipe("AB", A="stick"),
     lambda: item.draw("RB", R="#ffffff"), lambda: item.draw(),
@@ -119,7 +120,7 @@ def test_wrong_words_get_an_answer(bad):
         bad()
 
 
-@pytest.mark.parametrize("bad, says", [
+@each("bad, says", [
     ("mod.item('x', 'none.png')", "does not exist"), ("mod.item('x', 4)", "not a picture"), ("mod.item('x', ART, does=[b.wander()])", "not for an item"),
     ("mod.item('x', ART, does=[item.on('eaten', heal=1)])", "never happens"), ("mod.item('x', ART, stack=0)", "not possible"), ("mod.item('x', ART)\nmod.entity('x', model('x'))", "exists twice"),
 ])
@@ -128,7 +129,7 @@ def test_an_item_says_what_it_cannot_be(make, bad, says):
         make(HEAD + bad)
 
 
-@pytest.mark.parametrize("bad, says", [
+@each("bad, says", [
     ("does=[item.on('used', effect='boom')]", "no effect 'boom'"), ("does=[item.on('used', to='aim', ray='boom')]", "ray: there is no effect"),
     ("does=[item.on('used', to='aim', ray=fx.burst(count=60))]", "particles at once"), ("does=[item.on('used', sound='boom')]", "no sound 'boom'"), ("does=[item.on('used', summon='made:cat')]", "not a creature"),
 ])

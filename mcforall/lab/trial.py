@@ -75,11 +75,6 @@ class Trial:
         return len(self.results) - len(self.failed)
 
     @property
-    def failed_count(self) -> int:
-        """Number of checks that failed so far."""
-        return len(self.failed)
-
-    @property
     def ok(self) -> bool:
         """True when no recorded checks failed."""
         return not self.failed

@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import Model, fx, mat, sound
 from mcforall.check.checks import check
 from mcforall.errors import McfaError
@@ -97,7 +98,7 @@ def test_sounds_are_clean():
         assert 0.5 < np.abs(x).max() <= 1 and abs(x[0]) < 0.01 and abs(x[-1]) < 0.01 and np.sqrt((x ** 2).mean()) > 0.05
 
 
-@pytest.mark.parametrize("around", ["up", "forward", "any"])
+@each("around", ["up", "forward", "any"])
 def test_bedrock_goes_around_as_the_preview_does(around):
     """The formula in the pack, worked out here, against fx.Orbit.place."""
     import math
@@ -143,7 +144,7 @@ def test_your_own_sprite(tmp_path):
     assert fx.sprite(["X.", ".x"], ["55", "55"]) == x and hash(x) == hash(fx.sprite(["X.", ".x"], ["55", "55"])) and x != own
 
 
-@pytest.mark.parametrize("wrong, text", [
+@each("wrong, text", [
     (lambda: fx.sprite(), "rows"), (lambda: fx.sprite("no.png"), "does not exist"), (lambda: fx.sprite(["X"]), "2 to 64"), (lambda: fx.particles("blob", burst=1), "fx.sprite"),
     (lambda: fx.particles("glow", burst=1, orbit=3), "fx.Orbit"), (lambda: fx.particles("glow", burst=1, speed=2, orbit=fx.Orbit()), "leave those out"),
     (lambda: fx.Orbit(around="down"), "forward"), (lambda: fx.Orbit(radius="big"), "radius=2"), (lambda: fx.burst(color=[]), "color")])
@@ -153,7 +154,7 @@ def test_mistakes_in_your_own_effects(wrong, text):
     assert text in str(e.value)
 
 
-@pytest.mark.parametrize("name", ["aura", "burst", "circle", "fall", "gather", "slash", "splash", "trail", "wave"])
+@each("name", ["aura", "burst", "circle", "fall", "gather", "slash", "splash", "trail", "wave"])
 def test_general_effects_end_and_stay_small(name):
     effect = getattr(fx, name)()
     swarm, most = Swarm(effect), 0

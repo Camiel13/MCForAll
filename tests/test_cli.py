@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from conftest import each
 from mcforall.cli import main
 from mcforall.errors import McfaError
 
@@ -11,21 +12,22 @@ def run(capsys, *args):
     return code, capsys.readouterr()
 
 
-@pytest.mark.parametrize("detail", ["lite", "standard", "epic"])
+@each("detail", ["lite", "standard", "epic"])
 def test_a_new_project_builds_unchanged(tmp_path, capsys, detail):
-    assert run(capsys, "new", tmp_path / "My Demo")[0] == 0
-    project = ["--project", tmp_path / "My Demo", "--detail", detail, "--json"]
+    root = tmp_path / detail / "My Demo"
+    assert run(capsys, "new", root)[0] == 0
+    project = ["--project", root, "--detail", detail, "--json"]
     code, out = run(capsys, "check", *project)
     assert code == 0 and json.loads(out.out)["issues"] == []
     code, out = run(capsys, "preview", *project)
     assert code == 0 and len(json.loads(out.out)["images"]) == 3
     code, out = run(capsys, "build", "--no-bundle", *project)
     assert code == 0 and json.loads(out.out)["client"].endswith("dist/my_demo-0.1.0+26.2-client.jar")
-    steps = [json.loads(x) for x in (tmp_path / "My Demo" / ".mcfa" / "events.jsonl").read_text().splitlines()]
+    steps = [json.loads(x) for x in (root / ".mcfa" / "events.jsonl").read_text().splitlines()]
     assert {"check", "preview", "build"} <= {s["step"] for s in steps if s["status"] == "ok"}
-    scene = json.loads((tmp_path / "My Demo" / ".mcfa" / "scene" / "lantern.json").read_text())
-    assert scene["format"] == 1 and (tmp_path / "My Demo" / ".mcfa" / "scene" / scene["model"]["texture"]["file"]).is_file()
-    assert "{{" not in "".join(p.read_text() for p in (tmp_path / "My Demo").glob("*.*") if p.is_file())
+    scene = json.loads((root / ".mcfa" / "scene" / "lantern.json").read_text())
+    assert scene["format"] == 1 and (root / ".mcfa" / "scene" / scene["model"]["texture"]["file"]).is_file()
+    assert "{{" not in "".join(p.read_text() for p in (root).glob("*.*") if p.is_file())
 
 
 def test_new_never_overwrites(tmp_path, capsys):
@@ -89,14 +91,14 @@ def test_list_and_describe_cover_the_api(capsys):
     assert "fx.Orbit" in run(capsys, "describe", "tornado")[1].err and "mat.fur" in run(capsys, "describe", "furr")[1].err
 
 
-@pytest.mark.parametrize("line, fix", [
+@each("line, fix", [
     ("shape.trim(x, mat.wood(), centre=1)", "shape.trim takes: bone, material"), ("x.box()", "mcfa describe Bone.box"), ("mat.sand()", "mat has: rgb"), ("mat.stnoe()", "did you mean stone"),
     ("gait.walk(m)", "from mcforall import gait"), ("fx.fire()", "did you mean fire_breath"), ("from mcforall import Shape", "did you mean shape"), ("from mcforall import texture", "use one of"), ("mod.entty('a', m)", "did you mean entity"),
     ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line"), ("shape.trim(3, mat.wood())", "shape.trim gets does not fit"),
     ("motion.swing(1.5, 6)", "motion.swing takes: low"), ("fx.aura(at='b')", "fx.loop(fx.aura(...), at)"), ("mod.entity('b', m, name='Bee')", "what players read is title="), ("sound.step(size='x')", "sound.step: size='x' is not a number"), ("fx.wave(radius='x')", "fx.wave: radius='x' is not a number"), ("shape.scatter(3, 4)", "that shape.scatter gets"), ("mat.bricks('#aa8866', '#554433')", "mat.bricks: wide='#554433' is not a number. It takes: base, wide")])
 def test_a_wrong_name_gets_advice(tmp_path, line, fix):
     from mcforall.project import load
-    (tmp_path / "content").mkdir()
+    (tmp_path / "content").mkdir(exist_ok=True)
     (tmp_path / "content" / "a.py").write_text(f"from mcforall import Model, fx, mat, mod, motion, shape, sound\nm = Model('a')\nx = m.bone('b')\n{line}\n")
     (tmp_path / "mcfa.toml").write_text('[project]\nid = "ab"\n')
     with pytest.raises(McfaError) as e:

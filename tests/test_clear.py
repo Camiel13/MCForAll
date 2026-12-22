@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, Model, arms, chains, gait, mat, motion, rig, wings
 from mcforall.check import overlap
 from mcforall.model.planes import flicker
@@ -21,7 +22,7 @@ def track(clip, bone, channel="rotation"):
 
 # --- boxes with the right overlap ---
 
-@pytest.mark.parametrize("size, turn", [(6, 30), (3, 60), (8, 45)])
+@each("size, turn", [(6, 30), (3, 60), (8, 45)])
 def test_a_dressed_chain_stays_closed_when_it_bends(size, turn):
     """The outer edges of two beams at a joint: with less overlap there is a gap between them."""
     m = Model("m")
@@ -75,8 +76,8 @@ c.add(arm.bones[0], rotate={0: (0, 0, 0), .5: (-30, 0, 35), 1: (0, 0, 0)}).add(a
 """
 
 
-@pytest.mark.parametrize("source, part", [(TAIL, "tail"), (ARM, "arm")])
-@pytest.mark.parametrize("around", ["", ", body", ", ['body']"])
+@each("source, part", [(TAIL, "tail"), (ARM, "arm")])
+@each("around", ["", ", body", ", ['body']"])
 def test_keep_clear_solves_what_the_checker_finds(make, source, part, around):
     assert hits(make, source)
     e = make(source + f"\nchains.keep_clear(c, {part}{around})\nmod.entity('m', m)").entities["m"]
@@ -132,9 +133,8 @@ def test_keep_clear_tells_about_a_wrong_name():
 
 # --- folded wings ---
 
-@pytest.mark.parametrize("wide, high, shoulder", [(12, 12, (5, 26, -8)), (20, 10, (6, 25, -8)), (6, 16, (3, 27, -8)), (14, 13, (7, 21, -8))],
-                         ids=["middle", "wide", "narrow", "low"])
-@pytest.mark.parametrize("depth", [12, 30])
+@each("wide, high, shoulder", [(12, 12, (5, 26, -8)), (20, 10, (6, 25, -8)), (6, 16, (3, 27, -8)), (14, 13, (7, 21, -8))])
+@each("depth", [12, 30])
 def test_a_folded_wing_lies_beside_the_body(make, wide, high, shoulder, depth):
     source = f"""
 from mcforall import chains, rig, wings
@@ -169,8 +169,8 @@ def hand(built, clip, t, a):
     return (bone_matrices(built, built.clips[clip], t)[a.hand.name] @ np.append(a.joints[2], 1))[:3]
 
 
-@pytest.mark.parametrize("joints", [((6, 23, 0), (6.4, 18, 0.5), (6.6, 13, 0)), ((6, 23, 0), (6, 18, 0), (6, 13, 0)), ((6, 23, 0), (11, 23, 0), (16, 23, 0)),
-                                    ((-6, 23, 0), (-6.4, 18, 0.5), (-6.6, 13, 0))], ids=["hangs", "straight", "held out", "right"])
+@each("joints", [((6, 23, 0), (6.4, 18, 0.5), (6.6, 13, 0)), ((6, 23, 0), (6, 18, 0), (6, 13, 0)), ((6, 23, 0), (11, 23, 0), (16, 23, 0)),
+                                    ((-6, 23, 0), (-6.4, 18, 0.5), (-6.6, 13, 0))])
 def test_a_hand_reaches_points_all_around(joints):
     m, body, a = figure(joints)
     side = 1 if joints[0][0] > 0 else -1

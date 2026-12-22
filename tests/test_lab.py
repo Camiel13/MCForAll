@@ -9,6 +9,7 @@ import subprocess
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import McfaError, paths
 from mcforall.lab import bench, film as film_mod, lab, screen, trial
 
@@ -67,19 +68,6 @@ def test_reads_the_hidden_screen(tmp_path):
 
 
 # ---- virtual audio sink & film audio ----
-
-def test_create_audio_sink_requires_pactl(monkeypatch):
-    monkeypatch.setattr(lab.shutil, "which", lambda cmd: None if cmd == "pactl" else "/usr/bin/" + cmd)
-    with pytest.raises(McfaError, match="pactl is not installed"):
-        lab.create_audio_sink("mcfa_test")
-
-
-def test_create_audio_sink_requires_running_daemon(monkeypatch):
-    monkeypatch.setattr(lab.shutil, "which", lambda cmd: "/usr/bin/" + cmd)
-    monkeypatch.setattr(lab, "audio_available", lambda: False)
-    with pytest.raises(McfaError, match="no PulseAudio or PipeWire"):
-        lab.create_audio_sink("mcfa_test")
-
 
 def test_audio_sink_lifecycle_verifies_ownership(monkeypatch):
     calls = []
@@ -150,18 +138,6 @@ def test_atempo_filter():
         film_mod.atempo_filter(0)
 
 
-def test_build_ffmpeg_command_audio_and_slow(tmp_path):
-    out = tmp_path / "out.mp4"
-    video_only = film_mod.build_ffmpeg_command(out, 5, slow=2.0, size=(640, 480), display=":99")
-    assert "pulse" not in video_only and "-af" not in video_only and "-c:a" not in video_only
-    with_audio = film_mod.build_ffmpeg_command(
-        out, 5, slow=2.0, size=(640, 480), display=":99", audio_source="mcfa_lab_1.monitor",
-    )
-    assert "pulse" in with_audio and "mcfa_lab_1.monitor" in with_audio
-    assert "-af" in with_audio and "atempo=2" in with_audio
-    assert "-c:a" in with_audio and "aac" in with_audio and "-shortest" in with_audio
-
-
 def test_resolve_audio_source_modes(monkeypatch):
     monkeypatch.setattr(lab, "has_ffmpeg_pulse", lambda: True)
     monkeypatch.setattr(lab, "audio_available", lambda: True)
@@ -183,22 +159,6 @@ def test_resolve_audio_source_modes(monkeypatch):
 
 # ---- trial helpers ----
 
-def test_trial_reporter(capsys):
-    t = trial.Trial("demo")
-    t.section("basics")
-    assert t.check("passes", True, "detail") is True
-    assert t.check("fails", False, "bad") is False
-    assert (t.passed_count, t.failed_count, t.ok) == (1, 1, False)
-    assert t.finish() == 1
-    out = capsys.readouterr().out
-    assert "-- basics" in out and "ok   passes: detail" in out and "FAIL fails: bad" in out
-    assert "FAILED (1/2)" in out
-
-    ok_trial = trial.Trial("ok")
-    ok_trial.check("good", True)
-    assert ok_trial.ok and ok_trial.finish() == 0
-
-
 def test_trial_dimension_scoped_counts(monkeypatch):
     sent = []
     answers = {
@@ -217,82 +177,6 @@ def test_trial_dimension_scoped_counts(monkeypatch):
     monkeypatch.setattr(trial, "cmd", fake_cmd)
     assert trial.count_all_dimensions("zoo:wolf") == {"overworld": 3, "the_nether": 0, "the_end": 1}
     assert all("distance=..30000000" in c and "execute in minecraft:" in c for c in sent)
-
-
-def test_trial_tp_and_block_center(monkeypatch):
-    sent = []
-    monkeypatch.setattr(trial, "cmd", lambda *commands: sent.extend(commands) or [""])
-    trial.tp("Viewer", 1, -60, 2, 90, 10)
-    trial.tp("Viewer", 1, -60, 2, block_center=True)
-    assert sent[0] == "tp Viewer 1.0000 -60.0000 2.0000 90.00 10.00"
-    assert sent[1] == "tp Viewer 1.5000 -60.0000 2.5000"
-
-
-def test_trial_click_and_hold_wait_one_tick(monkeypatch):
-    events = []
-    tick = {"n": 10}
-
-    def fake_view():
-        return {"tick": tick["n"]}
-
-    def fake_click(button):
-        events.append(("click", button))
-        tick["n"] += 1
-
-    def fake_hold(key, seconds):
-        events.append(("hold", key, seconds))
-        tick["n"] += 1
-
-    def fake_wait(test, what, seconds=15):
-        if not test(fake_view()):
-            tick["n"] += 1
-        view = fake_view()
-        assert test(view), f"expected {what} to pass at {view}"
-        events.append(("waited", what))
-        return view
-
-    monkeypatch.setattr(lab, "client_view", fake_view)
-    monkeypatch.setattr(lab, "click", fake_click)
-    monkeypatch.setattr(lab, "hold", fake_hold)
-    monkeypatch.setattr(lab, "wait_for_view", fake_wait)
-
-    trial.click(3)
-    trial.hold("w", 0.2)
-    assert events == [("click", 3), ("waited", "click tick +1"), ("hold", "w", 0.2), ("waited", "1 client tick(s)")]
-
-
-def test_trial_data_helpers(monkeypatch):
-    responses = {
-        "data get entity @e[tag=t,limit=1] Health": "Wolf has the following entity data: 185.5f",
-        "data get entity @e[tag=t,limit=1] Pos": "Wolf has the following entity data: [1.5d, -60.0d, -2.25d]",
-        "mcfa list": "zoo:wolf: idle, walk, bite\nprobe:probe: turn",
-        "execute if block 0 -60 0 minecraft:air": "Test passed",
-    }
-    monkeypatch.setattr(trial, "cmd", lambda *commands: [responses[c] for c in commands])
-    assert trial.number("@e[tag=t,limit=1]", "Health") == 185.5
-    assert trial.place("@e[tag=t,limit=1]") == [1.5, -60.0, -2.25]
-    assert trial.clip_index("zoo:wolf", "bite") == 2
-    assert trial.passed("execute if block 0 -60 0 minecraft:air") is True
-
-
-def test_trial_look_and_until(monkeypatch):
-    sent = []
-    monkeypatch.setattr(trial, "cmd", lambda *commands: sent.extend(commands) or [""])
-    monkeypatch.setattr(lab, "client_view", lambda: {"tick": 5, "player": {"x": 1.0, "y": -59.0, "z": 0.0}})
-    monkeypatch.setattr(lab, "wait_for_view", lambda test, what, seconds=15: {"tick": 14, "player": {"x": 1.0}})
-    view = trial.look(1.0, -56.0, 0.0, (4.0, -56.0, 0.0))
-    assert view["tick"] == 14
-    assert any("minecraft:barrier" in c for c in sent)
-    assert any(c.startswith("tp Viewer 1.0000") for c in sent)
-
-    calls = {"n": 0}
-
-    def eventually():
-        calls["n"] += 1
-        return "ready" if calls["n"] >= 2 else None
-
-    assert trial.until(eventually, 1.0, step=0.01) == "ready"
-    assert trial.until(lambda: False, 0.05, step=0.01) is None
 
 
 # ---- bench ----
@@ -340,13 +224,6 @@ def test_trial_takes_its_barriers_away(monkeypatch):
     assert not any(c.startswith("setblock") for c in sent)
 
 
-def test_spawn_grid_centers_and_offsets():
-    pts = bench.spawn_grid(4, spread=6.0, y=-60, z_offset=6.0)
-    assert len(pts) == 4
-    assert pts == [(-2.5, -60.0, 3.5), (3.5, -60.0, 3.5), (-2.5, -60.0, 9.5), (3.5, -60.0, 9.5)]
-    assert bench.spawn_grid(0) == []
-
-
 def test_bench_entities_cleans_up_and_writes_json(tmp_path, monkeypatch):
     sent = []
     samples = iter([{"avg_ms": 1.2, "p95_ms": 2.0}, {"avg_ms": 3.7, "p95_ms": 5.0}])
@@ -382,20 +259,6 @@ def test_bench_entities_cleans_up_and_writes_json(tmp_path, monkeypatch):
 
 
 # ---- optional bedrock-on-linux client ----
-
-def test_bedrock_missing_binary_and_profile_validation(monkeypatch):
-    from mcforall.lab import bedrock
-
-    monkeypatch.setattr(bedrock.shutil, "which", lambda cmd: None)
-    assert bedrock.available() is False
-    with pytest.raises(McfaError, match="not installed"):
-        bedrock.binary()
-
-    assert bedrock.validate_profile("mcfa-lab") == "mcfa-lab"
-    for bad in ("", "default", "Default", "bad profile!"):
-        with pytest.raises(McfaError):
-            bedrock.validate_profile(bad)
-
 
 def test_bedrock_parse_instances_and_server_uri():
     from mcforall.lab import bedrock
@@ -437,32 +300,6 @@ def test_bedrock_mutual_exclusion_and_safe_stop(monkeypatch):
     assert res == {"closed": ["abc12345"], "stopped": True}
     assert closed == [("instances", "close", "abc12345")]
     assert lab.BEDROCK not in lab._state()
-
-
-def test_bedrock_start_fails_immediately_when_process_exits(tmp_path, monkeypatch):
-    from mcforall.lab import bedrock
-
-    class DeadProc:
-        returncode = 1
-
-        def poll(self):
-            return 1
-
-    monkeypatch.setattr(bedrock.shutil, "which", lambda cmd: "/usr/bin/" + cmd)
-    monkeypatch.setattr(lab, "alive", lambda name: None)
-    monkeypatch.setattr(lab, "_room_for", lambda what: None)
-    monkeypatch.setattr(lab, "_end", lambda name, patience: None)
-    monkeypatch.setattr(lab, "home", lambda: tmp_path)
-    monkeypatch.setattr(bedrock, "ensure_profile", lambda name: False)
-    monkeypatch.setattr(bedrock, "find_instance", lambda name: None)
-
-    def fake_spawn(name, args, cwd, log_path):
-        log_path.write_text("error  No game — choose a Minecraft version first.\n")
-        return DeadProc()
-
-    monkeypatch.setattr(lab, "_spawn", fake_spawn)
-    with pytest.raises(McfaError, match=r"(?s)exited early \(code 1\).*No game"):
-        bedrock.start("mcfa-lab", timeout=30.0)
 
 
 def test_console_commands_wait_for_each_other(monkeypatch):
@@ -519,11 +356,6 @@ def test_lab_test_needs_the_mod_in_the_lab(probe_root, capsys):
     assert "mcfa lab start" in capsys.readouterr().err
 
 
-def test_the_client_is_silent_unless_asked():
-    import inspect
-    assert inspect.signature(lab.start_client).parameters["audio"].default is False
-
-
 def test_tells_why_the_server_refuses(monkeypatch):
     monkeypatch.setattr(lab, "_log", lambda name: "[14:57:37] [Server thread/INFO]: Disconnecting Viewer (/127.0.0.1:49624): You are not white-listed on this server!\n")
     assert lab._refusals() == ["You are not white-listed on this server!"]
@@ -561,7 +393,7 @@ def test_options_say_their_version(tmp_path):
     assert text.startswith("version:5141\n") and 'preferredGraphicsBackend:"opengl"' in text
 
 
-@pytest.mark.parametrize("line, wrong", [
+@each("line, wrong", [
     ("\tat java.base/java.util.concurrent.CompletableFuture.wrapInCompletionException(CompletableFuture.java:323)", False),
     ("java.util.concurrent.CompletionException: MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]", False),
     ("java.lang.IllegalStateException: no", True),

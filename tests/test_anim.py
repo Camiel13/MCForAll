@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import arms, attack, chains, gait, mat, motion, rig, wings
 from mcforall.check.checks import check
 from mcforall.check.overlap import find
@@ -142,7 +143,7 @@ def test_an_action_keeps_the_base_for_other_bones(beast):
     assert sample(shown.tracks["body"]["rotation"], 1.7) == (5, 0, 0) and beast.tail.bones[0].name in shown.tracks
 
 
-@pytest.mark.parametrize("count", [6, 8])
+@each("count", [6, 8])
 def test_legs_that_stand_out_sideways_walk_on_planted_feet(count):
     """A spider or a crab: the feet stand still on the ground and the knees stay up."""
     from mcforall import gait
@@ -176,7 +177,7 @@ def _steps(model, clip, bones):
     return [np.abs(np.diff([sample(c.tracks[b.name]["rotation"], t) for t in times], axis=0)).max() for b in bones]
 
 
-@pytest.mark.parametrize("out", [0, 3], ids=["straight legs", "knees outward"])
+@each("out", [0, 3])
 def test_legs_that_are_pulled_up_do_not_tremble(out):
     """The hips move a little with the body. The foot comes to its place, or as near as it can, without jumping between two answers."""
     m = Model("m")
@@ -259,7 +260,7 @@ def _track(m, clip, bones):
     return np.array([[(p[at[b.name]] @ np.append(b.pivot, 1))[:3] - (0, 0, c.speed * 16 * t) for b in bones] for t, p in zip(times, poses)])
 
 
-@pytest.mark.parametrize("way, k", [("side", 0), ("up", 1)])
+@each("way, k", [("side", 0), ("up", 1)])
 def test_who_slithers_follows_its_own_track(way, k):
     m, body, neck, tail = _snake()
     chains.slither(m.clip("go", 1.6, loop=True, speed=2.2), tail, wide=6, way=way)
@@ -321,7 +322,7 @@ def test_wheels_roll_over_the_ground():
         gait.roll(m.clip("wrong", one * 1.4, loop=True, speed=2), big)
 
 
-@pytest.mark.parametrize("joints", [((4, 8, 0), (4, 2, 0)), ((4, 8, 0), (4, 5, 1), (4, 2, 0)), ((4, 8, 0), (9, 9, 0), (12, 1, 0))])
+@each("joints", [((4, 8, 0), (4, 2, 0)), ((4, 8, 0), (4, 5, 1), (4, 2, 0)), ((4, 8, 0), (9, 9, 0), (12, 1, 0))])
 def test_legs_that_hang_on_nothing_walk_as_well(joints):
     m = Model("m")
     legs = [rig.leg(m, "left_leg", joints).dress([2] * (len(joints) - 1), "#808080")]
@@ -346,7 +347,7 @@ mod.entity('m', m, width=0.6, height=1)
 """
 
 
-@pytest.mark.parametrize("detail", ["lite", "standard", "epic"])
+@each("detail", ["lite", "standard", "epic"])
 def test_a_wing_with_feathers_folds_beside_the_body(make, detail):
     project = make(FEATHERS, detail=detail)
     assert [i for i in check(project) if "box" not in i.cause] == []
@@ -410,7 +411,7 @@ def held(way=None, amount=1.0, turned=(0, 0, 0), points=(0, 1, 0)):
     return np.array([p[k][:3, :3] @ points for p in bone_poses(model, model.clips["cast"], np.arange(0, 1.001, 0.05))]), model
 
 
-@pytest.mark.parametrize("turned", [(0, 0, 0), (10, 40, -20)])
+@each("turned", [(0, 0, 0), (10, 40, -20)])
 def test_what_is_held_stays_as_it_was_or_points_where_you_say(turned):
     up = rotation_matrix(*turned) @ (0, 1, 0)
     assert np.allclose(held(turned=turned)[0], up, atol=0.01)

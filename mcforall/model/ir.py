@@ -11,7 +11,6 @@ import numpy as np
 from .geometry import FACES  # noqa: F401  (part of the IR vocabulary)
 
 SCENE_FORMAT = 1
-CHANNELS = ("rotation", "position", "scale")
 REST = {"rotation": (0.0, 0.0, 0.0), "position": (0.0, 0.0, 0.0), "scale": (1.0, 1.0, 1.0)}
 
 

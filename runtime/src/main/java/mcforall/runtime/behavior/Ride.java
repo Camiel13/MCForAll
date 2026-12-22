@@ -1,8 +1,6 @@
 package mcforall.runtime.behavior;
 
 import mcforall.runtime.CarriedMob;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;

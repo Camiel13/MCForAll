@@ -4,6 +4,7 @@ import json
 import numpy as np
 import pytest
 
+from conftest import each
 from mcforall import gait, mat, rig, sound
 from mcforall.errors import McfaError
 from mcforall.export.java import java_files
@@ -22,7 +23,7 @@ PARTS = {
 }
 
 
-@pytest.mark.parametrize("name", PARTS)
+@each("name", PARTS)
 def test_every_part_is_clean_and_as_loud_as_the_others(name):
     s, again = PARTS[name](), PARTS[name]()
     x, m = s.finished, measure(s, encoded=False)
@@ -31,7 +32,7 @@ def test_every_part_is_clean_and_as_loud_as_the_others(name):
     assert s.key == again.key and np.array_equal(x, again.finished)
 
 
-@pytest.mark.parametrize("made, hz", [
+@each("made, hz", [
     (lambda: sound.tone("a4", 1, "pure"), 440), (lambda: sound.tone("eb3", 1, "pure"), 155.6), (lambda: sound.tone("a4", 1, "pure").pitch(2), 880),
     (lambda: sound.hit("wood", 2), 120), (lambda: sound.hit("wood", 1), 240), (lambda: sound.voice(0.3, 3000, "i", 0, 0, size=0.2), 3000)])
 def test_it_has_the_tone_that_was_asked(made, hz):
@@ -75,7 +76,7 @@ def test_your_own_file_can_be_changed_too(tmp_path):
     assert main_tone(mine.pitch(2).finished) == pytest.approx(1000, rel=0.02)
 
 
-@pytest.mark.parametrize("wrong, text", [
+@each("wrong, text", [
     (lambda: sound.tone("h4").samples, "note"), (lambda: sound.tone(kind="tuba").samples, "bell"), (lambda: sound.noise(1, 900, 300).samples, "above low"),
     (lambda: sound.grains(kind="wet").samples, "drop"), (lambda: sound.hit("cheese").samples, "wood"), (lambda: sound.voice(mouth="x").samples, "letters"),
     (lambda: sound.voice(pitch="loud").samples, "note"), (lambda: sound.tone([(0, 200), 5]).samples, "keys"), (lambda: sound.step("lava"), "gravel"),
