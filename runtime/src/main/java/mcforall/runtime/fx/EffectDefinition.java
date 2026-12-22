@@ -14,7 +14,7 @@ import java.util.List;
  */
 public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth, float sheetHeight, float length,
                                List<Emitter> emitters, List<Cue> sounds, List<Part> parts) {
-    public static final int FORMAT = 6;
+    public static final int FORMAT = 7;
 
     /** A sound at a second. */
     public record Cue(float at, Identifier sound, float volume, float pitch, float range) {}
@@ -38,6 +38,23 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         /** How many times as long as it is wide it is, when it goes {@code speed} blocks per second. */
         public float aspect(float size, double speed) {
             return more.stretch == 0 || size < 1e-6f ? more.tall : (float) Math.min(TALLEST, more.tall + more.stretch * speed / size);
+        }
+
+        /** How wide it is at most, in blocks. */
+        public float widest() {
+            float most = 0;
+            for (int i = 1; i < size.length; i += 2) most = Math.max(most, size[i]);
+            return most;
+        }
+
+        /** Whether it can lie on water: soot, which covers what is under it and stays for a while, does not. */
+        public boolean swims() {
+            return light || lifeHigh < 3;
+        }
+
+        /** Whether it is one picture on the ground that stays where it is, so that it can be cut to the blocks there also for who only knows whole pictures. */
+        public boolean lies() {
+            return facing.equals("ground") && burst > 0 && burst <= 2 && area == 0 && height < 0 && speedHigh == 0 && orbit == null;
         }
 
         /** Value {@code k} of a curve with {@code width} values per key, at part {@code u} of a life. */

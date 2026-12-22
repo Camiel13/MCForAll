@@ -149,7 +149,7 @@ def heal_and_protect(tag: str) -> None:
         f"effect give {lab.VIEWER} minecraft:resistance infinite 4 true",
         f"effect give {lab.VIEWER} minecraft:regeneration infinite 4 true",
         f"effect give {lab.VIEWER} minecraft:fire_resistance infinite 0 true",
-        f"effect give @e[tag={tag},limit=1] minecraft:instant_health 1 6 true",
+        f"data merge entity @e[tag={tag},limit=1] {{Health:1024f}}",            # as much as it can have: a potion does nothing to a thing
     )
 
 

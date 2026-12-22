@@ -323,8 +323,8 @@ def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, rang
 
 def body(bounce: "float | None" = None, friction: "float | None" = None, gravity: float = 22, life: float = 20, on_hit=None, hit_speed: float = 5,
          shape="box", material="stone", density: "float | None" = None, drag: "float | None" = None, hurt: float = 0, knock=None,
-         hang: "str | None" = None, axis=None, spring: float = 0, damping: float = 0.15) -> Behavior:
-    """Physics instead of a will of its own: it falls, tumbles, bounces, rolls, stacks, floats, lies still, and moves when it is hit.
+         hang: "str | None" = None, axis=None, spring: float = 0, damping: float = 0.15, knockback: float = 1, pushed: bool = False) -> Behavior:
+    """Physics instead of a will of its own: it falls, tumbles, bounces, rolls, stacks, floats and lies still.
 
     shape: "box" tumbles over its corners and comes to rest on a side, "ball" rolls; both as large as the hitbox, so put the
     model around the middle of it. (width, height, depth) in blocks is a box of another size, such as a trunk. "model" has the shape of the
@@ -336,7 +336,9 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
     knock: the sound of a blow, a name or `sound...`; None is that of the material, False is silent.
     hang: a locator that stays where it is while the rest swings: a lamp on its chain, a bell, a wrecking ball, a sign. axis: "x", "y" or "z", or a line such as (1, 0, 0): it
     turns only around that, as a door ("y"), a wheel or a swing ("x"). spring: how many times per second it wants to go back to how it was, for a post that sways or a door that
-    closes; 0 does not. damping: 0 swings on and on, 1 stops at once. Try numbers in the game with `/mcfa physics`."""
+    closes; 0 does not. damping: 0 swings on and on, 1 stops at once.
+    knockback: how hard a blow moves it, at the place where it is hit: 1 is what a fist can do to something of its weight, so a crate slides, a small stone jumps and a rock stays where it is;
+    0 is never. pushed: True lets whoever walks into it push it along, such as a ball. Try numbers in the game with `/mcfa physics`."""
     where, size = "behavior.body", None
     if isinstance(shape, (tuple, list)):
         if len(shape) != 3 or not all(isinstance(v, (int, float)) and 0.05 <= v <= 16 for v in shape):
@@ -352,13 +354,13 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
         if axis not in ("x", "y", "z"):
             raise McfaError(where, f"axis={axis!r} is not a line", 'use "x", "y", "z" or a direction such as (1, 0, 0)')
         axis = tuple(float(axis == k) for k in "xyz")
-    for name, value, high in (("spring", spring, 10), ("damping", damping, 5), ("hurt", hurt, 1000)):
+    for name, value, high in (("spring", spring, 10), ("damping", damping, 5), ("hurt", hurt, 1000), ("knockback", knockback, 20)):
         if not 0 <= value <= high:
             raise McfaError(where, f"{name}={value!r} is not possible", f"use 0 to {high}")
     m = _material(material, bounce, friction, density, drag)
     return Behavior("mcforall:body", {
         "bounce": m.bounce, "friction": m.friction, "gravity": gravity, "life": life, "on_hit": on_hit, "hit_speed": hit_speed, "shape": shape, "size": size, "density": m.density,
-        "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping},
+        "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping, "knockback": knockback, "pushed": bool(pushed)},
         locators=(hang,) if hang else (), effects=("on_hit",), sounds=("knock",))
 
 

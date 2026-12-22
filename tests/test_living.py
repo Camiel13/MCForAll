@@ -239,3 +239,27 @@ def test_a_price_can_be_said_in_short():
     for wrong in ({"cost": "shard", "item": "bone"}, {"cost": ("shard", 0)}, {"cost": ("shard", 1, 2)}):
         with pytest.raises(McfaError):
             b.on("used", gone=True, **wrong)
+
+
+@each("more, alive, health", [
+    ("", False, None), ("health=6", False, 6), ("alive=True", True, 20), ("behavior=[b.wander()]", True, 20), ("behavior=[b.body()]", False, None), ("voice=b.voice(hurt='entity.pig.hurt')", True, 20),
+    ("behavior=[b.ride(item=None)]", False, None), ("behavior=[b.swim(), b.ride(item=None)], alive=False", False, None), ("behavior=[b.swim()]", True, 20)])
+def test_what_lives_and_what_is_a_thing(make, more, alive, health):
+    project = make(BODY + f"mod.entity('cub', model('cub'), {more})\n")
+    e, d = project.entities["cub"], definition(project, project.entities["cub"])
+    assert (e.alive, e.health) == (alive, health)
+    assert (d["alive"], d["breaks"], d["health"]) == (alive, health is not None, health or 20)
+
+
+def test_a_model_that_walks_or_dies_is_a_creature(make):
+    project = make(BODY + "x = model('x')\nx.clip('walk', 1, loop=True, speed=1.5)\ny = model('y')\ny.clip('death', 1)\nmod.entity('x', x)\nmod.entity('y', y)\nmod.scenery('z', y)\n")
+    assert [project.entities[n].alive for n in "xyz"] == [True, True, False]
+
+
+def test_a_thing_has_no_will_and_breaks_only_with_health(make):
+    with pytest.raises(McfaError) as e:
+        make(BODY + "mod.entity('cub', model('cub'), alive=False, behavior=[b.hunt()])\n")
+    assert "hunt" in str(e.value) and "a thing" in str(e.value)
+    assert "nothing can break this thing" in issues(make(BODY + "mod.entity('cub', model('cub'), drops=['bone'])\n"))
+    assert "nothing can break" in issues(make(BODY + "mod.entity('cub', model('cub'), behavior=[b.on('low', below=0.5, flag='tame')])\n"))
+    assert "nothing can break" not in issues(make(BODY + "mod.entity('cub', model('cub'), drops=['bone'], health=3)\n"))

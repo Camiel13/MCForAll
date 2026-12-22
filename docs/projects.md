@@ -59,6 +59,15 @@ mod.entity("cart", cart, width=1.1, height=0.6, health=30, speed=0.2, seats=["dr
 
 In the game it is `my_mod:cart`: `/summon my_mod:cart`.
 
+### Creatures and things
+
+This cart is a thing, not a creature. A blow does not turn it red or make it cry out, it pushes nobody, nobody pushes it, monsters and potions leave it alone, and it does not walk around.
+
+- What has something of a creature is one by itself: a clip that walks (`speed=...`), a hurt or death clip, a voice, or a behavior with a will, such as `wander`, `hunt`, `fly`, `swim` or
+  `boss`. Everything else is a thing. Say it yourself with `alive=True` for a statue that feels pain, or `alive=False` for a boat with `b.swim`.
+- Nothing breaks a thing, unless you give it `health`. Then it falls apart after so much damage, plays `on_death` and leaves its `drops`.
+- With `b.body(...)` a thing falls, rolls and swings, and a blow moves it by its weight: see [physics](physics.md). `b.on("hurt", ...)` lets anything react to a blow, such as a bell or a target.
+
 ### Scenery
 
 Furniture, lamps, statues, machines: things that only stand there. They have clips, flags, lights, effects and fog like any entity, but nobody can hit

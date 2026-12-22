@@ -228,6 +228,41 @@ class RigidBodyTest {
         System.out.println("PHYSICS a wall of 20 that falls: " + ms + " ms a tick");
     }
 
+    /** Thirty times as heavy as what it lands on: that may not be pressed into the ground, nor throw it off again. */
+    @Test
+    void somethingLightCarriesSomethingHeavy() {
+        for (double off : new double[]{0, 0.05, 0.15}) {
+            RigidBody crate = RigidBody.box(0.75, 0.75, 0.75), block = RigidBody.box(1, 1, 1);
+            crate.density = 0.6;
+            block.density = 7.8;
+            crate.at.set(0.5, 0.375, 0.5);
+            block.at.set(0.5 + off, 2.5, 0.5);
+            for (int t = 0; t < 100; t++) {
+                ticks(1, crate, block);
+                assertTrue(crate.at.y > 0.36 && crate.at.y < 0.42, "the crate is at " + crate.at.y + " after " + t + " ticks");
+            }
+            assertTrue(block.asleep() && crate.asleep(), "they never lie still");
+            assertEquals(1.25, block.at.y, 0.02);
+        }
+    }
+
+    @Test
+    void aBlowCountsWhereItLandsAndByWeight() {
+        RigidBody crate = RigidBody.box(0.8, 0.8, 0.8);
+        crate.at.set(0.5, 0.4, 0.5);
+        Vector3d eye = new Vector3d(-2, 0.7, 0.5), way = new Vector3d(1, 0, 0), at = crate.meets(eye, way, 5);
+        assertEquals(-0.4, at.x, 1e-6);
+        assertEquals(0.3, at.y, 1e-6);
+        crate.strike(new Vector3d(2, 0, 0), at);
+        assertEquals(2, crate.velocity.x, 1e-6);
+        assertTrue(crate.spin.z < -0.5, "hit high it tips over: " + crate.spin);
+        crate.at.set(0.5, 0.4, 5);
+        assertTrue(crate.meets(eye, way, 5).length() <= crate.radius() + 1e-9, "a line that misses it still ends at it");
+        RigidBody ball = RigidBody.ball(1);
+        ball.at.set(3, 0.7, 0.5);
+        assertEquals(-0.5, ball.meets(eye, way, 8).x, 1e-6);
+    }
+
     @Test
     void aTableStandsOnItsLegsAndAHammerFallsOnItsHead() {
         RigidBody table = RigidBody.of(List.of(new RigidBody.Shape(0, 0.35, 0, 0.5, 0.05, 0.5), new RigidBody.Shape(0.4, 0, 0.4, 0.05, 0.3, 0.05), new RigidBody.Shape(-0.4, 0, 0.4, 0.05, 0.3, 0.05),

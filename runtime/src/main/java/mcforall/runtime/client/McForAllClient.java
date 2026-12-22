@@ -8,6 +8,7 @@ import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.FogPayload;
 import mcforall.runtime.fx.PartPayload;
+import mcforall.runtime.fx.PlacesPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -37,6 +38,9 @@ public final class McForAllClient implements ClientModInitializer {
             //? end
         }
         ClientPlayNetworking.registerGlobalReceiver(EffectPayload.TYPE, (payload, context) -> EffectPlayer.receive(payload));
+        ClientPlayNetworking.registerGlobalReceiver(PlacesPayload.TYPE, (payload, context) -> {
+            for (PlacesPayload.Place p : payload.places()) if (context.player().level().getEntity(p.id()) instanceof CarriedMob m) m.place(p);
+        });
         ClientPlayNetworking.registerGlobalReceiver(PartPayload.TYPE, (payload, context) -> Director.receive(payload));
         ClientPlayNetworking.registerGlobalReceiver(FogPayload.TYPE, (payload, context) -> Haze.set(payload.fog().orElse(null)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {

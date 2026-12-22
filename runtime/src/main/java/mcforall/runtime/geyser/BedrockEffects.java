@@ -7,6 +7,7 @@ import mcforall.runtime.fx.FogDefinition;
 import mcforall.runtime.fx.FogZones;
 import mcforall.runtime.fx.Part;
 import mcforall.runtime.fx.PlainParticles;
+import mcforall.runtime.fx.Surface;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -151,6 +152,16 @@ final class BedrockEffects implements Effects.Other {
 
         if (send(connection, player, effect.id() + "_" + emitter, at, -1, variable("scale", safeScale), variable("time", safeLength), variable("line", line / 2), variable("fx", dir.x), variable("fy", dir.y), variable("fz", dir.z))) return;
         PlainParticles.show(player, effect, emitter, at, dir, safeScale, safeLength);
+    }
+
+    @Override
+    public void lie(ServerPlayer player, EffectDefinition effect, int emitter, Surface.Face face, Vec3 at, Vec3 middle, float part, float scale) {
+        GeyserConnection connection = connection(player);
+        if (connection == null || !finite(at) || !finite(middle)) return;
+        var box = face.box();
+        double along = face.axis() == 0 ? box.getZsize() : box.getXsize(), across = face.axis() == 1 ? box.getZsize() : box.getYsize();
+        send(connection, player, effect.id() + "_" + emitter + "_" + (face.axis() == 1 ? "top" : face.axis() == 0 ? "x" : "z"), at, -1, variable("scale", Math.clamp(scale, 0.05f, 20f)),
+                variable("x", middle.x - at.x), variable("z", middle.z - at.z), variable("a", along / 2), variable("b", across / 2), variable("part", part));
     }
 
     /** Starts a particle of a pack. {@code on}: the id that Bedrock knows an entity by, from which {@code at} is then measured, or -1. Returns whether it went out. */

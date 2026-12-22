@@ -13,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.storage.ValueInput;
@@ -37,13 +38,16 @@ import java.util.function.DoubleSupplier;
 public final class Body implements Behavior, Bodies.Mover {
     private static final int LEAVES_THROWER = 10;        // ticks in which it cannot hit whoever threw it
     private static final double SOMEBODY = 0.65, QUIET = 1.2; // as heavy as a player, in blocks of water; a softer touch is not heard
+    // A blow with the hand: its force, as weight times blocks per second; no faster than this; and what would go slower than that stays where it is
+    private static final double BLOW = 0.75, FASTEST = 4.5, STAYS = 0.75, REACH = 8;
 
     /** The numbers that can change while the game runs, with the names that they have in Python. */
-    public static final List<String> SETTINGS = List.of("bounce", "friction", "gravity", "density", "drag");
+    public static final List<String> SETTINGS = List.of("bounce", "friction", "gravity", "density", "drag", "knockback");
 
     private final RigidBody rigid;                       // or null
     private final Setting[] settings;
-    private double bounce, friction, gravity, density, drag;
+    private double bounce, friction, gravity, density, drag, knockback;
+    private final boolean pushed;
     private final double hitSpeed;
     private final int life;
     private final Identifier onHit;
@@ -51,7 +55,7 @@ public final class Body implements Behavior, Bodies.Mover {
     private final float hurt;
     private final Vec3 hook, axis;                       // where it hangs and the line that it turns around, in its own space, from its middle; or null
     private final double spring, damping;
-    private CarriedMob mob;
+    private final CarriedMob mob;
     private boolean slept;
     private Entity thrower;
     private int age;
@@ -64,6 +68,7 @@ public final class Body implements Behavior, Bodies.Mover {
     private record Setting(double low, double high, DoubleSupplier now, DoubleConsumer change) {}
 
     Body(CarriedMob mob, Behaviors.Params p) {
+        this.mob = mob;
         bounce = Behaviors.clampFinite(p.number("bounce", 0.2), 0.2, 0, 0.95);
         friction = Behaviors.clampFinite(p.number("friction", 0.6), 0.6, 0, 1);
         gravity = Behaviors.clampFinite(p.number("gravity", 22), 22, 0, 200) / 400;
@@ -71,7 +76,9 @@ public final class Body implements Behavior, Bodies.Mover {
         drag = Behaviors.clampFinite(p.number("drag", 0.05), 0.05, 0, 20);
         settings = new Setting[]{new Setting(0, 0.95, () -> bounce, v -> bounce = v), new Setting(0, 1, () -> friction, v -> friction = v),
                 new Setting(0, 200, () -> gravity * 400, v -> gravity = v / 400), new Setting(0.05, 20, () -> density, v -> density = v),
-                new Setting(0, 20, () -> drag, v -> drag = v)};
+                new Setting(0, 20, () -> drag, v -> drag = v), new Setting(0, 20, () -> knockback, v -> knockback = v)};
+        knockback = Behaviors.clampFinite(p.number("knockback", 1), 1, 0, 20);
+        pushed = p.flag("pushed", false);
         hitSpeed = Behaviors.clampFinite(p.number("hit_speed", 5), 5, 0, 200) / 20;
         life = (int) Math.round(Behaviors.clampFinite(p.number("life", 20), 20, 0, 86400) * 20);
         String effect = p.text("on_hit", null), shape = p.text("shape", null);
@@ -218,8 +225,8 @@ public final class Body implements Behavior, Bodies.Mover {
             Vec3 more = v.subtract(left);
             if (more.lengthSqr() > 4e-5) rigid.push(new Vector3d(more.x, more.y, more.z).mul(20), new Vector3d(0, rigid.hy * 0.4, 0));
         }
+        if (pushed) walkedInto(level);
         if (rigid.asleep() && (mob.tickCount + mob.getId()) % 20 == 0 && around != around(level)) rigid.wake();
-        this.mob = mob;
         Bodies.join(level, this);
     }
 
@@ -240,15 +247,18 @@ public final class Body implements Behavior, Bodies.Mover {
         mob.setYRot(0);
         mob.setYBodyRot(0);
         mob.setYHeadRot(0);
-        if (!slept) mob.turned(new Quaternionf(rigid.turn));
-        if (rigid.asleep() && !slept) around = around(level);
-        slept = rigid.asleep();
+        boolean still = rigid.asleep(), sleeps = still && slept;
+        if (still && !slept) around = around(level);
+        slept = still;
+        if (!sleeps) {
+            mob.turned(new Quaternionf(rigid.turn), still);
+            mob.needsSync = true;                      // in every tick, or it stutters for Bedrock players
+        }
         left = new Vec3(rigid.velocity.x, rigid.velocity.y, rigid.velocity.z).scale(0.05);
         mob.setDeltaMovement(left);
         was = mob.position();
         double hit = rigid.hit();
         if (slept) return;
-        if (hit > 2) mob.needsSync = true;
         if (hurt > 0) hit = Math.max(hit, runOver(level));
         if (knock != null && hit > QUIET && mob.tickCount - knocked > 2 && Bodies.mayKnock(level)) {
             knocked = mob.tickCount;
@@ -257,6 +267,51 @@ public final class Body implements Behavior, Bodies.Mover {
         }
         if (hit > 1) mob.hit(hit);
         if (onHit != null && hit >= hitSpeed * 20 && !mob.isRemoved()) burst(mob, level, mob.position());
+    }
+
+    @Override
+    public boolean still() {
+        return slept;
+    }
+
+    @Override
+    public Entity shown() {
+        return mob;
+    }
+
+    /** Whether clients have to hear where it is. */
+    public boolean moves() {
+        return rigid != null && was != null && !slept;
+    }
+
+    /**
+     * Somebody hits it, or an arrow does. That gives what a hand can give to something of its weight, at the place where it is hit: a crate slides and tips over, a lamp swings, a rock
+     * does not care.
+     */
+    public void struck(DamageSource source) {
+        Entity by = source.getDirectEntity();
+        if (by == null || by == mob || source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) || !(mob.level() instanceof ServerLevel level)) return;
+        if (knock != null && Bodies.mayKnock(level)) Sounds.play(level, knock, mob.position(), SoundSource.NEUTRAL, 0.5f, 1.1f, p -> true);
+        boolean hand = by instanceof LivingEntity;
+        Vec3 look = hand ? by.getViewVector(1f) : by.getDeltaMovement().normalize(), from = hand ? by.getEyePosition() : by.position().subtract(look);
+        Vec3 way = new Vec3(look.x, Math.max(0.1, look.y * 0.5), look.z).normalize();
+        double mass = rigid != null ? rigid.mass() : density * mob.getBbWidth() * mob.getBbWidth() * mob.getBbHeight();
+        double fast = Math.min(FASTEST, BLOW * knockback * (!hand ? 0.5 : by.isSprinting() ? 1.6 : 1) / mass);
+        if (fast < STAYS) return;
+        if (rigid == null || was == null) mob.setDeltaMovement(mob.getDeltaMovement().add(way.scale(fast / 20)));
+        else rigid.strike(new Vector3d(way.x, way.y, way.z).mul(fast), rigid.meets(new Vector3d(from.x, from.y, from.z), new Vector3d(look.x, look.y, look.z), REACH));
+    }
+
+    /** Whoever walks into it takes it along, as far as they are strong enough. */
+    private void walkedInto(ServerLevel level) {
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, mob.getBoundingBox().inflate(0.4), e -> e != mob && e.isAlive() && !e.isSpectator())) {
+            Vec3 went = e.getKnownMovement().scale(20);
+            if (e instanceof CarriedMob m && !m.definition().alive() || went.horizontalDistanceSqr() < 0.5 || !rigid.in(e.getBoundingBox(), 0.1)) continue;
+            Vector3d way = new Vector3d(rigid.at.x - e.getX(), 0, rigid.at.z - e.getZ());
+            if (way.lengthSquared() < 1e-6) continue;
+            double lacks = way.normalize().dot(went.x, 0, went.z) * 1.1 - way.dot(rigid.velocity);
+            if (lacks > 0.05) rigid.strike(way.mul(lacks * SOMEBODY / (SOMEBODY + rigid.mass())), new Vector3d(0, Math.clamp(e.getY() + 0.3 - rigid.at.y, -rigid.hy, rigid.hy), 0));
+        }
     }
 
     /** Whoever is in its way gets hurt and thrown aside, and it loses some of its speed. Returns how fast that was. */

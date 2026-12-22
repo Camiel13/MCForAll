@@ -151,10 +151,15 @@ class Mod:
         if name in taken:
             raise McfaError(where, "it exists twice", "give every one its own name")
 
-    def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: float = 20, speed: float = 0.25,
+    def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None) -> Entity:
-        """Add a living entity that players can summon as `<mod id>:<name>`.
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None) -> Entity:
+        """Add an entity that players can summon as `<mod id>:<name>`: a creature, or a thing such as a chair, a cart or a rock.
+
+        alive: True is a creature. False is a thing: a blow does not turn it red or make it cry out, it does not push anybody and nobody pushes it, nothing poisons, freezes
+        or hunts it, and it does not walk around. Leave it out and the tool looks: something with a clip that walks, a hurt or death clip, a voice, or a behavior such as wander, hunt,
+        fly or boss is a creature, and the rest is a thing. health: 20 for a creature. A thing cannot be broken unless you give it a number; it then falls apart with `on_death` and
+        leaves its `drops`.
 
         width, height: hitbox in blocks. speed: walking speed (0.25 is a pig). default_clip: plays when nothing else does
         (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit, or of bones: then on top of their boxes; effects
@@ -194,16 +199,23 @@ class Mod:
             else:
                 raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...) or fx.fog_around(...)")
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
+        types = {getattr(b, "type", None) for b in behavior}
+        if alive is False and types & WILL:
+            raise McfaError(where, f"{', '.join(sorted(types & WILL))} is for something with a will of its own, and this is a thing", "leave out alive=False, or that behavior")
+        if alive is None:
+            lives = voice or {"hurt", "death"} & set(baked.clips) or any(c.speed for c in baked.clips.values()) or types & LIVES
+            alive = bool(lives) and "mcforall:body" not in types
+        health = 20.0 if health is None and alive else health
         sees = [b.params["within"] for b in behavior if getattr(b, "type", None) == "mcforall:hunt" and b.params["within"]]
         attributes = {**({"follow_range": max(sees)} if sees else {}), **(attributes or {})}
         seats = [getattr(s, "name", s) for s in ([seats] if isinstance(seats, str) or hasattr(seats, "pivot") else seats)]
         _points(baked, seats, [*(a.at for a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
-        self.entities[name] = Entity(name, baked, float(width), float(height), float(health), float(speed), default_clip,
+        self.entities[name] = Entity(name, baked, float(width), float(height), None if health is None else float(health), float(speed), default_clip,
                                      seats, moves, _look(where, baked, look), list(behavior),
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
-                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}))
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive)
         return self.entities[name]
 
     def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),
@@ -230,7 +242,7 @@ class Mod:
                                 "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
         if wild is not None and not getattr(wild, "chunks", 0):
             raise McfaError(where, f"wild={wild!r} is not for scenery", 'use behavior.scatter(["plains", "#is_forest"], chunks=12)')
-        e = self.entity(name, model, width, height, health=1, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title)
+        e = self.entity(name, model, width, height, alive=False, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title)
         e.wild = wild
         e.scenery, e.solid, e.hurt_clip, e.death_clip = True, tuple(solid) if solid else None, None, None
         return e
@@ -330,6 +342,9 @@ LANGUAGE = r"[a-z]{2,3}_[a-z]{2,4}"
 ATTRIBUTES = ("armor", "armor_toughness", "knockback_resistance", "explosion_knockback_resistance", "follow_range", "step_height", "gravity",
               "jump_strength", "burning_time", "movement_efficiency", "water_movement_efficiency", "oxygen_bonus", "safe_fall_distance",
               "fall_damage_multiplier")
+# Behaviors that make it want something
+WILL = {f"mcforall:{n}" for n in ("wander", "hunt", "flee", "lure", "tame", "boss", "melee", "breath", "throw", "attack")}
+LIVES = {*WILL, "mcforall:fly", "mcforall:swim"}
 DAMAGE = ("fire", "projectile", "explosion", "fall", "drowning", "freezing", "lightning")
 
 

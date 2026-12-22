@@ -39,6 +39,8 @@ import java.util.stream.Stream;
 public final class Effects {
     private static final double SEEN = 128;
     private static final float ALONG = 0.25f;            // seconds that a stream stays at one place, for who cannot follow it
+    private static final double LIES = 0.03;             // blocks before a block, as in export/effects.py
+    private static final int MOST_FACES = 60;            // each is a packet
     private static final Map<Identifier, EffectDefinition> ALL = new TreeMap<>();
     private static final List<Later> LATER = new ArrayList<>();
 
@@ -53,6 +55,12 @@ public final class Effects {
 
         /** {@code line}: how long this piece of a line is, or 0 for what is no line. */
         void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length, float line);
+
+        /**
+         * The part of a picture on the ground that lies on one top or side of a block. {@code at}: the middle of that rectangle. {@code middle}: that of the picture. {@code part}: how much of it
+         * is left there, from 0 to 1.
+         */
+        default void lie(ServerPlayer player, EffectDefinition effect, int emitter, Surface.Face face, Vec3 at, Vec3 middle, float part, float scale) {}
 
         /** A part of an effect that begins on the screen of this player now, see {@link PartPayload}. */
         default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {}
@@ -101,6 +109,7 @@ public final class Effects {
         Sounds.register();
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PlacesPayload.TYPE, PlacesPayload.CODEC);
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
             LightSpots.tick(level);
             Bodies.tick(level);
@@ -234,8 +243,27 @@ public final class Effects {
 
     /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */
     private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length, float line) {
-        if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length, line);
+        EffectDefinition.Emitter e = d.emitters().get(emitter);
+        if (e.facing().equals("ground") && other.knows(player)) lie(player, d, emitter, e, at, way, scale, length);
+        else if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length, line);
         else PlainParticles.show(player, d, emitter, at, way, scale, length);
+    }
+
+    /** A picture on the ground: whole on a floor, and else a piece for every top and side of a block that is under it. */
+    private static void lie(ServerPlayer player, EffectDefinition d, int emitter, EffectDefinition.Emitter e, Vec3 at, Vec3 way, float scale, float length) {
+        double half = e.widest() * scale / 2;
+        Surface ground = Surface.under(player.level(), at, half, e.swims());
+        if (ground == null) return;
+        if (ground.level() || !e.lies()) {
+            other.show(player, d, emitter, new Vec3(at.x, ground.floor(), at.z), way, scale, length, 0);
+            return;
+        }
+        for (Surface.Face f : ground.closed(LIES, MOST_FACES)) {
+            Vec3 middle = f.box().getCenter();
+            float part = (float) ground.share(middle.y, half);
+            if (part < 0.03f) continue;
+            other.lie(player, d, emitter, f, middle.add(f.axis() == 0 ? f.way() * LIES : 0, f.axis() == 1 ? LIES : 0, f.axis() == 2 ? f.way() * LIES : 0), at, part, scale);
+        }
     }
 
     /** A sound for players whose own client does not play it. */

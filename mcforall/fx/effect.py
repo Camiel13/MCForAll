@@ -6,7 +6,7 @@ from ..errors import McfaError
 from .parts import Blast, Bolt, Flash, Glow, Part, Rubble, Shake, between as _range, rgba as _rgba
 from .sprites import Sprite, check_name, gives_light
 
-FACINGS = ("camera", "ground", "speed", "forward", "upright")
+FACINGS = ("camera", "ground", "level", "speed", "forward", "upright")
 TALLEST = 8.0      # how many times as long as it is wide a particle can be; the same number as in EffectParticle.java
 # How far before the ground, a wall or a creature a sprite begins to fade, as a share of its size
 SOFT = {"cloud": 0.5, "smoke": 0.35, "puff": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
@@ -101,6 +101,10 @@ class Emitter:
         left = self.trail.rate * min(self.trail.life[1], self.life[1]) * self.trail.alive_each() if self.trail else 0
         return own * (1 + left + (self.end.burst * self.end.alive_each() * (1 if self.burst else min(1.0, self.end.life[1] / self.life[1])) if self.end else 0))
 
+    def lies(self) -> bool:
+        """One picture on the ground that stays where it is: that can be cut to the blocks there, also on Bedrock. The same as in EffectDefinition.java."""
+        return self.facing == "ground" and 0 < self.burst <= 2 and not self.area and self.height is None and not self.speed[1] and self.orbit is None
+
     def alive_each(self) -> float:
         """The same for one of them, that something else leaves."""
         return replace(self, rate=0.0, burst=1).alive()
@@ -126,12 +130,13 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     or note, or one of your own: `fx.sprite([".X.", "XXX", ".X."])`. rate: particles per second, or burst: all at once.
     start, length: when it begins and for how many seconds (default: as long as the effect plays). spread: degrees away
     from forward, 180 is every way. area: radius in which they begin. flat: only sideways, along the ground. ahead: how
-    far in front it begins, and with facing="ground" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
+    far in front it begins, and with facing="level" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
     falls like an item, below 0 rises. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
     {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity; a list of colors is what they go through. light: adds to what is behind it, instead of covering it (default:
     what shines). spin: most degrees per second. angle: how far it is turned at first, in degrees; it then turns exactly `spin` per second (default: any
-    angle, for what spins). facing: camera, ground (flat on it), speed (its top where it goes), forward (square to the way of the effect, as a
-    slash or a gate) or upright (it turns to the camera but stays straight up: a flame, a pillar of light). orbit: fx.Orbit(...), to go around. collide: stops at blocks and slides
+    angle, for what spins). facing: camera, ground (a mark that lies on the blocks under it, up to 1.5 blocks lower, over steps and down their
+    sides), level (flat in the air), speed (its top where it goes), forward (square to the way of the effect, as a slash or a gate) or upright (it turns to the camera but stays
+    straight up: a flame, a pillar of light). orbit: fx.Orbit(...), to go around. collide: stops at blocks and slides
     on; with bounce, 0 to 1, it jumps up again; "end" is that its life ends there: a raindrop. inherit: share of the speed of whatever it comes out of. height: they begin in a flat box, `area` to every
     side and this high, instead of a ball. attach: they stay with whatever they come out of, such as a glow around a lamp.
     paths: for lines such as lightning, see fx.lightning and fx.arc: variants of [(x, y, z, way x, way y, way z, length), ...], with one
@@ -153,6 +158,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         raise McfaError(where, "it has no rate and no burst", "give rate=30 for a stream, or burst=20 for all at once")
     if facing not in FACINGS:
         raise McfaError(where, f"unknown facing {facing!r}", f"use {', '.join(FACINGS)}")
+    if facing == "ground" and ahead:
+        raise McfaError(where, f"ahead={ahead:g}, but it lies on the ground", 'leave out ahead, or let it float at that height with facing="level"')
     if orbit is not None and not isinstance(orbit, Orbit):
         raise McfaError(where, f"orbit={orbit!r} is not possible", "write orbit=fx.Orbit(radius=2, turn=90)")
     if orbit and (speed or gravity or drag or flat or collide or height is not None or paths):
@@ -185,8 +192,6 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         soft = SOFT.get(str(sprite), 0.0) if facing == "camera" else 0.0
     if not 0 <= soft <= 2:
         raise McfaError(where, f"soft {soft} is not possible", "use 0 to 2, as a share of its size")
-    if facing == "ground" and not ahead:
-        ahead = 0.04                                   # in the same place as the ground it would flicker
     sizes = sorted(size.items()) if isinstance(size, dict) else [(0.0, size)]
     if isinstance(color, (list, tuple)) and len(color) > 1 and all(isinstance(c, str) for c in color):
         color = {i / (len(color) - 1): c for i, c in enumerate(color)}

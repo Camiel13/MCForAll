@@ -9,6 +9,7 @@ from ..fx.sprites import Sheet
 from .render import BACKGROUND, Camera, _ground
 
 TICK = 0.05
+CLIMBS, LIES = 1.5, 0.02   # blocks: how far under an effect the ground may be, and how far above it a picture lies
 
 
 class Swarm:
@@ -104,7 +105,7 @@ class Swarm:
             cos = 1 - r.random() * (1 - math.cos(math.radians(e.spread)))
             sin = math.sqrt(max(0.0, 1 - cos * cos))
             way = self.forward * cos + (side * math.cos(turn) + up * math.sin(turn)) * sin
-        start = (np.array([0, 1.0, 0]) if e.facing == "ground" else self.forward) * e.ahead * self.scale + forward * (self.effect.reach() * self.scale if e.there else 0) + self.place - (0 if e.attach else self.moving * late)
+        start = (np.array([0, 1.0, 0]) if e.facing == "level" else self.forward) * e.ahead * self.scale + forward * (self.effect.reach() * self.scale if e.there else 0) + self.place - (0 if e.attach else self.moving * late)
         if e.height is not None:
             start = start + (r.random(3) * (2, 1, 2) - (1, 0, 1)) * (e.area, e.height, e.area) * self.scale
         elif e.area:
@@ -173,8 +174,11 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
         u = p["age"] / p["life"]
         half, color = at(e.size, u) * swarm.scale / 2, at(e.color, u)
         center = p["at"] + np.array(origin) - eye
+        if e.facing == "ground":                       # it lies on the floor of the picture, and high above that there is less of it, as in Surface.java
+            over = max(0.0, center[1] + eye[1] - CLIMBS)
+            center[1], color = LIES - eye[1], (*color[:3], color[3] * max(0.0, 1 - over / max(half, 1e-3)))
         c, s = math.cos(math.radians(p["roll"])), math.sin(math.radians(p["roll"]))
-        if e.facing in ("ground", "forward"):
+        if e.facing in ("ground", "level", "forward"):
             left, top = swarm._sides() if e.facing == "forward" else (np.array([-1.0, 0, 0]), np.array([0, 0, -1.0]))
             a, b = -left * c + top * s, top * c + left * s
         elif e.facing == "speed":

@@ -138,7 +138,7 @@ class Entity:
     model: Model
     width: float                                       # hitbox in blocks
     height: float
-    health: float
+    health: "float | None"                              # None: nothing breaks it
     speed: float
     default_clip: str | None
     seats: list[str]                                   # locator names
@@ -151,6 +151,7 @@ class Entity:
     death_clip: "str | None" = None
     attached: list = field(default_factory=list)       # fx.attached.Attached: lights and effects it always has
     fogs: list = field(default_factory=list)           # fx.attached.Around
+    alive: bool = True                                 # False: a thing. It does not turn red, cry out, push or get pushed as a creature does
     scenery: bool = False                              # nobody can hit, push or aim at it
     solid: "tuple[int, int, int] | None" = None        # blocks that scenery fills: wide, high, deep
     title: dict = field(default_factory=dict)          # its name per language, such as {"en_us": "Fire fox"}

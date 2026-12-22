@@ -76,7 +76,7 @@ final class Forces {
     private static boolean takes(List<String> what, Entity e) {
         if (e.isSpectator() || e.noPhysics) return false;
         if (e instanceof Player p) return what.contains("players") && !p.getAbilities().flying;
-        if (e instanceof CarriedMob m && (m.body() != null || m.definition().scenery())) return m.body() != null && what.contains("bodies");
+        if (e instanceof CarriedMob m && (m.body() != null || !m.definition().alive())) return m.body() != null && what.contains("bodies");
         return what.contains(e instanceof LivingEntity ? "creatures" : "items");
     }
 

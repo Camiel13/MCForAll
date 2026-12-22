@@ -207,6 +207,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "body() leaves no room for other behaviors but on()", "use only body(), and let another creature throw it")
         if b.type == "mcforall:on" and p["event"] == "hit" and "mcforall:body" not in types:
             yield Issue("error", where, 'on("hit", ...) never happens: only something with body() hits things', 'add behavior.body(...), or use on("hurt", ...)')
+        if b.type == "mcforall:on" and p["event"] == "low" and e.health is None:
+            yield Issue("error", where, 'on("low", ...) never happens: nothing can break this thing', "give it health=..., or use on(\"hurt\", ...)")
         if b.type == "mcforall:body" and p["shape"] and p["shape"] != "model" and not p["hang"] and e.model.bones:
             p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
             middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))
@@ -294,8 +296,10 @@ def _entity(e: ir.Entity):
     yield from _walk(where, e)
     if not (0 < e.width <= 32 and 0 < e.height <= 32):
         yield Issue("error", where, f"hitbox {e.width} x {e.height} blocks is not possible", "use sizes between 0 and 32 blocks")
-    if not 0 < e.health <= 1024:
+    if e.health is not None and not 0 < e.health <= 1024:
         yield Issue("error", where, f"health {e.health} is not possible", "use 1 to 1024 (20 is a player)")
+    if e.health is None and not e.scenery and (e.drops or e.xp or e.on_death and not any(getattr(b, "type", None) == "mcforall:body" for b in e.behavior)):
+        yield Issue("warn", where, "nothing can break this thing, so its drops, xp and on_death never come", "give it health=..., such as 6, or say alive=True when it is a creature")
     if e.default_clip is not None and e.default_clip not in m.clips:
         yield Issue("error", where, f"default clip {e.default_clip!r} does not exist", f"use one of: {', '.join(m.clips) or 'no clips yet'}")
     locators = {n for b in m.bones for n in b.locators}

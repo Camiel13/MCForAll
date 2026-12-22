@@ -15,20 +15,21 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * One entity as written by {@code mcfa build} in {@code mcforall/entities/<name>.json}. {@code seats}: locator names.
+ * One entity as written by {@code mcfa build} in {@code mcforall/entities/<name>.json}. {@code alive}: a creature, and not a thing such as a chair. {@code breaks}:
+ * whether blows can take it apart. {@code seats}: locator names.
  * {@code moves}: clip index per way of moving (idle, walk, fly, hover). {@code reach}: how far its picture goes outside
  * its hitbox, in blocks. {@code glowing}: bones with light of their own. {@code flags}: entity flag names that control
  * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
  * {@code life}: how it takes part in the world.
  */
-public record EntityDefinition(Identifier id, float width, float height, double health, double speed, List<String> seats,
+public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life) {
-    public static final int FORMAT = 10;
+    public static final int FORMAT = 11;
 
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
@@ -55,7 +56,7 @@ public record EntityDefinition(Identifier id, float width, float height, double 
         json.getAsJsonObject("moves").entrySet().forEach(e -> moves.put(e.getKey(), rig.clip(e.getValue().getAsString())));
         JsonElement first = json.get("default_clip");
         return new EntityDefinition(Identifier.parse(json.get("id").getAsString()), json.get("width").getAsFloat(),
-                json.get("height").getAsFloat(), json.get("health").getAsDouble(), json.get("speed").getAsDouble(),
+                json.get("height").getAsFloat(), json.get("alive").getAsBoolean(), json.get("breaks").getAsBoolean(), json.get("health").getAsDouble(), json.get("speed").getAsDouble(),
                 strings(json.getAsJsonArray("seats")), first == null || first.isJsonNull() ? -1 : rig.clip(first.getAsString()),
                 Map.copyOf(moves), look(json.getAsJsonObject("look"), rig), json.get("reach").getAsFloat(),
                 Set.copyOf(new HashSet<>(strings(json.getAsJsonArray("glowing")))),

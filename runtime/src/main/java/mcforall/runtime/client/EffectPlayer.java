@@ -222,7 +222,7 @@ final class EffectPlayer {
                     sin = Math.sqrt(Math.max(0, 1 - cos * cos));
             way = forward.scale(cos).add(side.scale(Math.cos(a) * sin)).add(up.scale(Math.sin(a) * sin));
         }
-        Vec3 start = (e.attach() ? at : at.subtract(moved.scale(back))).add((e.facing().equals("ground") ? new Vec3(0, 1, 0) : forward).scale(e.ahead() * scale));
+        Vec3 start = (e.attach() ? at : at.subtract(moved.scale(back))).add((e.facing().equals("level") ? new Vec3(0, 1, 0) : forward).scale(e.ahead() * scale));
         if (e.height() >= 0) {
             start = start.add((random.nextDouble() * 2 - 1) * e.area() * scale, random.nextDouble() * e.height() * scale, (random.nextDouble() * 2 - 1) * e.area() * scale);
         } else if (e.area() > 0) {

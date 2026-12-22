@@ -390,6 +390,9 @@ def test_options_say_their_version(tmp_path):
 @each("line, wrong", [
     ("\tat java.base/java.util.concurrent.CompletableFuture.wrapInCompletionException(CompletableFuture.java:323)", False),
     ("java.util.concurrent.CompletionException: MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]", False),
+    ("[18:02:42] [Minecraft Services Discovery/ERROR]: Failed to request Minecraft Services public key", False),
+    ("Caused by: java.net.SocketTimeoutException: Read timed out", False),
+    ("Caused by: java.io.IOException: no such file", True),
     ("java.lang.IllegalStateException: no", True),
     ("\tat knot//mcforall.runtime.CarriedMob.tick(CarriedMob.java:377)", True),
     ("[16:10:29] [Render thread/ERROR]: Something broke", True),

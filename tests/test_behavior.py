@@ -205,7 +205,7 @@ def all_in(boxes, points) -> bool:
 @each("wrong, text", [
     (lambda: b.body(shape="cone"), "model"), (lambda: b.body(shape=(1, 2)), "width, height, depth"), (lambda: b.body(axis="x"), "hang="), (lambda: b.body(shape=None, hang="top"), "upright"),
     (lambda: b.body(hang="top", axis="up"), '"x", "y", "z"'), (lambda: b.body(hang="top", spring=50), "0 to 10"), (lambda: fx.force("up"), "towards"), (lambda: fx.force(speed=0), "0.1 to 60"),
-    (lambda: fx.force(what="cows"), "creatures")])
+    (lambda: fx.force(what="cows"), "creatures"), (lambda: b.body(knockback=-1), "0 to 20")])
 def test_mistakes_with_physics(wrong, text):
     with pytest.raises(McfaError) as e:
         wrong()

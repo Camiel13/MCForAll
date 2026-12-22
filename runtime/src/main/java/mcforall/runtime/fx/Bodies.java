@@ -1,7 +1,10 @@
 package mcforall.runtime.fx;
 
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -13,7 +16,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Quaternionf;
+
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -54,6 +60,12 @@ public final class Bodies {
 
         /** All of them moved. */
         void moved(ServerLevel level);
+
+        /** Whether it lay still before this tick as well. */
+        boolean still();
+
+        /** What players see of it. */
+        Entity shown();
     }
 
     /** It moves at the end of this tick, together with whatever it touches. */
@@ -68,7 +80,23 @@ public final class Bodies {
         if (before != null) for (Mover m : before) if (now == null || !now.contains(m)) m.rigid().wake();       // what lay on it falls
         if (now == null) return;
         Solver.tick(now.stream().map(Mover::rigid).toList(), 0.05, world(level));
+        List<Mover> awake = now.stream().filter(m -> !m.rigid().asleep() || !m.still()).toList();
         now.forEach(m -> m.moved(level));
+        tell(awake);
+    }
+
+    /** Where all that moved in this tick is now, to everybody who sees it. */
+    private static void tell(List<Mover> moved) {
+        Map<ServerPlayer, List<PlacesPayload.Place>> out = new IdentityHashMap<>();
+        for (Mover m : moved) {
+            Entity e = m.shown();
+            if (e == null || e.isRemoved()) continue;
+            PlacesPayload.Place place = new PlacesPayload.Place(e.getId(), e.position(), new Quaternionf(m.rigid().turn), m.rigid().asleep());
+            for (ServerPlayer p : PlayerLookup.tracking(e)) out.computeIfAbsent(p, k -> new ArrayList<>()).add(place);
+        }
+        out.forEach((p, places) -> {
+            if (ServerPlayNetworking.canSend(p, PlacesPayload.TYPE)) ServerPlayNetworking.send(p, new PlacesPayload(places));
+        });
     }
 
     /** The blocks and the water of a world, for whatever moves in it. */

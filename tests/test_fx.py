@@ -260,14 +260,70 @@ def test_mistakes_with_rich_particles(wrong, text):
     assert text in str(e.value)
 
 
-def test_what_lies_flat_is_lifted(tmp_path):
-    """A ring that begins ahead of a creature that looks north would still lie in the ground."""
+@each("side, place, size", [("top", (3.0, 0.0, 1.0), (1.0, 0.8)), ("top", (0.2, 0, 0.1), (4, 4)), ("x", (2.0, -0.5, 0.7), (1.5, 0.5)), ("z", (-0.6, -0.5, -1.2), (0.5, 0.5)), ("x", (2.6, 0, 0), (1, 1))])
+def test_bedrock_cuts_a_picture_to_the_block_under_it(side, place, size):
+    """Every corner of what the pack draws shows what is straight above it in the picture. How a picture hangs that faces x, y or z is as the editor Snowstorm draws it."""
+    import math
+    from mcforall.export.effects import _cut, sheet
+    from mcforall.project import Mod
+    m = Mod("tt", "T", "1.0.0")
+    m.effect("mark", fx.Effect([fx.particles("scorch", burst=1, life=2, size=4.6, facing="ground")]))
+    e = m.effects["mark"].emitters[0]
+    assert e.lies() and not fx.particles("ring", rate=2, facing="ground").lies()
+    art, half = sheet(m), 2.3
+    c = _cut("t:mark_0_" + side, e, art, "x", side)["particle_effect"]["components"]
+
+    class V:
+        x, z, a, b, part, scale, particle_random_1, particle_age, particle_lifetime = -place[0], -place[2], size[0], size[1], 1, 1, 0, 0, 1
+    V.size = half
+
+    class M:
+        max, min, abs, floor, clamp = max, min, abs, math.floor, staticmethod(lambda x, low, high: max(low, min(high, x)))
+
+    def out(x):
+        return float(eval(x, {"v": V, "math": M})) if isinstance(x, str) else float(x)
+    look = c["minecraft:particle_appearance_billboard"]
+    wide, high = map(out, look["size"])
+    u, v = map(out, look["uv"]["uv"])
+    du, dv = map(out, look["uv"]["uv_size"])
+    turn = math.radians(c.get("minecraft:particle_initial_spin", {"rotation": 0})["rotation"])
+    right, up = {"emitter_transform_xz": ((1, 0, 0), (0, 0, -1)), "emitter_transform_xy": ((1, 0, 0), (0, 1, 0)), "emitter_transform_yz": ((0, 0, -1), (0, 1, 0))}[look["facing_camera_mode"]]
+    right, up = np.array(right) * math.cos(turn) + np.array(up) * math.sin(turn), np.array(up) * math.cos(turn) - np.array(right) * math.sin(turn)
+    middle = np.array(place) + [out(x) for x in c["minecraft:particle_motion_parametric"]["relative_position"]]
+    x0, y0, pixels, *_ = art.place[e.sprite, e.light]
+    if side == "x" and place[0] > half:
+        assert wide * high == 0                       # the picture does not come that far
+        return
+    seen = []
+    for i in (-1, 1):
+        for j in (-1, 1):
+            at = middle + right * wide * i + up * high * j
+            seen.append(at)
+            shows = (u + du * (i + 1) / 2 - x0) / pixels, (v + dv * (1 - j) / 2 - y0) / pixels
+            assert np.allclose(shows, ((at[0] / half + 1) / 2, (at[2] / half + 1) / 2), atol=0.02), (at, shows)
+    seen = np.array(seen) - place
+    room = {"top": (size[0], 0, size[1]), "x": (0, size[1], size[0]), "z": (size[0], size[1], 0)}[side]
+    assert (np.abs(seen) <= np.array(room) + 1e-6).all() and (np.abs(np.array(seen) + place)[:, [0, 2]] <= half + 1e-6).all()
+
+
+def test_a_mark_lies_on_the_ground_and_not_above_it():
+    for what in (fx.explosion(3, phases=fx.PHASES), fx.circle(), fx.wave(), fx.lightning(), fx.pillar(), fx.splash(), fx.fall("drop")):
+        for e in what.emitters:
+            assert all(x.facing != "ground" or not x.ahead for _, x in e.family())
+    with pytest.raises(McfaError) as wrong:
+        fx.particles("ring", burst=1, facing="ground", ahead=0.5)
+    assert 'facing="level"' in str(wrong.value)
+    assert fx.wave(facing="level", ahead=2).emitters[0].ahead == 2
+
+
+def test_what_lies_level_is_lifted(tmp_path):
+    """A ring that begins ahead of a creature that looks north would still lie at its feet."""
     from mcforall.export.effects import _around
-    e = fx.particles("ring", burst=1, life=1, facing="ground", ahead=0.5)
+    e = fx.particles("ring", burst=1, life=1, facing="level", ahead=0.5)
     swarm = Swarm(fx.Effect([e]), (0, 0, 1))
     swarm.step()
     assert np.allclose(swarm.live[0]["at"], (0, 0.5, 0))
-    e = fx.particles("ring", burst=1, life=1, facing="ground", ahead=0.5, orbit=fx.Orbit(radius=0))
+    e = fx.particles("ring", burst=1, life=1, facing="level", ahead=0.5, orbit=fx.Orbit(radius=0))
     assert ["0.5" in f for f in _around(e)] == [False, True, False]
 
 

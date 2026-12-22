@@ -47,8 +47,10 @@ mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always
 
 ## Bodies
 
-- `b.body(...)` replaces a will of its own. Such an entity falls, bounces, tumbles, rolls, slides on ice, floats and goes along with a stream, moves when somebody hits it
-  or walks into it, and knocks other bodies over. They stack: a wall of crates stands until something hits it.
+- `b.body(...)` replaces a will of its own. Such an entity falls, bounces, tumbles, rolls, slides on ice, floats and goes along with a stream, and knocks other
+  bodies over. They stack: a wall of crates stands until something hits it. It is a [thing](projects.md#creatures-and-things), so it does not turn red or cry out.
+- `knockback`: a blow moves it by its weight, from the place where it is hit. A fist makes a small stone jump and a crate tip or slide, and a rock stays where it is. 0 is never,
+  3 is three times as hard. `pushed=True` lets whoever walks into it push it along, as a football.
 - `shape`: `"box"` tumbles over its corners and comes to rest on a side, `"ball"` rolls. Both are as large as the hitbox and turn around the middle of it, so
   build the model around that point (`mcfa check` says when it is off). `(width, height, depth)` in blocks is a box of another size: a trunk, a plank. `"model"` takes the
   shape of the model, in at most eight boxes: a table stands on its legs, and a hammer falls on its head. `None` stays upright: then clips have to show the

@@ -45,7 +45,7 @@ public final class RigidBody {
     List<Touch> touches = new ArrayList<>();
     List<RigidBody> pile = List.of();
     int quiet, points;
-    boolean asleep, touching, floats;
+    boolean asleep, touching, floats, stands;
     double hit, light;
 
     private RigidBody(List<Shape> given, boolean ball) {
@@ -178,6 +178,42 @@ public final class RigidBody {
             spin.add(heavy.transform(new Vector3d(from).cross(v)).mul(0.6 / light));
         }
         wake();
+    }
+
+    /** A blow of which it would go this fast if it were hit in the middle. {@code from}: where it is hit, as seen from its center of mass. */
+    public void strike(Vector3d change, Vector3d from) {
+        look();
+        velocity.add(change);
+        spin.add(heavy.transform(new Vector3d(from).cross(change).div(light)));
+        wake();
+    }
+
+    /** Where a line first meets it, as seen from its center of mass, or the place on that line that is nearest to it. */
+    public Vector3d meets(Vector3d from, Vector3d way, double reach) {
+        Vector3d o = turn.transformInverse(new Vector3d(from).sub(at)), d = turn.transformInverse(new Vector3d(way));
+        double best = reach;
+        for (Shape s : shapes) {
+            if (ball) {
+                double b = o.dot(d), c = o.lengthSquared() - hx * hx, q = b * b - c;
+                if (q > 0) best = Math.min(best, Math.max(0, -b - Math.sqrt(q)));
+                continue;
+            }
+            double in = 0, out = best;
+            for (int k = 0; k < 3; k++) {
+                double middle = k == 0 ? s.x : k == 1 ? s.y : s.z, half = k == 0 ? s.hx : k == 1 ? s.hy : s.hz, step = d.get(k), a = (middle - half - o.get(k)) / step, z = (middle + half - o.get(k)) / step;
+                if (Math.abs(step) < 1e-9) {
+                    if (Math.abs(o.get(k) - middle) > half) out = -1;
+                    continue;
+                }
+                in = Math.max(in, Math.min(a, z));
+                out = Math.min(out, Math.max(a, z));
+            }
+            if (in < out) best = Math.min(best, in);
+        }
+        if (best >= reach) best = Math.max(0, -o.dot(d));
+        Vector3d r = d.mul(best).add(o);
+        if (r.length() > radius) r.normalize(radius);
+        return turn.transform(r);
     }
 
     /** Work out what depends on how it lies: {@code heavy} is how easily it turns around each axis of the world, {@code light} how easily it moves. */

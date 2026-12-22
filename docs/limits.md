@@ -28,9 +28,11 @@
   Without our mod, a player on 1.21.3 or older sees a potato.
 - A recipe cannot ask for an item of a mod: the game compares only the kind of item.
 - Rubble does not turn on Bedrock, and mist does not fade near the ground there.
+- A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. It does not go on a wall or creature that was hit from the
+  side, and it does not lie on a creature or a body. On Bedrock it keeps the place where it began: it does not follow blocks that change under it.
 - Fog on Bedrock changes in four steps.
 - Baked physics expects flat ground and goes the same way every time.
-- Nobody can stand on a body of `b.body`: who walks into it pushes it away. For something to stand on there is `mod.scenery(solid=...)`.
+- Nobody can stand on a body of `b.body`: players walk through it, or push it along with `pushed=True`. For something to stand on there is `mod.scenery(solid=...)`.
 - Bedrock players hit the main box; the server works out which part they aimed at.
 - When another mod adds entity types, Fabric may refuse Bedrock players: see [install](install.md).
 - Shader packs (Iris) were never tried with the models, effects and lights of the runtime.

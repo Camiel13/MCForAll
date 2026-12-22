@@ -36,6 +36,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
+        "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() for e in x.emitters)],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys(p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
@@ -43,12 +44,12 @@ def spec(mods: list, packs: list[Path]) -> dict:
 
 
 def _entity(m, e) -> dict:
-    """What it should look like, its sound when it is hurt when that is one of the mod, and the flag for its bar."""
+    """What it should look like, its sound when it is hurt when that is one of the mod, whether it is a thing, and the flag for its bar."""
     aim = not e.scenery or any(b.params.get("event") == "used" for b in e.behavior)          # nobody can aim at other scenery
     more = 0.1 if e.solid else 0
     bar = next((b for b in e.behavior if b.type == "mcforall:boss"), None)
     return {"id": f"{m.id}:{e.name}", "title": e.title["en_us"], "width": aim and e.width + more, "height": aim and e.height, "clip": next(iter(e.model.clips), None),
-            "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "bar": bar is not None, "when": bar and bar.params["when"]}
+            "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "thing": not e.alive and not e.scenery, "bar": bar is not None, "when": bar and bar.params["when"]}
 
 
 def run(mods: list, packs: list[Path]) -> tuple[bool, str]:

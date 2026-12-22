@@ -42,9 +42,9 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
                 faces.hidden[i] = !definition.isBoneVisible(definition.rig().bones.get(i).name(), flags);
             }
         }
-        // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself
+        // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself. A thing never has either
         int dying = entity.deathTime;
-        if (definition.deathClip() >= 0) entity.deathTime = 0;
+        if (definition.deathClip() >= 0 || !definition.alive()) entity.deathTime = 0;
         try {
             super.render(entity, yaw, partialTick, stack, buffers, light);
         } finally {

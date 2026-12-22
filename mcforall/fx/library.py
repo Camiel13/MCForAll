@@ -89,8 +89,8 @@ def _phases(size: float, palette) -> dict:
     grey = {0: (smoke, 0.55), 0.6: (smoke, 0.35), 1: (smoke, 0)}
     phases = {
         "scorch": [
-            (-1, particles("scorch", burst=1, start=0.1, life=9, ahead=0.04, facing="ground", size=s * 2.1, color={0: ("#120d0a", 0.85), 0.7: ("#120d0a", 0.7), 1: ("#120d0a", 0)}, spin=0.1, light=False)),
-            (-1, particles("scorch", burst=1, start=0.1, life=2.2, ahead=0.05, facing="ground", size=s * 1.3, color={0: (hot, 0.8), 0.4: (middle, 0.5), 1: (dark, 0)}, spin=0.1, light=True))],
+            (-1, particles("scorch", burst=1, start=0.1, life=9, facing="ground", size=s * 2.1, color={0: ("#120d0a", 0.85), 0.7: ("#120d0a", 0.7), 1: ("#120d0a", 0)}, spin=0.1, light=False)),
+            (-1, particles("scorch", burst=1, start=0.1, life=2.2, facing="ground", size=s * 1.3, color={0: (hot, 0.8), 0.4: (middle, 0.5), 1: (dark, 0)}, spin=0.1, light=True))],
         "smoke": [
             (0, particles("puff", film="life", burst=round(_many(16)), start=0.18, spread=110, area=s * 0.45, ahead=up * 1.4, speed=(s * 0.4, s * 1.9), drag=2.1, gravity=-1.0,
                           life=(1.4, 3.0), size={0: s * 0.35, 0.25: s * 0.85, 1: s * 1.35}, color={0: (dark, 0), 0.08: (dark, 0.5), 0.25: (smoke, 0.85), 1: (smoke, 0.7)}, spin=30)),
@@ -143,7 +143,7 @@ def explosion(size: float = 3.0, palette="fire", strength: float = 10.0, blocks:
     size: radius in blocks. palette: a name from fx.PALETTES or six colors. strength: damage in the middle, 0 for only the
     picture. blocks: makes a crater (off by default), see fx.Blast. fire: leaves fire behind. sound: plays at once. shake:
     how much the camera of players near it shakes, 0 is not. glow: light level on the blocks around it, 0 is none.
-    phases: names from fx.PHASES. By default all but scorch, the burnt spot that stays on the ground for a while: for blasts that are surely on it. rubble: how many pieces of the blocks around it fly away, or an
+    phases: names from fx.PHASES. By default all but scorch, a burnt spot that stays for a while on the ground, and on the steps and walls there. rubble: how many pieces of the blocks around it fly away, or an
     fx.Rubble(...) with their size, spin and material. For more say over a phase,
     make it on its own and add it: `fx.explosion(3, phases=("fireball",)) + fx.phase("smoke", 5).after(0.2)`.
     """
@@ -213,7 +213,7 @@ def lightning(height: float = 24.0, color: str = "#9fc4ff", branches: int = 5, d
         emitters += _shining(main, color, size * (1 if i == 0 else 0.8), 0.32 if i == 0 else 0.2, t, 1.0 if i == 0 else 0.75, False)
     t = moments[0]
     emitters += [
-        particles("glow", burst=1, start=t, life=0.5, facing="ground", ahead=0.06, size={0: 9.0 * width, 1: 5.0 * width}, color={0: (color, 0.9), 0.3: (color, 0.5), 1: (color, 0)}),
+        particles("glow", burst=1, start=t, life=0.5, facing="ground", size={0: 9.0 * width, 1: 5.0 * width}, color={0: (color, 0.9), 0.3: (color, 0.5), 1: (color, 0)}),
         particles("glow", up=True, burst=2, start=t, life=0.4, size={0: 4.0, 1: 6.5}, color={0: (color, 0.85), 1: (color, 0)}),
         particles("flash", up=True, burst=2, start=t, life=(0.1, 0.18), ahead=0.3, size={0: 2.0, 1: 3.6}, color={0: "#ffffff", 1: (color, 0)}, spin=60),
         particles("spark", up=True, burst=round(_many(22)), start=t, spread=80, speed=(5, 13), gravity=16, drag=1.0, life=(0.3, 0.9), size={0: 0.26, 1: 0.1}, stretch=0.05, collide=True, bounce=0.5,
@@ -315,8 +315,8 @@ def pillar(color="#ffe9a0", height: float = 6.0, width: float = 1.0, seconds: fl
     return Effect([
         particles("shaft", up=True, burst=1, life=seconds, ahead=height / 2, facing="upright", tall=tall, size=wide,
                   color={0: (colors[0], 0), 0.08: (colors[0], 0.95), 0.85: (colors[-1], 0.8), 1: (colors[-1], 0)}),
-        particles("glow", burst=1, life=seconds, ahead=0.06, facing="ground", size=width * 2.6, color={0: (colors[0], 0), 0.1: (colors[0], 0.7), 0.85: (colors[-1], 0.6), 1: (colors[-1], 0)}),
-        particles("ring", burst=1, life=min(0.7, seconds), ahead=0.07, facing="ground", size={0: width * 0.6, 1: width * 3}, color={0: (colors[0], 0.9), 1: (colors[-1], 0)}),
+        particles("glow", burst=1, life=seconds, facing="ground", size=width * 2.6, color={0: (colors[0], 0), 0.1: (colors[0], 0.7), 0.85: (colors[-1], 0.6), 1: (colors[-1], 0)}),
+        particles("ring", burst=1, life=min(0.7, seconds), facing="ground", size={0: width * 0.6, 1: width * 3}, color={0: (colors[0], 0.9), 1: (colors[-1], 0)}),
         *([particles("ember", up=True, rate=_many(motes), length=max(0.1, seconds - 1), area=width * 0.45, height=0.2, speed=(height * 0.2, height * 0.35), sway=(0.12, 1.4), life=(1.4, 2.4), size={0: 0.05, 0.2: 0.11, 1: 0.03},
                      color=_fading("fx.pillar", color, 0.95, 0.1))] if motes else []),
     ], length=seconds, glow=(11, seconds, 0.5))
@@ -486,7 +486,7 @@ def fall(sprite="flake", color="#ffffff", area: float = 8.0, height: float = 6.0
     life = height / max(speed, 0.05)
     fast = speed > 6
     look = {"facing": "speed", "tall": 7.0, "collide": "end", "sway": None, "spin": 0,
-            "end": particles("ring", burst=1, facing="ground", ahead=0.04, life=(0.25, 0.4), size={0: size, 1: size * 5}, color=_fading("fx.fall", color, 0.5), light=False)} if fast else \
+            "end": particles("ring", burst=1, facing="ground", life=(0.25, 0.4), size={0: size, 1: size * 5}, color=_fading("fx.fall", color, 0.5), light=False)} if fast else \
            {"facing": "camera", "collide": True, "sway": (sway, max(1.2, 2.4 / max(speed, 0.4))) if sway else None, "spin": spin}
     return Effect([particles(sprite, rate=_many(rate if rate is not None else min(180.0, area * area * 3.2 / life)), area=area, height=height, drag=3.0, gravity=speed * 3.0,
                              life=(life * 0.8, life * 1.3), size=size, color=_fading("fx.fall", color, 0.9, 0.08), **look)], length=2.0)
@@ -502,7 +502,7 @@ def splash(color: str = "#8fc4e8", size: float = 1.0) -> Effect:
                   color={0: (color, 0.5), 1: (color, 0)}, light=False),
         particles("drop", up=True, burst=round(_many(26)), spread=38, area=s * 0.25, speed=(1.5 + s, 3.5 + s * 2.2), gravity=13, drag=0.2, life=(0.5, 1.0), size={0: 0.1 + s * 0.08, 1: 0.05 + s * 0.04},
                   color={0: "#ffffff", 0.3: color, 1: (color, 0.4)}, collide="end",
-                  end=particles("ring", burst=1, facing="ground", ahead=0.04, life=0.35, size={0: 0.08 * s, 1: 0.45 * s}, color={0: (color, 0.6), 1: (color, 0)}, light=False)),
+                  end=particles("ring", burst=1, facing="ground", life=0.35, size={0: 0.08 * s, 1: 0.45 * s}, color={0: (color, 0.6), 1: (color, 0)}, light=False)),
     ], length=0.1)
 
 
@@ -523,10 +523,11 @@ def slash(color="#dff2ff", size: float = 2.5, angle: float = -25.0, seconds: flo
 
 
 @_any_order
-def wave(color="#ffe9a0", radius: float = 4.0, seconds: float = 0.6, sprite="ring", ahead: float = 0.1, facing: str = "ground") -> Effect:
-    """A ring that runs out over the ground: a stomp, a call, a shield that breaks. radius: how far it comes. facing: "forward" sends it square to the way of the effect."""
+def wave(color="#ffe9a0", radius: float = 4.0, seconds: float = 0.6, sprite="ring", ahead: "float | None" = None, facing: str = "ground") -> Effect:
+    """A ring that runs out over the ground, up and down over the blocks there: a stomp, a call, a shield that breaks. radius: how far it comes. facing: "level" lets it float,
+    `ahead` blocks high, and "forward" sends it square to the way of the effect."""
     colors = [color] if isinstance(color, str) else list(color)
-    return Effect([particles(sprite, burst=1, life=seconds, ahead=ahead, facing=facing, size={0: radius * 0.2, 0.4: radius * 1.5, 1: radius * 2}, angle=0,
+    return Effect([particles(sprite, burst=1, life=seconds, ahead=(0 if facing == "ground" else 0.1) if ahead is None else ahead, facing=facing, size={0: radius * 0.2, 0.4: radius * 1.5, 1: radius * 2}, angle=0,
                              color={0: (colors[0], 0.95), 0.5: (colors[-1], 0.6), 1: (colors[-1], 0)})], length=seconds)
 
 
@@ -535,11 +536,11 @@ def circle(color="#c79bff", radius: float = 2.0, seconds: float = 3.0, sprite="c
     """A picture that opens on the ground, turns, and goes out, with sparks that rise from its edge: a summoning, a trap, a healing place, a gate (sprite="spiral",
     facing="forward"). motes: how many sparks per second. sprite: one of your own is a sign that nobody else has."""
     colors = [color] if isinstance(color, str) else list(color)
-    flat = facing == "ground"
+    flat = facing in ("ground", "level")
     return Effect([
-        particles(sprite, burst=1, life=seconds, ahead=0.06 if flat else 0, facing=facing, angle=0, spin=turn, size={0: radius * 0.4, 0.12: radius * 2.1, 0.18: radius * 2, 0.9: radius * 2, 1: radius * 1.6},
+        particles(sprite, burst=1, life=seconds, facing=facing, angle=0, spin=turn, size={0: radius * 0.4, 0.12: radius * 2.1, 0.18: radius * 2, 0.9: radius * 2, 1: radius * 1.6},
                   color={0: (colors[0], 0), 0.1: colors[0], 0.85: (colors[-1], 0.9), 1: (colors[-1], 0)}),
-        particles("glow", burst=1, life=seconds, ahead=0.05 if flat else 0, facing=facing, size=radius * 2.6, color={0: (colors[-1], 0), 0.15: (colors[-1], 0.4), 0.85: (colors[-1], 0.3), 1: (colors[-1], 0)}),
+        particles("glow", burst=1, life=seconds, facing=facing, size=radius * 2.6, color={0: (colors[-1], 0), 0.15: (colors[-1], 0.4), 0.85: (colors[-1], 0.3), 1: (colors[-1], 0)}),
         *([particles("ember", rate=_many(motes), length=max(0.1, seconds - 0.8), life=(0.6, 1.1), size={0: 0.12, 1: 0.04}, color=_fading("fx.circle", color),
                      orbit=Orbit(radius={0: radius, 1: radius * 0.9}, rise={0: 0, 1: radius * 0.8}, turn=turn, around="up" if flat else "forward"))] if motes else []),
     ], length=seconds, glow=(8, seconds, 0.0))

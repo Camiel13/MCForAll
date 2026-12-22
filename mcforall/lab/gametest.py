@@ -38,7 +38,7 @@ def _summon(kind: str, extra: str = "", at=(0.5, G, 0.5)):
 def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
     kind, types = f"{mod.id}:{e.name}", {b.type for b in e.behavior}
     body = "mcforall:body" in types
-    t.section(f"{kind} ({'scenery' if e.scenery else 'body' if body else 'creature'})")
+    t.section(f"{kind} ({'scenery' if e.scenery else 'body' if body else 'creature' if e.alive else 'thing'})")
     trial.clear()
     far = max(5.0, e.width * 2.5, e.height * 2.5)
     trial.cmd(f"gamemode spectator {lab.VIEWER}")
@@ -71,8 +71,10 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
             _scattered(t, kind, e)
     elif body:
         _body(t, mod, kind, e)
+        _thing(t, kind, e)
+        _dies(t, mod, kind, e)
     else:
-        _creature(t, kind, e, types)
+        _creature(t, kind, e, types) if e.alive else _thing(t, kind, e)
         _attacks(t, mod, kind, e)
         _dies(t, mod, kind, e)
         swim = next((b.params for b in e.behavior if b.type == "mcforall:swim"), None)
@@ -480,7 +482,7 @@ def _swims(t, kind, e, p):
 
 def _dies(t, mod, kind, e):
     """What it leaves behind for the player who kills it, and what does not hurt it."""
-    for damage, share in e.takes.items():
+    for damage, share in e.takes.items() if e.health is not None else ():
         name = {"#minecraft:is_fire": "minecraft:in_fire", "#minecraft:is_projectile": "minecraft:arrow", "#minecraft:is_explosion": "minecraft:explosion",
                 "#minecraft:is_fall": "minecraft:fall", "#minecraft:is_drowning": "minecraft:drown", "#minecraft:is_freezing": "minecraft:freeze",
                 "#minecraft:is_lightning": "minecraft:lightning_bolt"}.get(damage, damage)
@@ -495,7 +497,7 @@ def _dies(t, mod, kind, e):
     if e.wild and not e.scenery:
         said = trial.cmd(f"mcfa wild {kind}")[0]
         t.check("lives in biomes of this world", bool(re.search(r"lives in [1-9]", said)), said[:120])
-    if not sure and not e.xp:
+    if not sure and not e.xp or e.health is None:
         return
     trial.cmd("kill @e[type=item]", "kill @e[type=experience_orb]")
     _summon(kind, ",NoAI:1b")
@@ -553,8 +555,9 @@ def _body(t, mod, kind, e):
         time.sleep(0.3)
     bursts = any(b.params.get("on_hit") or b.params.get("event") == "hit" and (b.params["gone"] or b.params["become"]) for b in e.behavior)
     t.check("falls and comes to rest" + (", or bursts" if bursts else ""), last and (_there() or bursts) and time.monotonic() < end, f"at {[round(v, 2) for v in last or []]}")
-    t.check("does not sink into the ground", lowest > -0.1, f"lowest {lowest:.2f}")
     boxes = next(hull.body(e, b)["boxes"] for b in e.behavior if b.type == "mcforall:body")
+    lies = max(0, e.height / 2 - min(v for b in boxes for v in b[3:])) if boxes else 0          # its place is under its middle by half its height, also when it lies on its side
+    t.check("does not sink into the ground", lowest > -0.1 - lies, f"lowest {lowest:.2f}")
     deep = 2 * max(abs(b[2]) + b[5] for b in boxes) if boxes else 9
     if bursts or deep > e.width - 0.1:
         return
@@ -570,12 +573,60 @@ def _body(t, mod, kind, e):
     t.check("is not pushed by the hitbox of a neighbour", far[1] < far[0] + 0.03, f"it moves {far[1]:.2f} blocks, and {far[0]:.2f} alone")
 
 
+def _reddest(kind: str, seconds: float = 0.5) -> int:
+    """How red a player sees it, at most, during this time."""
+    most, end = 0, time.monotonic() + seconds
+    while time.monotonic() < end:
+        most = max(most, (trial.find_entity(kind) or {}).get("hurt", 0))
+        time.sleep(0.03)
+    return most
+
+
+def _thing(t, kind, e):
+    """Not alive: a blow does not turn it red, it pushes nobody, nobody pushes it, and it breaks only when it has health."""
+    if any(b.type == "mcforall:on" and b.params["event"] in ("hurt", "near") for b in e.behavior):          # that would move or change it, and has its own check
+        return
+    trial.clear()
+    trial.cmd(f"effect give {lab.VIEWER} minecraft:resistance 60 4 true", f"gamemode survival {lab.VIEWER}")
+    _summon(kind)
+    trial.until(lambda: trial.find_entity(kind), 5)
+    time.sleep(1.5)
+    start = trial.place(ME)
+    if not start:
+        return trial.cmd(f"gamemode spectator {lab.VIEWER}")              # it burst when it landed
+    trial.cmd(f"tp {lab.VIEWER} {start[0] + 0.2} {G} {start[2] + 0.1}")
+    time.sleep(0.4)
+    stood = trial.place(lab.VIEWER)
+    time.sleep(1.2)
+    pushed, moved = math.dist(stood, trial.place(lab.VIEWER)), math.dist(start, trial.place(ME) or start)
+    trial.cmd(f"gamemode spectator {lab.VIEWER}", f"tp {lab.VIEWER} {start[0]} {G + 1} {start[2] - max(4, e.width * 2)} 0 10")
+    if not e.seats:
+        t.check("pushes nobody, and nobody pushes it", pushed < 0.05 and (moved < 0.05 or any(b.params.get("pushed") or b.params.get("hang") for b in e.behavior)), f"player {pushed:.2f}, it {moved:.2f} blocks")
+    before = trial.number(ME, "Health")
+    trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
+    red = _reddest(kind)
+    t.check("does not turn red", red == 0, f"{red} ticks" if red else "")
+    if e.health is None and any(b.type == "mcforall:on" and b.params["event"] == "hit" and (b.params["gone"] or b.params["become"]) for b in e.behavior):
+        pass                                                              # it breaks because it says so
+    elif e.health is None:
+        trial.cmd(f"damage {ME} 1000 minecraft:generic")
+        time.sleep(0.3)
+        t.check("nothing breaks it", _there())
+    elif e.health > 1:
+        t.check("a blow counts", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None, f"{before:g} to {trial.number(ME, 'Health'):g}")
+        time.sleep(0.6)
+        trial.cmd(f"damage {ME} 100000 minecraft:generic")
+        t.check("and it breaks", trial.until(lambda: not _there(), 4) is not None)
+    trial.cmd(f"effect clear {lab.VIEWER}")
+
+
 def _creature(t, kind, e, types):
     _summon(kind, ",NoAI:1b")
-    trial.until(_there, 3)
+    trial.until(lambda: trial.find_entity(kind), 3)
     before = trial.number(ME, "Health")
     trial.cmd(f"damage {ME} 1 minecraft:generic")
-    t.check("feels a blow", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None, f"{before:g} to {trial.number(ME, 'Health'):g}")
+    red = _reddest(kind)
+    t.check("feels a blow", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None and red > 0, f"{before:g} to {trial.number(ME, 'Health'):g}, red for {red} ticks")
     _summon(kind)
     time.sleep(3)
     at = trial.place(ME)

@@ -11,6 +11,7 @@ import mcforall.runtime.behavior.Names;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.LightSpots;
+import mcforall.runtime.fx.PlacesPayload;
 import mcforall.runtime.fx.Stage;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Pose;
@@ -78,6 +79,7 @@ import java.util.function.Supplier;
 public class CarriedMob extends PathfinderMob {
     private static final double WALKING = 0.4;         // blocks per second
     private static final int STANDING_TICKS = 4;
+    private static final int AHEAD = 3;                // places of its body that may wait on a client
 
     private Animator animator;
     private int base = -1;                             // a looping clip that someone chose, or -1 to follow its movement
@@ -94,11 +96,17 @@ public class CarriedMob extends PathfinderMob {
     private BodyPart[] parts;
     private boolean hitPart;
     private Scenery scenery;
-    private Quaternionf turnOld, turnNow;                  // how it lies, on the client
     private UUID owner;
     private boolean wild;                                  // it appeared by itself
     private UUID served;                                   // the player whose main hand just did something here
     private String resting;                                // a looping clip while it stands still
+    private int rests;                                     // a thing: the tick from which it feels a blow again, how hard the last one was, and what it still has to lose
+    private float hardest, worn;
+    private final java.util.ArrayDeque<PlacesPayload.Place> coming = new java.util.ArrayDeque<>();     // on the client, from here to hangs
+    private PlacesPayload.Place before, now;
+    private int silent;                                    // ticks since a place came
+    private boolean hangs = true;                          // it waits for a place to spare, so that one that comes late does not stop it
+    private Quaternionfc sent;                             // how it lay when the game last told where it was
 
     private static Consumer<CarriedMob> beforeSent = m -> {};
 
@@ -119,8 +127,8 @@ public class CarriedMob extends PathfinderMob {
     protected void registerGoals() {
         behaviors = Behaviors.create(this, definition().behavior());
         if (definition().scenery()) return;
-        if (!definition().has("mcforall:body") && swim == null) goalSelector.addGoal(0, new FloatGoal(this));
-        if (behaviors.isEmpty()) {
+        if (!thing() && swim == null) goalSelector.addGoal(0, new FloatGoal(this));
+        if (behaviors.isEmpty() && !thing()) {
             goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0));
             goalSelector.addGoal(6, new RandomLookAroundGoal(this));
         }
@@ -196,6 +204,11 @@ public class CarriedMob extends PathfinderMob {
         return definition().scenery();
     }
 
+    /** Whether it is a thing, such as a chair or a rock, or scenery: nothing happens to it that only happens to what lives. */
+    private boolean thing() {
+        return !definition().alive();
+    }
+
     @Override
     public boolean isPickable() {
         return (!still() || definition().clickable()) && super.isPickable();
@@ -209,7 +222,7 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean isPushable() {
-        return !still() && super.isPushable();
+        return !thing() && super.isPushable();
     }
 
     @Override
@@ -224,17 +237,32 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean attackable() {
-        return !still() && super.attackable();
+        return !thing() && super.attackable();
     }
 
     @Override
     public boolean canBeSeenAsEnemy() {
-        return !still() && super.canBeSeenAsEnemy();
+        return !thing() && super.canBeSeenAsEnemy();
     }
 
     @Override
     public boolean addEffect(MobEffectInstance effect, Entity source) {
-        return !still() && super.addEffect(effect, source);
+        return !thing() && super.addEffect(effect, source);
+    }
+
+    @Override
+    public boolean isAffectedByPotions() {
+        return !thing() && super.isAffectedByPotions();
+    }
+
+    @Override
+    public boolean canFreeze() {
+        return !thing() && super.canFreeze();
+    }
+
+    @Override
+    public boolean canBeLeashed() {
+        return !thing() && super.canBeLeashed();
     }
 
     @Override
@@ -244,7 +272,7 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public boolean fireImmune() {
-        return still() || definition().life().takes().getOrDefault("#minecraft:is_fire", 1.0) <= 0 || super.fireImmune();
+        return thing() && !definition().breaks() || definition().life().takes().getOrDefault("#minecraft:is_fire", 1.0) <= 0 || super.fireImmune();
     }
 
     @Override
@@ -259,18 +287,29 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected void pushEntities() {
-        if (!still()) super.pushEntities();
+        if (!thing()) super.pushEntities();
     }
 
     @Override
     public void push(double x, double y, double z) {
-        if (!still()) super.push(x, y, z);
+        if (!thing() || body != null) super.push(x, y, z);
+    }
+
+    /** A thing only moves when it has a body, which works that out by itself. */
+    @Override
+    //? if >=26.2
+    public void knockback(double power, double x, double z, DamageSource source, float damage, boolean flat) {
+        if (!thing()) super.knockback(power, x, z, source, damage, flat);
+    //? else
+    //~ public void knockback(double power, double x, double z) {
+        //~ if (!thing()) super.knockback(power, x, z);
+    //? end
     }
 
     /** Things that obey physics touch each other as the shapes that they are. Their hitboxes only lie around those. */
     @Override
     public void push(Entity other) {
-        if (!(rigid(this) && rigid(other))) super.push(other);
+        if (!thing() && !(rigid(this) && rigid(other))) super.push(other);
     }
 
     private static boolean rigid(Entity e) {
@@ -285,25 +324,57 @@ public class CarriedMob extends PathfinderMob {
 
     // ---- free physics ----
 
-    /** How it lies in the world, or null for upright. The body does this on the server. */
-    public void turned(Quaternionf turn) {
+    /** How it lies in the world. The body does this on the server. {@code last}: it lies still now, and clients hear it from the game as well. */
+    public void turned(Quaternionf turn, boolean last) {
         Quaternionfc old = getAttached(McForAll.TURN);
-        if (old == null || Math.abs(old.x() * turn.x + old.y() * turn.y + old.z() * turn.z + old.w() * turn.w) < 0.999999f) setAttached(McForAll.TURN, turn);
+        if (old == null || last || Math.abs(old.x() * turn.x + old.y() * turn.y + old.z() * turn.z + old.w() * turn.w) < 0.999999f) setAttached(McForAll.TURN, turn);
     }
 
     /** How it lies at this moment, or null for upright. */
     public Quaternionf turn(float partialTick) {
-        if (level().isClientSide() && turnNow != null) return new Quaternionf(turnOld).slerp(turnNow, partialTick);
+        if (now != null) return new Quaternionf(before.turn()).slerp(now.turn(), partialTick);
         Quaternionfc t = getAttached(McForAll.TURN);
         return t == null ? null : new Quaternionf(t);
     }
 
-    private void followTurn() {
-        Quaternionfc aim = getAttached(McForAll.TURN);
-        if (aim == null) return;
-        if (turnNow == null) turnNow = new Quaternionf(aim);
-        turnOld = new Quaternionf(turnNow);
-        turnNow.slerp(aim, 0.6f);                      // its place comes a little late too
+    /** Whether its body is on the move, on the server. */
+    public boolean moves() {
+        return body != null && body.moves();
+    }
+
+    /** How it lay at the place that the game told last: for Bedrock, where the two go apart. */
+    public Quaternionfc sentTurn() {
+        return sent;
+    }
+
+    /** On a client: where it is after the next tick of the server. */
+    public void place(PlacesPayload.Place p) {
+        coming.add(p);
+        silent = 0;
+    }
+
+    /** Goes from place to place exactly as the server did, one per tick, a tick or two later. */
+    private void followPlaces() {
+        silent++;
+        if (coming.isEmpty() || coming.size() == 1 && hangs && !coming.getFirst().last() && silent < 3) {
+            hangs = true;
+            if (now == null) return;
+            if (silent > 10 && position().distanceToSqr(now.at()) > 0.0025) {     // something else moves it now
+                before = now = null;
+                return;
+            }
+            before = now;
+        } else {
+            hangs = false;
+            while (coming.size() > AHEAD) coming.removeFirst();
+            PlacesPayload.Place next = coming.removeFirst();
+            before = now == null || now.at().distanceToSqr(next.at()) > 64 ? next : now;
+            now = next;
+        }
+        setPos(now.at());
+        xo = xOld = before.at().x;
+        yo = yOld = before.at().y;
+        zo = zOld = before.at().z;
     }
 
     /** From its own space to the world, with the way that it lies. */
@@ -404,12 +475,12 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected SoundEvent getHurtSound(DamageSource source) {
-        return voice() == null || voice().hurt() == null ? super.getHurtSound(source) : voice().hurt();
+        return voice() == null || voice().hurt() == null ? thing() ? null : super.getHurtSound(source) : voice().hurt();
     }
 
     @Override
     protected SoundEvent getDeathSound() {
-        return voice() == null || voice().death() == null ? super.getDeathSound() : voice().death();
+        return voice() == null || voice().death() == null ? thing() ? null : super.getDeathSound() : voice().death();
     }
 
     @Override
@@ -593,11 +664,28 @@ public class CarriedMob extends PathfinderMob {
             BodyPart p = partHitBy(source);
             if (p != null) amount *= p.damage;
         }
-        boolean hurt = super.hurtServer(level, source, amount);
+        boolean hurt = thing() ? struck(level, source, amount) : super.hurtServer(level, source, amount);
         EntityDefinition d = definition();
         if (hurt && isAlive() && d.hurtClip() >= 0 && action() == null) play(d.clips().get(d.hurtClip()).name());
         if (hurt && isAlive() && behaviors != null) for (Behavior b : behaviors) b.hurt(this, source, amount);
         return hurt;
+    }
+
+    /** A blow on a thing. It moves when it has a body that is light enough, and wears down when it can break. */
+    private boolean struck(ServerLevel level, DamageSource source, float amount) {
+        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurtServer(level, source, amount);
+        if (isRemoved() || isDeadOrDying() || isInvulnerable() || tickCount < rests && amount <= hardest) return false;
+        rests = tickCount + 10;
+        hardest = amount;
+        if (body != null) body.struck(source);
+        float had = getHealth();
+        if (!definition().breaks()) return true;
+        if (!super.hurtServer(level, source, amount)) return false;
+        if (isAlive()) {                               // a tick later: for what is gone at once a player sees hearts fly
+            worn += had - getHealth();
+            setHealth(had);
+        }
+        return true;
     }
 
     /** Its body hit something, this fast in blocks per second. */
@@ -660,17 +748,17 @@ public class CarriedMob extends PathfinderMob {
         if (d.deathClip() >= 0) play(d.clips().get(d.deathClip()).name());
     }
 
-    /** With a death clip it lies there until the clip ends, then plays its on_death effect. */
+    /** With a death clip it lies there until the clip ends, then plays its on_death effect. A thing without one is gone at once. */
     @Override
     protected void tickDeath() {
         EntityDefinition d = definition();
-        if (d.deathClip() < 0) {
+        if (d.deathClip() < 0 && !thing()) {
             super.tickDeath();
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
         if (++deathTime == 1) ejectPassengers();
-        if (deathTime >= d.clips().get(d.deathClip()).length() * 20 + 6 && level() instanceof ServerLevel level && !isRemoved()) {
+        if (deathTime >= (d.deathClip() < 0 ? 0 : d.clips().get(d.deathClip()).length() * 20 + 6) && level() instanceof ServerLevel level && !isRemoved()) {
             if (d.onDeath() != null) Effects.play(level, d.onDeath(), getBoundingBox().getCenter().subtract(0, getBbHeight() * 0.3, 0), new Vec3(0, 1, 0), 1f, this);
             else level.broadcastEntityEvent(this, (byte) 60);
             remove(RemovalReason.KILLED);
@@ -836,8 +924,17 @@ public class CarriedMob extends PathfinderMob {
     public void tick() {
         super.tick();
         if (passing() && definition().life().wild().monster() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
-        if (level().isClientSide()) followTurn();
-        else chooseClips();
+        if (level().isClientSide()) {
+            if (definition().turnsFreely()) followPlaces();
+        } else {
+            sent = getAttached(McForAll.TURN);
+            chooseClips();
+        }
+        if (worn > 0) {
+            setHealth(getHealth() - worn);
+            worn = 0;
+        }
+        if (thing()) setAirSupply(getMaxAirSupply());
         if (still() && level() instanceof ServerLevel level) {
             yBodyRot = yHeadRot = getYRot();
             if (scenery == null) scenery = new Scenery();

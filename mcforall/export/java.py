@@ -66,10 +66,10 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 10,
+        "format": 11,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
-        "health": number(e.health), "speed": number(e.speed),
+        "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
         "seats": e.seats,
         "default_clip": e.default_clip,
         "moves": e.moves,

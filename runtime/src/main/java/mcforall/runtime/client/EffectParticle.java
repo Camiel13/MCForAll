@@ -48,9 +48,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** One particle of an effect. Vanilla keeps and draws it; its picture, color and movement come from the effect file. */
 //? if >=1.21.9
-final class EffectParticle extends SingleQuadParticle {
+public final class EffectParticle extends SingleQuadParticle {
 //? else
-//~ final class EffectParticle extends net.minecraft.client.particle.Particle {
+//~ public final class EffectParticle extends net.minecraft.client.particle.Particle {
 //? end
     private static final float TICK = 0.05f;
     //? if >=26.4
@@ -114,6 +114,7 @@ final class EffectParticle extends SingleQuadParticle {
     private EffectPlayer.Circle circle;                  // what it goes around, or null
     private Vec3 middle;
     private Vec3 anchor;
+    private final Mark mark;                             // how it lies on the ground, or null
     private float seconds, owed;
 
     /** One piece of a line. */
@@ -186,6 +187,14 @@ final class EffectParticle extends SingleQuadParticle {
         this.line = piece == null ? 0 : piece.length();
         this.source = source;
         this.anchor = source == null ? null : source.at();
+        this.mark = e.facing().equals("ground") ? new Mark() : null;
+        if (mark != null) mark.look(level, at, e.widest() * scale / 2, e.swims());
+    }
+
+    /** All the room that it takes, for who wants to know whether it is in view. */
+    public net.minecraft.world.phys.AABB whole() {
+        double far = line > 0 ? line / 2 : Emitter.at(emitter.size(), 1, 0, Math.clamp(seconds / life, 0f, 1f)) * scale / 2 * (emitter.more().stretch() > 0 ? EffectDefinition.TALLEST : emitter.more().tall()) * 1.42;
+        return new net.minecraft.world.phys.AABB(x, y, z, x, y, z).inflate(far + 0.1);
     }
 
     @Override
@@ -227,6 +236,7 @@ final class EffectParticle extends SingleQuadParticle {
             zd += Mth.cos(round * 0.83f * seconds + swing) * push;
         }
         roll += turn * TICK;
+        if (mark != null) mark.look(level, new Vec3(x, y, z), emitter.widest() * scale / 2, emitter.swims());
         Vec3 way = new Vec3(xd, yd, zd).scale(TICK);
         if (!emitter.collide() || way.lengthSqr() > 100) {
             setPos(x + way.x, y + way.y, z + way.z);
@@ -329,7 +339,7 @@ final class EffectParticle extends SingleQuadParticle {
         float px = (float) (Mth.lerp(partialTick, xo, x) - eye.x), py = (float) (Mth.lerp(partialTick, yo, y) - eye.y),
                 pz = (float) (Mth.lerp(partialTick, zo, z) - eye.z);
         Quaternionf q = switch (emitter.facing()) {
-            case "ground" -> new Quaternionf().rotationX(-Mth.HALF_PI).rotateZ(Mth.lerp(partialTick, oRoll, roll));
+            case "level" -> new Quaternionf().rotationX(-Mth.HALF_PI).rotateZ(Mth.lerp(partialTick, oRoll, roll));
             case "forward" -> upright().rotateZ(Mth.lerp(partialTick, oRoll, roll));
             case "speed" -> along(px, py, pz);
             case "upright" -> new Quaternionf().rotationY((float) Math.atan2(-px, -pz));
@@ -343,6 +353,27 @@ final class EffectParticle extends SingleQuadParticle {
         float film = emitter.more().film(), beside = s[2] * (aspect - 1) / 2;
         int picture = film == 0 ? first : film < 0 ? Math.min(s[4] - 1, (int) (u * s[4])) : (first + (int) ((seconds + partialTick * TICK) * film)) % s[4];
         float left = s[0] + picture * s[3], u0 = (left - beside) / effect.sheetWidth(), u1 = (left + s[2] + beside) / effect.sheetWidth();
+        if (mark != null) {
+            mark.draw(eye, px + eye.x, pz + eye.z, wide, Mth.lerp(partialTick, oRoll, roll), corners -> {
+                int[] colors = new int[4];
+                float[] places = new float[20];
+                for (int i = 0; i < 4; i++) {
+                    System.arraycopy(corners, i * 6, places, i * 5, 3);
+                    places[i * 5 + 3] = Mth.lerp(corners[i * 6 + 3], u0, u1);
+                    places[i * 5 + 4] = Mth.lerp(corners[i * 6 + 4], v0, v1);
+                    colors[i] = color & 0xffffff | Math.round((color >>> 24) * corners[i * 6 + 5]) << 24;
+                }
+                //? if >=1.21.9
+                ((FreeQuads) state).mcforall$quad(layer, places, colors, light);
+                //? else
+                //~ VertexConsumer to = buffers.getBuffer(layer);
+                //~ for (int i = 0; i < 4; i++) {
+                    //~ to.addVertex(places[5 * i], places[5 * i + 1], places[5 * i + 2]).setUv(places[5 * i + 3], places[5 * i + 4]).setColor(colors[i]).setLight(light);
+                //~ }
+                //? end
+            });
+            return;
+        }
         //? if >=1.21.9
         state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u0, u1, v0, v1, color, light);
         //? else

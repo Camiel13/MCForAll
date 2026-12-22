@@ -15,7 +15,7 @@ class EntityDefinitionTest {
              "flags": ["saddled"], "visible_when": {"saddle": "saddled", "mane": "!saddled"},
              "behavior": [{"type": "mcforall:melee", "clip": "walk", "damage": 3}],
              "parts": [{"name": "head", "bone": "head", "center": [0, 12, -6], "width": 0.5, "height": 0.5, "damage": 2}],
-             "on_death": null, "hurt_clip": null, "death_clip": "glide", "light_every": 3,
+             "alive": false, "breaks": true, "on_death": null, "hurt_clip": null, "death_clip": "glide", "light_every": 3,
              "attached": [{"at": "back", "effect": "demo:halo", "level": 12, "flicker": 0.2, "when": "!saddled"}],
              "fogs": [{"fog": "demo:haze", "radius": 8, "when": null}],
              "scenery": true, "solid": [1, 2, 3],
@@ -52,7 +52,7 @@ class EntityDefinitionTest {
         assertEquals(2, d.deathClip());
         assertEquals(-1, d.hurtClip());
         assertEquals("demo:dust", d.clips().get(1).effects().getFirst().effect().toString());
-        assertTrue(d.scenery() && d.solid()[2] == 3 && !d.turnsFreely());
+        assertTrue(!d.alive() && d.breaks() && d.scenery() && d.solid()[2] == 3 && !d.turnsFreely());
         assertEquals(java.util.List.of("saddled"), d.flags());
         assertTrue(d.isBoneVisible("body", java.util.Set.of()));
         assertTrue(!d.isBoneVisible("saddle", java.util.Set.of()));

@@ -11,6 +11,8 @@ from .geometry import number, numbers
 NODES = 8           # straight pieces in a Bedrock curve
 FOG_STEPS = 4       # the same number as in FogZones.java
 TRAIL = 60           # the most that one particle leaves on its way on Bedrock: each is a moment in its file
+LIES = 0.03         # blocks above the ground, or a picture on it would flicker through the block. The same as in Effects.java
+SIDES = ("top", "x", "z")   # what part of the ground a cut picture lies on, see _cut
 CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
 
 
@@ -56,7 +58,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
 def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
     height, width = art.java.shape[:2] if art else (16, 16)
     return {
-        "format": 6, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
+        "format": 7, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
         "length": number(effect.length),
         "emitters": [_emitter(e, art) for e in effect.emitters],
         "sounds": cues(mod, effect.sounds),
@@ -124,6 +126,9 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
         for i, e in enumerate(effect.emitters):
             for key, one in e.family():
                 files[f"particles/{name}_{i}{key}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}{key}", one, effect, art, texture, left=key[-1:]))
+            if e.lies():
+                for side in SIDES:
+                    files[f"particles/{name}_{i}_{side}.particle.json"] = json_bytes(_cut(f"{mod.id}:{name}_{i}_{side}", e, art, texture, side))
             if name in looping:
                 files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop="_loop"))
     if any(effect.of(Flash) for effect in mod.effects.values()):
@@ -179,7 +184,9 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         a = "v.particle_random_2 * 360"
         way = [f"v.f{k} * {cos} + (v.s{k} * math.cos({a}) + v.u{k} * math.sin({a})) * {sin}" for k in "xyz"]
     offset = [f"v.f{k} * {number(e.ahead)} * v.scale" for k in "xyz"] if e.ahead else [0, 0, 0]
-    if e.ahead and e.facing == "ground":
+    if e.facing == "ground":
+        offset = [0, LIES, 0]
+    elif e.ahead and e.facing == "level":
         offset = [0, f"{number(e.ahead)} * v.scale", 0]
     kind, shape = "point", {"offset": offset, "direction": way}
     if e.height is not None:
@@ -206,7 +213,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         "minecraft:particle_motion_dynamic": {"linear_acceleration": _pushed(e), "linear_drag_coefficient": number(e.drag)},
         "minecraft:particle_appearance_billboard": {
             "size": [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)],
-            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
+            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "level": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
             "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * {_frame(e, frames)}" if frames > 1 else x, y], "uv_size": [side, side]}},
         "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
                                                             "gradient": {f"{t:g}" if t else "0.0": _argb(c) for t, c in e.color}}},
@@ -247,14 +254,63 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
     components |= events
     if not e.light:
         components["minecraft:particle_appearance_lighting"] = {}
-    # Bedrock can add a picture or cover with it, not something in between
-    material = "particles_add" if e.light and cover(e.sprite) < 0.5 else "particles_blend"
     return {"format_version": "1.10.0", "particle_effect": {
-        "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
+        "description": {"identifier": identifier, "basic_render_parameters": {"material": _material(e), "texture": texture}},
         "curves": curves,
         "components": components,
         **({"events": {what: {"particle_effect": {"effect": identifier.removesuffix(loop) + key, "type": kind}} for what, key, kind, child in
                        (("trail", "t", "particle_with_velocity" if e.trail and e.trail.inherit else "particle", e.trail), ("end", "e", "emitter", e.end)) if child}} if events else {})}}
+
+
+def _cut(identifier: str, e: Emitter, art: Sheet, texture: str, side: str) -> dict:
+    """The part of a picture on the ground that lies on one rectangle: a top, or a side that looks along x or z. The server finds those, see Surface.java, and starts one for each. It says how far the middle
+    of the picture is from that of the rectangle (v.x, v.z), how large that is to each side (v.a along x or z, v.b along the other), and how much is left there (v.part). Bedrock can only show a straight
+    part of a picture, so here it does not turn."""
+    x, y, wide, step, frames = art.place[e.sprite, e.light]
+    height, width = art.bedrock.shape[:2]
+    half = "math.max(v.size * v.scale, 0.001)"
+
+    def along(axis, room):
+        """What is left of the picture between the ends of the rectangle: its middle, half of it, and where that begins and how far it goes in the picture, from 0 to 1."""
+        low, high = f"math.max(-{room}, v.{axis} - {half})", f"math.min({room}, v.{axis} + {half})"
+        return f"({low} + {high}) / 2", f"math.max(0, ({high} - {low}) / 2)", f"(({low} - v.{axis}) / {half} + 1) / 2", f"({high} - {low}) / {half} / 2"
+
+    def edge(axis):
+        """A side has what is on its edge, all the way down."""
+        return f"math.clamp((1 - v.{axis} / {half}) / 2, 0, 0.99)", f"v.b * (math.abs(v.{axis}) < {half})"
+    left = f"{x} + {step} * {_frame(e, frames)}" if frames > 1 else f"{x}"
+    if side == "top":
+        (px, sx, u, w), (pz, sz, v, h) = along("x", "v.a"), along("z", "v.b")
+        place, size, camera, turn = [px, 0, pz], [sx, sz], "emitter_transform_xz", 0
+    elif side == "z":
+        (px, sx, u, w), (v, sz), h = along("x", "v.a"), edge("z"), 0.01
+        place, size, camera, turn = [px, 0, 0], [sx, sz], "emitter_transform_xy", 0
+    else:                                              # turned, so that the height of the picture goes along the side
+        (pz, sx, v, h), (u, sz), w = along("z", "v.a"), edge("x"), 0.01
+        place, size, camera, turn = [0, 0, pz], [sz, sx], "emitter_transform_yz", -90
+    color = {f"variable.{k}": _curve([(t, c[i]) for t, c in e.color]) for i, k in enumerate(("red", "green", "blue", "alpha"))}
+    return {"format_version": "1.10.0", "particle_effect": {
+        "description": {"identifier": identifier, "basic_render_parameters": {"material": _material(e), "texture": texture}},
+        "curves": {"variable.size": _curve([(t, v / 2) for t, v in e.size]), **color},
+        "components": {
+            "minecraft:emitter_initialization": {"creation_expression": "v.scale = v.scale ?? 1; v.x = v.x ?? 0; v.z = v.z ?? 0; v.a = v.a ?? 0.5; v.b = v.b ?? 0.5; v.part = v.part ?? 1;"},
+            "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+            "minecraft:emitter_rate_instant": {"num_particles": e.burst},
+            "minecraft:emitter_shape_point": {},
+            "minecraft:particle_initial_speed": 0,
+            "minecraft:particle_lifetime_expression": {"max_lifetime": _between(*e.life, "v.particle_random_3")},
+            "minecraft:particle_motion_parametric": {"relative_position": place},
+            **({"minecraft:particle_initial_spin": {"rotation": turn}} if turn else {}),
+            "minecraft:particle_appearance_billboard": {"size": size, "facing_camera_mode": camera, "uv": {
+                "texture_width": width, "texture_height": height, "uv": [f"{left} + {wide} * {u}", f"{y} + {wide} * {v}"], "uv_size": [f"{wide} * {w}", f"{wide} * {h}"]}},
+            "minecraft:particle_appearance_tinting": {"color": ["v.red", "v.green", "v.blue", "v.alpha * v.part"]},
+            **({} if e.light else {"minecraft:particle_appearance_lighting": {}}),
+        }}}
+
+
+def _material(e: Emitter) -> str:
+    """Bedrock can add a picture or cover with it, not something in between."""
+    return "particles_add" if e.light and cover(e.sprite) < 0.5 else "particles_blend"
 
 
 def _pushed(e: Emitter) -> list:
@@ -306,7 +362,7 @@ def _around(e: Emitter) -> list[str]:
         a, b = "(v.particle_random_1 * 360)", "math.acos(1 - 2 * v.particle_random_3)"
         ca, sa, cb, sb = f"math.cos({a})", f"math.sin({a})", "(1 - 2 * v.particle_random_3)", f"math.sin({b})"
         place = [f"-{sa} * {cos} + {cb} * {ca} * {sin} + {ca} * {sb} * v.rise", f"-{sb} * {sin} + {cb} * v.rise", f"{ca} * {cos} + {cb} * {sa} * {sin} + {sa} * {sb} * v.rise"]
-    more = ["", "", ""] if not e.ahead else ["", f" + {number(e.ahead)}", ""] if e.facing == "ground" else [f" + v.f{k} * {number(e.ahead)}" for k in "xyz"]
+    more = ["", "", ""] if not e.ahead else ["", f" + {number(e.ahead)}", ""] if e.facing == "level" else [f" + v.f{k} * {number(e.ahead)}" for k in "xyz"]
     loose = [f" + (v.particle_random_{k} * 2 - 1) * {number(e.area)}" if e.area else "" for k in (1, 3, 4)]
     return [f"({p}{m}{r}) * v.scale" for p, m, r in zip(place, more, loose)]
 

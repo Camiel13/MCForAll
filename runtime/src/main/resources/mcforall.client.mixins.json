@@ -3,9 +3,7 @@
   "package": "mcforall.runtime.mixin.client",
   "compatibilityLevel": "JAVA_${java}",
   "client": [
-    //? if >=26.3
-    //~ "LevelRendererMixin",
-    //? end
+    "LevelRendererMixin",
     "CameraMixin",
     "ClientPacketListenerMixin",
     "FeetMixin",
@@ -15,6 +13,8 @@
     //? end
     //? if >=1.21.9
     "QuadParticleFeatureRendererMixin",
+    "QuadParticleGroupMixin",
+    "QuadParticleRenderStateMixin",
     //? end
     //? if <1.21.4
     //~ "ParticleEngineMixin",

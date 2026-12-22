@@ -46,10 +46,10 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
                 state.hidden[i] = !definition.isBoneVisible(definition.rig().bones.get(i).name(), flags);
             }
         }
-        if (definition.deathClip() >= 0) {
-            // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself
+        if (definition.deathClip() >= 0 || !definition.alive()) {
+            // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself. A thing never has either
             state.deathTime = 0;
-            state.hasRedOverlay = entity.hurtTime > 0;
+            state.hasRedOverlay = definition.alive() && entity.hurtTime > 0;
         }
     }
 

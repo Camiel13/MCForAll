@@ -55,11 +55,11 @@ public final class GeyserBridge implements EventRegistrar {
     /** What a Geyser thread may know about a living entity; the entity itself belongs to the server thread. */
     private record Live(UUID uuid, EntityDefinition definition, ClipState state, Set<String> flags, Quaternionfc turn) {
         static Live of(CarriedMob m) {
-            return new Live(m.getUUID(), m.definition(), m.clipState(), m.flags(), m.definition().turnsFreely() ? m.getAttached(McForAll.TURN) : null);
+            return new Live(m.getUUID(), m.definition(), m.clipState(), m.flags(), m.definition().turnsFreely() ? m.sentTurn() : null);
         }
 
         boolean same(CarriedMob m) {
-            return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.getAttached(McForAll.TURN), turn));
+            return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.sentTurn(), turn));
         }
     }
 

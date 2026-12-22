@@ -100,6 +100,15 @@ async function main () {
       cmd('damage @e[tag=bot,limit=1] 1 minecraft:generic')
       await comes(`  and cries ${e.hurt}`, cry)
     }
+    if (e.thing) {
+      let red = 0
+      const seen = p => { if (p.runtime_entity_id === here.runtime_id && /hurt/.test(String(p.event_id))) red++ }
+      client.on('entity_event', seen)
+      cmd('damage @e[tag=bot,limit=1] 1 minecraft:player_attack')
+      await wait(600)
+      client.removeListener('entity_event', seen)
+      show('  and does not turn red', red === 0, red)
+    }
     if (e.bar) {
       const bar = until('boss_event', 'bar', p => p.type === 'show_bar', 6000)
       if (e.when) cmd(`mcfa flag @e[tag=bot] ${e.when.replace('!', '')} ${!e.when.startsWith('!')}`)
@@ -125,6 +134,17 @@ async function main () {
     cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
     await comes(`effect ${id}`, particle, p => p.particle_name)
   }
+  // A picture on the ground is cut to the blocks there: a piece for each top and side
+  if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:stone`)
+  for (const id of spec.marks) {
+    const seen = {}, on = p => { const [, part] = p.particle_name.match(/_(top|x|z)$/) || []; if (part && p.particle_name.startsWith(id + '_')) seen[part] = (seen[part] || 0) + 1 }
+    client.on('spawn_particle_effect', on)
+    cmd(`mcfa effect ${id} 0.5 ${G + 0.1} 0.5`)
+    for (let i = 0; i < 40 && !(seen.top > 1 && seen.x && seen.z); i++) await wait(100)
+    client.off('spawn_particle_effect', on)
+    show(`  ${id} lies over a block`, seen.top > 1 && seen.x > 0 && seen.z > 0, plain(seen))
+  }
+  if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:air`)
   // What belongs to the screen: the packet with which it begins, and the one with which it is over
   // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"
   const said = p => plain(p), SCREEN = {

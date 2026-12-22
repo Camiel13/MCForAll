@@ -685,7 +685,7 @@ def still_frame(seconds: float = 15):
     return last
 
 
-OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair")     # the viewer has no account
+OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair|Services public key|java\.net\.\w*Timeout")   # the viewer has no account, and may have no network
 ERRORS = re.compile(r"/(ERROR|FATAL)\]|^(?!\s+at ).*Exception|^\s+at (knot//)?mcforall\.|Caused by")     # Java's own steps can have Exception in their name
 
 

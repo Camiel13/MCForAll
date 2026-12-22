@@ -20,8 +20,8 @@ import java.util.function.Function;
  * in this tick are worked out apart, and what lies still sleeps until something wakes it, one pile at a time.
  */
 public final class Solver {
-    private static final double STEP = 0.2, SLOP = 0.004, WAKES = 0.6, CALM = 0.05, DRAG_WET = 2.5, RIGHTS = 45;
-    private static final int LEAST = 4, MOST = 20, ROUNDS = 8, OUTS = 4, QUIET = 6, LEANING = 50;
+    private static final double STEP = 0.12, SLOP = 0.004, WAKES = 0.6, CALM = 0.05, DRAG_WET = 2.5, RIGHTS = 45;
+    private static final int LEAST = 6, MOST = 20, ROUNDS = 8, OUTS = 4, FIRM = 6, QUIET = 6, LEANING = 50;
 
     /** What is around the bodies. */
     public interface World {
@@ -114,6 +114,8 @@ public final class Solver {
         steps = Math.min(steps, MOST);
         double dt = seconds / steps;
         List<Touch> touches = new ArrayList<>();
+        double most = 0;                                    // what one point carries when all of them lie on it
+        for (RigidBody b : bodies) most += 1.5 * b.mass() * Math.abs(b.gravity);
         for (int step = 0; step < steps; step++) {
             for (int i = 0; i < bodies.size(); i++) forces(bodies.get(i), around.get(i), dt);
             touches.clear();
@@ -125,18 +127,20 @@ public final class Solver {
             }
             for (RigidBody[] p : pairs) Touch.bodies(touches, p[0], p[1], margin(p[0], dt) + margin(p[1], dt));
             for (Touch t : touches) begin(t, dt, around.get(bodies.indexOf(t.a)).ground);
-            for (Touch t : touches) goOn(t);
+            for (Touch t : touches) goOn(t, most * dt);
             for (int round = 0; round < ROUNDS; round++) {
                 for (RigidBody b : bodies) if (b.hook != null) hold(b, false, dt);
-                for (Touch t : touches) slide(t);
-                for (Touch t : touches) push(t);
+                for (int i = touches.size() - 1; i >= 0; i--) slide(touches.get(i));
+                for (int i = touches.size() - 1; i >= 0; i--) push(touches.get(i));      // the ground last: that gives way to nothing
             }
+            firm(touches);
             for (int round = 0; round < OUTS; round++) {
                 for (RigidBody b : bodies) if (b.hook != null) hold(b, true, dt);
-                for (Touch t : touches) out(t, dt);
+                for (int i = touches.size() - 1; i >= 0; i--) out(touches.get(i), dt);
             }
             for (RigidBody b : bodies) {
                 b.touches.clear();
+                b.stands = false;
                 b.at.fma(dt, b.velocity).fma(dt, b.out);
                 turn(b, b.spin.x + b.turnOut.x, b.spin.y + b.turnOut.y, b.spin.z + b.turnOut.z, dt);
                 b.out.zero();
@@ -146,6 +150,32 @@ public final class Solver {
             for (int i = 0; i < bodies.size(); i++) rub(bodies.get(i), touches, dt);
         }
         rest(bodies, touches, around);
+    }
+
+    /**
+     * Something heavy on something light: the rounds do not get that far, and it would press what is under it into the ground, which then throws it back. So last of all, from the
+     * ground up, what stands on something that itself cannot go down takes that as it takes a block.
+     */
+    private static void firm(List<Touch> touches) {
+        List<Touch> up = null;
+        for (Touch t : touches) {
+            if (t.b == null && t.ny > 0.6 && t.pushed > 0) t.a.stands = true;
+            else if (t.b != null && Math.abs(t.ny) > 0.6 && t.pushed > 0) (up == null ? up = new ArrayList<>() : up).add(t);
+        }
+        if (up == null) return;
+        up.sort(Comparator.comparingDouble(t -> t.a.at.y + t.ra.y));
+        double[] given = new double[up.size()];
+        for (int round = 0; round < FIRM; round++) for (int i = 0; i < given.length; i++) {
+            Touch t = up.get(i);
+            RigidBody below = t.ny > 0 ? t.b : t.a, above = t.ny > 0 ? t.a : t.b;
+            if (!below.stands && !below.asleep || above.asleep) continue;
+            above.stands = true;
+            double lacks = t.wanted - along(t, t.nx, t.ny, t.nz), way = t.ny > 0 ? 1 : -1;
+            Vector3d r = t.ny > 0 ? t.ra : t.rb;
+            double had = given[i];
+            given[i] = Math.max(0, had + lacks / ease(above, r, t.nx, t.ny, t.nz));
+            if (given[i] != had) apply(above, r, t.nx * way, t.ny * way, t.nz * way, given[i] - had);
+        }
     }
 
     private static double margin(RigidBody b, double dt) {
@@ -242,7 +272,8 @@ public final class Solver {
         if (b.touches.isEmpty() && (touches.isEmpty() || touches.stream().noneMatch(t -> t.b == b && t.pushed > 0))) return;
         b.touching = true;
         if (!b.ball) {
-            b.spin.mul(Math.exp(-(0.4 + 2.2 * b.friction) * dt));
+            double edge = b.spin.length() * b.radius;          // what falls over does so freely; only the last wobbling dies out
+            b.spin.mul(Math.exp(-(0.3 + 3.5 * b.friction / (1 + edge * edge * 2)) * dt));
             return;
         }
         double brake = (0.04 + 0.16 * b.friction) * Math.max(0, b.gravity) * dt, v = b.velocity.length(), w = b.spin.length() * b.hx;
@@ -310,8 +341,8 @@ public final class Solver {
         }
     }
 
-    /** Start with what held it in the step before. */
-    private static void goOn(Touch t) {
+    /** Start with what held it in the step before, but not with the blow of a fall: that is over. */
+    private static void goOn(Touch t, double most) {
         double near = 0.01 * t.a.radius * t.a.radius;
         Touch last = null;
         for (Touch o : t.a.touches) {
@@ -324,6 +355,7 @@ public final class Solver {
         if (last == null || t.wanted > 0) return;
         t.a.touches.remove(last);
         double part = t.dt / last.dt;                         // the steps of this tick may be longer or shorter
+        if (last.pushed * part > most) part = most / last.pushed;
         t.pushed = last.pushed * part;
         Vector3d s = new Vector3d(last.t).mul(last.slidT).fma(last.slidU, last.u).mul(part);
         t.slidT = s.dot(t.t);

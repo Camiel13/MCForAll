@@ -231,7 +231,7 @@ for z in (-9, 9):
     deck.box((23, 0.8, 2.4), mat.cloth("#b89a62", fold=0), center=(0, 4.6, z))
 deck.locator("seat", (0, 5, 3))
 life.breathe(raft.clip("float", 4, loop=True), deck, amount=0.6)
-mod.entity("raft", raft, width=1.4, height=0.5, health=10, seats="seat",
+mod.entity("raft", raft, width=1.4, height=0.5, alive=False, health=10, drops=["oak_log"], seats="seat",
            behavior=[b.swim(speed=6, turn=90, surface=True, sink=0.5, land="stay"), b.ride(item=None)])
 ```
 

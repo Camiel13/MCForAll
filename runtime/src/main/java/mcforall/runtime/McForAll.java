@@ -35,11 +35,11 @@ public final class McForAll implements ModInitializer {
             b -> b.persistent(Codec.STRING.listOf())
                     .syncWith(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), AttachmentSyncPredicate.all()));
 
-    /** How a creature with free physics lies: saved with the world and sent to Java clients that have this mod. */
+    /** How something with free physics lies: saved with the world. While it moves, Java clients hear it together with its place, see {@link mcforall.runtime.fx.PlacesPayload}. */
     public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "turn"),
             b -> b.persistent(ExtraCodecs.QUATERNIONF_COMPONENTS.xmap(q -> q, Quaternionf::new))
-                    .syncWith(ByteBufCodecs.QUATERNIONF.map(q -> q, Quaternionf::new), AttachmentSyncPredicate.all()));
+                    .syncWith(ByteBufCodecs.QUATERNIONF.map(q -> q, Quaternionf::new), (target, player) -> !(target instanceof CarriedMob m && m.moves())));
 
     @Override
     public void onInitialize() {

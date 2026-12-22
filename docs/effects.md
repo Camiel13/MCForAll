@@ -83,7 +83,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.aura(sprite, color, radius, height, turn, arms)` | around a creature or a thing; with `arms` a spiral, with `height=0` a halo |
 | `fx.gather(sprite, color, radius, seconds)` | drawn in from all sides, before something big |
 | `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
-| `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground |
+| `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground, up and down over the blocks |
 | `fx.fire(size, palette, smoke, area)` | something that burns, as long as it plays: a torch, a campfire, a wreck |
 | `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears |
 | `fx.fireworks(color, height, count, size)`, `fx.confetti(colors, count)` | a rocket that opens into stars; scraps that flutter down |
@@ -102,6 +102,10 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
   where it hits something: a drop that splashes. On Bedrock the game does not tell these how large the effect was played, so they keep their own size.
 - **How it moves**: `bounce=0.5` with `collide=True` jumps up again, `sway=(0.4, 2)` swings like a leaf, `stretch=0.05` with `facing="speed"` makes a fast spark a streak,
   `tall=3` a particle that is higher than wide, and `facing="upright"` one that stays straight up, as a flame does.
+- **On the ground**: `facing="ground"` is a mark that lies on the blocks, such as a burnt spot, a ring or a sign. It falls on them from straight above: over steps, slabs and stairs, down the sides of a
+  hole and up a wall, weaker the further it is from the height of its middle. It looks for the ground up to 1.5 blocks under the effect. Higher in the air there is less of it, and then nothing. Soot does not
+  stay on water. `facing="level"` floats flat in the air instead, `ahead` blocks high. On Bedrock a mark on uneven ground does not turn, and what a creature always carries, or
+  comes in a stream, lies level.
 - **Which way**: from a clip or a locator it goes where that looks; what the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes
   where you look, or up from the console. What burns, explodes or splashes goes up in any case: `up=True` on `fx.particles`.
 - Good ones have **layers**: something bright and short, something colored that lasts, and a few slow ones that stay behind. Add them with `+` and `.after()`.
@@ -137,10 +141,10 @@ mod.effect("bolt", fx.lightning(24, "#b9a4ff", branches=5, damage=8))
 
 keg = Model("keg")
 keg.bone("keg", pivot=(0, 5, 0)).box((8, 10, 8), mat.color("#70502f"), center=(0, 5, 0))
-mod.entity("keg", keg, width=0.5, height=0.65, on_death="mine")
+mod.entity("keg", keg, width=0.5, height=0.65, health=4, on_death="mine")
 ```
 
-- **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`, and `scorch`, a burnt spot that stays on the ground for a while and only comes when you name it:
+- **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`, and `scorch`, a burnt spot that stays on the ground, steps and walls for a while and only comes when you name it:
   `phases=fx.PHASES`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
   Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
 - **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
