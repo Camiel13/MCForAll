@@ -19,15 +19,15 @@ PALETTES = {
 
 
 def _any_order(make):
-    """A color, a sprite and numbers say themselves what they are, so they may come in any order: wave(3, "#59e0c8") is wave("#59e0c8", 3)."""
+    """A color, a sprite, a palette, a block and numbers say themselves what they are, so they may come in any order: wave(3, "#59e0c8") is wave("#59e0c8", 3)."""
     names = list(inspect.signature(make).parameters)
 
     @functools.wraps(make)
     def made(*given, **more):
         named = {}
         for v in given:
-            kind = "color" if isinstance(v, (list, tuple)) or isinstance(v, str) and v[:1] == "#" else "sprite" if isinstance(v, (str, Sprite)) else None
-            name = kind if kind in names else next((n for n in names if n not in ("color", "sprite", *named, *more)), None)
+            texts = ("color", "palette") if isinstance(v, (list, tuple)) and isinstance(v[0], (str, tuple, list)) or isinstance(v, str) and v[:1] == "#" else ("sprite", "palette", "block") if isinstance(v, (str, Sprite)) else ()
+            name = next((n for n in texts if n in names), None) or next((n for n in names if n not in ("color", "sprite", "palette", "block", *named, *more)), None)
             if name is None or name in named or name in more:
                 return make(*given, **more)                                     # that cannot be: let Python say so
             named[name] = v
@@ -52,6 +52,7 @@ def _many(count: float) -> float:
     return count * active_detail().pick(0.5, 1.0, 1.5)
 
 
+@_any_order
 def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=None) -> Effect:
     """A stream of fire from wherever it is put: a white-hot core, flames that grow and cool, smoke, embers and a glow.
 
@@ -122,6 +123,7 @@ def _phases(size: float, palette) -> dict:
 PHASES = ("flash", "fireball", "shockwave", "debris", "sparks", "smoke", "embers")
 
 
+@_any_order
 def explosion(size: float = 3.0, palette="fire", strength: float = 10.0, blocks: bool = False, fire: bool = False,
               sound=None, shake: float = 1.0, glow: int = 15, phases=PHASES, rubble=0) -> Effect:
     """A blast, from phases that you choose: flash, fireball, shockwave along the ground, debris, sparks, a column of smoke
@@ -147,6 +149,7 @@ def explosion(size: float = 3.0, palette="fire", strength: float = 10.0, blocks:
                   blast=Blast(float(strength), s * 1.5, 1.0, bool(blocks), bool(fire)) if strength or blocks or fire else None)
 
 
+@_any_order
 def rubble(count: int = 8, size=(0.2, 0.5), speed: float = 7.0, block: "str | None" = None, spread: float = 40.0, material="stone", **more) -> Effect:
     """Only pieces of blocks that fly up, tumble and bounce, without a blast: a stomp on the ground, a wall that breaks, a
     crate that falls apart. In a clip it comes out of the locator. The rest is in fx.Rubble: rough, spin, life, dust."""
@@ -158,6 +161,7 @@ def phase(name: str, size: float = 3.0, palette="fire") -> Effect:
     return explosion(size, palette, strength=0, shake=0, glow=0, phases=(name,)) if name != "flash" else flash(size, palette)
 
 
+@_any_order
 def flash(size: float = 2.0, palette="fire", level: int = 15, seconds: float = 0.25, strength: float = 0.5) -> Effect:
     """A short, bright light: a burst of rays with a glow, light on the blocks around it, and a view that lights up.
     size: radius in blocks. level: light level, 1 to 15. strength: how much the view lights up close by, 0 is not."""
@@ -166,6 +170,7 @@ def flash(size: float = 2.0, palette="fire", level: int = 15, seconds: float = 0
                   flash=Flash(_palette(palette)[1], float(strength), float(seconds), 6 + s * 8) if strength else None)
 
 
+@_any_order
 def lightning(height: float = 20.0, color: str = "#9fc4ff", branches: int = 4, damage: float = 0.0, width: float = 1.0,
               sound="entity.lightning_bolt.thunder", vanilla: bool = False, seed: int = 1) -> Effect:
     """A bolt that comes down on the place where you play it: a white core in a colored glow, branches, light and thunder.

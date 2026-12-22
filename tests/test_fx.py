@@ -218,7 +218,9 @@ def test_an_effect_in_the_wrong_place_says_so():
 
 def test_color_sprite_and_numbers_come_in_any_order():
     same = [(fx.wave("#59e0c8", 3), fx.wave(3, "#59e0c8")), (fx.burst("spark", "#59e0c8", 4, 0.3), fx.burst("#59e0c8", 4, "spark", 0.3)), (fx.gather(color="#59e0c8"), fx.gather("#59e0c8")),
-            (fx.circle(("#fff", "#59e0c8"), 2, 1.5), fx.circle(2, 1.5, ("#fff", "#59e0c8"))), (fx.aura("star", "#59e0c8", 2), fx.aura(2, color="#59e0c8")), (fx.wave(radius=2), fx.wave(2))]
+            (fx.circle(("#fff", "#59e0c8"), 2, 1.5), fx.circle(2, 1.5, ("#fff", "#59e0c8"))), (fx.aura("star", "#59e0c8", 2), fx.aura(2, color="#59e0c8")), (fx.wave(radius=2), fx.wave(2)),
+            (fx.rubble("dirt"), fx.rubble(block="dirt")), (fx.rubble(9, (0.1, 0.3)), fx.rubble(count=9, size=(0.1, 0.3))), (fx.explosion("soul", 4), fx.explosion(4, "soul")),
+            (fx.flash(3, tuple(fx.palette("frost"))), fx.flash(3, "frost")), (fx.fire_breath(6), fx.fire_breath(length=6))]
     for a, b in same:
         assert a == b
     for wrong in (lambda: fx.wave("#fff", "#000"), lambda: fx.wave("#fff", color="#000"), lambda: fx.splash("#fff", 1, 2)):

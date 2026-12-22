@@ -14,6 +14,9 @@ class Attached:
     flicker: float = 0.0
     when: "str | None" = None
 
+    def __post_init__(self):
+        self.at = getattr(self.at, "name", self.at)    # a bone goes by its name
+
 
 @dataclass
 class Around:
@@ -27,6 +30,7 @@ def light(at: str, level: int = 12, color: str = "#ffa64d", size: float = 2.5, f
     """A light on the locator `at` that moves along. Minecraft only knows white light: the blocks around it get `level`
     (1 to 15), and the color comes from a soft glow of `size` blocks around it (0: no glow). flicker: 0 to 1, as a fire.
     when: only while this flag of the creature is on (`/mcfa flag`), or "!flag" while it is off."""
+    at = getattr(at, "name", at)
     where = f"light at {at!r}"
     _rgba(where, color)
     if not 0 <= level <= 15:
@@ -44,8 +48,9 @@ def light(at: str, level: int = 12, color: str = "#ffa64d", size: float = 2.5, f
 
 
 def loop(effect, at: str, when: "str | None" = None) -> Attached:
-    """An effect (a name from mod.effect, or an Effect) that goes on for as long as the creature is there. at: a locator.
+    """An effect (a name from mod.effect, or an Effect) that goes on for as long as the creature is there. at: a locator or a bone.
     Its light goes along too. when: only while this flag is on, or "!flag"."""
+    at = getattr(at, "name", at)
     if not isinstance(at, str):
         raise McfaError("fx.loop", f"{at!r:.40} is not a locator", 'first the effect, then where: fx.loop(fx.mist("#a8d8e8"), "body")')
     return Attached(at, effect, 0, 0.0, when)

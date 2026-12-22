@@ -2,9 +2,14 @@
 import math
 
 
-def wave(period: float, phase: float = 0.0):
-    """A sine that repeats every `period` seconds. phase: 0..1, how far it starts into its cycle."""
-    return lambda t: math.sin(2 * math.pi * (t / period + phase))
+def wave(period: float, phase: float = 0.0, x: float = 0.0, y: float = 0.0, z: float = 0.0):
+    """A sine that repeats every `period` seconds. phase: 0..1, how far it starts into its cycle.
+
+    With x, y or z it gives three numbers, for clip.rotate and clip.move: so many degrees or pixels to both sides. Two of them go around instead of over one line, such as a
+    treetop in the wind: `clip.rotate(crown, motion.wave(6, x=1, z=1.6))`."""
+    def at(t, later=0.0):
+        return math.sin(2 * math.pi * (t / period + phase + later))
+    return (lambda t: (x * at(t), y * at(t, 0.125), z * at(t, 0.25))) if x or y or z else at
 
 
 def swing(low: float, high: float, period: float, phase: float = 0.0, down: float = 0.5):

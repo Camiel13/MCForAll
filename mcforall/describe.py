@@ -2,6 +2,7 @@
 import difflib
 import inspect
 import re
+import traceback
 from pathlib import Path
 
 import mcforall
@@ -95,13 +96,16 @@ def mentions(word: str, items: dict, most: int = 4) -> list[str]:
     return sorted(found, key=lambda k: (k.count("."), len(k), k))[:most]
 
 
-def _takes(name: str) -> "tuple[str, list[str]] | None":
-    """The public name of a function that an error calls `name`, and what it takes."""
+def _takes(name: str, line: str = "", file: "str | None" = None) -> "tuple[str, list[str]] | None":
+    """The public name of a function that an error calls `name`, and what it takes. line, file: the code that called it or where it stands, for a name that exists more than once."""
+    found = {}
     for key, thing in catalog().items():
         made = thing.__init__ if inspect.isclass(thing) else thing
         if callable(thing) and name in (getattr(thing, "__qualname__", None), getattr(made, "__qualname__", None)):
-            return key, [p for p in inspect.signature(thing).parameters if p != "self"]
-    return None
+            found[key] = thing
+    stands = {k: getattr(getattr(inspect.unwrap(thing), "__code__", None), "co_filename", "") for k, thing in found.items()}
+    key = next((k for k in found if f"{k}(" in line or stands[k] == file), next(iter(found), None))
+    return key and (key, [p for p in inspect.signature(found[key]).parameters if p != "self"])
 
 
 def advice(e: Exception) -> tuple[str, str]:
@@ -125,12 +129,22 @@ def advice(e: Exception) -> tuple[str, str]:
     elif isinstance(e, ImportError) and getattr(e, "name_from", None):
         cause, close = f"there is no {e.name_from!r} in {e.name}", near(e.name_from, mcforall.__all__, 1)
         fix = f"did you mean {close[0]}?" if close else f"use one of: {', '.join(mcforall.__all__)}"
-    elif isinstance(e, TypeError) and (m := re.match(r"([\w.]+)\(\) (.*)", str(e))) and (found := _takes(m[1])):
+    elif isinstance(e, TypeError) and (m := re.match(r"([\w.]+)\(\) (.*)", str(e))) and (found := _takes(m[1], _line(e))):
         key, names = found
         wrong = re.search(r"unexpected keyword argument '(\w+)'", m[2])
         close = near(wrong[1], names, 1) if wrong else []
+        if wrong and wrong[1] == "at" and key.startswith("fx."):
+            return cause, f"an effect has no place of its own. For an entity that always has it: effects=[fx.loop({key}(...), at)], and in a clip: clip.effect({key}(...), at, seconds)"
+        if "values for argument 'name'" in m[2] and "title" in names:
+            return cause, "name is the first word, which commands use; what players read is title=..."
         fix = (f"did you mean {close[0]}? " if close and "Did you mean" not in cause else "") + f"{key} takes: {', '.join(names)}. See `mcfa describe {key}`"
     return cause, fix
+
+
+def _line(e: Exception) -> str:
+    """The code in which a mistake came out."""
+    last = traceback.extract_tb(e.__traceback__)
+    return last[-1].line or "" if last else ""
 
 
 def _unfit(frame, name: str) -> list[str]:
@@ -147,8 +161,8 @@ def _went_into(e: Exception) -> "tuple[str, list[str], list[str]] | None":
     while tb:
         code = tb.tb_frame.f_code
         inside = code.co_filename.startswith(home)
-        if inside and outside:
-            found = _takes(code.co_qualname)
+        if inside and outside and "<locals>" not in code.co_qualname:             # not what is wrapped around it, but the function itself
+            found = _takes(code.co_qualname, file=code.co_filename)
             return found and (*found, _unfit(tb.tb_frame, found[0]))
         outside = outside or not inside and code.co_name != "load"
         tb = tb.tb_next

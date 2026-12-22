@@ -11,7 +11,7 @@ from ..model.pose import Surface, bone_matrices, sample
 from ..project import Mod
 from ..sound import loudness
 from . import overlap
-from .motion import FOOT_SLIP, sinks, slips
+from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
 from ..model.planes import describe_box, flicker
 
 PARTICLES = 400   # at once, for one effect
@@ -483,7 +483,7 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
 def _feet(where: str, m: ir.Model, c: ir.Clip, surface: Surface):
     for bone, t, error, deepest in slips(c, surface):
         place = f"{where}, clip {c.name!r}, bone {bone!r}"
-        if error > FOOT_SLIP and bone not in c.fits:
+        if error > max(FOOT_SLIP, SLIP_SHARE * c.speed * 16) and bone not in c.fits:
             yield Issue("warn", f"{place} at {t:.2f}s", f"it slides {error:.0f} pixels per second over the ground",
                         f"move the planted foot back at the clip's own speed ({c.speed:g} blocks per second)")
         if deepest < -1.0:

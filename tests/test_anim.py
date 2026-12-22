@@ -365,6 +365,21 @@ def test_a_wing_with_feathers_folds_beside_the_body(make, detail):
     assert sum(len(b.cubes) for b in model.bones if b.name.startswith("left_wing")) == (19 if detail == "lite" else 35)
 
 
+def test_a_wave_in_three_directions_comes_back_to_where_it_began():
+    round_ = motion.wave(4, x=2, z=3)
+    assert round_(0) == pytest.approx((0, 0, 3)) and round_(1) == pytest.approx((2, 0, 0), abs=1e-9) and round_(4) == pytest.approx(round_(0))
+    assert motion.wave(4)(1) == pytest.approx(1)
+
+
+def test_zero_is_the_rest_pose_and_one_number_a_size():
+    m = Model("m")
+    m.bone("a", (0, 0, 0)).box(4, "#808080")
+    c = m.clip("c", 1).rotate("a", {0: 0, 0.5: (10, 0, 0), 1: 0}).scale("a", {0: 1, 1: 2}).build()
+    assert sample(c.tracks["a"]["rotation"], 1) == (0, 0, 0) and sample(c.tracks["a"]["scale"], 1) == (2, 2, 2)
+    with pytest.raises(McfaError):
+        m.clip("d", 1).rotate("a", {0: 5})
+
+
 def test_a_wing_opens_without_a_jump(make):
     model = make(FEATHERS).entities["m"].model
     tips = np.array([Surface(model).points(model.clips["open"], t).reshape(-1, 3) for t in np.arange(0, 1.001, 0.05)])

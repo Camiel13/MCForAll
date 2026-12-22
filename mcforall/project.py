@@ -145,7 +145,7 @@ class Mod:
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
         or fx.explosion(...)) when it is gone. effects: lights, effects and fog that it always has, such as
-        `[fx.light("lantern"), fx.loop("steam", "vent"), fx.fog_around("smoke")]`. Clips called "hurt" and "death" play by themselves.
+        `[fx.light("lantern"), fx.loop("steam", "vent"), fx.fog_around("smoke")]`; an effect alone comes out of its body. Clips called "hurt" and "death" play by themselves.
 
         Its place in the world: title: its name for players, or one per language, `{"en_us": "Fire fox", "nl_nl": "Vuurvos"}`. voice:
         `behavior.voice(...)`. drops: a list of `behavior.drop(...)` or names of items. xp: experience for who kills it. wild:
@@ -154,6 +154,7 @@ class Mod:
         an id such as "minecraft:cactus". Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached
+        from .fx.effect import Effect
         where = f"entity {name!r}"
         self._name(where, name, {**self.entities, **self.items})
         baked = model.bake()
@@ -165,6 +166,8 @@ class Mod:
             on_death = self._inner_effect(f"{name}_death", on_death)
         attached, fogs = [], []
         for i, a in enumerate(effects):
+            if isinstance(a, Effect):                  # one without a place comes out of its middle
+                a = Attached(next((b.name for b in baked.bones if b.cubes), baked.bones[0].name), a)
             if isinstance(a, Around):
                 fogs.append(a)
             elif isinstance(a, Attached):
@@ -175,7 +178,7 @@ class Mod:
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
         sees = [b.params["within"] for b in behavior if getattr(b, "type", None) == "mcforall:hunt" and b.params["within"]]
         attributes = {**({"follow_range": max(sees)} if sees else {}), **(attributes or {})}
-        seats = [seats] if isinstance(seats, str) else list(seats)
+        seats = [getattr(s, "name", s) for s in ([seats] if isinstance(seats, str) or hasattr(seats, "pivot") else seats)]
         _points(baked, seats, [*(a.at for a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
         self.entities[name] = Entity(name, baked, float(width), float(height), float(health), float(speed), default_clip,
                                      seats, moves, _look(where, baked, look), list(behavior),

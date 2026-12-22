@@ -34,6 +34,11 @@ class Behavior:
     items: tuple = ()                                  # the same for items
     sets: tuple = ()                                   # flags that it changes
 
+    def __post_init__(self):
+        def named(v):                                  # a bone goes by its name
+            return v.name if hasattr(v, "pivot") else v
+        self.params, self.locators = {k: named(v) for k, v in self.params.items()}, tuple(named(v) for v in self.locators)
+
     def parts(self) -> list:
         """This one, and the steps that it is made of."""
         return [self, *self.params.get("steps", ())]

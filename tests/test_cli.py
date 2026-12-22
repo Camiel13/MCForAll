@@ -85,11 +85,11 @@ def test_list_and_describe_cover_the_api(capsys):
     ("shape.trim(x, mat.wood(), centre=1)", "shape.trim takes: bone, material"), ("x.box()", "mcfa describe Bone.box"), ("mat.sand()", "mat has: rgb"), ("mat.stnoe()", "did you mean stone"),
     ("gait.walk(m)", "from mcforall import gait"), ("from mcforall import Shape", "did you mean shape"), ("from mcforall import texture", "use one of"), ("mod.entty('a', m)", "did you mean entity"),
     ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line"), ("shape.trim(3, mat.wood())", "shape.trim gets does not fit"),
-    ("mat.bricks('#aa8866', '#554433')", "mat.bricks: wide='#554433' is not a number. It takes: base, wide")])
+    ("motion.swing(1.5, 6)", "motion.swing takes: low"), ("fx.aura(at='b')", "fx.loop(fx.aura(...), at)"), ("mod.entity('b', m, name='Bee')", "what players read is title="), ("sound.step(size='x')", "sound.step: size='x' is not a number"), ("fx.wave(radius='x')", "fx.wave: radius='x' is not a number"), ("shape.scatter(3, 4)", "that shape.scatter gets"), ("mat.bricks('#aa8866', '#554433')", "mat.bricks: wide='#554433' is not a number. It takes: base, wide")])
 def test_a_wrong_name_gets_advice(tmp_path, line, fix):
     from mcforall.project import load
     (tmp_path / "content").mkdir()
-    (tmp_path / "content" / "a.py").write_text(f"from mcforall import Model, mat, mod, shape\nm = Model('a')\nx = m.bone('b')\n{line}\n")
+    (tmp_path / "content" / "a.py").write_text(f"from mcforall import Model, fx, mat, mod, motion, shape, sound\nm = Model('a')\nx = m.bone('b')\n{line}\n")
     (tmp_path / "mcfa.toml").write_text('[project]\nid = "ab"\n')
     with pytest.raises(McfaError) as e:
         load(tmp_path)

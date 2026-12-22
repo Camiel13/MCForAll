@@ -27,6 +27,10 @@ CASES = {
     "ring": "shape.ring(b, 6, (3, 1), STONE, axis='y', center=at(0, 0, 0))",
     "gear": "shape.ring(b, 5, (1, 1), STONE, axis='z', center=at(0, 0, 0), count=8, spokes=3, teeth=1)",
     "belt": "shape.loft(b, [(at(0, 0, 0), 9, 8), (at(0, 8, 1), 6, 5), (at(0, 16, 0), 10, 7)], STONE); shape.trim(b, STONE, 'bands', width=1.6, at=(0, .5))",
+    "tree": "shape.row(b, shape.grow(b, at(0, 0, 0), 26, (4, 1), STONE, forks=2, split=3)[::3], (5, 4, 5), STONE)",
+    "fan": "shape.grow(b, at(0, 0, 0), 20, (3, 1), STONE, lead=0, flat='z', wild=0)",
+    "antler": "shape.grow(b, at(0, 0, 0), 20, 2, [STONE, mat.horn()], way=(1, 1, 0), forks=4, lead=1, rise=10)",
+    "strewn": "b.box((12, 9, 14), STONE, center=at(0, 0, 0)); shape.row(b, shape.scatter(b, 14), [(1, 1, 1), (3, 4, 3)], STONE, tip=True)",
     "frames": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); [shape.trim(b, STONE, 'frame', side=s, box=0) for s in ('front', 'back', 'up', 'left', 'right', 'down')]",
 }
 FACE = """
@@ -247,3 +251,72 @@ def test_toes_on_a_foot_without_boxes(pivot):
     shape.digits(foot, 3, 3, 1.2, STONE, claw=STONE)
     low = min(c.origin[1] for c in foot.cubes)
     assert len(foot.cubes) >= 4 and (0 <= low < 0.1 if pivot[1] < 1 else 8 < low < 9)
+
+
+def grown(**more):
+    b = Model("m").bone("b", (0, 0, 0))
+    return b, shape.grow(b, (0, 0, 0), **({"length": 20, "thickness": 2, "material": STONE, "wild": 0} | more))
+
+
+def test_what_grows_splits_as_often_as_you_say():
+    even, tips = grown(forks=3, split=2, lead=0)
+    assert len(tips) == 8 and len({t.point for t in tips}) == 8
+    stem, tines = grown(forks=4, split=2, lead=1, spread=50)
+    assert len(tines) == 5                                                               # four side branches, and the end of the stem
+    assert max(t.point[1] for t in tines) == pytest.approx(20, abs=0.01)                 # which went straight on
+    away = [t for t in tines if abs(t.point[0]) + abs(t.point[2]) > 0.1]
+    out = sorted(np.hypot(t.point[0], t.point[2]) for t in away)
+    assert len(away) == 4 and out[0] > 1.2 and out[-1] > 6                               # and none of them is a stump
+    assert grown(split=1, forks=5)[1][0].point == pytest.approx((0, 20, 0))
+
+
+def test_what_grows_can_stay_flat_sag_and_come_in_pairs():
+    b, tips = grown(forks=3, flat="z", wild=0.6)
+    assert all(abs(t.point[2]) < 1e-6 for t in tips) and max(abs(t.point[0]) for t in tips) > 3
+    up, down = (np.mean([t.point[1] for t in grown(forks=3, rise=r, way=(1, 0.2, 0))[1]]) for r in (25, -25))
+    assert up > 5 and down < -3
+    b, tips = grown(way=(1, 1, 0.3), both=True, wild=0.4)
+    left, right = ({tuple(np.round((abs(t.point[0]), *t.point[1:]), 4)) for t in tips if t.point[0] * s > 0} for s in (1, -1))
+    assert left == right and len(b.cubes) % 2 == 0
+
+
+def test_growing_twice_gives_the_same_and_another_seed_something_else():
+    a, b, c = (grown(seed=s, wild=0.5)[1] for s in (4, 4, 5))
+    assert [t.point for t in a] == [t.point for t in b] != [t.point for t in c]
+
+
+@pytest.mark.parametrize("wrong", [{"forks": 9}, {"split": 0}, {"lead": 2}, {"flat": "up"}, {"thickness": (1, 2, 3)}, {"length": 0}, {"forks": 7, "split": 4, "lead": 0},
+                                   {"way": (0, 0, 1), "flat": "z"}])
+def test_growing_says_what_is_wrong(wrong):
+    with pytest.raises(McfaError):
+        grown(**wrong)
+
+
+def test_what_is_strewn_lies_on_the_surface_and_stays_off_small_parts():
+    b = Model("m").bone("b", (0, 8, 0)).box((16, 10, 20), STONE, center=(0, 8, 0))
+    b.box((3, 3, 3), STONE, center=(0, 14, 0))
+    places = shape.scatter(b, 30, seed=1)
+    assert len(places) == 30 and len({p.point for p in places}) == 30
+    for p in places:
+        assert max(abs(p.point[0]) / 8, abs(p.point[1] - 8) / 5, abs(p.point[2]) / 10) == pytest.approx(1)
+    top = shape.scatter(b, 25, "up")
+    assert all(p.point[1] == pytest.approx(13) and max(abs(p.point[0]), abs(p.point[2])) > 1.5 for p in top)      # not on the knob
+    gaps = [np.linalg.norm(np.subtract(p.point, q.point)) for k, p in enumerate(top) for q in top[:k]]
+    assert min(gaps) > 1.2
+    assert shape.scatter(b, 30, seed=1) == places != shape.scatter(b, 30, seed=2)
+    assert len(shape.row(b, top, [1, 2], STONE).cubes) == 27
+    level = Model("m").bone("b", (0, 8, 0)).box((16, 10, 20), STONE, center=(0, 8, 0))
+    shape.row(level, shape.scatter(level, 9, ("left", "front"), upright=True), (3, 2, 1), STONE)
+    heights = [np.ptp(c[:, 1]) for c in Solids([level]).corners()[1:]]
+    assert heights == pytest.approx([1] * 9)                                             # all level, as wide as you said
+
+
+@pytest.mark.parametrize("way", ["x", "y", "z"])
+def test_bands_go_around_a_body_in_the_way_that_it_is_made(way):
+    def body(axis):
+        b, one = Model("m").bone("b", (0, 0, 0)), np.eye(3)["xyz".index(way)]
+        shape.loft(b, [(tuple(one * k * 8), 9, 8 - k) for k in range(4)], STONE)
+        return Solids([shape.trim(b, STONE, "bands", axis=axis, at=(0.2, 0.7))]).corners()
+    other = body("xyz"[("xyz".index(way) + 1) % 3])
+    assert np.array_equal(body(None), body(way))
+    assert other.shape != body(None).shape or not np.array_equal(body(None), other)

@@ -44,7 +44,7 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
-        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, or a function seconds -> (x, y, z). ease: see poses."""
+        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, or a function seconds -> (x, y, z). ease: see poses."""
         return self._track(bone, "rotation", keys, ease)
 
     def move(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
@@ -52,7 +52,7 @@ class ClipBuilder:
         return self._track(bone, "position", keys, ease)
 
     def scale(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
-        """Scale a bone and its children; (1, 1, 1) is normal. Same keys as rotate."""
+        """Scale a bone and its children; (1, 1, 1) is normal, and one number goes for all three. Same keys as rotate."""
         return self._track(bone, "scale", keys, ease)
 
     def add(self, bone: str, rotate=None, move=None, scale=None, ease: str = "smooth") -> "ClipBuilder":
@@ -104,9 +104,9 @@ class ClipBuilder:
         return self
 
     def effect(self, effect, locator: str, start: float = 0.0, end: "float | None" = None) -> "ClipBuilder":
-        """Let an effect, a name (mod.effect) or `fx...` itself, come out of a locator, from start to end. It follows the locator while it moves."""
+        """Let an effect, a name (mod.effect) or `fx...` itself, come out of a locator or a bone, from start to end. It follows the locator while it moves."""
         start = self._moment(f"effect {effect!r:.40}", start)
-        self._effects.append((start, self._moment(f"effect {effect!r:.40}", self.length if end is None else end), effect, locator))
+        self._effects.append((start, self._moment(f"effect {effect!r:.40}", self.length if end is None else end), effect, getattr(locator, "name", locator)))
         return self
 
     def _moment(self, what: str, at: float) -> float:
@@ -139,6 +139,8 @@ class ClipBuilder:
             raise McfaError(where, "it has no keys", "add at least one key, for example {0: (0, 0, 0)}")
         out = []
         for t, value in points:
+            if isinstance(value, (int, float)) and (value == 0 or where.endswith("scale")):
+                value = (value,) * 3                   # 0 is the rest pose, and a size goes in every direction
             try:
                 x, y, z = (float(v) for v in value)
             except (TypeError, ValueError):

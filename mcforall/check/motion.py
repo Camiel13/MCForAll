@@ -6,6 +6,7 @@ from ..model.pose import Surface, on_base
 
 TOUCH = 0.35       # pixels above the ground that count as standing on it
 FOOT_SLIP = 8.0    # pixels per second, on top of the speed of the clip, before it shows
+SLIP_SHARE = 0.45  # or this part of that speed: who walks fast lands and leaves fast
 SINK = 2.0         # pixels that a part may go into the ground during an action
 STEP = 0.05
 

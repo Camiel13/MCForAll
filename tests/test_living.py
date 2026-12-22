@@ -215,3 +215,17 @@ mod.entity('plain', rock('plain'), behavior=[b.hunt()])
     assert [e.attributes for e in project.entities.values()] == [{"follow_range": 20}, {"follow_range": 40}, {}]
     with pytest.raises(McfaError, match="within=0"):
         b.hunt(within=0)
+
+
+def test_a_bone_may_stand_where_its_name_is_asked(make):
+    e = make("""from mcforall import behavior as b, fx
+m = Model('m')
+body = m.bone('body', (0, 8, 0)).box(8, STONE)
+head = body.bone('head', (0, 14, -4)).box(5, STONE)
+c = m.clip('bite', 1).mark('hit', 0.4).effect(fx.burst('spark', '#ffffff'), head, 0.4)
+mod.entity('m', m, seats=body, effects=[fx.light(head), fx.loop(fx.mist('#ffffff'), head), fx.aura('#ffd98a')],
+           behavior=[b.hunt(), b.melee('bite', at=head), b.attack('bite', b.at('hit', ray=fx.burst('spark', '#ffffff'), at=head), at=head)])
+""").entities["m"]
+    assert e.seats == ["body"] and [a.at for a in e.attached] == ["head", "head", "body"]
+    assert [b.params["at"] for b in e.behavior[1:]] == ["head", "head"] and e.behavior[2].params["steps"][0].params["from"] == "head"
+    assert e.model.clips["bite"].effects[0][3] == "head"

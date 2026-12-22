@@ -228,3 +228,18 @@ c = m.clip('hit', 1).rotate('arm', {{0: (0, 0, 0), 0.5: (0, 0, 0), 0.55: ({turn}
 mod.entity('m', m)
 """)
     assert any("snaps" in i.cause for i in check(project)) == warns
+
+
+@pytest.mark.parametrize("speed, slide, said", [(2.4, 14, False), (2.4, 20, True), (0.5, 14, True)])
+def test_how_far_a_foot_may_slide_grows_with_the_speed(make, speed, slide, said):
+    """Who walks fast lands and leaves fast, and nobody sees that."""
+    found = check(make(f"""
+m = Model('m')
+leg = rig.leg(m.bone('body', (0, 12, 0)).box((6, 4, 6), STONE), 'left_leg', [(0, 10, 0), (0, 5, -0.5), (0, 1, 0)]).dress([2, 2], STONE)
+leg.foot.box((3, 2, 3), STONE, center=(0, 1, 0))
+back = {speed * 16 - slide}
+c = m.clip('walk', 1, loop=True, speed={speed})
+c.move(leg.foot, lambda t: (0, 0, back * (t - .25)) if t <= .5 else (0, 4 * (1 - abs(4 * t - 3)), back * (.75 - t)))
+mod.entity('m', m)
+""".replace("m = Model", "from mcforall import rig\nm = Model", 1)))
+    assert any("slides" in i.cause for i in found) == said, found
