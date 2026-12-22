@@ -138,7 +138,8 @@ class Mod:
         """Add a living entity that players can summon as `<mod id>:<name>`.
 
         width, height: hitbox in blocks. speed: walking speed (0.25 is a pig). default_clip: plays when nothing else does
-        (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit. moves: clips for "idle", "walk",
+        (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit, or of bones: then on top of their boxes; effects
+        and behaviors that ask for a locator take the middle of a bone. moves: clips for "idle", "walk",
         "fly", "hover", "swim" and "float" (default: the looping clips with those names). look: bones that turn the head towards a target,
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
@@ -170,9 +171,10 @@ class Mod:
             else:
                 raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...) or fx.fog_around(...)")
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
+        seats = [seats] if isinstance(seats, str) else list(seats)
+        _points(baked, seats, [*(a.at for a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
         self.entities[name] = Entity(name, baked, float(width), float(height), float(health), float(speed), default_clip,
-                                     [seats] if isinstance(seats, str) else list(seats),
-                                     moves, _look(where, baked, look), list(behavior),
+                                     seats, moves, _look(where, baked, look), list(behavior),
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
@@ -332,6 +334,22 @@ def _takes(where, takes: dict) -> dict:
             raise McfaError(where, f"takes: {name!r}: {value!r} is not possible", f'use {", ".join(DAMAGE)}, or an id such as "minecraft:cactus", with a number from 0 to 100')
         out[f"#minecraft:is_{name}" if name in DAMAGE else name] = float(value)
     return out
+
+
+def _points(model, seats, others) -> None:
+    """Where a locator is asked and a bone is named, that bone gets one: a seat on top of its boxes, anything else in the middle of them."""
+    from .model.solid import Solids
+    bones, there = {b.name: b for b in model.bones}, {n for b in model.bones for n in b.locators}
+    for name in dict.fromkeys([*seats, *others]):
+        if name in there or name not in bones:
+            continue
+        corners = Solids([bones[name]]).corners().reshape(-1, 3)
+        if not len(corners):
+            place = bones[name].pivot
+        else:
+            x, y, z = (corners.min(0) + corners.max(0)) / 2
+            place = (x, corners[:, 1].max() if name in seats else y, z)
+        bones[name].locators[name] = tuple(round(float(v), 4) for v in place)
 
 
 def _look(where, model, look) -> Look | None:

@@ -6,8 +6,8 @@ import numpy as np
 from ..errors import McfaError
 from . import ir, shade
 from .geometry import FACE_SIZE, NORMALS, face_corners
-from .paint import Patch
-from .solid import THIN
+from .paint import Beside, Patch
+from .solid import THIN, Solids
 
 MIRROR = {"north": "north", "south": "south", "up": "up", "down": "down", "east": "west", "west": "east"}
 MAX_SIDE = 4096
@@ -39,11 +39,12 @@ def _pack(sizes: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], int, int
     return best[1:]
 
 
-def _paint(model: str, bone, box, face: str, width: int, height: int, density: float, part=None, shaded: bool = False) -> np.ndarray:
-    """Texels of one face: (height, width, 7) with color, alpha and glow. part, shaded: see Patch."""
+def _paint(model: str, bone, box, face: str, width: int, height: int, density: float, part=None, shaded: bool = False,
+           beside=None) -> np.ndarray:
+    """Texels of one face: (height, width, 7) with color, alpha and glow. part, shaded, beside: see Patch."""
     out = np.zeros((height, width, 7), np.float32)
     try:
-        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded))
+        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded, beside))
         paint, glow = made if isinstance(made, tuple) else (made, None)
         paint = np.asarray(paint, np.float32)
         if paint.ndim != 3 or paint.shape[:2] != (height, width) or paint.shape[-1] not in (3, 4):
@@ -134,10 +135,11 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
     painted: dict[tuple[int, str], np.ndarray] = {}    # (box, face) -> texels
     shared: dict[tuple, np.ndarray] = {}
     for bone in bones:
-        texels = bone.density or density
-        for box in bone.cubes:
+        texels, solids = bone.density or density, Solids([bone])
+        for k, box in enumerate(bone.cubes):
             if box.mirror_of is not None:
                 continue
+            beside = Beside(box.soft, solids.beside(k))
             for face in box.faces:
                 w, h = FACE_SIZE[face]([s + 2 * box.inflate for s in box.size])
                 if w <= 0 or h <= 0:
@@ -145,7 +147,7 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
                 tw, th = (max(1, math.ceil(v * texels - 1e-6)) for v in (w, h))
                 key = (box.share, face, tw, th)
                 if box.share is None or key not in shared:
-                    shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0)
+                    shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0, beside)
                 painted[id(box), face] = shared[key]
 
     # Which texels does every face of the final model use, and from which side?

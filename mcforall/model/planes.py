@@ -1,11 +1,14 @@
 """Finds faces that lie in the same plane: the game cannot tell which one is in front, so they flicker."""
+import itertools
+
 import numpy as np
 
-from ..model import ir
-from ..model.pose import Surface
+from . import ir
+from .pose import Surface
 
 NEAR = 0.005     # pixels between two planes that still flicker
 AREA = 0.02      # square pixels of overlap that count
+HAIR = 0.03      # pixels that one of two such boxes grows, see apart
 
 
 def _num(x: float) -> str:
@@ -14,7 +17,7 @@ def _num(x: float) -> str:
 
 def describe_box(model: ir.Model, ref: tuple[str, int]) -> str:
     """Format a (bone_name, cube_index) pair with its 1-based index, size and center."""
-    cube = model.bone(ref[0]).cubes[ref[1]]
+    cube = _cube(model, ref)
     size = "x".join(_num(v) for v in cube.size)
     center = ",".join(_num(o + s / 2) for o, s in zip(cube.origin, cube.size))
     return f"{ref[1] + 1} ({size} at {center})"
@@ -32,6 +35,24 @@ def flicker(model: ir.Model, surface: Surface | None = None):
             continue
         seen.add((a, b))
         yield a, b, surface.face[i], clip
+
+
+def apart(model: ir.Model) -> None:
+    """Let the smaller one of two boxes that share a plane grow by a hair, so that it lies in front. What still shares one afterwards, `mcfa check` tells."""
+    for _ in range(8):
+        grown: set = set()
+        for *pair, _, _ in list(flicker(model)):
+            if grown & set(pair):                      # look again after that one
+                continue
+            small = min(pair, key=lambda ref: round(sum(a * b for a, b in itertools.combinations(_cube(model, ref).size, 2)), 3) - 1e-6 * pair.index(ref))
+            _cube(model, small).inflate = round(_cube(model, small).inflate + HAIR, 4)
+            grown.add(small)
+        if not grown:
+            return
+
+
+def _cube(model: ir.Model, ref: tuple[str, int]) -> ir.Cube:
+    return model.bone(ref[0]).cubes[ref[1]]
 
 
 def _never_together(a: "str | None", b: "str | None") -> bool:

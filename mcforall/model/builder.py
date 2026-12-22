@@ -9,6 +9,8 @@ from ..anim.clip import ClipBuilder
 from ..errors import McfaError
 from . import ir, mat
 from .bake import MIRROR, bake
+from .geometry import OF_BODY
+from .planes import apart
 from .pose import rotation_matrix
 from .solid import Sides
 
@@ -54,6 +56,7 @@ class Box:
     pivot: tuple | None
     share: str | None = None
     mirror_of: "Box | None" = None
+    soft: bool = False                                 # part of a rounded shape: its edges are steps of a curve
 
 
 class Bone:
@@ -81,8 +84,8 @@ class Bone:
     def box(self, size, material, center=None, inflate: float = 0.0, rotation=None, pivot=None, share: "str | None" = None) -> "Bone":
         """Add a box of size (x, y, z) pixels around `center` (default: the pivot of the bone).
 
-        material: a color or a material for all faces, or {"north": ..., "up": ...} per face; "*" is every other face, and without it those
-        stay open.
+        material: a color or a material for all faces, or {"front": ..., "up": ...} per face: front, back, left, right, up and down as
+        the model itself has them (its left is +X); "*" is every other face, and without it those stay open.
         rotation: own rotation in degrees around `pivot` (default: the center of the box).
         share: boxes of the same size with the same share name use one piece of texture.
         """
@@ -90,13 +93,14 @@ class Bone:
         size, center = vec(size, where + " size"), vec(center if center is not None else self.pivot, where + " center")
         if not isinstance(material, dict):
             material = {"*": material}
+        material = {OF_BODY.get(f, f): m for f, m in material.items()}
         if "*" in material:
             material = {**dict.fromkeys(ir.FACES, material["*"]), **{f: m for f, m in material.items() if f != "*"}}
         plain = {m: mat.color(m, grain=0.08) for m in dict.fromkeys(material.values()) if isinstance(m, str)}
         material = {f: plain.get(m, m) if isinstance(m, str) else m for f, m in material.items()}
         for face, m in material.items():
             if face not in ir.FACES:
-                raise McfaError(where, f"unknown face {face!r}", f"use {', '.join(ir.FACES)}, and \"*\" for all others")
+                raise McfaError(where, f"unknown face {face!r}", "use front, back, left, right, up and down, and \"*\" for all others")
             if not callable(m):
                 raise McfaError(where, f"material of the {face} face is not a material: {m!r}", 'for example "#88aa66" or mat.fur("#8a6")')
         if rotation is not None:
@@ -185,10 +189,13 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     cut = cut if cut is not None else (BARREL if axis else ROUND) * min(size[k] for k in around)
     if bone.model.detail == ir.Detail.LITE or cut <= 0:
         return settle(bone, [v - (0.6 * cut if k in around else 0) for k, v in enumerate(size)], material, center, rotation)
+    first = len(bone.cubes)
     for k in around:                                   # full length along one axis, narrower along the others
         settle(bone, [v if j == k or j not in around else v - 2 * cut for j, v in enumerate(size)], material, center, rotation)
     if axis is not None and cut >= 0.8:                # a step in between, for a wheel or a boiler
         settle(bone, [v - 0.84 * cut if j in around else v for j, v in enumerate(size)], material, center, rotation)
+    for box in bone.cubes[first:]:
+        box.soft = True
     return bone
 
 
@@ -290,7 +297,9 @@ class Model:
 
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
-        return bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade)
+        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade)
+        apart(made)
+        return made
 
 
 def _below(bone: Bone, top: Bone) -> bool:

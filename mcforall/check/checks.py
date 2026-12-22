@@ -11,7 +11,7 @@ from ..project import Mod
 from ..sound import loudness
 from . import overlap
 from .motion import FOOT_SLIP, sinks, slips
-from .planes import describe_box, flicker
+from ..model.planes import describe_box, flicker
 
 PARTICLES = 400   # at once, for one effect
 RAY = 0.8         # blocks between the effects of a ray, as in OwnItems
@@ -274,6 +274,11 @@ def _entity(e: ir.Entity):
     for seat in e.seats:
         if seat not in locators:
             yield Issue("error", where, f"seat {seat!r} is not a locator", "add it with bone.locator(name, (x, y, z))")
+    if wrong := [(b.name, x) for b in m.bones if (x := _aside(b)) * (("left" in b.name) - ("right" in b.name)) < -1]:
+        name, x = wrong[0]
+        side = "right" if "left" in name else "left"
+        yield Issue("warn", where, f"bone {name!r} is on its {side} side, at x={x:g}" + (f" (and {len(wrong) - 1} more)" if wrong[1:] else ""),
+                    "the model looks to -Z, so its own left is +X: call it right, or put it on the other side")
     surface = Surface(m)
     yield from _budget(where, m, surface)
     for a, b, face, clip in flicker(m, surface):
@@ -290,6 +295,12 @@ def _entity(e: ir.Entity):
             for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
                 yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
                             "raise the body or bend the part up")
+
+
+def _aside(b: ir.Bone) -> float:
+    """How far a bone is from the middle, with what is on it."""
+    xs = [b.pivot[0], *(c.origin[0] + c.size[0] / 2 for c in b.cubes)]
+    return min(xs, key=abs) if min(xs) * max(xs) > 0 else 0.0
 
 
 def _overlaps(where: str, e: ir.Entity):
@@ -315,7 +326,10 @@ def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
     m = e.model
     if any(m.bone(a).foot and m.bone(a).parent == b for a, b in ((h.bone, h.into), (h.into, h.bone))):
         return "let the foot point down less with gait.walk(clip, legs, toes=15), or make it lower behind its pivot" + on_purpose
+    loose = next((n for n in (h.bone, h.into) if n[-1].isdigit() and not any(b.foot and _under({x.name: x.parent for x in m.bones}, b.name, n) for b in m.bones)), None)
     if _stands(m, m.clips.get(h.clip), (h.bone, h.into), h.time):
+        if loose:
+            return f"let {loose.rstrip('0123456789').rstrip('_')!r} give way: chains.keep_clear(clip, chain, [bones of the leg]), after its other movement" + on_purpose
         return ("a leg that stands cannot give way: put its hip further out, make the body or the top of the leg thinner there, "
                 "lift the feet less (gait.walk(..., lift=2)) or move the body less") + on_purpose
     first = f"turn it less far, about {share:.0%} of this turn stays free, or" if share >= 0.2 else "move it further out, or"
@@ -365,12 +379,12 @@ def _reach(where: str, c: ir.Clip):
     done = set()
     for bone, (miss, t) in c.short.items():
         twin = swap_side(bone)
-        if miss < FAR or bone in done:
+        if miss < (FAR if bone not in c.fits else 0.3) or bone in done:
             continue
         done |= {bone, twin}
         yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s",
                     f"it stays {miss:.1f} pixels away from its place{' (the other side too)' if twin != bone and c.short.get(twin, (0,))[0] >= FAR else ''}: "
-                    "the bones above it are too short for that, or cannot bend so far", _nearer(c))
+                    "the bones above it are too short for that, or cannot bend so far", _nearer(c, bone))
 
 
 def _stands(m: ir.Model, clip, names, time: float) -> bool:
@@ -393,7 +407,9 @@ def _under(parent: dict, name, top) -> bool:
     return name == top
 
 
-def _nearer(c: ir.Clip) -> str:
+def _nearer(c: ir.Clip, bone: str = "") -> str:
+    if (fits := c.fits.get(bone, 0)) > 0.1:
+        return (f"its steps are too long for its legs: make the clip {np.floor(fits * 20) / 20:.2f} seconds long, or walk at speed={c.speed * fits / c.length:.1f}")
     return ("take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
             "bring it less far: a smaller back and up in gait.tuck, a nearer point in arms.reach, or a body that moves less over planted feet. "
             "Legs that may leave the ground stay out of gait.stand")
@@ -402,7 +418,7 @@ def _nearer(c: ir.Clip) -> str:
 def _clip(where: str, m: ir.Model, c: ir.Clip):
     names, parent = {b.name for b in m.bones}, {b.name: b.parent for b in m.bones}
     yield from _reach(where, c)
-    stretched, told = set(), False                     # the bones above a foot that does not reach its place
+    stretched, told = set(), bool(c.fits)                     # the bones above a foot that does not reach its place
     for bone in c.short:
         while bone is not None:
             stretched.add(bone)
@@ -440,7 +456,7 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
 def _feet(where: str, m: ir.Model, c: ir.Clip, surface: Surface):
     for bone, t, error, deepest in slips(c, surface):
         place = f"{where}, clip {c.name!r}, bone {bone!r}"
-        if error > FOOT_SLIP:
+        if error > FOOT_SLIP and bone not in c.fits:
             yield Issue("warn", f"{place} at {t:.2f}s", f"it slides {error:.0f} pixels per second over the ground",
                         f"move the planted foot back at the clip's own speed ({c.speed:g} blocks per second)")
         if deepest < -1.0:

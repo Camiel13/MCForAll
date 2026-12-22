@@ -7,7 +7,7 @@ from ..model.pose import Surface, bone_matrices, sample
 from ..model.solid import Solids
 from . import overlap
 from .checks import budget
-from .planes import describe_box
+from ..model.planes import describe_box
 
 BARE = 36.0        # square pixels from which an empty face is worth a word
 WORST = 5

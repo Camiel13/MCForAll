@@ -7,6 +7,7 @@ FACE_SIZE = {
 }
 FACES = ("north", "south", "east", "west", "up", "down")
 NORMALS = {"north": (0, 0, -1), "south": (0, 0, 1), "east": (-1, 0, 0), "west": (1, 0, 0), "up": (0, 1, 0), "down": (0, -1, 0)}
+OF_BODY = {"front": "north", "back": "south", "left": "west", "right": "east"}       # as seen from the model itself
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east", "up": "down", "down": "up"}
 
 

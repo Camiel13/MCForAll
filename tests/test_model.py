@@ -4,7 +4,7 @@ import itertools
 import numpy as np
 import pytest
 
-from mcforall import Detail, McfaError, Model, mat, rig
+from mcforall import Detail, McfaError, Model, mat, rig, shape
 from mcforall.model import ir
 from mcforall.model.bake import _pack
 from mcforall.model.pose import Surface, bone_matrices, clip_time, light_strength, rotation_matrix, sample
@@ -280,3 +280,48 @@ def test_a_star_stands_for_the_other_faces():
     red = mat.color("#ff0000")
     b = Model("m").bone("b").box((4, 4, 4), {"*": GREY, "north": red}).box((4, 4, 4), {"up": GREY})
     assert b.cubes[0].faces == {f: red if f == "north" else GREY for f in ir.FACES} and list(b.cubes[1].faces) == ["up"]
+
+
+def test_an_edge_wears_only_where_it_stands_out():
+    seen = {}
+
+    def look(name):
+        def paint(p):
+            seen.setdefault((name, p.face), p.rim(1))
+            return np.full((*p.shape, 3), 100.0)
+        return paint
+    m = Model("m", Detail.STANDARD, density=1)
+    a = m.bone("a")
+    a.box((8, 8, 8), look("low"), center=(0, 4, 0)).box((8, 8, 8), look("high"), center=(0, 12, 0))      # two that go on in each other
+    b = m.bone("b", pivot=(40, 0, 0))
+    shape.round(b, (8, 8, 8), look("round"))
+    m.bake()
+    assert seen["high", "north"][0].min() == 1 and seen["high", "north"][-1, 1:-1].max() == 0 and seen["low", "north"][0, 1:-1].max() == 0
+    assert seen["low", "north"][3, 0] == 1 and seen["low", "north"][3, 3] == 0
+    assert 0 < seen["round", "north"].max() < 1
+
+
+def test_sides_have_the_names_of_the_body():
+    m = Model("m", Detail.LITE)
+    m.bone("a").box((4, 4, 4), {"left": "#ff0000", "front": "#00ff00", "*": "#0000ff"})
+    faces = m._bones[0].cubes[0].faces
+    assert list(faces) == ["north", "south", "east", "west", "up", "down"] and faces["south"] is faces["east"] is not faces["west"]
+    cube = m.bake().bones[0].cubes[0]
+    x, y, w, h = cube.uv["west"]                       # +X, its own left
+    assert m.bake().texture[y, min(x, x + w), 0] > 150
+    with pytest.raises(McfaError, match="unknown face 'middle'"):
+        m.bone("b").box((1, 1, 1), {"middle": "#ff0000"})
+
+
+def test_a_bone_can_stand_for_a_locator(make):
+    e = make("""
+from mcforall import behavior as b, fx
+m = Model('m')
+m.bone('back', pivot=(0, 4, 0)).box((6, 8, 10), STONE, center=(0, 8, 1))
+m.bone('lamp', pivot=(0, 20, 0)).box((2, 2, 2), STONE, center=(0, 21, 0))
+m.bone('empty', pivot=(0, 30, 0))
+m.clip('idle', 2, loop=True).effect('puff', 'empty')
+mod.effect('puff', fx.burst())
+mod.entity('m', m, seats='back', behavior=[b.wander(), b.ride()], effects=[fx.light('lamp', 9)])
+""").entities["m"]
+    assert {n: p for b in e.model.bones for n, p in b.locators.items()} == {"back": (0, 12, 1), "lamp": (0, 21, 0), "empty": (0, 30, 0)}

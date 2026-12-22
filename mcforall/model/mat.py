@@ -11,6 +11,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..errors import McfaError
+from .geometry import OF_BODY
 from .paint import bright, hash01
 
 WARM = np.array([1.1, 1.0, 0.86], np.float32)      # a darker tone of a color is also a little cooler, and a lighter one a little warmer
@@ -672,11 +673,12 @@ SIDES = {"up": ("y", 1), "down": ("y", -1), "west": ("x", 1), "east": ("x", -1),
 def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 1.0, part: bool = False, seed: int = 0):
     """Something that lies on top and hangs over the edge: snow, moss, mud on boots, icing, paint, rust that runs down, a blanket of dust.
 
-    other: color or material. side: from where it comes: up, down, north (the front), south, east or west. depth: how many pixels it comes over the edge, unevenly. amount: 0 to 1, how much of
+    other: color or material. side: from where it comes: up, down, front, back, left or right. depth: how many pixels it comes over the edge, unevenly. amount: 0 to 1, how much of
     that side it covers. part: count from the edge of the whole part (a body, a leg) instead of every box. Moss on stone: mat.over(mat.stone(), "#5f7d3a", amount=0.7).
     """
+    side = OF_BODY.get(side, side)
     if side not in SIDES:
-        raise McfaError("over", f"unknown side {side!r}", f"use one of: {', '.join(SIDES)}")
+        raise McfaError("over", f"unknown side {side!r}", "use up, down, front, back, left or right")
     axis, sign = SIDES[side]
 
     def where(p):
@@ -715,7 +717,7 @@ def stripes(material, other, axis: str = "z", every: float = 6.0, width: float =
 
 
 def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
-    """Rubbed off along the edges of every box, for armor, tools, doors and old furniture.
+    """Rubbed off along the edges that stand out, for armor, tools, doors and old furniture; on rounded shapes only here and there.
 
     bare: color or material that shows there (default a lighter tone of the material). amount: 0 to 1.
     """
@@ -725,7 +727,8 @@ def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
         made, light = _split(material(p))
         made = np.asarray(made, np.float32)
         n = max(1, round(0.5 * p.density))
-        reach = p.edge(n) * 1.0 + p.edge(2 * n) * 0.35
+        narrow = np.clip(min(p.shape) / p.density / 4, 0.55, 1)                     # or a thin leg would be all edge
+        reach = (p.rim(n) + p.rim(2 * n) * 0.35) * narrow
         w = (reach * (0.35 + 0.9 * p.cloud(3.5, seed + 51)) > 1.12 - 0.62 * amount).astype(np.float32)[..., None] if min(p.shape) > 2 else 0.0
         top = _lit(made[..., :3], np.full(p.shape, 1.38)) if under is None else np.asarray(_split(under(p))[0], np.float32)[..., :3]
         out = np.dstack([made[..., :3] * (1 - w) + top * w, made[..., 3:]])
@@ -735,6 +738,8 @@ def worn(material, bare=None, amount: float = 0.5, seed: int = 0):
 
 def glow(material, strength: float = 1.0, where=None):
     """Let a material, or a color, give light in its own color. where: function patch -> array 0..1 that says how much."""
+    if callable(strength):
+        strength, where = 1.0, strength
     material = _material(material)
 
     def paint(p):

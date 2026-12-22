@@ -21,17 +21,12 @@ BOX = "m = Model('m')\na = m.bone('a')\na.box((4, 4, 4), STONE)\n"
     (BOX + "mod.entity('m', m, default_clip='run')", "error", "default clip 'run'"),
     (BOX + "mod.entity('m', m, seats='back')", "error", "seat 'back'"),
     (BOX + "m.clip('c', 1).rotate('b', {0: (0, 0, 0)})\nmod.entity('m', m)", "error", "bone does not exist"),
-    (BOX + "a.box((2, 4, 2), STONE)\nmod.entity('m', m)", "warn",
-     "boxes 1 (4x4x4 at 0,0,0) and 2 (2x4x2 at 0,0,0) of bone 'a' share a plane (up side) and will flicker"),
     (BOX + "m.clip('c', 1, loop=True).rotate('a', {0: (0, 0, 0), 1: (20, 0, 0)})\nmod.entity('m', m)", "warn", "jumps when the loop"),
     (BOX + "m.clip('c', 1).rotate('a', {0: (0, 0, 0), 0.05: (90, 0, 0)})\nmod.entity('m', m)", "warn", "snaps"),
     (BOX + "m.clip('c', 1, loop=True).rotate('a', lambda t: (40 * (round(t * 20) % 2), 0, 0))\nmod.entity('m', m)", "warn", "it trembles"),
     (BOX + "m.clip('c', 1).scale('a', {0: (0, 1, 1)})\nmod.entity('m', m)", "warn", "scale reaches 0"),
     (BOX + "for i in range(60): a.box((1, 1, 1), STONE, center=(9 + 1.5 * (i % 8), 1.5 * (i // 8), 9))\nmod.entity('m', m)", "warn", "budget of 60"),
-    (BOX + "m.bone('b').box((2, 4, 2), STONE, center=(0, 0, 1))\nmod.entity('m', m)", "warn",
-     "box 1 (4x4x4 at 0,0,0) of bone 'a' and box 1 (2x4x2 at 0,0,1) of bone 'b' share"),
-    (BOX + "b = m.bone('b')\nb.box((2, 4, 2), STONE, center=(0, 9, 0))\nm.clip('c', 1, loop=True).move('b', {0: (0, -9, 0)})\nmod.entity('m', m)",
-     "warn", "box 1 (2x4x2 at 0,9,0) of bone 'b' share a plane"),
+    (BOX + "m.bone('left_leg', pivot=(-3, 0, 0)).box((2, 4, 2), STONE)\nmod.entity('m', m)", "warn", "bone 'left_leg' is on its right side"),
     ("m = Model('m')\nf = m.bone('f', foot=True)\nf.box((4, 2, 4), STONE, center=(0, 1, 0))\nm.clip('c', 1, loop=True, speed=1).move('f', {0: (0, 0, 0), .5: (0, 0, 8), 1: (0, 0, 0)})\nmod.entity('m', m)",
      "warn", "slides"),
     ("m = Model('m')\nf = m.bone('f', foot=True)\nf.box((4, 2, 4), STONE, center=(0, 1, 0))\nm.clip('c', 1, loop=True).move('f', {0: (0, -3, 0)})\nmod.entity('m', m)",
@@ -86,10 +81,26 @@ def test_a_creature_that_outruns_its_walk_clip_slides(make):
     assert check(make(SCUTTLE.format(0.2))) == []
 
 
-def test_bones_that_never_show_together_do_not_flicker(make):
+@pytest.mark.parametrize("second, says", [
+    ("a.box((2, 4, 2), STONE)", "boxes 1 (4x4x4 at 0,0,0) and 2 (2x4x2 at 0,0,0) of bone 'a' share a plane (up side) and will flicker"),
+    ("m.bone('b').box((2, 4, 2), STONE, center=(0, 0, 1))", "box 1 (4x4x4 at 0,0,0) of bone 'a' and box 1 (2x4x2 at 0,0,1) of bone 'b' share"),
+    ("b = m.bone('b')\nb.box((2, 4, 2), STONE, center=(0, 9, 0))\nm.clip('c', 1, loop=True).move('b', {0: (0, -9, 0)})", "box 1 (2x4x2 at 0,9,0) of bone 'b' share a plane"),
+    ("a.box((4, 4, 4), STONE)\na.box((4, 4, 4), STONE)", "share a plane"),
+])
+def test_boxes_in_one_plane_come_apart_by_themselves(make, second, says):
+    project = make(BOX + second + "\nmod.entity('m', m)")
+    assert not [i for i in check(project) if "plane" in i.cause]
+    cubes = [c for b in project.entities["m"].model.bones for c in b.cubes]
+    assert cubes[0].inflate == 0 and 0 < cubes[1].inflate < 0.1          # the small one, or the last one, lies in front
+    for c in cubes:
+        c.inflate = 0.0
+    assert [i.level for i in check(project) if says in i.cause]          # and what cannot come apart is still told
+
+
+def test_bones_that_never_show_together_stay_as_they_are(make):
     source = "m = Model('m')\nfor when in ({}):\n    m.bone('b' + str(len(m._bones)), visible_when=when).box((4, 4, 4), STONE)\nmod.entity('m', m)"
-    assert check(make(source.format("'open', '!open'"))) == []
-    assert "flicker" in check(make(source.format("'open', 'closed'")))[0].cause
+    sizes = [[b.cubes[0].inflate for b in make(source.format(flags)).entities["m"].model.bones] for flags in ("'open', '!open'", "'open', 'closed'")]
+    assert sizes == [[0, 0], [0, 0.03]]
 
 
 def _tone(amplitude: float, seconds: float = 0.25, hz: float = 440.0) -> np.ndarray:

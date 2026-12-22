@@ -37,6 +37,15 @@ class Solids:
         q = np.einsum("pki,kij->pkj", np.asarray(points, float)[:, None] - self.center[k], self.turn[k])
         return (self.half[k] - np.abs(q)).min(-1)
 
+    def beside(self, k: int):
+        """What lies around box k, for Patch.rim: a function (points in the space of that box) -> whether they lie inside another box."""
+        turn = self.turn[k]
+        middle = np.array(self.bones[self.bone[k]].cubes[self.cube[k]].origin) + np.array(self.bones[self.bone[k]].cubes[self.cube[k]].size) / 2
+        near = np.linalg.norm(self.center - self.center[k], axis=1) < np.linalg.norm(self.half, axis=1) + np.linalg.norm(self.half[k]) + 1
+        near[k] = False
+        near = np.nonzero(near)[0]
+        return lambda points: (self.depth((points - middle) @ turn.T + self.center[k], near) > 0).any(1) if len(near) else np.zeros(len(points), bool)
+
     def corners(self) -> np.ndarray:
         """(n, 8, 3): the corners of every box."""
         signs = np.array([[1 if i >> a & 1 else -1 for a in range(3)] for i in range(8)], float)

@@ -13,6 +13,7 @@ class Scene:
     def __init__(self, clip, tracks, times, missed=None):
         self.times, self.loop = times, clip.loop == "loop"
         self.missed: dict[str, list[float]] = {} if missed is None else missed     # per foot or hand and sample: pixels from its place
+        self.fits: dict[str, float] = {}               # per foot that cannot take these steps: the length of the cycle that it can do
         bones = [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation) for b in clip.model._bones]
         self.bones = {b.name: b for b in bones}
         self._model = ir.Model("", clip.model.detail, bones, {}, None)
@@ -31,6 +32,50 @@ class Scene:
         other.times, other.loop, other.bones, other.missed = self.times, self.loop, self.bones, self.missed
         other.matrices = [{bone: np.eye(4)}] * len(self.times)
         return other
+
+
+CROUCH, ROOM = 0.2, 0.25      # share of its legs that a body comes down for long steps, and pixels that a foot may miss before it does
+
+
+def crouch(legs, paths, pace: float):
+    """Solver: a body whose legs are too short for these steps comes down, as people and animals do, but not further than CROUCH. pace: pixels that the
+    ground passes per second of the cycle while a foot stands. When it is still not enough, `Scene.fits` gets the length of a cycle that would be."""
+    joints = [[np.array(j, float) for j in leg.joints] for leg in legs]
+    most = np.array([math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(FOLDED[0]))) if b else a * (1 + STRETCH) for a, b in
+                     ((float(np.linalg.norm(j[1] - j[0])), float(np.linalg.norm(j[2] - j[1])) if len(j) > 2 else 0.0) for j in joints)])
+    ends = [j[-1] - (j[3] - j[2]) if len(j) == 4 else j[-1] for j in joints]           # a hock keeps its slope, so the bone below it does not count
+    limit = CROUCH * max(j[0][1] - j[-1][1] for j in joints)
+
+    def solver(scene):
+        hang = [scene.bones[leg.bones[0].name].parent for leg in legs]
+        away, up = [], []
+        for t, mats in zip(scene.times, scene.matrices):
+            for j, end, path, parent in zip(joints, ends, paths, hang):
+                away.append(np.linalg.solve(mats[parent], np.append(end + path(t)[:3], 1.0))[:3] - j[0])
+                up.append(mats[parent][1, :3])
+        away, up, longest = np.array(away), np.array(up), np.tile(most, len(scene.times))
+
+        def short(down):
+            return float((np.linalg.norm(away + down * up, axis=1) - longest).max())
+        if short(0) <= ROOM or limit <= 0:
+            return {}
+        down = next((d for d in np.arange(0.25, limit, 0.25) if short(d) <= -0.03 * most.min()), limit)      # not quite straight, or a knee snaps
+        if short(down) > 0.1:
+            half = min(math.sqrt(max(0.0, m * m - (e[0] - j[0][0]) ** 2 - (j[0][1] - e[1] - down) ** 2)) - abs(e[2] - j[0][2]) for m, e, j in zip(most, ends, joints))
+            scene.fits.update({leg.bones[-1].name: max(0.0, 2 * half / pace) for leg in legs})
+        return {(b, "position"): [(0.0, -float(down), 0.0)] * len(scene.times) for b in _carry(scene.bones, hang)}
+    return solver
+
+
+def _carry(bones, names) -> list[str]:
+    """The nearest bone that carries all of these, or the topmost ones when there is none."""
+    lines = []
+    for n in dict.fromkeys(names):
+        lines.append([])
+        while n is not None:
+            lines[-1].append(n)
+            n = bones[n].parent
+    return next(([n] for n in lines[0] if all(n in line for line in lines)), list(dict.fromkeys(line[-1] for line in lines)))
 
 
 HIP = 120.0         # degrees that a hip or shoulder turns from its rest pose

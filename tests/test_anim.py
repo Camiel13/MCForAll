@@ -217,3 +217,22 @@ def test_a_leg_takes_the_same_pose_for_the_same_place():
             assert miss < 1e-6 and np.allclose(turns, again)
         turns, whole, miss = bend(end)
         assert miss < 1e-6 and np.allclose(whole, np.eye(3), atol=1e-6)
+
+
+def _walker(length: float):
+    m = Model("m")
+    hips = m.bone("hips", (0, 14, 0))
+    hips.box((8, 4, 5), "#808080", center=(0, 15, 0))
+    leg = rig.leg(hips, "left_leg", [(2.4, 13.5, 0), (2.5, 7.5, -0.6), (2.5, 2, 0)]).dress(3, "#606060")
+    leg.foot.box((3.8, 2, 6), "#606060", center=(2.5, 1, -1))
+    gait.walk(m.clip("walk", length, loop=True, speed=2), [leg, leg.mirrored()])
+    return m.bake().clips["walk"]
+
+
+def test_a_body_comes_down_for_long_steps():
+    short, middle, long, far = (_walker(x) for x in (0.2, 0.3, 0.6, 1.2))
+    assert "hips" not in short.tracks and not short.fits                    # nothing to do for small steps
+    down = [v[1] for _, v in long.tracks["hips"]["position"]]
+    assert -2.5 < min(down) < middle.tracks["hips"]["position"][0][1][1] < 0 and not long.fits and not long.short
+    assert set(far.fits) == {"left_leg_foot", "right_leg_foot"} and 0.5 < far.fits["left_leg_foot"] < 0.9
+    assert not _walker(far.fits["left_leg_foot"] - 0.02).fits                # and the length that it names is really possible

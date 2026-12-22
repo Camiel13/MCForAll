@@ -3,13 +3,14 @@ import math
 
 from ..errors import McfaError
 from .motion import wave
-from .solve import plant
+from .solve import crouch, plant
 
 
 def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4):
     """Let legs walk at the speed of the clip: model.clip("walk", 1.2, loop=True, speed=2.5).
 
-    legs: rig.Leg parts. lift: how high a foot comes, in pixels. stand: share of the cycle that a foot is on the ground.
+    The body comes down by itself when the steps are long for its legs, by a fifth of them at most; for longer steps `mcfa check` tells which
+    length of the clip fits. legs: rig.Leg parts. lift: how high a foot comes, in pixels. stand: share of the cycle that a foot is on the ground.
     phases: moment in the cycle at which every foot lands, 0..1. Give the legs in pairs from front to back: front left,
     front right, ... Default for four legs: left back, left front, right back, right front. For six and more: neighbours
     take turns, as insects and spiders do. toes: how far they point down when a foot leaves the ground; for legs that
@@ -21,8 +22,10 @@ def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: 
     if phases is None:
         phases = {4: (0.25, 0.75, 0.0, 0.5), 2: (0.0, 0.5)}.get(len(legs)) or many(len(legs))
     stride = clip.speed * 16 * clip.length * stand     # how far the ground passes while a foot stands on it
-    for leg, phase in zip(legs, phases):
-        clip.solve(plant(leg, _step(clip.length, stride, stand, phase, lift, toes)))
+    paths = [_step(clip.length, stride, stand, phase, lift, toes) for phase in phases]
+    clip.solve(crouch(legs, paths, clip.speed * 16 * stand))
+    for leg, phase, path in zip(legs, phases, paths):
+        clip.solve(plant(leg, path))
         if step:                                       # no two feet sound quite the same
             clip.sound(step, at=phase % 1.0 * clip.length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
     return clip

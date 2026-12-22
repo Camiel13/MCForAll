@@ -93,6 +93,8 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
         rounded(bones[here], size, material, center, turn, axis, off * min(w, h))
     for b, first in zip(bones, begin):
         b.lofts.append(slice(first, len(b.cubes)))
+        for box in b.cubes[first:] if len(cuts) > 2 else ():
+            box.soft = True
     return part
 
 

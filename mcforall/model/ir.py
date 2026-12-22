@@ -99,6 +99,7 @@ class Clip:
     effects: list[tuple[float, float, str, str]] = field(default_factory=list)   # start, end, effect, locator
     loose: list[str] = field(default_factory=list)     # bones that physics lets fall, so they may end up in each other
     short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
+    fits: dict[str, float] = field(default_factory=dict)                         # foot that cannot take such long steps -> length of the clip that it can do
 
 
 @dataclass

@@ -4,7 +4,7 @@ import pytest
 
 from mcforall import McfaError, Model, arms, chains, gait, mat, motion, rig, wings
 from mcforall.check import overlap
-from mcforall.check.planes import flicker
+from mcforall.model.planes import flicker
 from mcforall.model.ir import Detail
 from mcforall.model.pose import Surface, bone_matrices, sample
 
