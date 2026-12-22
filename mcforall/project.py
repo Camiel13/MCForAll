@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import paths
 from .describe import advice, near
-from .errors import McfaError
+from .errors import McfaError, Mistakes
 from .model.ir import Detail, Entity, Look
 
 MOVES = ("idle", "walk", "fly", "hover", "swim", "float")
@@ -503,6 +503,39 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
     """Read mcfa.toml and run content/*.py in alphabetical order, every file once. They may import each other.
 
     minecraft: another version than the first one of mcfa.toml."""
+    m, files = _opened(root, detail, minecraft)
+    with _running(m.root), activate(m):
+        for f in files:
+            if getattr(sys.modules.get(f.stem), "__file__", None) == str(f):
+                continue                           # an earlier file imported it, so it has run already
+            module = _module(f)
+            try:
+                exec(compile(f.read_text(encoding="utf-8"), str(f), "exec"), module.__dict__)
+            except McfaError as e:
+                raise McfaError(f"{_place(e, f, m.root)}: {e.where}", e.cause, e.fix) from e
+            except Exception as e:
+                raise McfaError(_place(e, f, m.root), *advice(e)) from e
+    return m
+
+
+def mistakes(root: Path, detail: str | None = None, minecraft: str | None = None) -> "Mistakes | None":
+    """Every mistake in the content of a project that `load` refuses, and what the checker says about what is whole."""
+    from .check.checks import check
+    from .collect import Collector
+    m, files = _opened(root, detail, minecraft)
+    collector = Collector(m, m.root, _place)
+    with _running(m.root), activate(m), collector.imports():
+        for f in files:
+            if getattr(sys.modules.get(f.stem), "__file__", None) != str(f):
+                collector.run(_module(f), f)
+    if not collector.found:
+        return None
+    issues = check(m) if m.entities or m.items or m.effects or m.fogs or m.sounds else []
+    return Mistakes(collector.found, [i for i in issues if collector.certain(i.where, i.cause)])
+
+
+def _opened(root: Path, detail: str | None, minecraft: str | None) -> tuple[Mod, list[Path]]:
+    """What mcfa.toml says, as a mod without content, and its content files."""
     root = Path(root).resolve()
     try:
         data = tomllib.loads((root / "mcfa.toml").read_text(encoding="utf-8"))["project"]
@@ -526,31 +559,32 @@ def load(root: Path, detail: str | None = None, minecraft: str | None = None) ->
     files = sorted((root / "content").glob("*.py"))
     if not files:
         raise McfaError(str(root / "content"), "there are no content files", "add a .py file that calls mod.entity(...)")
-    sys.path.insert(0, str(root / "content"))
+    return m, files
+
+
+@contextmanager
+def _running(root: Path):
+    """Content files may import each other while this lasts; afterwards they are forgotten for the next load."""
+    content = str(root / "content")
+    sys.path.insert(0, content)
     before, bytecode = set(sys.modules), sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
-        with activate(m):
-            for f in files:
-                if getattr(sys.modules.get(f.stem), "__file__", None) == str(f):
-                    continue                       # an earlier file imported it, so it has run already
-                module = types.ModuleType(f.stem)
-                module.__file__ = str(f)
-                if f.stem not in sys.modules:      # a file named like a library stays out of the way of that library
-                    sys.modules[f.stem] = module
-                try:
-                    exec(compile(f.read_text(encoding="utf-8"), str(f), "exec"), module.__dict__)
-                except McfaError as e:
-                    raise McfaError(f"{_place(e, f, root)}: {e.where}", e.cause, e.fix) from e
-                except Exception as e:
-                    raise McfaError(_place(e, f, root), *advice(e)) from e
+        yield
     finally:
         sys.dont_write_bytecode = bytecode
-        sys.path.remove(str(root / "content"))
-        for name in set(sys.modules) - before:  # content files may import each other; forget them for the next load
-            if str(getattr(sys.modules[name], "__file__", "") or "").startswith(str(root / "content")):
+        sys.path.remove(content)
+        for name in set(sys.modules) - before:
+            if str(getattr(sys.modules[name], "__file__", "") or "").startswith(content):
                 del sys.modules[name]
-    return m
+
+
+def _module(file: Path) -> types.ModuleType:
+    module = types.ModuleType(file.stem)
+    module.__file__ = str(file)
+    if file.stem not in sys.modules:                   # a file named like a library stays out of the way of that library
+        sys.modules[file.stem] = module
+    return module
 
 
 _EXAMPLES = {"bundle": "bundle = false", "authors": 'authors = ["Somebody"]', "minecraft": 'minecraft = "26.2"'}

@@ -4,18 +4,32 @@
 
 ```
 mcfa new my_mod && cd my_mod      # a small walking lantern to start from
-mcfa check                        # mistakes, with place, cause and fix
-mcfa preview                      # .mcfa/preview/: every side, and a contact sheet per clip
-mcfa review                       # what deserves a look: a sheet with every part up close, and numbers
+mcfa look                         # one round: mistakes, what deserves a look and pictures to open, of what changed since the last time
+mcfa check                        # only the mistakes, all of them at once, with place, cause and fix
+mcfa preview                      # only pictures, in .mcfa/preview/: every side, and a contact sheet per clip; with options for close-ups
+mcfa review                       # only what deserves a look: every part up close, and numbers about models, items, effects, sounds and fights
 mcfa build                        # dist/: client jar, server jar, .mcpack
 mcfa lab start                    # a test world with this mod
 mcfa lab test                     # tries everything in the mod in the real game
 mcfa lab showcase                 # a world in which a person tries everything by clicking on signs
 ```
 
-Every command has `--json`, `--project` and `--detail`. For every model and clip: check, preview, open the images and look, improve at least two things, and look
+Every command has `--json`, `--project` and `--detail`. For every model and clip: `mcfa look`, open the images that it names, improve at least two things, and look
 again. Done means: a recognizable shape, no holes or flickering faces, loops without a jump, feet that do not slide, attacks that wind up, hit and
 recover, and texture with material and shadow.
+
+### One round
+
+`mcfa look` loads the project once and tells of everything that is new or changed: its mistakes, what `mcfa review` has to say, and which pictures to open. Of a creature with one new clip that is only that clip. The
+last line counts what went away and what came: `since the last time 3 solved and 1 new`. `mcfa look dragon` is about one thing, changed or not, and `mcfa look --all` about everything.
+
+Besides shapes it says what is easy to forget. Nothing of it has to be repaired:
+
+- an item that nobody can get, that is as strong as three iron swords, that does something without a sound, or that costs nothing and has no wait;
+- an effect whose particles vanish at once, or that shines and lights nothing; a sound that is the same every time;
+- a fight in numbers: what every attack does and how long after its start, how soon a player who stands still is dead, without armor and in iron, and how many blows of an iron sword it takes itself.
+
+A mistake in a content file does not hide the others: after it, the rest still runs, except what needs something that could not be made.
 
 ## Files
 

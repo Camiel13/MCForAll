@@ -12,7 +12,7 @@ The order in which a model comes out well, and numbers that help. The functions 
 4. **Details, where people look**: the head first, then hands, feet and the edges of large faces. `shape.eyes`, `mouth`, `digits`, `row`, `trim`.
 5. **The surface.** Two or three materials and one accent, from one `mat.palette`. The model paints light and shadow itself.
 6. **Movement**: `life.idle` or a clip of its own, walking, and actions with `clip.poses`.
-7. **`mcfa check`, then `mcfa review`.** Open the sheet. Repair the ugliest thing, and look again. Three rounds are usual.
+7. **`mcfa look`.** Open the sheet that it names. Repair the ugliest thing, and look again. Three rounds are usual.
 
 ## Numbers
 

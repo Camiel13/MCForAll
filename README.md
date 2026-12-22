@@ -32,8 +32,8 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **Physics**: things that fall, tumble, stack, float, swing from a chain and roll over who stands in their way; blows, whirlwinds and black holes that move everything near them.
 - **Inside your own mod**: `mcfa link` puts what you made into any Fabric mod that uses Gradle, still as one jar. Its Java then says
   `Mcfa.effect(EventFx.Effect.KILL).by(killer).play(victim)`.
-- **Checking**: `mcfa check` explains mistakes, `mcfa preview` draws every model and clip without starting the game, and `mcfa review`
-  shows what deserves another look.
+- **Checking**: `mcfa look` explains all mistakes at once, draws what you changed without starting the game, and says what deserves another look: bare parts, stiff
+  clips, a fight that is over in a second, an item that nobody can get.
 - **A test lab**: a local server and a hidden client that you control from the command line, for photos, films and automatic tests.
 
 ## Versions
@@ -77,12 +77,11 @@ source .venv/bin/activate
 
 ```
 mcfa new my_mod && cd my_mod      # starts with a small walking lantern
-mcfa check                        # find mistakes
-mcfa preview                      # pictures in .mcfa/preview/
+mcfa look                         # mistakes, advice and pictures of what you changed; again after every change
 mcfa build                        # the finished files in dist/
 ```
 
-Everything is in `content/*.py`. `mcfa list` shows all functions and `mcfa describe <name>` explains one.
+Everything is in `content/*.py`. `mcfa list` shows the names of all functions, `mcfa list <subject or word>` what they do, and `mcfa describe <name>` explains one.
 
 ## Documentation
 

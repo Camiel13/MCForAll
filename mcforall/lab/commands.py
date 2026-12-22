@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from .. import events, paths
-from ..errors import McfaError
+from ..errors import McfaError, Mistakes
 
 
 def add_parser(sub, project) -> None:
@@ -108,9 +108,9 @@ def _build(args) -> tuple[list, list]:
     from ..project import find_root, load
     mods = [open_project(args), *(load(find_root(p.resolve()), args.detail, paths.VERSIONS["minecraft"]) for p in args.also)]
     for mod in mods:
-        errors = [i for i in check(mod) if i.level == "error"]
+        errors = [McfaError(i.where, i.cause, i.fix) for i in check(mod) if i.level == "error"]
         if errors:
-            raise McfaError(errors[0].where, errors[0].cause, errors[0].fix)
+            raise Mistakes(errors)
     shipped = getattr(args, "shipped", False)
     return mods, [build(mod, DIST if shipped else LAB, whole=shipped) for mod in mods]
 

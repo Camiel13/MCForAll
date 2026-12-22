@@ -31,3 +31,11 @@ class McfaError(Exception):
 
     def to_dict(self) -> dict:
         return {"where": self.where, "cause": self.cause, "fix": self.fix}
+
+
+class Mistakes(McfaError):
+    """All mistakes in the content of a project. It says of itself what the first one says. issues: what the checker finds in the rest."""
+
+    def __init__(self, errors: list[McfaError], issues=()):
+        super().__init__(errors[0].where, errors[0].cause, errors[0].fix)
+        self.errors, self.issues = errors, list(issues)

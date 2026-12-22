@@ -54,6 +54,27 @@ def summary(thing) -> str:
     return " ".join(text)[:max([e for e in ends if e <= len(text[0])], default=min(ends, default=len(text[0])))]
 
 
+def overview(items: dict) -> list[str]:
+    """Every subject in one line, with the names of what is in it."""
+    inside = {}
+    for name in items:
+        top, _, rest = name.partition(".")
+        inside.setdefault(top, []).extend([rest] if rest else [])
+    return [f"{top}: {', '.join(names) or summary(items[top])}" for top, names in inside.items()]
+
+
+def subject(word: str, items: dict) -> dict:
+    """What belongs to a part of the API, such as "mat", "rig.Chain" or "mod.entity"; of another word everything that has it in its name or its docstring."""
+    word = "Mod" + word[3:] if word == "mod" or word.startswith("mod.") else word
+    found = {k: v for k, v in items.items() if k == word or k.startswith(word + ".")} or {k: v for k, v in items.items() if k.lower() == word.lower() or k.lower().startswith(word.lower() + ".")}
+    if not found:
+        about = set(mentions(word, items, len(items)))
+        found = {k: v for k, v in items.items() if word.lower() in k.lower() or k in about}
+    if not found:
+        raise McfaError(f"list {word!r}", "nothing in the API is about that", f"use a subject: {', '.join(k for k in items if '.' not in k)}")
+    return found
+
+
 def describe(name: str) -> str:
     items = catalog()
     if name.startswith("mod."):
@@ -66,7 +87,7 @@ def describe(name: str) -> str:
     if not found:
         close, told = near(name, items), mentions(name.split(".")[-1], items)
         fix = f"did you mean {' or '.join(close)}? " if close else ""
-        raise McfaError(f"describe {name!r}", "there is no such name", fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list` shows everything")
+        raise McfaError(f"describe {name!r}", "there is no such name", fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list <word>` searches")
     out = []
     for key in found:
         thing = items[key]

@@ -432,5 +432,5 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave")
 
 
-__all__ = ["Behavior", "Hitbox", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "scatter", "swim", "tame", "throw",
+__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "scatter", "swim", "tame", "throw",
            "voice", "wander", "wild"]

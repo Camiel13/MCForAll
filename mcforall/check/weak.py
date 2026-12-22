@@ -1,0 +1,235 @@
+"""What `mcfa review` says about everything that has no shape: items, effects, sounds, how something behaves and how hard a fight with it is.
+
+None of it is wrong. A word here is something that is easy to forget, with a number where one can be worked out.
+"""
+import math
+
+import numpy as np
+
+from ..behavior import ATTACKS
+from ..fx.effect import at
+from ..fx.parts import Glow
+from ..model import ir
+from ..project import Mod
+from ..sound import loudness
+
+HEARTS, IRON = 20.0, 15.0                              # points of a player, and the armor of a whole set of iron
+SWORD, SWINGS = 6.0, 1.6                               # damage and blows per second of an iron sword
+HAND = SWORD * SWINGS
+SOON, HARD = 0.25, 6.0                                 # seconds in which nobody reacts, and a blow for which that matters
+SECOND = 2.0                                           # blows per second that count on one creature
+BLOW = 0.5                                             # seconds after a blow in which another one does not count
+LONG = 60.0                                            # seconds of a fight that is played here
+
+
+def after_armor(damage: float, armor: float, tough: float = 0.0) -> float:
+    """What is left of a blow, as the game works it out."""
+    return damage * (1 - min(20.0, max(armor / 5, armor - 4 * damage / (tough + 8))) / 25)
+
+
+def _used(mod: Mod) -> dict[str, set[str]]:
+    """The names of effects, sounds and items that something in the mod uses."""
+    out = {"effect": set(), "sound": set(), "item": set(), "often": set()}
+
+    def deeds(behaviors):
+        for b in (p for one in behaviors if hasattr(one, "params") for p in one.parts()):
+            out["effect"] |= {str(b.params[k]).split(":")[-1] for k in b.effects if b.params.get(k)}
+            out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}
+            if b.params.get("drop"):
+                out["item"].add(b.params["drop"][0])
+    for e in mod.entities.values():
+        deeds(e.behavior)
+        out["effect"] |= {a.effect for a in e.attached if a.effect} | {e.on_death}
+        out["item"] |= {d.item for d in e.drops}
+        if e.voice:
+            out["sound"] |= {e.voice.ambient, e.voice.hurt, e.voice.death, e.voice.step}
+            out["often"] |= {e.voice.ambient, e.voice.hurt, e.voice.step}
+        for c in e.model.clips.values():
+            out["effect"] |= {x[2] for x in c.effects}
+            out["sound"] |= {s[1] for s in c.sounds}
+            out["often"] |= {s[1] for s in c.sounds if c.loop == "loop" or any(b.type in ATTACKS and c.name in b.clips for b in e.behavior if hasattr(b, "type"))}
+    for it in mod.items.values():
+        deeds(it.does)
+    for f in mod.fogs.values():
+        out["effect"].add(f.mist)
+    for x in mod.effects.values():
+        out["sound"] |= {s[1] for s in x.sounds}
+    return out
+
+
+def item(mod: Mod, it: ir.Item) -> list[str]:
+    out, there = [], it.picture[..., 3] > 127
+    deeds = [b.params for b in it.does]
+    if it.recipe is None and it.name not in _used(mod)["item"]:
+        out.append("nobody can get it in a normal game: it has no recipe, and no creature drops it")
+    if there.any():
+        colors = it.picture[there][:, :3].astype(float)
+        bright = colors @ (0.299, 0.587, 0.114)
+        if len(np.unique(it.picture[there][:, :3] // 24, axis=0)) < 4:
+            out.append("its picture has hardly any light and shadow: three or four tints of every color, or light=, edge= and grain= of item.draw, give it depth")
+        if abs(bright.mean() - 139) < 14 and bright.std() < 18 and np.ptp(colors.mean(0)) < 14:
+            out.append("it is as grey as a slot of the inventory, so it hardly stands out there")
+        if there.mean() < 0.2:
+            out.append(f"it fills {there.mean():.0%} of its picture; items of the game fill a third or more")
+    if it.damage is not None:
+        rate = it.damage * (it.swings or 4)
+        out.append(f"as a weapon: {rate:.1f} damage per second, {rate / HAND:.1f} times an iron sword" + (", which nothing in the game comes near" if rate > 3 * HAND else ""))
+    for p in deeds:
+        what = f"on({p['event']!r})"
+        if p["event"] != "held" and not (p["effect"] or p["ray"] or p["sound"] or p["throw"] or p["summon"]):
+            out.append(f"{what}: nobody sees or hears that it does something; an effect and a sound tell")
+        elif p["event"] == "used" and not p["sound"] and not _sounds(mod, p):
+            out.append(f"{what}: it makes no sound")
+        if p["event"] == "used" and (p["damage"] or p["throw"] or p["heal"] or p["summon"]) and not p["cooldown"] and not p["cost"] and not it.lasts:
+            out.append(f"{what}: it costs nothing and has no wait, so whoever holds the button does it several times per second; cooldown=1, cost=1 or lasts= limits it")
+        if p["damage"] and p["cooldown"]:
+            rate = p["damage"] / p["cooldown"]
+            out.append(f"{what}: {p['damage']:g} damage every {p['cooldown']:g} s, {rate / HAND:.1f} times an iron sword")
+    return out
+
+
+def _sounds(mod: Mod, p: dict) -> bool:
+    return any(str(p[k]).split(":")[-1] in mod.effects and mod.effects[str(p[k]).split(":")[-1]].sounds for k in ("effect", "ray") if p[k])
+
+
+def effect(mod: Mod, name: str) -> list[str]:
+    x, out = mod.effects[name], []
+    if x.emitters:
+        out.append(f"{len(x.emitters)} kinds of particles, at most {x.most():.0f} at once, over after {x.over():.1f} s")
+    if name not in mod.inner and name not in _used(mod)["effect"]:
+        out.append("nothing in this mod plays it: only a command or Java can")
+    loud = x.parts and any(p.kind in ("blast", "bolt", "rubble") for p in x.parts)
+    if loud and not x.sounds and name not in mod.inner:            # what belongs to something else gets its sound there
+        out.append("something this heavy makes no sound; sounds= or .sound(...) gives it one")
+    if not x.emitters:
+        return out
+    if len(x.emitters) == 1 and not (x.emitters[0].trail or x.emitters[0].end) and not x.parts and x.emitters[0].burst > 1:
+        out.append("it is made of one kind of particle; a second one that is slower, larger or fainter gives it depth")
+    for e in x.emitters:
+        fades = at(e.color, 1.0)[3] < 0.35 or at(e.size, 1.0) <= 0.6 * max(s for _, s in e.size)
+        if not fades and e.film != -1 and not e.gone and not e.paths and e.life[1] >= 0.4 and max(s for _, s in e.size) >= 0.15:
+            out.append(f"its {e.sprite if isinstance(e.sprite, str) else 'own sprite'} disappears at once at the end of its life; let the color fade, {{1: (color, 0)}}, or the size shrink")
+        if len(e.color) == 1 and len(e.size) == 1 and e.life[1] > 0.5 and fades:
+            out.append(f"its {e.sprite} keeps one color and size all its life")
+    if any(e.light for e in x.emitters) and x.most() > 20 and not x.of(Glow):
+        out.append("it shines but lights nothing around it: glow= does, which shows most at night")
+    return out
+
+
+def sound(mod: Mod, name: str) -> list[str]:
+    s, used, out = mod.sounds[name], _used(mod), []
+    seconds = [loudness.measure(v, cache=mod.cache("sounds")).duration for v in s.variants]
+    out.append(f"{len(s.variants)} variant{'s' if len(s.variants) > 1 else ''} of {min(seconds):.2f}" + (f" to {max(seconds):.2f}" if len(seconds) > 1 else "") + f" s, heard up to {s.far or s.distance} blocks away")
+    if name not in used["sound"] and name not in mod.inner_sounds:
+        out.append("nothing in this mod plays it: only a command or Java can")
+    if len(s.variants) == 1 and not s.vary and name in used["often"]:
+        out.append("it is heard again and again, and is the same every time: give two or three variants, or vary=0.1")
+    for e in mod.entities.values():
+        if e.voice and e.voice.ambient == name and max(seconds) > e.voice.every / 2:
+            out.append(f"entity {e.name!r} says it about every {e.voice.every:g} s, and it lasts {max(seconds):.1f} s")
+        if e.voice and e.voice.step == name and max(seconds) > 0.6:
+            out.append(f"as a step of entity {e.name!r} it is long, so one goes through the next")
+    return out
+
+
+def blows(e: ir.Entity, b) -> list[tuple[float, float]]:
+    """(seconds after the start of its clip, damage) of every blow that one attack can give somebody who stands there and does nothing."""
+    p, clip = b.params, e.model.clips.get(b.params["clip"])
+    if clip is None:
+        return []
+
+    def through(start, end, every, damage):
+        step = max(every, 1 / SECOND)
+        return [(start + i * step, damage) for i in range(int((end - start) / step + 1e-6) + 1)]
+    if b.type == "mcforall:melee":
+        return [(clip.marks["hit"], p["damage"])] if "hit" in clip.marks else []
+    if b.type == "mcforall:breath":
+        return through(clip.marks.get(p["from"], 0.0), clip.marks.get(p["to"], clip.length), 0, p["damage"])
+    out = []
+    for s in (s.params for s in p.get("steps", ())):
+        for m in s["marks"] if s["damage"] else ():
+            if m in clip.marks:
+                out += through(clip.marks[m], clip.marks.get(s["until"], clip.marks[m]), s["every"], s["damage"]) if s["every"] and s["until"] else [(clip.marks[m], s["damage"])]
+    return sorted(out)
+
+
+def fight(mod: Mod, e: ir.Entity) -> "dict | None":
+    """How a fight goes with a player who stands still: what it does with every attack, how long the player lasts, and how long it lasts itself."""
+    attacks = [b for b in e.behavior if getattr(b, "type", None) in ATTACKS]
+    if not attacks or not e.alive:
+        return None
+    rows = []
+    for b in attacks:
+        hits, clip = blows(e, b), e.model.clips.get(b.params["clip"])
+        thrown = b.type == "mcforall:throw" or any(s.params["throw"] for s in b.params.get("steps", ()))
+        rows.append({"clip": b.params["clip"], "damage": sum(d for _, d in hits), "hardest": max((d for _, d in hits), default=0.0), "warning": hits[0][0] if hits else None, "again": (clip.length if clip else 0) + b.params["cooldown"],
+                     "throws": thrown, "when": b.params["when"]})
+
+    def lasts(armor):
+        """The first attack that is ready goes first, as in the game; the player heals nothing."""
+        left, now, ready, felt = HEARTS, 0.0, [0.0] * len(attacks), -1.0
+        while now < LONG:
+            i = next((i for i in range(len(attacks)) if ready[i] <= now + 1e-9), None)
+            if i is None:
+                now = min(ready)
+                continue
+            for t, damage in blows(e, attacks[i]):
+                if now + t >= felt + BLOW - 1e-6:
+                    left, felt = left - after_armor(damage, armor), now + t
+                    if left <= 0:
+                        return felt
+            clip = e.model.clips.get(attacks[i].params["clip"])
+            now += max(clip.length if clip else 0.0, 0.05)
+            ready[i] = now + attacks[i].params["cooldown"]
+        return None
+    count = None if e.health is None else math.ceil(e.health / max(after_armor(SWORD, e.attributes.get("armor", 0), e.attributes.get("armor_toughness", 0)), 1e-6))
+    return {"attacks": rows, "bare": lasts(0), "iron": lasts(IRON), "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}
+
+
+def behavior(mod: Mod, e: ir.Entity) -> list[str]:
+    """How it lives and fights."""
+    out, types = [], {getattr(b, "type", None) for b in e.behavior}
+    events = [b.params["event"] for b in e.behavior if getattr(b, "type", None) == "mcforall:on"]
+    if e.scenery:
+        if not e.model.clips and not e.attached and not events:
+            out.append("it never does anything: a slow clip, a light, or on(\"used\", ...) makes it part of the world")
+        return out
+    if not e.alive:
+        return out
+    if not e.voice:
+        out.append("it has no voice, so it sounds like nothing when it is hurt or dies: voice=behavior.voice(...)")
+    elif missing := [k for k in ("ambient", "hurt", "death") if not getattr(e.voice, k)]:
+        out.append(f"its voice has no sound for {', '.join(missing)}")
+    if missing := [k for k in ("hurt", "death") if k not in e.model.clips]:
+        out.append(f"it has no clip for {' and '.join(missing)}: a clip with that name plays by itself")
+    if f := fight(mod, e):
+        said = [f"{r['clip']} " + ("throws" if r["throws"] and not r["damage"] else f"{r['damage']:g} damage" + (f", {r['warning']:.2f} s after it begins" if r["warning"] is not None else ""))
+                + f", again after {r['again']:.1f} s" for r in f["attacks"]]
+        out.append("its attacks: " + "; ".join(said))
+        if f["bare"] or f["iron"]:
+            out.append("a player who stands still is dead after " + ", and ".join(f"{s:.0f} s {what}" for s, what in ((f["bare"], "without armor"), (f["iron"], "in iron")) if s))
+        if f["blows"]:
+            out.append(f"it takes {f['blows']} blows of an iron sword, {f['seconds']:.0f} s without a miss")
+        for r in f["attacks"]:
+            if r["warning"] is not None and r["warning"] < SOON and r["hardest"] >= HARD:
+                out.append(f"{r['clip']}: {r['hardest']:g} damage after {r['warning']:.2f} s cannot be seen coming; half a second of winding up gives a player a chance")
+        if f["iron"] and f["iron"] < 4:
+            out.append("in iron armor a player has less than four seconds; lower the damage, or give the attacks longer cooldowns")
+        if f["seconds"] and f["seconds"] > 90 and "mcforall:boss" not in types:
+            out.append("that is a long fight without behavior.boss(), which shows how it goes")
+        if f["seconds"] is not None and f["seconds"] < 1.5 and f["iron"]:
+            out.append("it is gone before most players have seen it fight")
+        if e.health and e.health >= 100 and len(attacks := f["attacks"]) == 1:
+            out.append(f"with {e.health:g} health it does the same all the time: a second attack, or on(\"low\", ...), changes the fight")
+        if not e.drops and not e.xp:
+            out.append("it leaves nothing: drops= and xp= are what a fight is for")
+        elif not e.xp:
+            out.append("it gives no experience: xp=5 is an ordinary monster")
+        if "mcforall:hunt" not in types:
+            out.append("without behavior.hunt() it only fights who its owner fights" if "mcforall:tame" in types else "it has attacks but never chooses an enemy: add behavior.hunt()")
+    elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
+        out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
+    if not e.wild and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
+                              for o in mod.entities.values() for x in o.behavior if hasattr(x, "parts") for b in x.parts()):
+        out.append("it never appears by itself: wild=behavior.wild([...]) says where it lives")
+    return out

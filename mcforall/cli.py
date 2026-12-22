@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from . import events, paths
-from .errors import McfaError
+from .errors import McfaError, Mistakes
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,7 +16,15 @@ def main(argv: list[str] | None = None) -> int:
     except McfaError as e:
         if getattr(args, "root", None):
             events.emit(args.root, args.command, "error", **e.to_dict())
-        print(json.dumps({"ok": False, "error": e.to_dict()}) if args.json else f"error: {e}", file=sys.stdout if args.json else sys.stderr)
+        several = isinstance(e, Mistakes)
+        if args.json:
+            more = {"errors": [x.to_dict() for x in e.errors], "issues": [i.to_dict() for i in e.issues]} if several else {}
+            print(json.dumps({"ok": False, "error": e.to_dict(), **more}))
+        else:
+            lines = [f"error: {x}" for x in e.errors] + _issue_lines(e.issues) if several else [f"error: {e}"]
+            if several:
+                lines.append(f"{args.command}: stopped, {len(e.errors)} mistake{'s' if len(e.errors) > 1 else ''}. What needs something that they would have made was left out of this")
+            print("\n".join(lines), file=sys.stderr)
         return 1
     print(json.dumps({"ok": ok, **result}, default=str) if args.json else text)
     return 0 if ok else 1
@@ -39,6 +47,9 @@ def _parser() -> argparse.ArgumentParser:
 
     add("new", _new, "start a project in a new folder", common).add_argument("name", type=Path)
     add("check", _check, "find mistakes in the project", project)
+    s = add("look", _look, "check, preview and review in one: mistakes, what deserves a look and pictures to open, of what changed since the last time", project)
+    s.add_argument("names", nargs="*", metavar="name", help="only these entities, items, effects or sounds, changed or not")
+    s.add_argument("--all", action="store_true", help="everything, changed or not")
     s = add("preview", _preview, "draw models, clips, items, effects and sounds as PNG, without Minecraft", project)
     s.add_argument("entity", nargs="?", help="or the name of an item")
     s.add_argument("--clip")
@@ -55,13 +66,16 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--overlap", action="store_true", help="red where parts go through each other: the worst moment of every pair, or with --clip that clip")
     s.add_argument("--trail", metavar="BONE", action="append", default=[],
                    help="with --clip: the path of this bone or locator through the clip, in one picture; may be given more than once")
-    add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers about it", project).add_argument("entity", nargs="?")
+    add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers; of items, effects, sounds and fights what is easy to forget", project).add_argument(
+        "name", nargs="?", help="one entity, item, effect or sound")
     add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
     add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
         "folder", type=Path, help="the folder of that mod, with its build.gradle")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
-    add("list", _list, "show the API", common)
+    s = add("list", _list, "show the API: the names of everything, or with a subject such as `mat` or `behavior` what each of its functions does", common)
+    s.add_argument("subjects", nargs="*", metavar="subject", help="a part of the API, or any word: then everything that is about it")
+    s.add_argument("--all", action="store_true", help="what every function does, of all subjects")
     add("describe", _describe, "explain parts of the API", common).add_argument("names", nargs="+", metavar="name")
     add("docs", _docs, "show the pages that explain a subject with examples, or read them", common).add_argument("pages", nargs="*", metavar="page")
     from .lab.commands import add_parser
@@ -74,7 +88,10 @@ def open_project(args):
     from . import project
     args.root = project.find_root(args.project.resolve())
     events.emit(args.root, args.command, "start")
-    return project.load(args.root, args.detail, args.minecraft)
+    try:
+        return project.load(args.root, args.detail, args.minecraft)
+    except McfaError as e:
+        raise project.mistakes(args.root, args.detail, args.minecraft) or e from None
 
 
 def _new(args):
@@ -190,15 +207,42 @@ def _preview(args):
     return {"images": written}, "\n".join(map(str, written)) or "nothing to draw: no parts go through each other", True
 
 
+def _look(args):
+    from .check.look import look, text
+    mod = open_project(args)
+    _known(mod, args.names)
+    r = look(mod, args.root, args.names, args.all)
+    ok = not any(i.level == "error" for i in r["issues"])
+    plain = [i.to_dict() for i in r["issues"]]
+    events.emit(args.root, "look", "ok" if ok else "error", images=[p for t in r["things"] for p in t["images"]], issues=plain, solved=r["solved"], fresh=r["fresh"])
+    return {"things": [{**t, "issues": [i.to_dict() for i in t["issues"]]} for t in r["things"]], "same": r["same"], "issues": plain, "solved": r["solved"], "fresh": r["fresh"]}, "\n".join(text(r, args.root)), ok
+
+
+def _known(mod, names) -> None:
+    there = [*mod.entities, *mod.items, *mod.effects, *mod.sounds]
+    for name in names:
+        if name not in there:
+            raise McfaError("name", f"there is nothing called {name!r}", f"use one of: {', '.join(there) or 'none yet'}")
+
+
 def _review(args):
+    from .check import weak
+    from .check.look import words
     from .check.review import lines, review
     from .preview.make import review_sheet
     mod = open_project(args)
-    found = []
-    for e in [pick_entity(mod, args.entity)] if args.entity else mod.entities.values():
-        found.append({**review(e), "sheet": review_sheet(e, args.root)})
-    events.emit(args.root, "review", "ok", images=[r["sheet"] for r in found])
-    return {"entities": found}, "\n".join(x for r in found for x in (*lines(r), f"  open {r['sheet']}")) or "this project has no entities", True
+    _known(mod, [args.name] if args.name else [])
+
+    def asked(all_):
+        return [n for n in all_ if args.name in (None, n)]
+    entities = [{**review(mod.entities[n]), "sheet": review_sheet(mod.entities[n], args.root), "behavior": weak.behavior(mod, mod.entities[n]), "fight": weak.fight(mod, mod.entities[n])}
+                for n in asked(mod.entities)]
+    others = {kind: {n: words(mod, kind, n) for n in asked(all_) if args.name or n not in mod.inner | mod.inner_sounds}
+              for kind, all_ in (("item", mod.items), ("effect", mod.effects), ("sound", mod.sounds))}
+    events.emit(args.root, "review", "ok", images=[r["sheet"] for r in entities])
+    out = [x for r in entities for x in (*lines(r), *(f"  {b}" for b in r["behavior"]), f"  open {r['sheet']}")]
+    out += [x for kind, found in others.items() for n, said in found.items() for x in (f"{kind} {n}" + ("" if said else ": nothing to say"), *(f"  {line}" for line in said))]
+    return {"entities": entities, "items": others["item"], "effects": others["effect"], "sounds": others["sound"]}, "\n".join(out) or "this project has nothing to look at", True
 
 
 def _build(args):
@@ -253,8 +297,13 @@ def _versions(args):
 
 
 def _list(args):
-    from .describe import catalog, summary
-    items = {k: summary(v) for k, v in catalog().items()}
+    from .describe import catalog, overview, subject, summary
+    items = catalog()
+    if args.subjects:
+        items = {k: v for word in args.subjects for k, v in subject(word, items).items()}
+    elif not args.all and not args.json:
+        return {}, "\n".join([*overview(items), "what they do: `mcfa list <subject or word> ...`; one of them in full: `mcfa describe <name>`; a subject with examples: `mcfa docs`"]), True
+    items = {k: summary(v) for k, v in items.items()}
     return {"items": items}, "\n".join(f"{k} - {v}" for k, v in items.items()), True
 
 
