@@ -1,13 +1,16 @@
 """Building blocks for clips: planted feet, trailing chains, wings and attacks."""
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from mcforall import attack, chains, gait, mat, motion, rig, wings
+from mcforall.check.overlap import find
 from mcforall.check.motion import FOOT_SLIP, sinks, slips
 from mcforall.anim.solve import euler
 from mcforall.errors import McfaError
 from mcforall.model.builder import Model
-from mcforall.model.pose import Surface, on_base, rotation_matrix, sample
+from mcforall.model.pose import Surface, bone_poses, on_base, rotation_matrix, sample
 
 
 @pytest.fixture
@@ -236,3 +239,82 @@ def test_a_body_comes_down_for_long_steps():
     assert -2.5 < min(down) < middle.tracks["hips"]["position"][0][1][1] < 0 and not long.fits and not long.short
     assert set(far.fits) == {"left_leg_foot", "right_leg_foot"} and 0.5 < far.fits["left_leg_foot"] < 0.9
     assert not _walker(far.fits["left_leg_foot"] - 0.02).fits                # and the length that it names is really possible
+
+
+def _snake():
+    m = Model("m")
+    body = m.bone("body", (0, 4, 0))
+    neck = rig.chain(body, "neck", rig.curve((0, 4, 0), (0, 4, -12), (0, 12, -20), (0, 20, -20), count=5)).dress([(8, 7), (6, 6)], "#808080")
+    tail = rig.chain(body, "tail", [(0, 4 - 0.2 * i, 7 * i) for i in range(11)]).dress([(8, 7), (8, 7), (2, 2)], "#808080")
+    return m, body, neck, tail
+
+
+def _track(m, clip, bones):
+    """Where every joint of these bones is, per moment, on the ground and not in the model."""
+    built = m.bake()
+    c, times = built.clips[clip], np.linspace(0, built.clips[clip].length, 13)
+    at = {b.name: k for k, b in enumerate(built.bones)}
+    poses = bone_poses(built, c, times)
+    return np.array([[(p[at[b.name]] @ np.append(b.pivot, 1))[:3] - (0, 0, c.speed * 16 * t) for b in bones] for t, p in zip(times, poses)])
+
+
+@pytest.mark.parametrize("way, k", [("side", 0), ("up", 1)])
+def test_who_slithers_follows_its_own_track(way, k):
+    m, body, neck, tail = _snake()
+    chains.slither(m.clip("go", 1.6, loop=True, speed=2.2), tail, wide=6, way=way)
+    path = _track(m, "go", list(tail)[4:]).reshape(-1, 3)                      # where the swing is not growing any more
+    passed = 1.6 * 2.2 * 16
+    turn = 2 * np.pi * path[:, 2] / (passed / round(passed * 1.2 / 70))
+    waves = np.column_stack([np.sin(turn), np.cos(turn), np.ones(len(turn)), path[:, 2] * 0 + 1])
+    fit, *_ = np.linalg.lstsq(waves, path[:, k], rcond=None)
+    assert np.abs(waves @ fit - path[:, k]).max() < 0.7 and 5.9 < np.hypot(*fit[:2]) < 6.4
+    still = m.clip("rest", 3, loop=True)
+    chains.slither(still, tail, wide=6, way=way)
+    place = _track(m, "rest", tail)
+    assert np.allclose(place, place[0]) and np.ptp(place[0, :, k]) > 6          # without speed it lies still, in its bends
+    with pytest.raises(McfaError, match="three bones"):
+        chains.slither(still, list(tail)[:2])
+
+
+def test_a_chain_that_lies_low_stays_low():
+    m, body, neck, tail = _snake()
+    c = m.clip("idle", 2, loop=True)
+    chains.wave(c, tail, pitch=2)
+    chains.rest_on_ground(c, tail)
+    assert _track(m, "idle", tail)[..., 1].max() < 8
+
+
+def test_two_chains_on_one_point_are_a_joint():
+    m, body, neck, tail = _snake()
+    m.clip("rear", 1).rotate(neck[0], {0: (0, 0, 0), 0.5: (-40, 0, 0), 1: (0, 0, 0)})
+    assert not find(SimpleNamespace(model=m.bake(), default_clip=None, look=None))
+
+
+def test_hopping_lands_softly_and_stands_still(beast):
+    c = beast.clip("hop", 0.8, loop=True, speed=2.5)
+    gait.hop(c, beast.body, beast.legs, high=9, step="block.grass.step")
+    m = Model("m")
+    jelly = m.bone("jelly", (0, 6, 0)).box((12, 12, 12), "#60c040")
+    gait.hop(m.clip("hop", 0.9, loop=True, speed=2), jelly, high=9)
+    for model, clip in ((beast, "hop"), (m, "hop")):
+        built = model.bake()
+        surface = Surface(built)
+        slid = [(b, round(e, 1), round(low, 1)) for b, _, e, low in slips(built.clips[clip], surface) if e > 8 or low < -0.5]
+        height = [surface.points(built.clips[clip], t)[..., 1].min() for t in np.linspace(0, built.clips[clip].length, 33)]
+        assert not slid and max(height) > 7 and sum(h < 0.5 for h in height) > 10
+        ys = np.array([v[1] for _, v in built.clips[clip].tracks["jelly" if model is m else "body"]["position"]])
+        assert np.abs(np.diff(ys, 2)).max() < 2.5                             # no jerk when it lands or leaves
+    assert len(beast.bake().clips["hop"].sounds) == 1
+
+
+def test_wheels_roll_over_the_ground():
+    m = Model("m")
+    big = m.bone("big", (5, 8, 0)).box((2, 16, 16), "#808080")
+    one = 2 * np.pi * 8 / 32                                                  # seconds of one turn
+    gait.roll(m.clip("go", one, loop=True, speed=2), big)
+    built = m.bake()
+    assert built.clips["go"].tracks["big"]["rotation"][-1][1][0] == pytest.approx(360, abs=0.01)
+    under = bone_poses(built, built.clips["go"], [0.02])[0][0] @ (5, 0, 0, 1)
+    assert under[2] == pytest.approx(2 * 16 * 0.02, abs=0.05)                  # its lowest point goes along with the ground
+    with pytest.raises(McfaError, match="seconds long"):
+        gait.roll(m.clip("wrong", one * 1.4, loop=True, speed=2), big)

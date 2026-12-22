@@ -84,7 +84,8 @@ def test_list_and_describe_cover_the_api(capsys):
 @pytest.mark.parametrize("line, fix", [
     ("shape.trim(x, mat.wood(), centre=1)", "shape.trim takes: bone, material"), ("x.box()", "mcfa describe Bone.box"), ("mat.sand()", "mat has: rgb"), ("mat.stnoe()", "did you mean stone"),
     ("gait.walk(m)", "from mcforall import gait"), ("from mcforall import Shape", "did you mean shape"), ("from mcforall import texture", "use one of"), ("mod.entty('a', m)", "did you mean entity"),
-    ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line"), ("shape.trim(3, mat.wood())", "shape.trim gets does not fit")])
+    ("m.loft(x)", "use shape.loft"), ("nothing_here", "above this line"), ("1 + 'a'", "correct this line"), ("shape.trim(3, mat.wood())", "shape.trim gets does not fit"),
+    ("mat.bricks('#aa8866', '#554433')", "mat.bricks: wide='#554433' is not a number. It takes: base, wide")])
 def test_a_wrong_name_gets_advice(tmp_path, line, fix):
     from mcforall.project import load
     (tmp_path / "content").mkdir()

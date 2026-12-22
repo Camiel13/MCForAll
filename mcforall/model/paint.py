@@ -41,11 +41,11 @@ class Patch:
 
     u, v: place on the face, 0..1 from the texture's top-left corner. x, y, z: place on the model in pixels,
     so patterns can run on across faces and cubes. i, j: texel column and row. face, width, height, density.
-    longest: "x", "y" or "z", the longest side of the box.
+    longest: "x", "y" or "z", the longest side of the box, or of the whole shape that it is a piece of (shape.loft, shape.round, a beam).
     shaded: the model paints light and shadow over the material (Model(shade=...)), so it needs none of its own.
     """
 
-    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float, part=None, shaded: bool = False, beside=None):
+    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float, part=None, shaded: bool = False, beside=None, way: "str | None" = None):
         p0, p1, p2 = (np.array(p, np.float32) for p in face_corners(origin, size, inflate, face))
         self.j, self.i = np.mgrid[0:height, 0:width]
         self.u, self.v = (self.i + 0.5) / width, (self.j + 0.5) / height
@@ -57,7 +57,7 @@ class Patch:
         self._long = [s + 2 * inflate for s in size]
         self._part = part if part is not None else (self._low, [a + b for a, b in zip(self._low, self._long)])
         self.shaded, self._beside, self._corners = shaded, beside, (p0, p1, p2)
-        self.longest = "xyz"[max(range(3), key=lambda k: (self._long[k], -k))]
+        self.longest = way or "xyz"[max(range(3), key=lambda k: (self._long[k], -k))]
 
     def noise(self, seed: int = 0) -> np.ndarray:
         """Noise 0..1 per texel that is the same wherever faces meet."""

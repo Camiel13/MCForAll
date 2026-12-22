@@ -216,3 +216,15 @@ def test_check_json_includes_sound_warnings(tmp_path, capsys):
     assert payload["issues"][0]["level"] == "warn"
     assert payload["issues"][0]["where"] == "sound 'whisper'"
     assert "too quiet" in payload["issues"][0]["cause"]
+
+
+@pytest.mark.parametrize("turn, mark, warns", [(85, None, True), (85, 0.55, False), (85, 0.2, True), (140, 0.55, True)])
+def test_a_blow_may_be_fast(make, turn, mark, warns):
+    project = make(f"""
+m = Model('m')
+m.bone('arm', (0, 8, 0)).box((2, 8, 2), STONE, center=(0, 5, 0))
+c = m.clip('hit', 1).rotate('arm', {{0: (0, 0, 0), 0.5: (0, 0, 0), 0.55: ({turn}, 0, 0), 1: (0, 0, 0)}}, ease='linear')
+{f"c.mark('hit', {mark})" if mark else ''}
+mod.entity('m', m)
+""")
+    assert any("snaps" in i.cause for i in check(project)) == warns

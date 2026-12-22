@@ -1,10 +1,12 @@
 """Creature and fire sounds built from noise and vibrating throats. The same parameters always give the same sound."""
 import functools
 import hashlib
+import inspect
 from pathlib import Path
 
 import numpy as np
 
+from ..errors import McfaError
 from .files import RATE, Sound
 
 _SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -12,8 +14,17 @@ _SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 def _later(make):
     """Work a sound out only when someone needs it, and recognize it by its parameters."""
+    takes = inspect.signature(make)
+
     @functools.wraps(make)
     def sound(*args, **kw) -> Sound:
+        try:
+            given = takes.bind(*args, **kw).arguments
+        except TypeError as e:                         # it would only come out when the sound is worked out, far from the line that is wrong
+            raise TypeError(f"{make.__qualname__}() {e}") from None
+        for name, value in given.items():
+            if takes.parameters[name].annotation in (float, int, "float", "int") and not isinstance(value, (int, float)):
+                raise McfaError(f"sound.{make.__name__}", f"{name}={value!r} is not a number", f"it takes: {', '.join(takes.parameters)}. See `mcfa describe sound.{make.__name__}`")
         return Sound(make=lambda: make(*args, **kw).samples, key=f"{_SELF} {make.__name__} {args} {sorted(kw.items())}")
     return sound
 

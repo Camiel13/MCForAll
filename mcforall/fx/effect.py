@@ -202,7 +202,7 @@ class Flash:
     radius: float = 24.0
 
 
-@dataclass
+@dataclass(repr=False)
 class Effect:
     """Particles, sounds, light, shake and damage that belong together. Add two with +, and start one later with
     `effect.after(0.3)`.
@@ -221,6 +221,9 @@ class Effect:
     flash: "Flash | None" = None
     rubble: "Rubble | None" = None
     bolt: bool = False
+
+    def __repr__(self) -> str:
+        return f"<effect of {', '.join(dict.fromkeys(getattr(e, 'sprite', '?') for e in self.emitters)) or 'no particles'}>"
 
     def __post_init__(self):
         for e in self.emitters:

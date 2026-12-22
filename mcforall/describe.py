@@ -108,8 +108,8 @@ def advice(e: Exception) -> tuple[str, str]:
     """The cause and the fix for a mistake in Python code that uses the tool, such as a name that does not exist."""
     cause, fix = f"{type(e).__name__}: {e}", "correct this line"
     if found := _went_into(e):
-        key, names = found
-        fix = f"something that {key} gets does not fit. It takes: {', '.join(names)}. See `mcfa describe {key}`"
+        key, names, unfit = found
+        fix = (f"{' and '.join(unfit)}" if unfit else f"something that {key} gets does not fit") + f". It takes: {', '.join(names)}. See `mcfa describe {key}`"
     elif isinstance(e, AttributeError) and e.name and e.obj is not None:
         items, of = catalog(), getattr(e.obj, "__name__", type(e.obj).__name__).split(".")[-1]
         inside = {k: v for k, v in items.items() if k.rpartition(".")[0].split(".")[-1] == of}
@@ -133,14 +133,23 @@ def advice(e: Exception) -> tuple[str, str]:
     return cause, fix
 
 
-def _went_into(e: Exception) -> "tuple[str, list[str]] | None":
-    """The function of this tool in which a mistake came out, when it was called from a content file."""
+def _unfit(frame, name: str) -> list[str]:
+    """What was given where a number belongs, as "wide='#8f7f68' is not a number"."""
+    thing = catalog()[name]
+    asked = inspect.signature(thing).parameters.values() if callable(thing) else ()
+    given = {p.name: frame.f_locals[p.name] for p in asked if str(getattr(p.annotation, "__name__", p.annotation)) in ("float", "int") and p.name in frame.f_locals}
+    return [f"{name}: {k}={str(v)[:40]!r} is not a number" for k, v in given.items() if isinstance(v, (str, list, tuple, dict)) or type(v).__module__.startswith("mcforall")]
+
+
+def _went_into(e: Exception) -> "tuple[str, list[str], list[str]] | None":
+    """The function of this tool in which a mistake came out, when it was called from a content file, what it takes, and what does not fit."""
     tb, home, outside = e.__traceback__, str(Path(__file__).parent), False
     while tb:
         code = tb.tb_frame.f_code
         inside = code.co_filename.startswith(home)
         if inside and outside:
-            return _takes(code.co_qualname)
+            found = _takes(code.co_qualname)
+            return found and (*found, _unfit(tb.tb_frame, found[0]))
         outside = outside or not inside and code.co_name != "load"
         tb = tb.tb_next
     return None

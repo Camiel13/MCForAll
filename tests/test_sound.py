@@ -114,3 +114,11 @@ def test_every_foot_sounds_when_it_lands():
     gait.walk(m.clip("walk", 0.8, loop=True, speed=1), legs, lift=1, step="block.moss.step", loud=0.3)
     cues = m.bake().clips["walk"].sounds
     assert [round(c[0], 2) for c in cues] == [0, 0.2, 0.4, 0.6] and {c[1] for c in cues} == {"block.moss.step"} and len({round(c[3], 3) for c in cues}) == 4
+
+
+def test_a_wrong_value_is_told_where_the_sound_is_made():
+    with pytest.raises(McfaError, match="length=.* is not a number") as e:
+        sound.voice([(0, 90), (1, 60)], 1.5)
+    assert e.value.where == "sound.voice" and "pitch" in e.value.fix
+    with pytest.raises(TypeError, match=r"voice\(\) .*'wide'"):
+        sound.voice(1, wide=3)

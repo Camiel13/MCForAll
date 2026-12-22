@@ -14,8 +14,8 @@ def _dress(bones, parts, sizes, material, bend, axis, joints, name) -> None:
     """Beams along all parts, from the first size to the last, with as much overlap as their joints need."""
     rows = [sizes] if isinstance(sizes, (int, float)) else list(sizes)
     rows = [vec((*((r, r) if isinstance(r, (int, float)) else r), 0), f"dress {name!r} sizes")[:2] for r in rows]
-    if not rows or any(v <= 0 for r in rows for v in r):
-        raise McfaError(f"dress {name!r}", f"sizes={sizes!r} is not possible", "use pixels above 0, such as [8, 5] or [(9, 8), (3, 3)]")
+    if not rows or any(min(r) < 0 or max(r) <= 0 for r in rows):
+        raise McfaError(f"dress {name!r}", f"sizes={sizes!r} is not possible", "use pixels above 0, such as [8, 5] or [(9, 8), (3, 3)]; (6, 0) is flat, for cloth")
     steps = bones[0].model.detail.pick(1, 1, 2)        # epic tapers in smaller steps
     count = len(parts) * steps
     way = np.array(parts[-1][1], float) - np.array(parts[0][0], float)

@@ -39,7 +39,8 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
 
     event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand).
     to: who it is for: "self", the player, or "aim": what the player looks at within `reach` blocks, a creature or a place, and after a hit whom it hit; without
-    something there, nothing happens. Default: "aim" for "hit", and "self" for the rest. radius: everyone else within so many blocks around that place instead.
+    something there, nothing happens. Default: "aim" for "hit" and for what needs a target (ray, teleport, at="spot", damage or burn without radius), and "self" for the rest; the
+    effect may come in its place, `on("used", fx.burst())`. radius: everyone else within so many blocks around that place instead.
 
     What it does, all that you give: effect: a name or `fx...`. at: where that comes out: the "hand", and it goes where the player looks; the "spot" that is
     aimed at, or the middle of whom it is for; or the "feet" of whom it is for, on the ground. Default: the hand when it is used, the spot when it aims, and the feet
@@ -57,7 +58,9 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     where = "item.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    to = to or ("aim" if event == "hit" else "self")
+    if effect is None and to is not None and not isinstance(to, str):          # on("used", fx.burst())
+        to, effect = None, to
+    to = to or ("aim" if event == "hit" or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
     if not (effect is not None or ray is not None or sound is not None or damage or heal or burn or inflict or push or lift or throw or summon or teleport or run):

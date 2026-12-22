@@ -1,4 +1,6 @@
 """Shapes made of boxes: on every level, on both sides, without a warning, and on the surface of what is there."""
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -24,6 +26,7 @@ CASES = {
     "wheel": "shape.ring(b, 8, (2, 1.6), STONE, center=at(0, 0, 0), spokes=6)",
     "ring": "shape.ring(b, 6, (3, 1), STONE, axis='y', center=at(0, 0, 0))",
     "gear": "shape.ring(b, 5, (1, 1), STONE, axis='z', center=at(0, 0, 0), count=8, spokes=3, teeth=1)",
+    "belt": "shape.loft(b, [(at(0, 0, 0), 9, 8), (at(0, 8, 1), 6, 5), (at(0, 16, 0), 10, 7)], STONE); shape.trim(b, STONE, 'bands', width=1.6, at=(0, .5))",
     "frames": "b.box((9, 7, 8), STONE, center=at(0, 0, 0)); [shape.trim(b, STONE, 'frame', side=s, box=0) for s in ('front', 'back', 'up', 'left', 'right', 'down')]",
 }
 FACE = """
@@ -217,3 +220,22 @@ def test_eyes_lie_flat_beside_a_snout():
     head = Model("m").bone("head", (0, 14, 0)).box((8, 8, 8), STONE)
     shape.eyes(head, (1.5, 1.2), mat.eye(), STONE, u=0.5, v=0.25)
     assert Solids([head]).center[1][:2] == pytest.approx((2, 15), abs=1e-6)
+
+
+@pytest.mark.parametrize("at, out", [((2, 5, -4), (0, 0, -1)), ((4, 5, -1), (1, 0, 0)), ((2, 8, 1), (0, 1, 0))])
+def test_eyes_look_out_of_the_side_that_their_point_is_on(at, out):
+    m = Model("m")
+    head = m.bone("head", (0, 4, 0)).box(8, STONE, center=(0, 4, 0))
+    made = shape.eyes(head, (1.6, 1.4), mat.eye(), STONE, at=at)
+    assert np.allclose(np.array(made.shut) / 0.7, out)
+
+
+def test_a_belt_goes_around_the_waist_and_not_around_the_last_piece():
+    m = Model("m")
+    body = m.bone("body", (0, 0, 0))
+    shape.loft(body, [((0, 0, 0), 12, 10), ((0, 10, 0), 7, 6), ((0, 20, 0), 14, 8)], STONE)
+    before = len(body.cubes)
+    shape.trim(body, mat.color("#d8b45a"), "bands", width=1.6, at=(0.5,))
+    corners = Solids([SimpleNamespace(name="belt", cubes=body.cubes[before:], pivot=body.pivot, rotation=None)]).corners().reshape(-1, 3)
+    low, high = corners.min(0), corners.max(0)
+    assert np.allclose([low[1], high[1]], [9.2, 10.8], atol=0.1) and 7 < high[0] - low[0] < 8.6 and 6 < high[2] - low[2] < 7.6

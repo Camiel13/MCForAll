@@ -57,6 +57,7 @@ class Box:
     share: str | None = None
     mirror_of: "Box | None" = None
     soft: bool = False                                 # part of a rounded shape: its edges are steps of a curve
+    way: str | None = None                             # "x", "y" or "z": how the whole shape runs that this box is a piece of, for wood grain
 
 
 class Bone:
@@ -82,7 +83,7 @@ class Bone:
         return self.model.bone(name, pivot, rotation, self, density, light, foot, visible_when)
 
     def box(self, size, material, center=None, inflate: float = 0.0, rotation=None, pivot=None, share: "str | None" = None) -> "Bone":
-        """Add a box of size (x, y, z) pixels around `center` (default: the pivot of the bone).
+        """Add a box of size (x, y, z) pixels, or one number for a cube, around `center` (default: the pivot of the bone).
 
         material: a color or a material for all faces, or {"front": ..., "up": ...} per face: front, back, left, right, up and down as
         the model itself has them (its left is +X); "*" is every other face, and without it those stay open.
@@ -90,7 +91,7 @@ class Bone:
         share: boxes of the same size with the same share name use one piece of texture.
         """
         where = f"box on bone {self.name!r}"
-        size, center = vec(size, where + " size"), vec(center if center is not None else self.pivot, where + " center")
+        size, center = vec((size,) * 3 if isinstance(size, (int, float)) else size, where + " size"), vec(center if center is not None else self.pivot, where + " center")
         if not isinstance(material, dict):
             material = {"*": material}
         material = {OF_BODY.get(f, f): m for f, m in material.items()}
@@ -114,7 +115,7 @@ class Bone:
              share: "str | None" = None) -> "Bone":
         """Add a box that runs from one point to another: necks, legs, horns, fingers.
 
-        thickness: (first, second) size across. axis: which side of the box lies along the line, so you know where its
+        thickness: size across, one number or (first, second). axis: which side of the box lies along the line, so you know where its
         faces are: "z" front/back (thickness is width, height), "y" top/bottom (width, depth), "x" sides (height, depth).
         extend: pixels that it sticks out at both ends, or (at the start, at the end).
         """
@@ -124,8 +125,10 @@ class Bone:
             raise McfaError(where, "start and end are the same point", "give it a length")
         if axis not in ("x", "y", "z"):
             raise McfaError(where, f"unknown axis {axis!r}", 'use "x", "y" or "z"')
-        size, center, turn = along(a, b, thickness, axis, extend)
-        return self.box(size, material, center, inflate, turn, share=share)
+        size, center, turn = along(a, b, (thickness,) * 2 if isinstance(thickness, (int, float)) else thickness, axis, extend)
+        self.box(size, material, center, inflate, turn, share=share)
+        self.cubes[-1].way = axis
+        return self
 
     def joint(self, size, material, at=None, rotation=None) -> "Bone":
         """Add a rounded block around the pivot, so that a knee, an elbow or a neck shows a curve where two beams meet.
@@ -182,7 +185,7 @@ def settle(bone: Bone, size, material, center=None, rotation=None) -> Bone:
 def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str | None" = None, cut: "float | None" = None) -> Bone:
     """A block without corners: three boxes that each stick out on two sides. axis: round only around this axis, with two boxes,
     or three when much comes off. cut: pixels off every edge. One smaller box on `lite`."""
-    size = vec(size, f"rounded block on bone {bone.name!r}")
+    size = vec((size,) * 3 if isinstance(size, (int, float)) else size, f"rounded block on bone {bone.name!r}")
     if axis not in (None, "x", "y", "z"):
         raise McfaError(f"rounded block on bone {bone.name!r}", f"unknown axis {axis!r}", 'use "x", "y" or "z", or leave it out to round every edge')
     around = [k for k in range(3) if "xyz"[k] != axis]
@@ -195,7 +198,7 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     if axis is not None and cut >= 0.8:                # a step in between, for a wheel or a boiler
         settle(bone, [v - 0.84 * cut if j in around else v for j, v in enumerate(size)], material, center, rotation)
     for box in bone.cubes[first:]:
-        box.soft = True
+        box.soft, box.way = True, axis or "xyz"[max(range(3), key=lambda k: (size[k], -k))]
     return bone
 
 

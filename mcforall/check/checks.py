@@ -16,6 +16,7 @@ from ..model.planes import describe_box, flicker
 PARTICLES = 400   # at once, for one effect
 RAY = 0.8         # blocks between the effects of a ray, as in OwnItems
 MAX_TURN = 1200  # degrees per second; faster reads as a glitch
+BLOW = 0.2       # seconds before a mark, such as the hit of an attack, in which twice as fast is fine
 SHAKE, TIMES = 12.0, 3   # degrees from one sample to the next, and turns back in a row, that make a bone tremble
 FAR = 1.5        # pixels that a foot or hand may stay away from its place
 MAX_FLAGS = 25   # Bedrock allows 32 properties per entity; the clips take four and free physics three
@@ -212,9 +213,8 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("error", where, f"clip {p['sit']!r} does not loop, so it cannot sit with it", "make it with loop=True")
         if b.type == "mcforall:on" and p["become"]:
             other = p["become"].removeprefix(f"{mod.id}:")
-            if other not in mod.entities or mod.entities[other].scenery != e.scenery:
-                yield Issue("error", where, f"it becomes {other!r}, which is not {'scenery' if e.scenery else 'a creature'} of this mod",
-                            f"use one of: {', '.join(n for n, x in mod.entities.items() if x.scenery == e.scenery and n != e.name) or 'none yet'}")
+            if other not in mod.entities:
+                yield Issue("error", where, f"it becomes {other!r}, which is not in this mod", f"use one of: {', '.join(n for n in mod.entities if n != e.name) or 'none yet'}")
     attacks = [b for b in behaviors if b.type in ("mcforall:melee", "mcforall:breath", "mcforall:throw")]
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
@@ -410,7 +410,8 @@ def _under(parent: dict, name, top) -> bool:
 
 def _nearer(c: ir.Clip, bone: str = "") -> str:
     if (fits := c.fits.get(bone, 0)) > 0.1:
-        return (f"its steps are too long for its legs: make the clip {np.floor(fits * 20) / 20:.2f} seconds long, or walk at speed={c.speed * fits / c.length:.1f}")
+        slower = f"walk at speed={np.floor(10 * c.speed * fits / c.length) / 10:.1f}"      # legs that take steps faster than twice a second only flicker
+        return "its steps are too long for its legs: " + (slower if fits < 0.45 else f"make the clip {np.floor(fits * 20) / 20:.2f} seconds long, or {slower}")
     return ("take smaller steps, with a lower speed or a shorter clip, or let the body stand lower with gait.body(..., lower=2)" if c.speed else
             "bring it less far: a smaller back and up in gait.tuck, a nearer point in arms.reach, or a body that moves less over planted feet. "
             "Legs that may leave the ground stay out of gait.stand")
@@ -444,7 +445,8 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
                 yield Issue("warn", place, "the scale reaches 0 or less", "stay above 0.001")
             if channel == "rotation":
                 for (t0, a), (t1, b) in zip(keys, keys[1:]):
-                    if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * max(t1 - t0, 1e-6):
+                    blow = any(-0.01 <= at - t0 <= BLOW for at in c.marks.values())
+                    if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * (2 if blow else 1) * max(t1 - t0, 1e-6):
                         if bone in stretched:          # one cause for all bones of these legs
                             if not told:
                                 yield Issue("warn", f"{place} at {t0:g}s", "it snaps straight, because its foot or hand is out of reach", _nearer(c))

@@ -44,7 +44,7 @@ def _paint(model: str, bone, box, face: str, width: int, height: int, density: f
     """Texels of one face: (height, width, 7) with color, alpha and glow. part, shaded, beside: see Patch."""
     out = np.zeros((height, width, 7), np.float32)
     try:
-        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded, beside))
+        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded, beside, box.way))
         paint, glow = made if isinstance(made, tuple) else (made, None)
         paint = np.asarray(paint, np.float32)
         if paint.ndim != 3 or paint.shape[:2] != (height, width) or paint.shape[-1] not in (3, 4):

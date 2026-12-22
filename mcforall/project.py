@@ -71,6 +71,7 @@ class Mod:
         self.items: dict = {}
         self.effects: dict = {}
         self.sounds: dict[str, SoundEntry] = {}
+        self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
         self.fogs: dict[str, Fog] = {}
         self.inner: set[str] = set()                   # effects that belong to something else, such as the halo of a light
 
@@ -101,7 +102,7 @@ class Mod:
         self._name(where, name, self.effects)
         if not isinstance(effect, Effect):
             raise McfaError(where, f"{effect!r} is not an effect", "use fx.explosion(...), fx.fire_breath(...) or fx.Effect([...])")
-        self.effects[name] = effect
+        self.effects[name] = replace(effect, sounds=[(at, self._inner_sound(where, f"{name}_sound_{i}", s), *how) for i, (at, s, *how) in enumerate(effect.sounds)])
         return name
 
     def fog(self, name: str, color: str = "#aab4bb", start: float = 0.0, end: float = 24.0, blend: float = 1.5, mist=None) -> str:
@@ -156,6 +157,7 @@ class Mod:
         where = f"entity {name!r}"
         self._name(where, name, {**self.entities, **self.items})
         baked = model.bake()
+        self._cues(where, name, baked)
         moves = self._moves(where, baked, moves)
         if default_clip is None:
             default_clip = moves.get("idle") or next((c.name for c in baked.clips.values() if c.loop == "loop"), None)
@@ -171,6 +173,8 @@ class Mod:
             else:
                 raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...) or fx.fog_around(...)")
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
+        sees = [b.params["within"] for b in behavior if getattr(b, "type", None) == "mcforall:hunt" and b.params["within"]]
+        attributes = {**({"follow_range": max(sees)} if sees else {}), **(attributes or {})}
         seats = [seats] if isinstance(seats, str) else list(seats)
         _points(baked, seats, [*(a.at for a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
         self.entities[name] = Entity(name, baked, float(width), float(height), float(health), float(speed), default_clip,
@@ -178,7 +182,7 @@ class Mod:
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
-                                     wild=_wild(where, wild), attributes=_attributes(where, attributes or {}), takes=_takes(where, takes or {}))
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}))
         return self.entities[name]
 
     def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),
@@ -200,7 +204,8 @@ class Mod:
             raise McfaError(where, f"solid={solid!r} is not possible", "use True, False or (wide, high, deep) in whole blocks, 1 to 8 each")
         for b in behavior:
             if getattr(b, "type", None) != "mcforall:on" or b.params["event"] not in ("used", "near", "away", "spawn", "every", "day", "night"):
-                raise McfaError(where, f"{getattr(b, 'type', b)!r} is not for scenery, which has no will and no health",
+                what = f"on({b.params['event']!r})" if getattr(b, "type", None) == "mcforall:on" else getattr(b, "type", b)
+                raise McfaError(where, f"{what} is not for scenery, which has no will and no health",
                                 "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
         if wild is not None and not getattr(wild, "chunks", 0):
             raise McfaError(where, f"wild={wild!r} is not for scenery", 'use behavior.scatter(["plains", "#is_forest"], chunks=12)')
@@ -242,8 +247,10 @@ class Mod:
         return name
 
     def _inner_effect(self, name: str, effect) -> str:
-        self.inner.add(name)
-        return self.effect(name, effect)
+        if id(effect) not in self._given:
+            self._given[id(effect)] = self.effect(name, effect), effect
+            self.inner.add(name)
+        return self._given[id(effect)][0]
 
     def _inner_sound(self, where: str, name: str, sound) -> "str | None":
         """The name of a sound that was given as a name, as a sound, or as a list of sounds."""
@@ -253,7 +260,15 @@ class Mod:
         variants = [sound] if isinstance(sound, Sound) else list(sound) if isinstance(sound, (list, tuple)) else [sound]
         if not variants or not all(isinstance(v, Sound) for v in variants):
             raise McfaError(where, f"{sound!r} is not a sound", 'use a name, a sound such as sound.roar(), or a list of those sounds')
-        return self.sound(name, *variants)
+        if id(sound) not in self._given:
+            self._given[id(sound)] = self.sound(name, *variants), sound
+        return self._given[id(sound)][0]
+
+    def _cues(self, where: str, name: str, model) -> None:
+        """Sounds and effects that a clip was given as they are get a name."""
+        for c in model.clips.values():
+            c.sounds = [(at, self._inner_sound(f"{where}, clip {c.name!r}", f"{name}_{c.name}_sound_{i}", s), *how) for i, (at, s, *how) in enumerate(c.sounds)]
+            c.effects = [(start, end, e if isinstance(e, str) else self._inner_effect(f"{name}_{c.name}_effect_{i}", e), at) for i, (start, end, e, at) in enumerate(c.effects)]
 
     def _voice(self, where, name, voice):
         from .model.ir import Voice

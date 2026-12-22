@@ -30,7 +30,7 @@ LEFT, UP, FRONT = np.array([1.0, 0, 0]), np.array([0.0, 1, 0]), np.array([0.0, 0
 def round(bone, size, material, center=None, rotation=None, axis: "str | None" = None, cut: "float | None" = None) -> Bone:       # noqa: A001
     """Add a block with rounded edges, made of two or three boxes: a skull, a belly, a cushion, a boiler.
 
-    size: (x, y, z) in pixels. center: default the pivot of the bone. axis: "x", "y" or "z" rounds only the edges along that
+    size: (x, y, z) in pixels, or one number. center: default the pivot of the bone. axis: "x", "y" or "z" rounds only the edges along that
     axis, like a barrel. cut: pixels off every edge (default: a sixth of the smallest side, a quarter with an axis). One box on `lite`.
     Example: shape.round(head, (8, 7, 9), SKIN, center=(0, 20, -6))
     """
@@ -93,8 +93,8 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
         rounded(bones[here], size, material, center, turn, axis, off * min(w, h))
     for b, first in zip(bones, begin):
         b.lofts.append(slice(first, len(b.cubes)))
-        for box in b.cubes[first:] if len(cuts) > 2 else ():
-            box.soft = True
+        for box in b.cubes[first:]:
+            box.soft, box.way = box.soft or len(cuts) > 2, axis
     return part
 
 
@@ -250,13 +250,14 @@ class Eyes:
     shut: tuple
 
 
-def eyes(head, size, eye, skin, side: str = "front", u: float = 0.5, v: float = 0.2, at=None, socket=None, brow: float = 0.0, lids: bool = True,
+def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: float = 0.2, at=None, socket=None, brow: float = 0.0, lids: bool = True,
          name: str = "eye") -> Eyes:
     """Two eyes on a head: a socket, the eye itself, a brow, and lids that can blink. The other side is a mirror image.
 
     size: (width, height) of an eye in pixels. eye: its material, such as mat.eye("#ffb020"). skin: material of the lids and the brow.
     side: "front" for people and owls, "left" for animals that look to both sides. u, v: where the left eye is, as in shape.spot; it
-    goes to the nearest place where it lies flat, such as beside a snout. at: a point where it has to be. socket: a dark material around
+    goes to the nearest place where it lies flat, such as beside a snout. at: a point where it has to be; without a side it looks out of the head there
+    (default: the front). socket: a dark material around
     the eye. brow: degrees that a brow slopes down to the nose; it looks angry from 15 on, and 0 leaves it out. lids: make the bones
     `left_eye_lid` and `right_eye_lid`; they lie behind the eyes and come out in front of them with life.blink(clip, eyes), or with
     clip.move(eyes.lids[0], {0: (0, 0, 0), 0.05: eyes.shut, ...}). `lite` leaves out the socket and the brow.
@@ -267,6 +268,10 @@ def eyes(head, size, eye, skin, side: str = "front", u: float = 0.5, v: float = 
     except (TypeError, ValueError):
         raise McfaError(f"eyes on bone {head.name!r}", f"size is {size!r}", "write it as (width, height) of one eye; its place is u and v, or at=(x, y, z)") from None
     _above_zero(f"eyes on bone {head.name!r}", width=wide, height=high)
+    if side is None and at is not None:
+        where = vec(at, f"eyes on bone {head.name!r}")
+        side = min(("front", "left", "up"), key=lambda s: int(100 * math.dist(spot(head, s, at=where).point, where)))
+    side = side or "front"
     place = spot(head, side, u, v, at)
     if at is None:
         place = _even(head, side, place, (wide, high))
@@ -407,7 +412,8 @@ def trim(bone, material, kind: str = "edges", width: float = 1.0, axis: str = "y
 
     kind: "edges" covers all twelve edges, with a box each; "bands" lays bands around it; "frame" goes around one side. width: pixels. axis, at: for
     bands: the axis that they go around, and where along it, 0 to 1. side: for a frame: "front", "back", "left", "right", "up" or "down".
-    box: which box of the bone, in the order in which they were added (default: the last one). proud: pixels that it sticks out.
+    box: which box of the bone, in the order in which they were added (default: the last one; bands go around the whole shape when that is a loft, such as a
+    belt around a waist: shape.trim(body, GOLD, "bands", at=(0.6,)) after shape.loft). proud: pixels that it sticks out.
     `lite` leaves out edges and frames, and keeps bands. Example: shape.trim(lid.box((14, 5, 14), WOOD), IRON, "bands", axis="x", at=(.2, .8))
     """
     where = f"trim on bone {bone.name!r}"
@@ -417,6 +423,8 @@ def trim(bone, material, kind: str = "edges", width: float = 1.0, axis: str = "y
         raise McfaError(where, f"there is no box {box}", "first add the box that it goes on")
     if axis not in ("x", "y", "z") or side not in SIDES:
         raise McfaError(where, f"unknown axis {axis!r} or side {side!r}", f"use x, y or z, and one of {', '.join(SIDES)}")
+    if kind == "bands" and box == -1 and bone.lofts and bone.lofts[-1].stop == len(bone.cubes):
+        return _bands(bone, bone.cubes[bone.lofts[-1]], material, width, "xyz".index(axis), at, proud)
     base = bone.cubes[box]
     size = np.array(base.size) + 2 * base.inflate
     middle = np.array(base.origin) + np.array(base.size) / 2
@@ -455,6 +463,23 @@ def trim(bone, material, kind: str = "edges", width: float = 1.0, axis: str = "y
             shift[one] = p * (size[one] / 2 - width / 2 - STEP)
             extent[one], extent[k], extent[two] = width, proud + 0.2, size[two] - 2 * STEP - long
             put(shift, extent)
+    return bone
+
+
+def _bands(bone, pieces, material, width: float, k: int, at, proud: float) -> Bone:
+    """Bands around a loft, each as round as the shape is there. k: the axis along it."""
+    turns = [rotation_matrix(*c.rotation) if c.rotation else np.eye(3) for c in pieces]
+    middles = [np.array(c.pivot if c.rotation else (0, 0, 0)) + t @ (np.array(c.origin) + np.array(c.size) / 2 - (c.pivot if c.rotation else 0)) for c, t in zip(pieces, turns)]
+    reach = [abs(t[k]) @ np.array(c.size) / 2 for c, t in zip(pieces, turns)]
+    low, high = min(m[k] - r for m, r in zip(middles, reach)), max(m[k] + r for m, r in zip(middles, reach))
+    for share in at:
+        place = low + share * (high - low - width) + width / 2
+        near = min(range(len(pieces)), key=lambda i: (max(0.0, abs(middles[i][k] - place) - reach[i]), abs(middles[i][k] - place), i))
+        for c, t, m in zip(pieces, turns, middles):
+            if np.abs(m - middles[near]).max() < 0.05:                         # the two or three boxes that make this piece round
+                extent = np.array(c.size) + 2 * proud
+                extent[k] = width
+                settle(bone, extent, material, m + t[:, k] * (place - m[k]) / t[k, k], c.rotation)
     return bone
 
 

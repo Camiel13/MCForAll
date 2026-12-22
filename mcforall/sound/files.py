@@ -57,6 +57,9 @@ class Sound:
         self.ogg, self.key, self.mixed = ogg, key, mixed
         self._samples, self._make = samples, make
 
+    def __repr__(self) -> str:
+        return "<sound>"
+
     @property
     def samples(self) -> np.ndarray:
         if self._samples is None:

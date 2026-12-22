@@ -122,7 +122,8 @@ class Clash:
 
     def joints(self, a: int, b: int) -> list:
         """(bone that turns there, place at rest, radius) of the joints between two bones, around which they may go into each other.
-        A bone shorter than it is thick does not keep the ones on both its sides apart, so then those joints count too."""
+        A bone shorter than it is thick does not keep the ones on both its sides apart, so then those joints count too. Two that turn around the same
+        point of one parent are a joint as well."""
         key = (min(a, b), max(a, b))
         if key not in self._joints:
             line, k = [key[1]], key[1]
@@ -136,6 +137,11 @@ class Clash:
                 if len(line) == 2 or short:
                     thin, thick = sorted((self._thickness(a, pivots[0 if a == key[1] else -1]), self._thickness(b, pivots[0 if b == key[1] else -1])))
                     found = [(j, p, 1.25 * thin + 0.25 * thick + 1) for j, p in zip(line, pivots)]
+            elif self.parent[a] == self.parent[b]:     # two parts that hang on one point, as a neck and a tail without a body in between
+                at, other = (np.array(self.model.bones[j].pivot, float) for j in key)
+                if np.linalg.norm(at - other) < 1:
+                    thin, thick = sorted((self._thickness(a, at), self._thickness(b, at)))
+                    found = [(key[0], at, 1.25 * thin + 0.25 * thick + 1)]
             self._joints[key] = found
         return self._joints[key]
 

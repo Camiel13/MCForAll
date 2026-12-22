@@ -61,7 +61,7 @@ def crouch(legs, paths, pace: float):
             return {}
         down = next((d for d in np.arange(0.25, limit, 0.25) if short(d) <= -0.03 * most.min()), limit)      # not quite straight, or a knee snaps
         if short(down) > 0.1:
-            half = min(math.sqrt(max(0.0, m * m - (e[0] - j[0][0]) ** 2 - (j[0][1] - e[1] - down) ** 2)) - abs(e[2] - j[0][2]) for m, e, j in zip(most, ends, joints))
+            half = min(math.sqrt(max(0.0, (0.95 * m) ** 2 - (e[0] - j[0][0]) ** 2 - (j[0][1] - e[1] - down) ** 2)) - abs(e[2] - j[0][2]) for m, e, j in zip(most, ends, joints))
             scene.fits.update({leg.bones[-1].name: max(0.0, 2 * half / pace) for leg in legs})
         return {(b, "position"): [(0.0, -float(down), 0.0)] * len(scene.times) for b in _carry(scene.bones, hang)}
     return solver
@@ -346,7 +346,7 @@ def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
     """Solver: bend a row of bones up wherever it would go through the ground, so that it comes to lie on it.
 
     floor: height in pixels at which the last bone rests; every earlier one stays `ease` pixels higher, which makes a
-    curve instead of a corner. limit: most degrees per bone.
+    curve instead of a corner. But what lies lower than that at rest, as a snake does, may stay so low. limit: most degrees per bone.
     """
     names = [b.name for b in bones]
     up = 1.0 if bones[-1].pivot[2] > bones[0].pivot[2] else -1.0   # a tail points backwards, a neck forwards
@@ -355,6 +355,8 @@ def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
         points = _corners(b)
         away = np.linalg.norm(points - b.pivot, axis=1)
         shapes.append(np.c_[points[away >= away.max() * 0.6], np.ones((away >= away.max() * 0.6).sum())])
+
+    wants = [max(floor, min(floor + ease * (len(names) - 1 - i), float(s[:, 1].min()))) for i, s in enumerate(shapes)]
 
     def solver(scene):
         out = {(n, "rotation"): [] for n in names}
@@ -366,9 +368,8 @@ def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
                 local = before @ mats[name]                # from the parent bone to this one, as the clip has it
                 before = np.linalg.inv(mats[name])
                 pivot = np.array(scene.bones[name].pivot, float)
-                wanted = floor + ease * (len(names) - 1 - i)
 
-                def height(turn):
+                def height(turn, wanted=wants[i]):
                     return (shape @ (carry @ local @ around(pivot, rotation_matrix(turn, 0, 0))).T)[:, 1].min() - wanted
                 turn = 0.0
                 if height(0.0) < 0:

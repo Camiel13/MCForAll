@@ -97,15 +97,16 @@ class ClipBuilder:
         self._marks[name] = self._moment(f"mark {name!r}", at)
         return self
 
-    def sound(self, sound: str, at: float = 0.0, volume: float = 1.0, pitch: float = 1.0) -> "ClipBuilder":
-        """Play a sound at a moment in the clip: one of your own (mod.sound) or a vanilla id such as "entity.wolf.growl"."""
-        self._sounds.append((self._moment(f"sound {sound!r}", at), sound, float(volume), float(pitch)))
+    def sound(self, sound, at: float = 0.0, volume: float = 1.0, pitch: float = 1.0) -> "ClipBuilder":
+        """Play a sound at a moment in the clip: the name of one of your own (mod.sound), the sound itself such as `sound.roar()`, or a list of
+        those to take one of each time, or a vanilla id such as "entity.wolf.growl"."""
+        self._sounds.append((self._moment(f"sound {sound!r:.40}", at), sound, float(volume), float(pitch)))
         return self
 
-    def effect(self, effect: str, locator: str, start: float = 0.0, end: "float | None" = None) -> "ClipBuilder":
-        """Let an effect (mod.effect) come out of a locator, from start to end. It follows the locator while it moves."""
-        start = self._moment(f"effect {effect!r}", start)
-        self._effects.append((start, self._moment(f"effect {effect!r}", self.length if end is None else end), effect, locator))
+    def effect(self, effect, locator: str, start: float = 0.0, end: "float | None" = None) -> "ClipBuilder":
+        """Let an effect, a name (mod.effect) or `fx...` itself, come out of a locator, from start to end. It follows the locator while it moves."""
+        start = self._moment(f"effect {effect!r:.40}", start)
+        self._effects.append((start, self._moment(f"effect {effect!r:.40}", self.length if end is None else end), effect, locator))
         return self
 
     def _moment(self, what: str, at: float) -> float:

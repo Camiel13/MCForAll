@@ -93,7 +93,7 @@ def test_a_tool_leans_and_fills_its_picture(make):
 
 
 @pytest.mark.parametrize("bad", [
-    lambda: item.on("dropped", heal=1), lambda: item.on("used"), lambda: item.on("used", damage=4), lambda: item.on("used", teleport=True), lambda: item.on("used", ray="boom"), lambda: item.on("used", heal=1, at="head"), lambda: item.on("used", heal=1, to="you"),
+    lambda: item.on("dropped", heal=1), lambda: item.on("used"), lambda: item.on("used", "self", damage=4), lambda: item.on("used", "self", teleport=True), lambda: item.on("used", "self", ray="boom"), lambda: item.on("used", heal=1, at="head"), lambda: item.on("used", heal=1, to="you"),
     lambda: item.on("used", heal=-1), lambda: item.recipe(), lambda: item.recipe("ABCD", A="stick", B="stick", C="stick", D="stick"), lambda: item.recipe("AB", A="stick"),
     lambda: item.draw("RB", R="#ffffff"), lambda: item.draw(),
 ])
@@ -117,3 +117,19 @@ def test_an_item_says_what_it_cannot_be(make, bad, says):
 ])
 def test_mistakes_that_the_check_finds(make, bad, says):
     assert says in issues(make(HEAD + f"mod.item('x', ART, {bad})"))
+
+
+def test_an_item_finds_out_by_itself_who_it_is_for():
+    from mcforall import fx, item
+    puff = fx.burst("spark", "#9fd8ff", 6)
+    for made, to in ((item.on("used", puff), "self"), (item.on("used", puff, damage=3), "aim"), (item.on("used", puff, ray=puff), "aim"), (item.on("used", puff, at="spot"), "aim"),
+                     (item.on("used", puff, damage=3, radius=4), "self"), (item.on("used", heal=2), "self"), (item.on("hit", puff), "aim"), (item.on("used", "self", puff), "self")):
+        assert made.params["to"] == to and made.params["effect"] in (puff, None)
+
+
+def test_an_error_stays_short_whatever_was_given():
+    from mcforall import fx, item, sound
+    with pytest.raises(McfaError) as e:
+        item.on("used", puff := fx.lightning(), sound=sound.snap(), at=puff)
+    assert len(str(e.value)) < 300 and "effect of" in str(e.value)
+    assert len(str(McfaError("a", "b" * 9000, "c"))) < 1300

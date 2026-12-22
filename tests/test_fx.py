@@ -191,3 +191,26 @@ def test_claws_are_beside_each_other():
     assert [round(at(e.size, 0.4), 2) for e in marks] == [2, 1.46, 0.92]
     with pytest.raises(McfaError):
         fx.slash(marks=0)
+
+
+def test_a_clip_takes_effects_and_sounds_as_they_are(make):
+    project = make("""from mcforall import fx, sound
+m = Model('m')
+b = m.bone('b').box(8, STONE, center=(0, 4, 0)).locator('top', (0, 8, 0))
+step, puff = sound.step('stone', seed=1), fx.burst('spark', '#ffd27a', 6)
+c = m.clip('go', 1, loop=True)
+c.sound(step, 0.1).sound(step, 0.6).sound([sound.roar(0.3), sound.roar(0.4)], 0.3).sound('entity.wolf.growl').effect(puff, 'top', 0.2, 0.4).effect(puff, 'top', 0.6, 0.7)
+mod.entity('m', m)
+mod.entity('n', m)
+""")
+    assert check(project) == []
+    clip = project.entities["m"].model.clips["go"]
+    growl, first, roar, second = (s[1] for s in clip.sounds)                 # in the order of their time
+    assert growl == "entity.wolf.growl" and first == second != roar and {first, roar} <= set(project.sounds)
+    assert clip.effects[0][2] == clip.effects[1][2] and clip.effects[0][2] in project.effects
+    assert all(isinstance(x, str) for e in project.entities.values() for s in e.model.clips["go"].sounds for x in s[1:2])
+
+
+def test_an_effect_in_the_wrong_place_says_so():
+    with pytest.raises(McfaError, match="first the effect|not a locator"):
+        fx.loop("body", fx.mist("#a8d8e8"))

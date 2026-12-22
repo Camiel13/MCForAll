@@ -670,11 +670,12 @@ def fade(first, second, axis: str = "y", start: float = 0.0, end: float = 1.0):
 SIDES = {"up": ("y", 1), "down": ("y", -1), "west": ("x", 1), "east": ("x", -1), "south": ("z", 1), "north": ("z", -1)}
 
 
-def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 1.0, part: bool = False, seed: int = 0):
+def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 1.0, part: bool = False, size: float = 4.5,
+         seed: int = 0):
     """Something that lies on top and hangs over the edge: snow, moss, mud on boots, icing, paint, rust that runs down, a blanket of dust.
 
     other: color or material. side: from where it comes: up, down, front, back, left or right. depth: how many pixels it comes over the edge, unevenly. amount: 0 to 1, how much of
-    that side it covers. part: count from the edge of the whole part (a body, a leg) instead of every box. Moss on stone: mat.over(mat.stone(), "#5f7d3a", amount=0.7).
+    that side it covers, in patches of `size` pixels. part: count from the edge of the whole part (a body, a leg) instead of every box. Moss on stone: mat.over(mat.stone(), "#5f7d3a", amount=0.7).
     """
     side = OF_BODY.get(side, side)
     if side not in SIDES:
@@ -682,7 +683,7 @@ def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 
     axis, sign = SIDES[side]
 
     def where(p):
-        full = p.cloud(4.5, seed + 61) * 0.7 + p.cloud(1.8, seed + 62) * 0.3 < 0.12 + 0.76 * amount
+        full = p.cloud(size, seed + 61) * 0.7 + p.cloud(size * 0.4, seed + 62) * 0.3 < 0.12 + 0.76 * amount
         if p.face == side:
             return (full | (amount >= 1)).astype(np.float32)
         t = p.over(axis) if part else p.along(axis)

@@ -31,7 +31,7 @@ def _many(count: float) -> float:
     return count * active_detail().pick(0.5, 1.0, 1.5)
 
 
-def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound: "str | None" = None) -> Effect:
+def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=None) -> Effect:
     """A stream of fire from wherever it is put: a white-hot core, flames that grow and cool, smoke, embers and a glow.
 
     palette: a name from fx.PALETTES or six colors. length: how far it reaches, in blocks. width: 1 is about three blocks
@@ -102,7 +102,7 @@ PHASES = ("flash", "fireball", "shockwave", "debris", "sparks", "smoke", "embers
 
 
 def explosion(size: float = 3.0, palette="fire", strength: float = 10.0, blocks: bool = False, fire: bool = False,
-              sound: "str | None" = None, shake: float = 1.0, glow: int = 15, phases=PHASES, rubble=0) -> Effect:
+              sound=None, shake: float = 1.0, glow: int = 15, phases=PHASES, rubble=0) -> Effect:
     """A blast, from phases that you choose: flash, fireball, shockwave along the ground, debris, sparks, a column of smoke
     and embers that glow on, with light, shake and damage.
 
@@ -146,7 +146,7 @@ def flash(size: float = 2.0, palette="fire", level: int = 15, seconds: float = 0
 
 
 def lightning(height: float = 20.0, color: str = "#9fc4ff", branches: int = 4, damage: float = 0.0, width: float = 1.0,
-              sound: "str | None" = "entity.lightning_bolt.thunder", vanilla: bool = False, seed: int = 1) -> Effect:
+              sound="entity.lightning_bolt.thunder", vanilla: bool = False, seed: int = 1) -> Effect:
     """A bolt that comes down on the place where you play it: a white core in a colored glow, branches, light and thunder.
 
     height: in blocks. branches: side arms per bolt. damage: to whatever is close to the end. width: 1 is a thin bolt.

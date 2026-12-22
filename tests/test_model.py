@@ -325,3 +325,27 @@ mod.effect('puff', fx.burst())
 mod.entity('m', m, seats='back', behavior=[b.wander(), b.ride()], effects=[fx.light('lamp', 9)])
 """).entities["m"]
     assert {n: p for b in e.model.bones for n, p in b.locators.items()} == {"back": (0, 12, 1), "lamp": (0, 21, 0), "empty": (0, 30, 0)}
+
+
+def test_one_number_is_enough_for_a_size():
+    made = []
+    for one, two, three in ((4, 2, 6), ((4, 4, 4), (2, 2), (6, 6, 6))):
+        bone = Model("m").bone("a").box(one, "#808080").beam((0, 0, 0), (0, 9, 0), two, "#808080", axis="y")
+        made.append([(c.origin, c.size) for c in shape.round(bone, three, "#808080", center=(0, 20, 0)).cubes])
+    assert made[0] == made[1] and len(made[0]) == 5
+
+
+def test_a_piece_knows_how_the_whole_shape_runs():
+    """Wood grain runs along a barrel or a short beam, also where the pieces that they are made of are short."""
+    from mcforall import shape
+    seen = {}
+
+    def look(p):
+        seen.setdefault(p.longest, set()).add(p.face)
+        return np.full((*p.shape, 3), 120.0)
+    m = Model("m")
+    shape.loft(m.bone("a"), [((-9, 7, 0), 12, 12), ((0, 7, 0), 14, 14), ((9, 7, 0), 12, 12)], look, round=0.3)
+    shape.round(m.bone("b"), (20, 14, 14), look, center=(0, 40, 0))
+    m.bone("c").beam((-1, 80, 0), (1, 80, 0), 6, look, axis="x")
+    m.bake()
+    assert set(seen) == {"x"} and len(seen["x"]) == 6

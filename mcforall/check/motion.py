@@ -12,9 +12,11 @@ STEP = 0.05
 
 def slips(clip: ir.Clip, surface: Surface):
     """Per foot that touches the ground during a looping clip: (bone, time of the worst slip, pixels per second, lowest point).
-    Without bones marked as foot, a clip with a speed is checked as a whole."""
+    Without bones marked as foot, a clip with a speed is checked as a whole: everything that comes off the ground and stands on it again. What
+    always lies on it is a belly, a wheel or a tail."""
     bones = surface.model.bones
-    feet = [k for k, b in enumerate(bones) if b.foot] or (range(len(bones)) if clip.speed else [])
+    marked = [k for k, b in enumerate(bones) if b.foot]
+    feet = marked or (range(len(bones)) if clip.speed else [])
     if clip.loop != "loop" or not feet:
         return
     times = np.arange(0.0, clip.length + 1e-6, STEP)
@@ -26,6 +28,13 @@ def slips(clip: ir.Clip, surface: Surface):
     error = np.where(down, error, 0.0)
     for k in feet:
         mine = surface.bone == k
+        if not marked and mine.any():
+            low, on = points[..., 1][:, mine].min(axis=(1, 2)), down[:, mine]
+            if low.max() < TOUCH and low.min() >= -1.0:
+                continue
+            # A body that is squeezed grows to all sides: only where it goes as a whole counts
+            whole = (speed[:, mine] * on[..., None]).sum(axis=(1, 2)) / np.maximum(1, on.sum(axis=(1, 2)))[:, None]
+            error[:, mine] = np.where(on, np.linalg.norm(whole - wanted, axis=-1)[:, None, None], 0.0)
         if mine.any() and (down[:, mine].any() or points[:, mine, :, 1].min() < -1.0):
             worst = error[:, mine].max(axis=(1, 2))
             yield bones[k].name, float(times[int(worst.argmax())]), float(worst.max()), float(points[:, mine, :, 1].min())

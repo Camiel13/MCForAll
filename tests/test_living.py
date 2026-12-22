@@ -110,7 +110,7 @@ mod.scenery('lamp', m, solid=True, effects=[fx.light('top', when='lit')], behavi
     ("behavior=[b.wander(when='angry')]", "nothing here turns that on"),
     ("behavior=[b.flee(), b.melee('bite')]", "hardly ever uses its attacks"),
     ("behavior=[b.tame('bone', sit='bite')]", "does not loop"),
-    ("behavior=[b.on('hurt', become='wolf')]", "not a creature of this mod"),
+    ("behavior=[b.on('hurt', become='wolf')]", "not in this mod"),
     ("behavior=[b.on('hurt', sound='growl')]", "no sound 'growl'"),
     ("behavior=[b.on('hurt', clip='wave')]", "clip 'wave'"),
     ("voice=b.voice(hurt='growl')", "no sound 'growl'"),
@@ -201,6 +201,17 @@ def test_scenery_in_the_wild_says_what_is_wrong(make, bad, says):
         make("from mcforall import behavior as b, item\n" + FINDS + bad)
 
 
-def test_a_thing_becomes_only_its_own_kind(make):
-    project = make("from mcforall import behavior as b, item\n" + FINDS + "mod.entity('cat', rock('cat'))\nmod.scenery('x', rock('x'), behavior=[b.on('used', become='cat')])")
-    assert "becomes 'cat', which is not scenery" in " ".join(i.cause for i in check(project))
+def test_a_thing_becomes_anything_of_this_mod(make):
+    project = make("from mcforall import behavior as b, item\n" + FINDS + "mod.entity('cat', rock('cat'))\nmod.scenery('x', rock('x'), behavior=[b.on('used', become='cat'), b.on('near', become='dog')])")
+    assert [i.cause for i in check(project)] == ["it becomes 'dog', which is not in this mod"]
+
+
+def test_how_far_it_sees_its_enemy(make):
+    project = make("from mcforall import behavior as b, item\n" + FINDS + """
+mod.entity('near', rock('near'), behavior=[b.hunt(within=12), b.hunt(also=['sheep'], within=20)])
+mod.entity('own', rock('own'), behavior=[b.hunt(within=12)], attributes={'follow_range': 40})
+mod.entity('plain', rock('plain'), behavior=[b.hunt()])
+""")
+    assert [e.attributes for e in project.entities.values()] == [{"follow_range": 20}, {"follow_range": 40}, {}]
+    with pytest.raises(McfaError, match="within=0"):
+        b.hunt(within=0)

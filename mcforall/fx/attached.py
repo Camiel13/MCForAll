@@ -46,6 +46,8 @@ def light(at: str, level: int = 12, color: str = "#ffa64d", size: float = 2.5, f
 def loop(effect, at: str, when: "str | None" = None) -> Attached:
     """An effect (a name from mod.effect, or an Effect) that goes on for as long as the creature is there. at: a locator.
     Its light goes along too. when: only while this flag is on, or "!flag"."""
+    if not isinstance(at, str):
+        raise McfaError("fx.loop", f"{at!r:.40} is not a locator", 'first the effect, then where: fx.loop(fx.mist("#a8d8e8"), "body")')
     return Attached(at, effect, 0, 0.0, when)
 
 

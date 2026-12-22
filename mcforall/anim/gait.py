@@ -1,9 +1,11 @@
 """Walking on planted feet. The feet stand still on the ground at the speed of the clip; the body moves over them."""
 import math
 
+import numpy as np
+
 from ..errors import McfaError
 from .motion import wave
-from .solve import crouch, plant
+from .solve import _corners, crouch, plant
 
 
 def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4):
@@ -62,6 +64,90 @@ def stand(clip, legs, spread=0.0):
     for leg in legs:
         side = 1 if leg.joints[-1][0] > 0 else -1
         clip.solve(plant(leg, lambda t, side=side: (side * at(t), 0.0, 0.0, 0.0)))
+    return clip
+
+
+def hop(clip, body, legs=(), high: float = 8.0, jumps: int = 1, stand: float = 0.4, lean: float = 8.0, step: "str | None" = None, loud: float = 0.4):
+    """Go forward in jumps, as a rabbit, a frog or a slime does: model.clip("walk", 0.8, loop=True, speed=2.5). It sinks in when it lands, and that is where the next jump comes from.
+
+    legs: rig.Leg parts, which all push off together. Without legs the body itself is squeezed where it lands, and stays in its place on the ground until it jumps. high: pixels.
+    jumps: per loop. stand: share of the time on the ground. lean: degrees that it looks up when it leaves, and down when it lands. step: the sound of landing.
+    """
+    where = f"hop in clip {clip.name!r}"
+    if not 0.15 <= stand <= 0.85 or jumps < 1 or high <= 0:
+        raise McfaError(where, f"high={high}, jumps={jumps}, stand={stand} is not possible", "use a height above 0, one jump or more, and 0.15 to 0.85 of the time on the ground")
+    period, air = clip.length / jumps, 1 - stand
+    low, top = _reach(body)
+    tall = min(b.joints[0][1] - b.joints[-1][1] for b in legs) if legs else top - low
+    # It sinks as fast as it falls, and rises as fast as it leaves, so nothing jerks; but not further than it can
+    deep = min(4 * high * stand / (air * math.pi), 0.4 * tall)
+    stride = clip.speed * 16 * period * stand
+    # Short legs cannot reach that far: then the body waits over its feet while they stand, and makes up for it in the air
+    waits = 1.0 if not legs else max(0.0, 1 - 2 * min(_room(leg) for leg in legs) / max(stride, 1e-6))
+
+    def at(t):
+        """Height above the ground, share of the way over the ground from -0.5 to 0.5, and how far it looks up from -1 to 1."""
+        u = (t / period) % 1.0
+        if u < stand:
+            return -deep * math.sin(math.pi * u / stand), u / stand - 0.5, -math.cos(math.pi * u / stand)
+        s = (u - stand) / air
+        return high * 4 * s * (1 - s), 0.5 - s * s * (3 - 2 * s), math.cos(math.pi * s)
+
+    def moved(t):
+        y, z, _ = at(t)
+        return (0.0, y if legs else max(y, 0.0) - (body.pivot[1] - low) * (1 - _squeeze(y)), waits * z * stride)
+
+    def _squeeze(y):
+        return 1 + (y / tall if y < 0 else 0.12 * math.sin(math.pi * min(1.0, y / high)) ** 2)
+    clip.add(body, move=moved, rotate=lambda t: (-lean * at(t)[2] if legs else -lean * at(t)[2] * (at(t)[0] > 0) * min(1.0, 4 * at(t)[0] / high), 0.0, 0.0))
+    if legs:
+        def path(t):
+            y, z, up = at(t)
+            u = (t / period) % 1.0
+            return 0.0, 0.0 if u < stand else y + 0.12 * tall * math.sin(math.pi * (u - stand) / air), z * stride, 0.0 if u < stand else 26.0 * math.sin(math.pi * (u - stand) / air)
+        clip.solve(crouch(legs, [path] * len(legs), clip.speed * 16 * stand))
+        for leg in legs:
+            clip.solve(plant(leg, path))
+    else:
+        clip.scale(body, lambda t: ((wide := 1 / math.sqrt(_squeeze(at(t)[0]))), _squeeze(at(t)[0]), wide))
+    for i in range(jumps if step else 0):
+        clip.sound(step, at=i * period, volume=loud)
+    return clip
+
+
+def _room(leg) -> float:
+    """How far a foot can go forward and back from its place without a leg that is drawn straight, in pixels."""
+    joints = [np.array(j, float) for j in leg.joints]
+    size, away = sum(float(np.linalg.norm(b - a)) for a, b in zip(joints, joints[1:])), joints[-1] - joints[0]
+    return max(0.0, math.sqrt(max(0.0, (0.94 * size) ** 2 - away[0] ** 2 - away[1] ** 2)) - abs(away[2]))
+
+
+def _reach(bone) -> tuple[float, float]:
+    """The lowest and the highest point of a bone with everything that hangs on it, at rest."""
+    model, below = bone.model, [bone]
+    for b in model._bones:
+        if b.parent in below and b not in below:
+            below.append(b)
+    ys = np.concatenate([_corners(b) for b in below])[:, 1]
+    if not len(ys):
+        raise McfaError(f"bone {bone.name!r}", "there are no boxes on it", "give it its boxes first")
+    return float(ys.min()), float(ys.max())
+
+
+def roll(clip, wheels):
+    """Let wheels, a ball or a log roll over the ground at the speed of the clip. wheels: bones, each with its pivot in the middle, and that is as high above the ground as the wheel is
+    large; a small one turns faster. The clip has to be as long as
+    a whole number of turns: when it is not, this says which length fits."""
+    wheels = [wheels] if hasattr(wheels, "cubes") else list(wheels)
+    if not clip.speed:
+        raise McfaError(f"roll in clip {clip.name!r}", "the clip has no speed", 'give it one: model.clip("walk", 1, loop=True, speed=2.5)')
+    for wheel in wheels:
+        turns = clip.speed * 16 * clip.length / (2 * math.pi * max(wheel.pivot[1], 0.1))
+        whole = max(1, round(turns))
+        if abs(turns / whole - 1) > 0.08:
+            fits = [f"{clip.length * n / turns:.2f}" for n in (max(1, int(turns)), int(turns) + 1)]
+            raise McfaError(f"roll in clip {clip.name!r}, bone {wheel.name!r}", f"it turns {turns:.2f} times in this clip, so it would jump at the end", f"make the clip {' or '.join(dict.fromkeys(fits))} seconds long")
+        clip.add(wheel, rotate={0: (0, 0, 0), clip.length: (360 * whole, 0, 0)}, ease="linear")
     return clip
 
 

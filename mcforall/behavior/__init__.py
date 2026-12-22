@@ -80,12 +80,14 @@ def wander(speed: float = 1.0, fly: float = 0.0, swim: float = 0.5, when: "str |
     return Behavior("mcforall:wander", {"speed": speed, "fly": fly, "swim": swim, "when": _when("behavior.wander", when)})
 
 
-def hunt(players: str = "hurt", also=(), when: "str | None" = None) -> Behavior:
+def hunt(players: str = "hurt", also=(), within: "float | None" = None, when: "str | None" = None) -> Behavior:
     """Choose targets. players: "always" attacks players nearby, "hurt" only those who hurt it, "never" none. also: other
-    creatures that it attacks when it sees them, such as `["sheep", "#undead"]` or an entity of this mod."""
+    creatures that it attacks when it sees them, such as `["sheep", "#undead"]` or an entity of this mod. within: blocks that it looks, and follows (default 32)."""
     if players not in PLAYERS:
         raise McfaError("behavior.hunt", f"players={players!r} is not known", f"use {', '.join(PLAYERS)}")
-    return Behavior("mcforall:hunt", {"players": players, "also": _names("behavior.hunt", also, own=True), "when": _when("behavior.hunt", when)}, kinds=("also",))
+    if within is not None and not (isinstance(within, (int, float)) and 1 <= within <= 128):
+        raise McfaError("behavior.hunt", f"within={within!r} is not possible", "use 1 to 128 blocks")
+    return Behavior("mcforall:hunt", {"players": players, "also": _names("behavior.hunt", also, own=True), "within": within, "when": _when("behavior.hunt", when)}, kinds=("also",))
 
 
 def flee(of=(), within: float = 8, hurt: bool = True, speed: float = 1.5, when: "str | None" = None) -> Behavior:
@@ -131,7 +133,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     What it does, all that you give: clip: play it. effect: a name or `fx...`, and sound: a name or `sound...`, at the locator `at` or its middle.
     flag: turn one on ("angry") or off ("!angry"); toggle: the other way around. Bones, lights and other behaviors can depend on it. drop: `drop(...)`.
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
-    another entity of this mod, which keeps its owner and name. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
+    another entity of this mod, which keeps its owner and name: a creature that grows, a chest that bites, a troll that turns to stone. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
     """
     where = "behavior.on"
     if event not in EVENTS:
