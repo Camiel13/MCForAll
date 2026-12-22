@@ -77,6 +77,21 @@ class RigidBodyTest {
     }
 
     @Test
+    void whatStandsCloseTogetherStaysUp() {
+        for (double gap : new double[]{0.002, 0.01, 0.04, 0.1}) {
+            for (double drop : new double[]{0, 0.01, 0.2}) {
+                RigidBody[] slabs = new RigidBody[4];
+                for (int i = 0; i < slabs.length; i++) {
+                    slabs[i] = RigidBody.box(0.75, 1.5, 0.2);
+                    slabs[i].at.set(0.5, 0.75 + drop, 0.5 + i * (0.2 + gap));
+                }
+                ticks(100, slabs);
+                for (RigidBody b : slabs) assertEquals(1, b.turn.transform(new Vector3d(0, 1, 0)).y, 0.001, "gap " + gap + ", dropped " + drop);
+            }
+        }
+    }
+
+    @Test
     void boxesTumbleAndComeToRestFlat() {
         Random random = new Random(4);
         for (int i = 0; i < 40; i++) {

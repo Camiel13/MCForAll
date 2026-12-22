@@ -146,6 +146,8 @@ def test_the_head_is_turned_as_far_as_it_goes(make):
     [issue] = check(make(LOOKS.format("")))
     assert "head turned" in issue.where and "look=0." in issue.fix
     assert check(make(LOOKS.format(", look=" + issue.fix.split("look=")[1][:3]))) == []
+    [issue] = check(make(LOOKS.replace("(-9, 9)", "(-7, 7)").format(", look=0.7")))
+    assert float(issue.fix.split("look=")[1].split(";")[0]) < 0.7           # less than it has now
 
 
 def test_findings_are_joined_and_the_rest_is_counted(make):

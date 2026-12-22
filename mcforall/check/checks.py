@@ -350,7 +350,9 @@ def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
     """What to do about it, with a number when there is one."""
     share, on_purpose = overlap.free_share(e, h), f"; when it is meant to be so: bone.touches({h.into!r})"
     if h.look:
-        return f"turn the head less: {share:.0%} of it stays free, so give this clip look={share:.1f}" + on_purpose
+        clip = e.model.clips.get(h.clip)
+        free = int(share * (clip.look if clip else 1) * 100) / 100
+        return f"turn the head less: {free:.0%} of it stays free, so give this clip look={free:g}" + on_purpose
     m = e.model
     if any(m.bone(a).foot and m.bone(a).parent == b for a, b in ((h.bone, h.into), (h.into, h.bone))):
         return "let the foot point down less with gait.walk(clip, legs, toes=15), or make it lower behind its pivot" + on_purpose

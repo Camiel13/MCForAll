@@ -207,8 +207,10 @@ def _bot(args):
 
 
 def _start(args):
-    from . import lab
-    _, built = _build(args)
+    from . import lab, showcase
+    mods, built = _build(args)
+    if not lab.alive(lab.SERVER):
+        showcase.forget(mods)
     lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
                   "phone_host": args.phone_host, "raknet": args.raknet, "audio": args.audio, "shipped": args.shipped})
     if args.accept_eula:

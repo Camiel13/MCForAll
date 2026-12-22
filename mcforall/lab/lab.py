@@ -635,7 +635,7 @@ def place_viewer(x: float, y: float, z: float, yaw: float, pitch: float) -> None
 def clear(radius: int = 48, seconds: float = 20) -> None:
     """Remove every entity near the middle of the test world, also what they drop, until the client sees none."""
     def empty():
-        command(f"execute positioned 0 {GROUND} 0 run kill @e[type=!minecraft:player,distance=..{radius}]")
+        command(f"kill @e[type=!minecraft:player,x={-radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={-radius - 1},dz={2 * radius + 2}]")
         return all(abs(e["x"]) > radius or abs(e["z"]) > radius for e in client_view()["entities"])
     time.sleep(0.3)  # a client that just joined or moved gets its entities a moment later
     if not _until(empty, seconds, 0.4):

@@ -241,14 +241,16 @@ def _reacts(t, mod, kind, e, at):
     """Everything in behavior.on that always happens: let it happen, and see whether it does what it says."""
     for b in (b for b in e.behavior if b.type == "mcforall:on" and b.params["chance"] >= 1):
         p, event = b.params, b.params["event"]
-        if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20:
+        if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20 or event == "hit" and _physics(e)["hang"]:
             continue
         trial.clear()
-        mode = "survival" if event == "used" and p["use"] else "creative" if event in ("used", "near", "away") else "spectator"        # nobody comes near as a spectator
+        mode = "survival" if event == "used" and p["use"] or event == "target" else "creative" if event in ("used", "near", "away") else "spectator"        # nobody comes near as a spectator, or gets attacked
         trial.cmd("kill @e[type=item]", f"gamemode {mode} {lab.VIEWER}", "time set " + ("noon" if event == "night" else "midnight" if event == "day" else "noon"))
+        if event == "target":
+            trial.cmd(f"effect give {lab.VIEWER} minecraft:resistance 30 4 true")
         far = max(2.0, e.width / 2 + 1.5)
         trial.look(at[0], G + 1.62, at[2] - (far if event in ("used", "away") else max(12, p["within"] + 6)), (at[0], G + e.height / 2, at[2]), floor=False)
-        still = "" if e.scenery or event in ("every", "target") else ",NoAI:1b"
+        still = "" if e.scenery or event in ("every", "target", "hit") else ",NoAI:1b"
         _summon(kind, still, at)
         if not trial.until(lambda: trial.find_entity(kind), 5):
             t.check(f"on {event}", False, "it did not come")
@@ -292,6 +294,10 @@ def _scattered(t, kind: str, e):
     trial.cmd(f"forceload remove {x} {z} {x + 16 * side - 1} {z + 16 * side - 1}")
 
 
+def _physics(e) -> dict:
+    return next(b.params for b in e.behavior if b.type == "mcforall:body")
+
+
 def _flag(name: str) -> bool:
     return "true" in trial.cmd(f"mcfa flag {ME} {name}")[0].lower()
 
@@ -311,6 +317,8 @@ def _happens(mod, event, p, e, at):
         trial.tp(lab.VIEWER, at[0], G, at[2] - max(1.0, min(e.width / 2 + 1, p["within"] - 0.5)))
     elif event == "away":
         trial.tp(lab.VIEWER, at[0], G, at[2] - p["within"] - 12)
+    elif event == "hit":                               # high enough to come down faster than that
+        trial.cmd(f"execute as {ME} at @s run tp @s ~ ~{(1.4 * p['over'] + 1) ** 2 / 2 / max(1, _physics(e)['gravity']) + 0.3:.1f} ~")
     elif event in ("day", "night"):
         trial.cmd("time set " + ("noon" if event == "day" else "midnight"))
 
@@ -543,9 +551,23 @@ def _body(t, mod, kind, e):
             break
         last = at
         time.sleep(0.3)
-    bursts = any(b.params.get("on_hit") for b in e.behavior)
+    bursts = any(b.params.get("on_hit") or b.params.get("event") == "hit" and (b.params["gone"] or b.params["become"]) for b in e.behavior)
     t.check("falls and comes to rest" + (", or bursts" if bursts else ""), last and (_there() or bursts) and time.monotonic() < end, f"at {[round(v, 2) for v in last or []]}")
     t.check("does not sink into the ground", lowest > -0.1, f"lowest {lowest:.2f}")
+    boxes = next(hull.body(e, b)["boxes"] for b in e.behavior if b.type == "mcforall:body")
+    deep = 2 * max(abs(b[2]) + b[5] for b in boxes) if boxes else 9
+    if bursts or deep > e.width - 0.1:
+        return
+    # Thinner than its hitbox: neighbours within that box, but beside its shape, leave each other alone
+    beside, z, far = "@e[tag=mcfa_beside,limit=1]", 0.5 + deep + 0.05, []
+    for both in (False, True):
+        _summon(kind)
+        if both:
+            trial.cmd(f"summon {kind} 0.5 {G} {z:.2f} {{Tags:[\"mcfa_beside\"]}}")
+        time.sleep(1.5)
+        far.append(max(math.dist((0.5, middle), trial.place(who)[::2]) for who, middle in ((ME, 0.5), (beside, z))[:1 + both]))
+    trial.cmd(f"mcfa remove {beside}")
+    t.check("is not pushed by the hitbox of a neighbour", far[1] < far[0] + 0.03, f"it moves {far[1]:.2f} blocks, and {far[0]:.2f} alone")
 
 
 def _creature(t, kind, e, types):

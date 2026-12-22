@@ -91,7 +91,7 @@ class World:
 
 
 def _title(mod: Mod, name: str) -> str:
-    return name.replace("_", " ").capitalize()
+    return mod.entities[name].title["en_us"]
 
 
 def _tag(mod: Mod, name: str) -> str:
@@ -155,7 +155,9 @@ def _thing(world: World, mod: Mod, e: ir.Entity):
         x0, z0 = int(x - 0.5), int(z - 0.5)
         for k in range(5):                             # steps down to the path
             a, b = sorted((x0 + side * (k * 2 - 3), x0 + side * (k * 2 - 2)))
-            world.fill(a, 0, z0 - 4, b, k, z0 + 4, "smooth_stone")
+            world.fill(a, 0, z0 - 4, b, k, z0 + 4, "polished_tuff")
+            for edge in (-5, 5):
+                world.fill(a, 0, z0 + edge, b, k, z0 + edge, "deepslate_tiles")
         top = x0 + side * 5
 
         def drop(n):
@@ -201,6 +203,18 @@ def _effects(world: World, mod: Mod, names: list[str], breaks: bool):
         play = [(n, [f"execute positioned {x} {G + up} {z} rotated 0 -90 run mcfa effect {mod.id}:{n} ~ ~ ~"]) for n in names]
         return [*play, *signs]
     world.stand(f"{mod.name}: {'craters' if breaks else 'effects'}", room, len(names) + 3 * breaks, 7, build)
+
+
+def _items(world: World, mod: Mod, names: list[str]):
+    """Somebody to try them on, and a sign to take each."""
+    foe = f"show_{mod.id}_foe"
+
+    def build(x, z, side):
+        again = [f"kill @e[tag={foe}]", *(f'summon minecraft:husk {x + side * 2} {G} {z + dz} {{Tags:["{foe}"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[{90 if side > 0 else -90}f,0f]}}'
+                                           for dz in (-2, 0, 2))]
+        world.reset += again
+        return [*((mod.items[n].title["en_us"], [f"mcfa give {mod.id}:{n} @p"]) for n in names), ("New dummies", again)]
+    world.stand(f"{mod.name}: items", 4, len(names) + 1, 3, build)
 
 
 def _screens(world: World, mod: Mod, names: list[str]):
@@ -287,15 +301,17 @@ def plan(mods: list[Mod]) -> World:
     have no sign of their own."""
     world = World()
     for mod in mods:
-        for e in mod.entities.values():
-            if not e.fogs:
-                _entity(world, mod, e)
         for file in sorted((mod.root / SCENES).glob("*.mcfunction")) if mod.root else ():
             _scene(world, mod, file)
+        for e in sorted(mod.entities.values(), key=lambda e: any(b.type == "mcforall:body" for b in e.behavior)):          # what lives comes first
+            if not e.fogs:
+                _entity(world, mod, e)
+        for i in range(0, len(mod.items), 12):
+            _items(world, mod, list(mod.items)[i:i + 12])
         own = [n for n in mod.effects if n not in mod.inner]
         screens = [n for n in own if not mod.effects[n].emitters and mod.effects[n].parts and all(p.SCREEN for p in mod.effects[n].parts)]
         own = [n for n in own if n not in screens]
-        heard = [n for n in mod.sounds if n not in mod.inner and n.removesuffix("_far") not in (m for m in mod.sounds if m != n)]
+        heard = [n for n in mod.sounds if n not in mod.inner_sounds and n.removesuffix("_far") not in (m for m in mod.sounds if m != n)]
         for i in range(0, len(screens), 12):
             _screens(world, mod, screens[i:i + 12])
         for i in range(0, len(heard), 8):
@@ -344,18 +360,30 @@ def plan(mods: list[Mod]) -> World:
     return world
 
 
+def _pack() -> Path:
+    from . import lab
+    return lab.home() / "server" / "world" / "datapacks" / PACK
+
+
+def forget(mods: list[Mod]) -> None:
+    """Take away the signs of an earlier showcase, when it is about mods that do not run now: the game would report each of its commands as a mistake."""
+    file = _pack() / "about.json"
+    if _pack().is_dir() and not set(json.loads(file.read_text()) if file.is_file() else ["?"]) <= {m.id for m in mods}:
+        shutil.rmtree(_pack())
+
+
 def build(mods: list[Mod]) -> dict:
     """Build the showcase in the world of the running lab. Returns the stands, and commands that the game did not take."""
     from . import lab
-    world = plan(mods)
-    pack = lab.home() / "server" / "world" / "datapacks" / PACK
+    world, pack = plan(mods), _pack()
     shutil.rmtree(pack, ignore_errors=True)
     folder = pack / "data" / PACK / "function"
     folder.mkdir(parents=True)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", **_format()}}))
+    (pack / "about.json").write_text(json.dumps(sorted(m.id for m in mods)))
     for name, commands in world.functions.items():
         (folder / f"{name}.mcfunction").write_text("\n".join(commands) + "\n")
-    lab.command("reload")
+    lab.command("reload", *(f"schedule clear {PACK}:{name}" for name in world.later))         # what an earlier click still had to do
     problems = []
     answers = lab.command(*world.setup, f"function {PACK}:reset", f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "time set noon")
     for command, answer in zip(world.setup, answers):
@@ -368,7 +396,7 @@ def try_all() -> list[str]:
     """Run every command behind every sign, one by one, and return those that the game did not take. It takes a while, and
     leaves the world a mess: build it again afterwards."""
     from . import lab
-    folder, wrong = lab.home() / "server" / "world" / "datapacks" / PACK / "data" / PACK / "function", []
+    folder, wrong = _pack() / "data" / PACK / "function", []
     if not folder.is_dir():
         raise McfaError("showcase", "there is none in the lab's world", "make one with `mcfa lab showcase`")
     for f in sorted(folder.glob("*.mcfunction")):

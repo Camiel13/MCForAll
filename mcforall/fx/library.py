@@ -389,7 +389,7 @@ def swarm(sprite="glow", color=("#f4ff9a", "#a8d84a"), count: int = 14, radius: 
 
 
 @_any_order
-def confetti(colors=("#ff4d6d", "#ffd23f", "#3bceac", "#4d9de0", "#f7f7f7"), count: int = 60, speed: float = 9.0, spread: float = 35.0, sprite="shard", size: float = 0.16) -> Effect:
+def confetti(colors=("#ff4d6d", "#ffd23f", "#3bceac", "#4d9de0", "#f7f7f7"), count: int = 60, speed: float = 14.0, spread: float = 32.0, sprite="shard", size: float = 0.2) -> Effect:
     """Scraps of many colors that shoot up, slow down and flutter to the ground: a win, a party, a piñata, the feathers of a cushion. colors: each scrap has one of them."""
     colors = [colors] if isinstance(colors, str) else list(colors)
     each = max(1, round(_many(count) / len(colors)))

@@ -281,18 +281,19 @@ def test_a_showcase_has_a_stand_for_everything(mill):
 
 def test_a_project_adds_scenes_of_its_own(make):
     from mcforall.lab import showcase
-    mod = make("""from mcforall import behavior as b, fx, sound
+    mod = make("""from mcforall import behavior as b, fx, item, sound
 lamp = Model("lamp")
 lamp.bone("lamp", (0, 32, 0)).box((4, 30, 4), STONE, center=(0, 17, 0)).locator("top", (0, 32, 0))
 mod.entity("lamp", lamp, width=0.4, height=2, behavior=[b.body(hang="top", life=0)])
 mod.sound("boom", sound.explosion(1), distance=64, far=200)
 mod.effect("stars", fx.toast("Look", "up"))
+mod.item("key", item.draw("XX", "X.", X="#d8b45a"))
 """)
     file = mod.root / "showcase" / "old_bridge.mcfunction"
     file.parent.mkdir()
     file.write_text("# A bridge that falls\n# room 9\nfill ~-3 ~ ~ ~3 ~ ~ minecraft:stone\n\n#> Let it fall\nsay now\n# wait 1.5\n/say later\n# wait 1\nsay last\n")
     world = showcase.plan([mod])
-    assert world.stands == ["Lamp", "Old bridge", "Made: screen", "Made: sounds"]
+    assert world.stands == ["Old bridge", "Lamp", "Made: items", "Made: screen", "Made: sounds"]
     go = world.functions["made_old_bridge_0"]
     assert go[0].startswith("execute positioned") and go[0].endswith("run say now") and [c.split()[-2] for c in go[1:]] == ["30t", "50t"]
     for c, said in zip(go[1:], ("later", "last")):
@@ -307,6 +308,22 @@ mod.effect("stars", fx.toast("Look", "up"))
         with pytest.raises(McfaError) as e:
             showcase.plan([mod])
         assert wrong in str(e.value) and e.value.fix
+
+
+def test_signs_of_another_mod_go_away(mill, tmp_path, monkeypatch):
+    from mcforall.lab import showcase
+    pack = tmp_path / "pack"
+    monkeypatch.setattr(showcase, "_pack", lambda: pack)
+    showcase.forget([mill])                                                # there is none
+    for about, stays in (('["mill"]', True), ('["mill", "other"]', False), (None, False)):
+        pack.mkdir()
+        if about:
+            (pack / "about.json").write_text(about)
+        showcase.forget([mill])
+        assert pack.is_dir() == stays
+        if stays:
+            (pack / "about.json").unlink()
+            pack.rmdir()
 
 
 def test_showcase_of_nothing_says_so():

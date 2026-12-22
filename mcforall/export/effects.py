@@ -48,7 +48,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
                 files[f"assets/{mod.id}/sounds/{name}_{i}.ogg"] = v.encoded(mod.cache("sounds"))
         files[f"assets/{mod.id}/sounds.json"] = json_bytes(entries)
         for name, s in mod.sounds.items():
-            if s.far or s.vary or name not in mod.inner:             # what the game does not know of a sound, see Sounds.java
+            if s.far or s.vary or name not in mod.inner_sounds:             # what the game does not know of a sound, see Sounds.java
                 files[f"mcforall/sounds/{name}.json"] = json_bytes({"id": f"{mod.id}:{name}", "range": s.distance, "far": s.far, "vary": number(s.vary)}, compact=True)
     return files
 

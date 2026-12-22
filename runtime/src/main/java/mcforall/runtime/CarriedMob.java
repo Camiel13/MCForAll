@@ -267,6 +267,16 @@ public class CarriedMob extends PathfinderMob {
         if (!still()) super.push(x, y, z);
     }
 
+    /** Things that obey physics touch each other as the shapes that they are. Their hitboxes only lie around those. */
+    @Override
+    public void push(Entity other) {
+        if (!(rigid(this) && rigid(other))) super.push(other);
+    }
+
+    private static boolean rigid(Entity e) {
+        return e instanceof CarriedMob m && m.body() != null && m.body().rigid() != null;
+    }
+
     @Override
     public void kill(ServerLevel level) {
         if (still()) discard();
