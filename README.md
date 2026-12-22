@@ -16,12 +16,18 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 
 ## What it does
 
-- **Creatures and scenery**: models with bones, hitboxes per body part, seats, parts that glow.
-- **Animation**: keyframes or formulas, walk cycles without sliding feet, wings, tails and chains.
-- **Behavior**: hunting, attacks that hit at the right moment of a clip, throwing, flying, taming and riding.
-- **Effects**: particles, light, fog, camera shake, explosions with rubble, and generated sounds.
+- **Creatures and scenery**: models with bones, hitboxes per body part, seats, parts that glow. Rounded bodies, eyes, mouths, claws, wheels,
+  branches and materials such as fur, wood and metal take one line each, with light and shadow in the texture.
+- **Animation**: keyframes, poses or formulas, walk cycles without sliding feet, crawling, hopping and rolling, breathing and blinking, wings of skin
+  or feathers, tails, arms and chains.
+- **Behavior**: hunting, attacks that you put together from leaps, beams, blows and effects, throwing, flying, swimming, taming, riding, and "when this
+  happens, do that".
+- **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used.
+- **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
+- **Effects**: particles, magic, weather and water, light, fog, camera shake, explosions with rubble, and generated sounds.
 - **Physics**: things that fall, bounce, roll and break.
-- **Checking**: `mcfa check` explains mistakes, `mcfa preview` draws every model and clip without starting the game.
+- **Checking**: `mcfa check` explains mistakes, `mcfa preview` draws every model and clip without starting the game, and `mcfa review`
+  shows what deserves another look.
 - **A test lab**: a local server and a hidden client that you control from the command line, for photos, films and automatic tests.
 
 ## Versions
