@@ -376,8 +376,11 @@ def test_zero_is_the_rest_pose_and_one_number_a_size():
     m.bone("a", (0, 0, 0)).box(4, "#808080")
     c = m.clip("c", 1).rotate("a", {0: 0, 0.5: (10, 0, 0), 1: 0}).scale("a", {0: 1, 1: 2}).build()
     assert sample(c.tracks["a"]["rotation"], 1) == (0, 0, 0) and sample(c.tracks["a"]["scale"], 1) == (2, 2, 2)
-    with pytest.raises(McfaError):
-        m.clip("d", 1).rotate("a", {0: 5})
+    still = m.clip("still", 1).rotate("a", (0, 40, 0)).scale("a", 0.5).build().tracks["a"]
+    assert sample(still["rotation"], 0.7) == (0, 40, 0) and sample(still["scale"], 0.7) == (0.5, 0.5, 0.5)
+    for wrong in ({0: 5}, 5, (1, 2)):
+        with pytest.raises(McfaError):
+            m.clip("d", 1).rotate("a", wrong)
 
 
 def test_a_wing_opens_without_a_jump(make):

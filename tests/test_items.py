@@ -92,6 +92,23 @@ def test_a_tool_leans_and_fills_its_picture(make):
     assert np.ptp(np.where(there)[0]) >= 28 and np.ptp(np.where(straight.picture[..., 3] > 0)[1]) < 14
 
 
+def test_a_part_of_a_model_is_a_picture(make):
+    """What a creature holds can be what it drops, with what hangs on it and nothing else."""
+    a, b = make("""m = Model('m')
+body = m.bone('body', (0, 12, 0)).box((12, 20, 12), mat.color('#ff0000'))
+staff = body.bone('staff', (12, 12, 0)).box((1, 20, 1), mat.color('#00ff00'))
+staff.bone('gem', (12, 24, 0)).box(4, mat.color('#0000ff'))
+mod.entity('m', m)
+mod.item('staff', staff)
+mod.item('leaning', staff, tool=True)
+""").items.values()
+    there = a.picture[a.picture[..., 3] > 0][:, :3].astype(int)
+    assert there[:, 1].max() > 120 and there[:, 2].max() > 120 and there[:, 0].max() < 60
+    assert not np.array_equal(a.picture, b.picture)
+    with pytest.raises(McfaError):
+        make("m = Model('m')\nx = m.bone('x', (0, 0, 0))\nm.bone('y', (0, 0, 0)).box(4, STONE)\nmod.item('x', x)")
+
+
 @pytest.mark.parametrize("bad", [
     lambda: item.on("dropped", heal=1), lambda: item.on("used"), lambda: item.on("used", "self", damage=4), lambda: item.on("used", "self", teleport=True), lambda: item.on("used", "self", ray="boom"), lambda: item.on("used", heal=1, at="head"), lambda: item.on("used", heal=1, to="you"),
     lambda: item.on("used", heal=-1), lambda: item.recipe(), lambda: item.recipe("ABCD", A="stick", B="stick", C="stick", D="stick"), lambda: item.recipe("AB", A="stick"),

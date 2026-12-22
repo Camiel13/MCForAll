@@ -221,7 +221,7 @@ class Mod:
              swings: "float | None" = None, food=None, recipe=None, does=()):
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
-        picture: `item.draw(...)`, a Model, or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
+        picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
         handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
         together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
         blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`.

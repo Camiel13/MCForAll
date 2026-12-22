@@ -4,7 +4,7 @@ What an item does is a list of `item.on(...)`: when something happens with it (u
 throw, a call for a creature, or all of those. A few together make a weapon or a spell of your own. Bedrock players get the same: the server does it.
 """
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -151,6 +151,14 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> np.ndarray
     if isinstance(picture, Model):
         from ..export.icon import still
         return still(picture.bake(), roll=45 if tool else 0)
+    if hasattr(picture, "pivot"):                      # a bone: that part of its model, with what hangs on it
+        from ..export.icon import still
+        whole, part = picture.model.bake(), {picture.name}
+        for bone in whole.bones:
+            part |= {bone.name} if bone.parent in part else set()
+        if not any(bone.cubes for bone in whole.bones if bone.name in part):
+            raise McfaError(where, f"bone {picture.name!r} has no boxes, so there is nothing to see", "give a bone with boxes on it or below it")
+        return still(replace(whole, bones=[bone if bone.name in part else replace(bone, cubes=[]) for bone in whole.bones]), roll=45 if tool else 0)
     if isinstance(picture, (str, Path)):
         path = Path(root or ".") / picture
         if not path.is_file():

@@ -138,7 +138,8 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
     comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day" and "night".
     chance, cooldown in seconds, and when (a flag) decide whether it goes on. use: "consume" takes the item, "wear" wears it
-    down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade.
+    down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade,
+    and `cost=("shard", 4)` says the same in short.
 
     What it does, all that you give: clip: play it. effect: a name or `fx...`, and sound: a name or `sound...`, at the locator `at` or its middle.
     flag: turn one on ("angry") or off ("!angry"); toggle: the other way around. Bones, lights and other behaviors can depend on it. drop: `drop(...)`.
@@ -156,8 +157,10 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
         raise McfaError(where, f"drop={drop!r} is not something to drop", 'use a name such as "bone", or behavior.drop("bone", (1, 3))')
     if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run)) and not heal and not gone:
         raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, drop, heal, summon, become, gone or run")
+    if (isinstance(cost, str) or isinstance(cost, (list, tuple)) and len(cost) == 2) and not item and use is None:
+        (item, cost), use = (cost, 1) if isinstance(cost, str) else cost, "consume"
     if not isinstance(cost, int) or not 1 <= cost <= 99:
-        raise McfaError(where, f"cost={cost!r} is not possible", "use 1 to 99")
+        raise McfaError(where, f"cost={cost!r} is not possible", 'use 1 to 99, or what it costs: ("amethyst_shard", 4)')
     sets = tuple(_when(where, f).lstrip("!") for f in (flag, toggle) if f)
     return Behavior("mcforall:on", {
         "event": event, "clip": clip, "effect": effect, "sound": sound, "at": at, "flag": flag, "toggle": toggle,

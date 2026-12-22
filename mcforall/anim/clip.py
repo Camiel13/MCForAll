@@ -44,7 +44,7 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
-        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, or a function seconds -> (x, y, z). ease: see poses."""
+        """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, a function seconds -> (x, y, z), or one (x, y, z) for the whole clip. ease: see poses."""
         return self._track(bone, "rotation", keys, ease)
 
     def move(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
@@ -131,6 +131,8 @@ class ClipBuilder:
     def _keys(self, where, keys, ease):
         if ease not in EASE:
             raise McfaError(where, f"unknown easing {ease!r}", f"use {', '.join(EASE)}")
+        if isinstance(keys, (int, float)) or isinstance(keys, (tuple, list)) and keys and all(isinstance(v, (int, float)) for v in keys):
+            keys = {0.0: keys}                         # one value: the whole clip
         if callable(keys):
             points = [(t, keys(t)) for t in self.times()]
         else:

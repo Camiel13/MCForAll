@@ -229,3 +229,12 @@ mod.entity('m', m, seats=body, effects=[fx.light(head), fx.loop(fx.mist('#ffffff
     assert e.seats == ["body"] and [a.at for a in e.attached] == ["head", "head", "body"]
     assert [b.params["at"] for b in e.behavior[1:]] == ["head", "head"] and e.behavior[2].params["steps"][0].params["from"] == "head"
     assert e.model.clips["bite"].effects[0][3] == "head"
+
+
+def test_a_price_can_be_said_in_short():
+    from mcforall import behavior as b
+    long, short = b.on("used", item="shard", use="consume", cost=4, drop="bone"), b.on("used", cost=("shard", 4), drop="bone")
+    assert long == short and b.on("used", cost="shard", gone=True).params["cost"] == 1
+    for wrong in ({"cost": "shard", "item": "bone"}, {"cost": ("shard", 0)}, {"cost": ("shard", 1, 2)}):
+        with pytest.raises(McfaError):
+            b.on("used", gone=True, **wrong)
