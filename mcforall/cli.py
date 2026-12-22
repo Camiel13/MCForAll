@@ -58,6 +58,8 @@ def _parser() -> argparse.ArgumentParser:
     add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers about it", project).add_argument("entity", nargs="?")
     add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
+    add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
+        "folder", type=Path, help="the folder of that mod, with its build.gradle")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     add("list", _list, "show the API", common)
     add("describe", _describe, "explain parts of the API", common).add_argument("names", nargs="+", metavar="name")
@@ -219,6 +221,27 @@ def _build(args):
     result = {**out, "bundle": whole, "minecraft": {v: {"client": o["client"], "server": o["server"]} for v, o in games.items()}}
     events.emit(args.root, "build", "ok", **result)
     return {**result, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+
+
+def _link(args):
+    from .export.link import class_name, example, game_of, link, target
+    from .project import load, versions
+    folder = args.folder.resolve()
+    target(folder)
+    game = args.minecraft or game_of(folder)           # that mod decides, whatever is in mcfa.toml
+    args.minecraft = game
+    mod = open_project(args)
+    issues, errors = _issues(mod, args)
+    if errors:
+        return {"issues": [i.to_dict() for i in issues]}, "\n".join(_issue_lines(issues) + ["link: stopped, fix the errors first"]), False
+    games = {v: mod if v == mod.minecraft else load(args.root, args.detail, v) for v in ([game] if game else versions(args.root))}
+    out = link(games, folder)
+    events.emit(args.root, "link", "ok", **out)
+    lines = [*_issue_lines(issues), f"{mod.name} is in {out['folder']}, for Minecraft {', '.join(games)}",
+             f"added to {out['build_file'].name}: {out['added']}" if out["added"] else f"{out['build_file'].name} reads it already",
+             "in your Java, with `import mcforall.api.Mcfa;` and" + f" `import mcfa.{class_name(mod.id)};`:", *(f"  {x}" for x in example(mod).splitlines()),
+             f"more in {out['about']}"]
+    return {**out, "minecraft": list(games), "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
 
 
 def _versions(args):

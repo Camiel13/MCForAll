@@ -1,6 +1,7 @@
 package mcforall.runtime;
 
 import mcforall.runtime.behavior.Attack;
+import mcforall.api.Mcfa;
 import mcforall.runtime.behavior.Behavior;
 import mcforall.runtime.behavior.Behaviors;
 import mcforall.runtime.behavior.Fight;
@@ -889,6 +890,7 @@ public class CarriedMob extends PathfinderMob {
             @Override
             public void mark(Rig.Clip clip, String name, int run) {
                 if (behaviors != null) for (Behavior b : behaviors) b.mark(CarriedMob.this, clip, name);
+                Mcfa.MARK.invoker().reached(CarriedMob.this, clip.name(), name);
             }
         });
         shining.removeIf(s -> tickCount >= s.until() || !plays(s.run()));

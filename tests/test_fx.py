@@ -226,3 +226,15 @@ def test_color_sprite_and_numbers_come_in_any_order():
     for wrong in (lambda: fx.wave("#fff", "#000"), lambda: fx.wave("#fff", color="#000"), lambda: fx.splash("#fff", 1, 2)):
         with pytest.raises(TypeError):
             wrong()
+
+
+def test_what_is_last_may_be_left_out(make):
+    """Sounds without volume, a light of one number: an effect that passes the checks can also be built."""
+    from mcforall.export.java import java_files
+    project = make("from mcforall import fx, sound\nmod.effect('a', fx.Effect(fx.particles('glow', burst=3), sounds=[(0.2, sound.hit()), 'block.bell.use'], glow=9, shake=(0.3, 1)))")
+    a = project.effects["a"]
+    assert [(t, *how) for t, _, *how in a.sounds] == [(0.2, 1.0, 1.0), (0.0, 1.0, 1.0)] and a.glow == (9, 0.5, 0.0) and a.shake == (0.3, 1, 16.0)
+    assert "mcforall/effects/a.json" in java_files(project)
+    for wrong in ({"sounds": [(0.2,)]}, {"sounds": [("late", "block.bell.use")]}, {"shake": (1, 2, 3, 4)}, {"glow": ("bright",)}):
+        with pytest.raises(McfaError):
+            fx.Effect([], **wrong)

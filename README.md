@@ -26,6 +26,8 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
 - **Effects**: particles, magic, weather and water, light, fog, camera shake, explosions with rubble, and generated sounds.
 - **Physics**: things that fall, bounce, roll and break.
+- **Inside your own mod**: `mcfa link` puts what you made into any Fabric mod that uses Gradle, still as one jar. Its Java then says
+  `Mcfa.effect(EventFx.Effect.KILL).by(killer).play(victim)`.
 - **Checking**: `mcfa check` explains mistakes, `mcfa preview` draws every model and clip without starting the game, and `mcfa review`
   shows what deserves another look.
 - **A test lab**: a local server and a hidden client that you control from the command line, for photos, films and automatic tests.

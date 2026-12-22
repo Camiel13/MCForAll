@@ -47,12 +47,12 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * {@code height}: -1 begins in a ball, else in a flat box. {@code attach}: stays with what it came out of.
      * {@code paths}: lines to choose from, {@link #PIECE} numbers for each piece. {@code soft}: how far before a
      * block or a creature it begins to fade, as a share of its size. {@code angle}: how far it is turned at first, in degrees, or NaN for
-     * any way. {@code orbit}: it goes around, or null.
+     * any way. {@code orbit}: it goes around, or null. {@code plain}: which kind of particle of the game comes closest, see {@link PlainParticles}.
      */
     public record Emitter(int[] sprite, boolean light, float rate, int burst, float start, float length, float spread,
                           float area, boolean flat, float ahead, float speedLow, float speedHigh, float drag, float gravity,
                           float lifeLow, float lifeHigh, float[] size, float[] color, float spin, String facing,
-                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft, float angle, Orbit orbit) {
+                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft, float angle, Orbit orbit, String plain) {
         /** Value {@code k} of a curve with {@code width} values per key, at part {@code u} of a life. */
         public static float at(float[] curve, int width, int k, float u) {
             int step = width + 1, last = curve.length - step;
@@ -73,6 +73,11 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * degrees per second. {@code around}: "up", "forward" or "any".
      */
     public record Orbit(float[] radius, float[] rise, float turn, int arms, float sweep, String around) {}
+
+    /** Only what one player can have alone: not what it does to the world. */
+    public EffectDefinition personal() {
+        return new EffectDefinition(id, sheet, sheetWidth, sheetHeight, length, emitters, sounds, null, shake, null, flash, null, false);
+    }
 
     /** Only what can go on for ever: its particles and sounds. */
     public EffectDefinition quiet() {
@@ -96,7 +101,7 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
                     number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),
                     floats(e, "color"), number(e, "spin"), e.get("facing").getAsString(), e.get("collide").getAsBoolean(), number(e, "inherit"),
                     e.get("height").isJsonNull() ? -1 : number(e, "height"), e.get("attach").getAsBoolean(), paths(e.getAsJsonArray("paths")), number(e, "soft"),
-                    e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit"))));
+                    e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit")), e.has("plain") ? e.get("plain").getAsString() : "dust"));
         }
         float[] size = floats(json, "sheet_size");
         JsonObject blast = object(json, "blast");

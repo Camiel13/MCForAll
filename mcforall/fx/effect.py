@@ -208,8 +208,9 @@ class Effect:
     """Particles, sounds, light, shake and damage that belong together. Add two with +, and start one later with
     `effect.after(0.3)`.
 
-    sounds: list of (seconds, sound, volume, pitch). glow: (light level 1..15, seconds, blocks ahead) of real light on the
-    blocks around it. shake: (strength, seconds, radius in blocks); strength 1 is a heavy blow close by. length: seconds
+    sounds: list of (seconds, sound, volume, pitch), or only sounds, which come at once. glow: (light level 1..15, seconds, blocks ahead) of
+    real light on the blocks around it. shake: (strength, seconds, radius in blocks); strength 1 is a heavy blow close by. What you leave
+    out at the end of these is 1 for volume and pitch, and else (12, 0.5, 0) and (0.5, 0.3, 16). length: seconds
     that streams go on when nothing else says so. flash: fx.Flash. rubble: fx.Rubble. bolt: a vanilla lightning bolt,
     only the picture.
     """
@@ -227,15 +228,30 @@ class Effect:
         return f"<effect of {', '.join(dict.fromkeys(getattr(e, 'sprite', '?') for e in self.emitters)) or 'no particles'}>"
 
     def __post_init__(self):
+        if isinstance(self.emitters, Emitter):
+            self.emitters = [self.emitters]
         for e in self.emitters:
             if not isinstance(e, Emitter):
                 raise McfaError("effect", f"{e!r} is not a kind of particle", "make it with fx.particles(...)")
+        several = isinstance(self.sounds, (list, tuple))
+        self.sounds = [self._filled("sounds", s if isinstance(s, (list, tuple)) else (0.0, s), (0.0, None, 1.0, 1.0)) for s in (self.sounds if several else [self.sounds])]
+        self.glow = self.glow and self._filled("glow", self.glow, (12, 0.5, 0.0))
+        self.shake = self.shake and self._filled("shake", self.shake, (0.5, 0.3, 16.0))
         if self.glow and not 1 <= self.glow[0] <= 15:
             raise McfaError("effect", f"light level {self.glow[0]} is not possible", "use 1 to 15")
         if self.flash:
             _rgba("flash", self.flash.color)
             if not 0 < self.flash.strength <= 1:
                 raise McfaError("flash", f"strength {self.flash.strength} is not possible", "use a number above 0, up to 1")
+
+    @staticmethod
+    def _filled(what: str, given, whole: tuple) -> tuple:
+        """What was given, with the rest of `whole` behind it."""
+        out = tuple(given) if isinstance(given, (list, tuple)) else (given,)
+        if len(out) > len(whole) or len(out) < 2 and what == "sounds" or not all(isinstance(v, (int, float)) for i, v in enumerate(out) if (what, i) != ("sounds", 1)):
+            order = {"sounds": "(seconds, sound, volume, pitch)", "glow": "(light level, seconds, blocks ahead)", "shake": "(strength, seconds, radius)"}[what]
+            raise McfaError("effect", f"{what}: {given!r:.60} does not fit", f"give {order}; what is last may be left out")
+        return out + whole[len(out):]
 
     def __add__(self, other: "Effect") -> "Effect":
         """Both at once. Of light, shake, flash, damage and rubble, which there can be one of, the strongest stays."""

@@ -84,9 +84,13 @@ def describe(name: str) -> str:
 def near(name: str, names, most: int = 3) -> list[str]:
     """Names that look like this one, the best first. Of a name with dots, the last part counts too."""
     names, low = sorted(map(str, names)), name.lower()
-    whole = difflib.get_close_matches(low, [n.lower() for n in names], most, 0.6)
-    last = difflib.get_close_matches(low.split(".")[-1], [n.lower().split(".")[-1] for n in names], most, 0.7)
-    found = [n for w in whole for n in names if n.lower() == w] + [n for w in last for n in names if n.lower().split(".")[-1] == w]
+    word, ends = low.split(".")[-1], {n: n.lower().split(".")[-1] for n in names}
+
+    def like(asked, given, least):
+        return [n for w in difflib.get_close_matches(asked, given.values(), most, least) for n in names if given[n] == w]
+    whole = {n: n.lower() for n in names}
+    holds = [n for n in names if len(word) > 2 and word in ends[n].split("_")]           # "fire" is a word of fire_breath, and "circle" only looks like it
+    found = like(low, whole, 0.8) + like(word, ends, 0.8) + holds + like(low, whole, 0.6) + like(word, ends, 0.7)
     return list(dict.fromkeys(found))[:most]
 
 

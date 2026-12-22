@@ -36,11 +36,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /** Plays effects from the server: {@code Effects.play(level, id, place, forward, scale, source)}. */
 public final class Effects {
     private static final double SEEN = 128;
+    private static final float ALONG = 0.25f;            // seconds that a stream stays at one place, for who cannot follow it
     private static final Map<Identifier, EffectDefinition> ALL = new TreeMap<>();
     private static final List<Later> LATER = new ArrayList<>();
 
@@ -142,12 +144,17 @@ public final class Effects {
 
     /** {@code whole}: false for only its particles and sounds, see {@link EffectDefinition#quiet}. */
     static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, boolean whole) {
+        return play(level, d, at, forward, scale, source, whole, p -> true, null, d.length());
+    }
+
+    /** {@code to}: who of the players nearby gets it. {@code on}: it goes along with the middle of this one, or null. {@code length}: how long its streams go on. */
+    public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, boolean whole, Predicate<ServerPlayer> to, Entity on, float length) {
         Identifier id = d.id();
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         int seed = level.getRandom().nextInt(1 << 20);
-        for (ServerPlayer player : PlayerLookup.around(level, at, SEEN)) {
+        for (ServerPlayer player : around(level, at, to)) {
             if (plays(player)) {
-                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, scale, d.length(), seed, whole));
+                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, scale, length, seed, whole, on == null ? 0 : on.getId() + 1));
                 continue;
             }
             double distance = player.getEyePosition().distanceTo(at);
@@ -163,19 +170,26 @@ public final class Effects {
         for (int i = 0; i < d.emitters().size(); i++) {
             int emitter = i;
             EffectDefinition.Emitter e = d.emitters().get(i);
-            later(level, e.start(), () -> PlayerLookup.around(level, at, SEEN).stream().filter(p -> !plays(p)).forEach(p -> {
+            float lasts = e.length() < 0 ? length : e.length();
+            later(level, e.start(), () -> around(level, on == null ? at : middle(on), to.and(p -> !plays(p))).forEach(p -> {
                 if (e.paths().length == 0) {
-                    other.show(p, d, emitter, at, way, scale, e.length() < 0 ? d.length() : e.length());
+                    boolean along = on != null && e.burst() == 0;
+                    for (float t = 0; t == 0 || along && t < lasts - 0.01f; t += ALONG) {
+                        float left = along ? Math.min(ALONG, lasts - t) : lasts;
+                        later(level, t, () -> {
+                            if (on == null || !on.isRemoved()) show(p, d, emitter, on == null ? at : middle(on), way, scale, left);
+                        });
+                    }
                     return;
                 }
                 float[] line = e.paths()[seed % e.paths().length];
                 for (int k = 0; k < line.length; k += EffectDefinition.PIECE) {
-                    other.show(p, d, emitter, at.add(new Vec3(line[k], line[k + 1], line[k + 2]).scale(scale)),
+                    show(p, d, emitter, at.add(new Vec3(line[k], line[k + 1], line[k + 2]).scale(scale)),
                             new Vec3(line[k + 3], line[k + 4], line[k + 5]), scale * line[k + 6], d.length());
                 }
             }));
         }
-        for (EffectDefinition.Cue cue : d.sounds()) later(level, cue.at(), () -> sound(level, cue, at));
+        for (EffectDefinition.Cue cue : d.sounds()) later(level, cue.at(), () -> sound(level, cue, on == null ? at : middle(on), to));
         if (d.glow() != null) {
             LightSpots.shine(level, at.add(way.scale(d.glow().ahead() * scale + 0.5)), d.glow().level(), Math.max(1, Math.round(d.glow().seconds() * 20)), true);
         }
@@ -188,6 +202,35 @@ public final class Effects {
         if (d.rubble() != null) Rubble.scatter(level, d.rubble(), at, way, scale); // before a crater takes the blocks away
         if (d.blast() != null) blast(level, d.blast(), at.add(way.scale(0.3)), scale, source);
         return true;
+    }
+
+    /** Lets the particles, sounds and light of an effect go along with somebody. It stops after so many seconds, when they are gone, or when you run what this returns. */
+    public static Runnable follow(Entity who, EffectDefinition d, Vec3 way, float scale, double seconds, Predicate<ServerPlayer> to) {
+        boolean[] stopped = {false};
+        along(who, d, way, scale, Math.round(seconds * 20), 0, to, stopped);
+        return () -> stopped[0] = true;
+    }
+
+    private static void along(Entity who, EffectDefinition d, Vec3 way, float scale, long left, long age, Predicate<ServerPlayer> to, boolean[] stopped) {
+        if (stopped[0] || left <= 0 || who.isRemoved() || !(who.level() instanceof ServerLevel level)) return;
+        int round = Math.max(2, Math.round(d.length() * 20));
+        if (age % round == 0) play(level, d.quiet(), middle(who), way, scale, null, false, to, who, Math.min(round, left) / 20f);
+        if (d.glow() != null && age % 3 == 0) LightSpots.shine(level, middle(who), d.glow().level(), 5, false);
+        later(level, 0.05f, () -> along(who, d, way, scale, left - 1, age + 1, to, stopped));
+    }
+
+    public static Vec3 middle(Entity e) {
+        return e.position().add(0, e.getBbHeight() / 2, 0);
+    }
+
+    private static List<ServerPlayer> around(ServerLevel level, Vec3 at, Predicate<ServerPlayer> to) {
+        return PlayerLookup.around(level, at, SEEN).stream().filter(to).toList();
+    }
+
+    /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */
+    private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length) {
+        if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length);
+        else PlainParticles.show(player, d, emitter, at, way, scale, length);
     }
 
     /** How hard the camera shakes at a distance, 0 to the strength of the effect. */
@@ -204,10 +247,14 @@ public final class Effects {
 
     /** A sound for players whose own client does not play it. */
     public static void sound(ServerLevel level, EffectDefinition.Cue cue, Vec3 at) {
+        sound(level, cue, at, p -> true);
+    }
+
+    private static void sound(ServerLevel level, EffectDefinition.Cue cue, Vec3 at, Predicate<ServerPlayer> to) {
         ClientboundSoundPacket packet = null;
         SoundEvent sound = cue.range() > 0 ? SoundEvent.createFixedRangeEvent(cue.sound(), cue.range()) : SoundEvent.createVariableRangeEvent(cue.sound());
         for (ServerPlayer player : PlayerLookup.around(level, at, sound.getRange(cue.volume()))) {
-            if (plays(player)) continue;
+            if (plays(player) || !to.test(player)) continue;
             if (packet == null) {
                 packet = new ClientboundSoundPacket(Holder.direct(sound), SoundSource.NEUTRAL,
                         at.x, at.y, at.z, cue.volume(), cue.pitch(), level.getRandom().nextLong());

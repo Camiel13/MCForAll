@@ -74,6 +74,7 @@ class Mod:
         self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
         self.fogs: dict[str, Fog] = {}
         self.inner: set[str] = set()                   # effects that belong to something else, such as the halo of a light
+        self.inner_sounds: set[str] = set()
 
     def cache(self, name: str) -> "Path | None":
         """A folder for results that are slow to make again."""
@@ -265,6 +266,7 @@ class Mod:
             raise McfaError(where, f"{sound!r} is not a sound", 'use a name, a sound such as sound.roar(), or a list of those sounds')
         if id(sound) not in self._given:
             self._given[id(sound)] = self.sound(name, *variants), sound
+            self.inner_sounds.add(name)
         return self._given[id(sound)][0]
 
     def _cues(self, where: str, name: str, model) -> None:

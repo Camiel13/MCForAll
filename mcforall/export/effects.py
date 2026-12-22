@@ -25,6 +25,10 @@ def cues(mod: Mod, sounds) -> list:
     return [[number(t), sound_id(mod, name), number(volume), number(pitch), mod.sounds[name].distance if name in mod.sounds else 0] for t, name, volume, pitch in sounds]
 
 
+# What each sprite becomes for a player who has only the particles of the game. All others: dust in their own color
+PLAIN = {"flame": "flame", "smoke": "smoke", "cloud": "smoke", "flake": "snow", "heart": "heart", "note": "note", "ring": "ring", "circle": "ring"}
+
+
 def java_effects(mod: Mod) -> dict[str, bytes]:
     files, art = java_fogs(mod), sheet(mod)
     if art:
@@ -57,6 +61,7 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
             "height": None if e.height is None else number(e.height), "attach": e.attach,
             "paths": [[number(v) for p in line for v in p] for line in e.paths], "soft": number(e.soft),
             "angle": None if e.angle is None else number(e.angle), "orbit": _orbit(e.orbit) if e.orbit else None,
+            "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
         } for e in effect.emitters],
         "sounds": cues(mod, effect.sounds),
         "glow": [effect.glow[0], *numbers(effect.glow[1:])] if effect.glow else None,

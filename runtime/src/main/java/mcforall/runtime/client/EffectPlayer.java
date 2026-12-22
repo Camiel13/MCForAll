@@ -69,10 +69,12 @@ final class EffectPlayer {
     static void receive(EffectPayload p) {
         EffectDefinition d = Effects.get(p.effect());
         if (d == null) return;
+        ClientLevel level = Minecraft.getInstance().level;
+        Entity on = p.on() == 0 || level == null ? null : level.getEntity(p.on() - 1);
         Source here = new Source() {
             @Override
             public Vec3 at() {
-                return p.at();
+                return on == null ? p.at() : on.isRemoved() ? null : Effects.middle(on);
             }
 
             @Override
@@ -81,7 +83,7 @@ final class EffectPlayer {
             }
         };
         started++;
-        RUNNING.add(new Running(d, here, null, p.scale(), p.length(), p.seed()));
+        RUNNING.add(new Running(d, here, on, p.scale(), p.length(), p.seed()));
         if (!p.whole()) return;
         if (d.flash() != null) Glare.start(d.flash(), p.scale(), p.at());
         if (d.shake() != null) Shake.start(d.shake(), p.scale(), p.at());

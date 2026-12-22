@@ -5,9 +5,7 @@ import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogDefinition;
 import mcforall.runtime.fx.FogZones;
-import net.minecraft.core.particles.DustParticleOptions;
-import net.minecraft.core.particles.ParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
+import mcforall.runtime.fx.PlainParticles;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -44,12 +42,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class BedrockEffects implements Effects.Other {
     private static final String PACKETS = "org.cloudburstmc.protocol.bedrock.packet.";
     private static final String SHADED = "org.geysermc.geyser.shaded.";
-    private static final int MAX_FALLBACK_PARTICLES = 12;
     private static final int MAX_FAILURES = 5;
     private static final float LEAST_FLASH = 0.3f;
     /** In seconds. Geyser refuses a fade that is shorter. */
     private static final float SHORTEST_FLASH = 0.5f;
-    private static final float FALLBACK_STEP = 0.25f;    // seconds between the puffs of a stream
 
     private boolean packetReady;
     private int failures;                                // in a row; effects are only shown from the server thread
@@ -174,60 +170,7 @@ final class BedrockEffects implements Effects.Other {
                 }
             }
         }
-        if (!(player.level() instanceof ServerLevel level)) return;
-        // A blast is one puff; a stream keeps blowing for as long as the effect lasts
-        float lasts = effect.emitters().get(emitter).burst() > 0 ? 0 : safeLength;
-        for (float t = 0; t <= lasts; t += FALLBACK_STEP) {
-            Effects.later(level, t, () -> {
-                if (!player.hasDisconnected() && player.level() == level) showVanillaFallback(level, player, effect, emitter, at, dir, safeScale);
-            });
-        }
-    }
-
-    /**
-     * Per-player vanilla particle fallback chosen strictly from the effect's emitter data (color, light flag, blast).
-     * Geyser natively translates all particle types used here via {@code mappings/particles.json}.
-     */
-    private static void showVanillaFallback(ServerLevel level, ServerPlayer player, EffectDefinition effect, int emitterIndex,
-                                            Vec3 at, Vec3 dir, float scale) {
-        EffectDefinition.Emitter em = effect.emitters().get(emitterIndex);
-        Vec3 pos = at.add(dir.scale(em.ahead() * scale));
-        int rawCount = em.burst() > 0 ? em.burst() : Math.round(em.rate() * FALLBACK_STEP);
-        int count = Math.clamp(Math.max(1, rawCount), 1, MAX_FALLBACK_PARTICLES);
-        double spread = Math.clamp(Math.max(em.area(), em.spread() * 0.02f) * scale, 0.05, 4.0);
-        double speed = Math.clamp(Math.max(0.0, em.speedHigh()) * 0.08 * scale, 0.0, 0.5);
-        ParticleOptions particle = chooseFallbackParticle(effect, emitterIndex, em, scale);
-        level.sendParticles(player, particle, false, false, pos.x, pos.y, pos.z, count, spread, spread, spread, speed);
-    }
-
-    private static ParticleOptions chooseFallbackParticle(EffectDefinition effect, int emitterIndex,
-                                                          EffectDefinition.Emitter em, float scale) {
-        if (effect.blast() != null && emitterIndex == 0) {
-            return scale >= 0.8f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION;
-        }
-        float[] color = em.color();
-        float r = 1f, g = 1f, b = 1f, a = 1f;
-        if (color != null && color.length >= 5) {
-            r = Math.clamp(EffectDefinition.Emitter.at(color, 4, 0, 0.35f), 0f, 1f);
-            g = Math.clamp(EffectDefinition.Emitter.at(color, 4, 1, 0.35f), 0f, 1f);
-            b = Math.clamp(EffectDefinition.Emitter.at(color, 4, 2, 0.35f), 0f, 1f);
-            a = Math.clamp(EffectDefinition.Emitter.at(color, 4, 3, 0.35f), 0f, 1f);
-        }
-        if (em.light()) {
-            if (b > r + 0.15f) return ParticleTypes.SOUL_FIRE_FLAME;
-            if (r > b + 0.1f && r > 0.5f) return ParticleTypes.FLAME;
-            return ParticleTypes.ELECTRIC_SPARK;
-        }
-        float max = Math.max(r, Math.max(g, b));
-        float min = Math.min(r, Math.min(g, b));
-        if (max - min < 0.2f) {
-            return a < 0.7f ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.LARGE_SMOKE;
-        }
-        int rgb = (Math.round(r * 255f) << 16) | (Math.round(g * 255f) << 8) | Math.round(b * 255f);
-        float size = em.size() != null && em.size().length >= 2
-                ? EffectDefinition.Emitter.at(em.size(), 1, 0, 0.35f) * scale
-                : scale;
-        return new DustParticleOptions(rgb, Math.clamp(Float.isFinite(size) ? size : scale, 0.5f, 4.0f));
+        PlainParticles.show(player, effect, emitter, at, dir, safeScale, safeLength);
     }
 
     /** Bedrock can only cover the whole view with one color, so weak flashes are left out and the others are short. */
