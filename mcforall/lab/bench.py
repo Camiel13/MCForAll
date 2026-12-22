@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import McfaError
-from . import lab
+from . import lab, trial
 
 BENCH_TAG = "mcfa_bench"
 DEFAULT_BUDGET_MS = 50.0
@@ -101,7 +101,7 @@ def bench_entities(
 
     lab.command(f"gamemode spectator {lab.VIEWER}", f"tp {lab.VIEWER} 0.5 -40 0.5")
     if lab.alive(lab.CLIENT):
-        lab.clear()
+        trial.clear()
     else:
         lab.command(f"execute positioned 0 {lab.GROUND} 0 run kill @e[type=!minecraft:player,distance=..64]")
 

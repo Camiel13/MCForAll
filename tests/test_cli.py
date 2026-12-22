@@ -164,3 +164,10 @@ def test_lab_bedrock_commands_json(probe_root, capsys, monkeypatch):
     monkeypatch.setattr(bedrock, "stop", lambda: {"closed": ["abc12345"], "stopped": True})
     code, out = run(capsys, "lab", "bedrock", "stop", "--project", probe_root, "--json")
     assert code == 0 and json.loads(out.out)["closed"] == ["abc12345"]
+
+
+def test_an_option_that_is_given_twice_adds_up():
+    from mcforall.cli import _parser
+    for words, name in ((["lab", "start", "--also", "a", "b", "--also", "c"], "also"), (["lab", "film", "x", "--do", "1:a", "--do", "2:b", "3:c"], "do")):
+        assert len(getattr(_parser().parse_args(words), name)) == 3
+        assert getattr(_parser().parse_args(words[:3] if name == "do" else words[:2]), name) == []

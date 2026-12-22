@@ -27,6 +27,7 @@ final class Act {
     private final Life.Drop drop;
     private final double heal;
     private final int count, most;
+    private final boolean gone;
 
     Act(Behaviors.Params p) {
         JsonObject json = p.json();
@@ -43,6 +44,7 @@ final class Act {
         heal = Behaviors.clampFinite(p.number("heal", 0), 0, 0, 1024);
         count = (int) Behaviors.clampFinite(p.number("count", 1), 1, 1, 32);
         most = (int) Behaviors.clampFinite(p.number("most", 8), 8, 1, 64);
+        gone = json.has("gone") && json.get("gone").getAsBoolean();
     }
 
     private static Identifier id(Behaviors.Params p, String name) {
@@ -70,6 +72,7 @@ final class Act {
                     .withPosition(mob.position()).withRotation(mob.getRotationVector()).withSuppressedOutput(), run);
         }
         if (become != null) mob.become(level, become);
+        else if (gone) mob.discard();
     }
 
     /** Others beside it, but never more than {@code most} of them around. */

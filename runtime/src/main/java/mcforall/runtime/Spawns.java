@@ -1,14 +1,19 @@
 package mcforall.runtime;
 
+import mcforall.runtime.fx.Effects;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -19,7 +24,10 @@ import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,9 +35,13 @@ import java.util.Map;
 
 /** Creatures that appear by themselves, in the biomes and the light of their definition. */
 final class Spawns {
+    private static final List<EntityType<?>> SCATTERED = new ArrayList<>();
+
     private Spawns() {}
 
-    static MobCategory category(Life.Wild w) {
+    static MobCategory category(EntityDefinition d) {
+        Life.Wild w = d.life().wild();
+        if (d.scenery()) return MobCategory.MISC;      // or it would count as an animal, and keep others away
         return w != null && w.monster() ? MobCategory.MONSTER : w != null && w.water() ? MobCategory.WATER_CREATURE : MobCategory.CREATURE;
     }
 
@@ -37,12 +49,70 @@ final class Spawns {
         for (Map.Entry<EntityType<?>, EntityDefinition> e : CarriedTypes.all().entrySet()) {
             Life.Wild w = e.getValue().life().wild();
             if (w == null) continue;
+            if (w.chunks() > 0) {
+                SCATTERED.add(e.getKey());
+                continue;
+            }
             @SuppressWarnings("unchecked")
             EntityType<CarriedMob> type = (EntityType<CarriedMob>) e.getKey();
             SpawnPlacements.register(type, w.water() ? SpawnPlacementTypes.IN_WATER : SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     (t, level, reason, pos, random) -> problem(w, level, pos, random) == null);
-            BiomeModifications.addSpawn(c -> lives(w, c.getBiomeHolder()), category(w), type, w.weight(), w.least(), w.most());
+            BiomeModifications.addSpawn(c -> lives(w, c.getBiomeHolder()), category(e.getValue()), type, w.weight(), w.least(), w.most());
         }
+        if (SCATTERED.isEmpty()) return;
+        // A tick later: the land around it is ready then, and entities may come in
+        ServerChunkEvents.CHUNK_GENERATE.register((level, chunk) -> Effects.later(level, 0.05f, () -> scatter(level, chunk)));
+    }
+
+    /** Scenery on new land, always at the same places for the same seed of the world. */
+    private static void scatter(ServerLevel level, LevelChunk chunk) {
+        int x = chunk.getPos().getMinBlockX(), z = chunk.getPos().getMinBlockZ();
+        if (!level.hasChunk(x >> 4, z >> 4)) return;
+        for (EntityType<?> type : SCATTERED) {
+            EntityDefinition d = CarriedTypes.definition(type);
+            Life.Wild w = d.life().wild();
+            RandomSource random = RandomSource.create(level.getSeed() + x * 341873128712L + z * 132897987541L + d.id().toString().hashCode());
+            random.nextInt();                          // the first one hardly differs between seeds that are close
+            if (random.nextDouble() * w.chunks() >= 1) continue;
+            int count = w.least() + random.nextInt(w.most() - w.least() + 1);
+            int[] solid = d.solid();
+            int wide = Math.clamp(solid != null ? Math.max(solid[0], solid[2]) : Mth.ceil(d.width() - 0.25), 1, 15);
+            for (int i = 0, tries = 0; i < count && tries < 12 * count; tries++) {
+                int bx = x + random.nextInt(17 - wide), bz = z + random.nextInt(17 - wide);
+                BlockPos at = floor(level, w, bx, bz, random);
+                if (at == null || !lives(w, level.getBiome(at)) || room(level, w, at, wide, d.height()) != null) continue;
+                Vec3 middle = new Vec3(bx + wide / 2.0, at.getY(), bz + wide / 2.0);
+                if (PlacingItem.put(level, type, middle, random.nextInt(4) * 90f, EntitySpawnReason.CHUNK_GENERATION) != null) i++;
+            }
+        }
+    }
+
+    /** The first block above the ground there: of the land, of the bottom of the water, or of a cave somewhere below. */
+    private static BlockPos floor(ServerLevel level, Life.Wild w, int x, int z, RandomSource random) {
+        int top = level.getHeight(w.water() ? Heightmap.Types.OCEAN_FLOOR : Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        if (!w.cave()) return new BlockPos(x, top, z);
+        int low = Math.max(w.low(), level.getMinY() + 1), high = Math.min(w.high(), top - 6);
+        if (high <= low) return null;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(x, low + random.nextInt(high - low), z);
+        for (int i = 0; i < 40 && at.getY() > low; i++, at.move(0, -1, 0)) {
+            if (level.getBlockState(at).isAir() && !level.getBlockState(at.below()).isAir()) return at.immutable();
+        }
+        return null;
+    }
+
+    /** Why something this wide and high does not stand here on flat, open ground, or null when it can. pos: its lowest corner. */
+    private static String room(ServerLevel level, Life.Wild w, BlockPos pos, int wide, double high) {
+        if (pos.getY() < w.low() || pos.getY() > w.high()) return "it stands between height " + w.low() + " and " + w.high();
+        for (BlockPos at : BlockPos.betweenClosed(pos, pos.offset(wide - 1, 0, wide - 1))) {
+            BlockState ground = level.getBlockState(at.below());
+            if (!ground.isFaceSturdy(level, at.below(), Direction.UP) || ground.is(BlockTags.LOGS) || ground.is(BlockTags.LEAVES)) return "the ground is not flat enough";
+        }
+        for (BlockPos at : BlockPos.betweenClosed(pos, pos.offset(wide - 1, Math.max(0, Mth.ceil(high) - 1), wide - 1))) {
+            if (!level.getBlockState(at).getCollisionShape(level, at).isEmpty()) return "there is no room for it";
+            if (w.water() ? at.getY() == pos.getY() && !level.getFluidState(at).is(FluidTags.WATER) : !level.getFluidState(at).isEmpty()) return w.water() ? "there is no water here" : "it would stand in water";
+        }
+        if (w.cave() && level.canSeeSky(pos)) return "it is not under the ground";
+        return null;
     }
 
     private static boolean lives(Life.Wild w, Holder<Biome> biome) {
@@ -72,7 +142,7 @@ final class Spawns {
         for (EntityDefinition d : CarriedTypes.all().values()) {
             if (d.life().wild() == null) continue;
             for (String name : d.life().wild().biomes()) {
-                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false);
+                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false, 0, false);
                 if (biomes(server).stream().noneMatch(b -> lives(one, b))) McForAll.LOGGER.error("[MCForAll] {}: this world has no biome {}", d.id(), name);
             }
         }
@@ -84,6 +154,11 @@ final class Spawns {
         if (w == null) return d.id() + " does not appear by itself: it has no wild=...";
         List<String> names = biomes(level.getServer()).stream().filter(b -> lives(w, b)).map(b -> b.unwrapKey().orElseThrow().identifier().getPath()).sorted().toList();
         Holder<Biome> here = level.getBiome(pos);
+        if (w.chunks() > 0) {
+            int wide = d.solid() != null ? Math.max(d.solid()[0], d.solid()[2]) : Math.max(1, Mth.ceil(d.width() - 0.25));
+            String why = lives(w, here) ? room(level, w, pos, wide, d.height()) : "it does not stand in " + here.unwrapKey().orElseThrow().identifier().getPath();
+            return d.id() + " stands in one of " + w.chunks() + " new chunks, in " + names.size() + " biomes: " + String.join(", ", names) + ". At this place: " + (why == null ? "yes" : "no, " + why);
+        }
         String problem = lives(w, here) ? problem(w, level, pos, level.getRandom()) : "it does not live in " + here.unwrapKey().orElseThrow().identifier().getPath();
         for (int i = 0; i < 50 && problem != null && lives(w, here); i++) problem = problem(w, level, pos, level.getRandom());   // in the open at night it is dark only now and then
         if (problem == null && CarriedTypes.type(d.id()).create(level, EntitySpawnReason.NATURAL) instanceof Mob mob) {

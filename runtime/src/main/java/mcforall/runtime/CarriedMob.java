@@ -468,7 +468,7 @@ public class CarriedMob extends PathfinderMob {
     /** A monster that came by itself also goes by itself, and so do fish. All others stay. */
     private boolean passing() {
         Life.Wild w = definition().life().wild();
-        return wild && w != null && (w.monster() || w.water()) && owner == null;
+        return wild && w != null && !definition().scenery() && (w.monster() || w.water()) && owner == null;
     }
 
     @Override

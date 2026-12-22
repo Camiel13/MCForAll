@@ -214,6 +214,8 @@ class Wild:
     low: int
     high: int
     water: bool = False
+    chunks: float = 0                                  # scenery: in one of so many new chunks; the weight, monster and light do not count then
+    cave: bool = False
 
 
 @dataclass

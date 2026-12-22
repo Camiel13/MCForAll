@@ -29,7 +29,7 @@ public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wil
     public record Drop(Identifier item, int least, int most, float chance, int looting) {}
 
     /** Where it appears by itself. {@code biomes}: ids, or tags with "#". {@code light}: "any", "dark" or "bright". {@code water}: in it, and not on land. */
-    public record Wild(List<String> biomes, int weight, int least, int most, boolean monster, String light, int low, int high, boolean water) {}
+    public record Wild(List<String> biomes, int weight, int least, int most, boolean monster, String light, int low, int high, boolean water, double chunks, boolean cave) {}
 
     static Life parse(JsonObject o) {
         List<Drop> drops = new ArrayList<>();
@@ -80,7 +80,8 @@ public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wil
         if (e.isJsonNull()) return null;
         JsonObject o = e.getAsJsonObject();
         return new Wild(strings(o.getAsJsonArray("biomes")), o.get("weight").getAsInt(), o.get("least").getAsInt(), o.get("most").getAsInt(),
-                o.get("monster").getAsBoolean(), o.get("light").getAsString(), o.get("low").getAsInt(), o.get("high").getAsInt(), o.get("water").getAsBoolean());
+                o.get("monster").getAsBoolean(), o.get("light").getAsString(), o.get("low").getAsInt(), o.get("high").getAsInt(), o.get("water").getAsBoolean(),
+                o.get("chunks").getAsDouble(), o.get("cave").getAsBoolean());
     }
 
     private static List<String> strings(JsonArray a) {

@@ -28,7 +28,7 @@ public record EntityDefinition(Identifier id, float width, float height, double 
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life) {
-    public static final int FORMAT = 9;
+    public static final int FORMAT = 10;
 
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}

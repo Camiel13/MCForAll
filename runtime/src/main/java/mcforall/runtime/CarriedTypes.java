@@ -89,7 +89,7 @@ public final class CarriedTypes {
 
     private static void register(EntityDefinition d) {
         ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, d.id());
-        EntityType.Builder<CarriedMob> builder = EntityType.Builder.<CarriedMob>of(CarriedMob::new, Spawns.category(d.life().wild()))
+        EntityType.Builder<CarriedMob> builder = EntityType.Builder.<CarriedMob>of(CarriedMob::new, Spawns.category(d))
                 .sized(d.width(), d.height()).clientTrackingRange(10).updateInterval(2).noLootTable();
         if (!d.seats().isEmpty()) {
             Pose rest = new Pose(d.rig());

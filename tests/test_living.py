@@ -53,7 +53,7 @@ mod.entity('bear', model('bear', 14), behavior=[b.hunt(also=['cub', '#undead']),
     assert cub["life"]["voice"] == {"ambient": ["made:cub_ambient", 32], "hurt": ["minecraft:entity.fox.hurt", 0], "death": None, "step": None, "quiet": True,
                                     "every": 100, "volume": 1, "pitch": 1.4}
     assert cub["life"]["wild"] == {"biomes": ["minecraft:plains", "#minecraft:is_forest"], "weight": 10, "least": 2, "most": 4, "monster": False,
-                                   "light": "bright", "water": False, "low": -64, "high": 320}
+                                   "light": "bright", "water": False, "low": -64, "high": 320, "chunks": 0, "cave": False}
     does = {x["type"]: x for x in cub["behavior"]}
     assert does["mcforall:lure"]["item"] == ["#minecraft:flowers"]
     assert does["mcforall:flee"]["of"] == ["players", "minecraft:wolf", "made:bear"]          # its own bear, and the wolf of the game
@@ -168,3 +168,39 @@ fish('carp', behavior=[b.swim(3, land='gasp'), b.wander(swim=0.9)], wild=b.wild(
 @pytest.mark.parametrize("behavior, more, says", [("b.swim(land='gasp')", "", "no looping clip swim"), ("b.wander()", ", wild=b.wild('#is_ocean', place='water')", "cannot swim")])
 def test_mistakes_about_water(make, behavior, more, says):
     assert says in issues(make(BODY + f"mod.entity('cub', model('cub'), behavior=[{behavior}]{more})"))
+
+
+FINDS = """
+def rock(name):
+    m = Model(name)
+    m.bone('a').box((8, 8, 8), STONE, center=(0, 4, 0))
+    return m
+mod.item('shard', item.draw('BB', 'BB', B='#40c0c0'))
+"""
+
+
+def test_scenery_in_the_wild(make):
+    project = make("from mcforall import behavior as b, item\n" + FINDS + """
+mod.scenery('gem', rock('gem'), wild=b.scatter('plains', chunks=5, group=(1, 3), place='cave', height=(-40, 20)), behavior=[b.on('used', drop='shard', become='stump')])
+mod.scenery('stump', rock('stump'), behavior=[b.on('every', every=60, become='gem'), b.on('used', item='shard', use='consume', cost=3, gone=True)])
+""")
+    assert check(project) == []
+    gem, stump = (definition(project, project.entities[n]) for n in ("gem", "stump"))
+    assert gem["life"]["wild"] == {"biomes": ["minecraft:plains"], "weight": 1, "least": 1, "most": 3, "monster": False, "light": "any", "water": False, "low": -40, "high": 20,
+                                   "chunks": 5, "cave": True}
+    assert gem["behavior"][0]["drop"][0] == "made:shard" and gem["behavior"][0]["become"] == "made:stump"
+    assert stump["behavior"][1]["cost"] == 3 and stump["behavior"][1]["gone"] is True and stump["life"]["wild"] is None
+
+
+@pytest.mark.parametrize("bad, says", [
+    ("mod.scenery('x', rock('x'), wild=b.wild('plains'))", "behavior.scatter"), ("mod.entity('x', rock('x'), wild=b.scatter('plains'))", "behavior.wild"),
+    ("b.scatter('plains', place='sky')", "place='sky'"), ("b.scatter('plains', chunks=0)", "chunks=0"), ("b.on('used', use='consume', cost=0, gone=True)", "cost=0"),
+])
+def test_scenery_in_the_wild_says_what_is_wrong(make, bad, says):
+    with pytest.raises(McfaError, match=says):
+        make("from mcforall import behavior as b, item\n" + FINDS + bad)
+
+
+def test_a_thing_becomes_only_its_own_kind(make):
+    project = make("from mcforall import behavior as b, item\n" + FINDS + "mod.entity('cat', rock('cat'))\nmod.scenery('x', rock('x'), behavior=[b.on('used', become='cat')])")
+    assert "becomes 'cat', which is not scenery" in " ".join(i.cause for i in check(project))

@@ -64,7 +64,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 9,
+        "format": 10,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "health": number(e.health), "speed": number(e.speed),
@@ -126,7 +126,7 @@ def _life(mod: Mod, e: ir.Entity) -> dict:
         "voice": {**{k: _sound(mod, getattr(v, k)) for k in ("ambient", "hurt", "death", "step")}, "quiet": v.quiet, "every": round(v.every * 20),
                   "volume": number(v.volume), "pitch": number(v.pitch)} if v else None,
         "wild": {"biomes": w.biomes, "weight": w.weight, "least": w.least, "most": w.most, "monster": w.monster, "light": w.light, "water": w.water, "low": w.low,
-                 "high": w.high} if w else None,
+                 "high": w.high, "chunks": number(w.chunks), "cave": w.cave} if w else None,
     }
 
 

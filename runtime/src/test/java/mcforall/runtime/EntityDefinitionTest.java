@@ -25,7 +25,7 @@ class EntityDefinitionTest {
                       "takes": {"#minecraft:is_fire": 0, "minecraft:cactus": 2},
                       "drops": [["minecraft:string", 1, 3, 0.5, 1]],
                       "wild": {"biomes": ["minecraft:plains", "#minecraft:is_forest"], "weight": 8, "least": 1, "most": 3, "monster": false,
-                               "light": "bright", "water": false, "low": -64, "high": 320}},
+                               "light": "bright", "water": false, "low": -64, "high": 320, "chunks": 0, "cave": false}},
              "rig": {"bones": [["body", -1, [0, 8, 0], [0, 0, 0], null], ["head", 0, [0, 12, -4], [0, 0, 0], "eyes"]],
                      "locators": {"back": ["body", [0, 12, 4]]},
                      "clips": [{"name": "idle", "length": 2, "loop": "loop", "speed": 0, "look": 1, "tracks": [], "lights": {"eyes": [0, 1, 2, 0]},

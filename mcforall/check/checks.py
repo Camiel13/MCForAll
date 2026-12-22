@@ -186,7 +186,7 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
             yield Issue("error", where, "wander(fly=...) needs fly() as well", "add behavior.fly(...)")
-    if e.wild and e.wild.water and "mcforall:swim" not in types:
+    if e.wild and e.wild.water and not e.scenery and "mcforall:swim" not in types:
         yield Issue("error", where, "it appears in water but cannot swim", "add behavior.swim(...)")
     if e.on_death and e.on_death not in mod.effects:
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
@@ -200,7 +200,7 @@ def _life(mod: Mod, e: ir.Entity):
         if name and (problem := _sound(mod, name)):
             yield Issue("error", f"{where}, {what}", *problem)
     types = {b.type for b in behaviors}
-    if e.wild and "mcforall:body" in types:
+    if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
     changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
     for b in behaviors:
@@ -212,8 +212,9 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("error", where, f"clip {p['sit']!r} does not loop, so it cannot sit with it", "make it with loop=True")
         if b.type == "mcforall:on" and p["become"]:
             other = p["become"].removeprefix(f"{mod.id}:")
-            if other not in mod.entities or mod.entities[other].scenery:
-                yield Issue("error", where, f"it becomes {other!r}, which is not a creature of this mod", f"use one of: {', '.join(n for n, x in mod.entities.items() if not x.scenery)}")
+            if other not in mod.entities or mod.entities[other].scenery != e.scenery:
+                yield Issue("error", where, f"it becomes {other!r}, which is not {'scenery' if e.scenery else 'a creature'} of this mod",
+                            f"use one of: {', '.join(n for n, x in mod.entities.items() if x.scenery == e.scenery and n != e.name) or 'none yet'}")
     attacks = [b for b in behaviors if b.type in ("mcforall:melee", "mcforall:breath", "mcforall:throw")]
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')

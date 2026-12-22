@@ -118,19 +118,20 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
 
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
-       item=(), use: "str | None" = None, within: float = 8, below: float = 0.5, every: float = 30, chance: float = 1.0, cooldown: float = 0,
+       item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, chance: float = 1.0, cooldown: float = 0,
        when: "str | None" = None) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything), "hurt", "kill",
     "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
     comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day" and "night".
-    chance, cooldown in seconds, and when (a flag) decide whether it goes on. use: "consume" takes one of the item, "wear" wears it down.
+    chance, cooldown in seconds, and when (a flag) decide whether it goes on. use: "consume" takes the item, "wear" wears it
+    down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade.
 
     What it does, all that you give: clip: play it. effect: a name or `fx...`, and sound: a name or `sound...`, at the locator `at` or its middle.
     flag: turn one on ("angry") or off ("!angry"); toggle: the other way around. Bones, lights and other behaviors can depend on it. drop: `drop(...)`.
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
-    another entity of this mod, which keeps its owner and name. run: a command, as this creature and without output.
+    another entity of this mod, which keeps its owner and name. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
     """
     where = "behavior.on"
     if event not in EVENTS:
@@ -141,14 +142,16 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
         drop = Drop(_names(where, drop, own=True)[0])
     if drop is not None and not isinstance(drop, Drop):
         raise McfaError(where, f"drop={drop!r} is not something to drop", 'use a name such as "bone", or behavior.drop("bone", (1, 3))')
-    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run)) and not heal:
-        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, drop, heal, summon, become or run")
+    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run)) and not heal and not gone:
+        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, drop, heal, summon, become, gone or run")
+    if not isinstance(cost, int) or not 1 <= cost <= 99:
+        raise McfaError(where, f"cost={cost!r} is not possible", "use 1 to 99")
     sets = tuple(_when(where, f).lstrip("!") for f in (flag, toggle) if f)
     return Behavior("mcforall:on", {
         "event": event, "clip": clip, "effect": effect, "sound": sound, "at": at, "flag": flag, "toggle": toggle,
         "drop": [drop.item, drop.least, drop.most, drop.chance, 0] if drop else None, "heal": heal,
         "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
-        "item": _names(where, item, ("empty",), own=True), "use": use, "within": within, "below": below, "every": every, "chance": chance, "cooldown": cooldown,
+        "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone), "within": within, "below": below, "every": every, "chance": chance, "cooldown": cooldown,
         "when": _when(where, when)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
@@ -279,5 +282,18 @@ def wild(biomes, weight: int = 10, group=(1, 3), kind: str = "animal", light: "s
     return Wild(_names("behavior.wild", biomes), int(weight), int(least), int(most), kind == "monster", light, int(height[0]), int(height[1]), place == "water")
 
 
-__all__ = ["Behavior", "Hitbox", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "swim", "tame", "throw",
+def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str = "land") -> Wild:
+    """Let scenery stand in the world by itself, for `mod.scenery(wild=...)`: crystals, plants, statues, nests. It comes with new land: where players were before, it
+    does not appear. biomes: such as `["plains", "#is_forest"]`. chunks: it is in one of so many chunks of 16 by 16 blocks; 12 is now and then, 1 is
+    everywhere. group: how many stand there, a number or (least, most). height: (lowest, highest) block. place: "land", "cave" or "water" (on the bottom). It looks for a flat
+    place as wide as it is. `/mcfa wild <scenery>` in the game says where it stands."""
+    where, (least, most) = "behavior.scatter", (group, group) if isinstance(group, int) else group
+    if place not in ("land", "cave", "water"):
+        raise McfaError(where, f"place={place!r} is not known", 'use "land", "cave" or "water"')
+    if not 1 <= chunks <= 100000 or not 1 <= least <= most <= 16 or not height[0] < height[1]:
+        raise McfaError(where, f"chunks={chunks!r}, group={group!r}, height={height!r} is not possible", "use 1 to 100000 chunks, a group up to 16, and the lowest height first")
+    return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave")
+
+
+__all__ = ["Behavior", "Hitbox", "body", "boss", "breath", "drop", "flee", "fly", "hitbox", "hunt", "java", "lure", "melee", "on", "ride", "scatter", "swim", "tame", "throw",
            "voice", "wander", "wild"]

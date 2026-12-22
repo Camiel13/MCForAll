@@ -20,7 +20,7 @@ final class On implements Behavior {
     private final String event, when, use, key;
     private final Names.Items item;
     private final double within, below, chance;
-    private final int every, cooldown;
+    private final int every, cooldown, cost;
     private final Act act;
     private int left, ready;
     private Boolean was;
@@ -36,6 +36,7 @@ final class On implements Behavior {
         chance = Behaviors.clampFinite(p.number("chance", 1), 1, 0, 1);
         every = Math.max(1, (int) Math.round(Behaviors.clampFinite(p.number("every", 30), 30, 0.05, 86400) * 20));
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 0), 0, 0, 86400) * 20);
+        cost = (int) Behaviors.clampFinite(p.number("cost", 1), 1, 1, 99);
         act = new Act(p);
         left = every;
     }
@@ -52,9 +53,10 @@ final class On implements Behavior {
 
     @Override
     public boolean used(CarriedMob mob, Player player, InteractionHand hand, ItemStack stack) {
-        if (!event.equals("used") || !may(mob) || !item.none() && !item.has(stack)) return false;
-        if ("consume".equals(use)) stack.consume(1, player);
-        else if ("wear".equals(use)) stack.hurtAndBreak(1, player, hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
+        if (!event.equals("used") || !may(mob) || !item.none() && !item.has(stack)
+                || "consume".equals(use) && stack.getCount() < cost && !player.hasInfiniteMaterials()) return false;
+        if ("consume".equals(use)) stack.consume(cost, player);
+        else if ("wear".equals(use)) stack.hurtAndBreak(cost, player, hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
         go(mob);
         return true;
     }

@@ -7,7 +7,7 @@ from PIL import Image
 from ..model import ir
 from ..model.pose import on_base
 from ..preview.render import fit, render, sheet
-from . import lab
+from . import lab, trial
 
 EYE = 1.62                                             # a player's eyes above its feet
 TAG = "mcfa_compare"
@@ -33,7 +33,7 @@ class Studio:
         lab.command(f"gamemode spectator {lab.VIEWER}",
                     f"tp {lab.VIEWER} {x + 0.5:.5f} {y + floor - EYE:.5f} {z + 0.5:.5f} {yaw} {pitch}")
         lab.wait_for_view(lambda v: abs(v["player"]["x"] - x - 0.5) < 0.01, "the viewer at its place")
-        lab.clear()
+        trial.clear()
         self.empty = self.photo()
         lab.command(f"summon {self.kind} 0.5 {floor} 0.5 {{NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[0f,0f],Tags:[\"{TAG}\"]}}")
 

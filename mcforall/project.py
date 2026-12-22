@@ -182,7 +182,7 @@ class Mod:
         return self.entities[name]
 
     def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),
-                behavior=(), title=None) -> Entity:
+                behavior=(), title=None, wild=None) -> Entity:
         """Add something that only stands there: a furnace, a lamp, a statue, a floating rune. It has clips, flags, lights,
         effects and fog like an entity, but nobody can hit it, push it, aim at it or set it on fire; it has no health and does
         not move. Put it in the world with `/mcfa place <mod id>:<name>`, and take it away with `/mcfa remove`.
@@ -190,7 +190,8 @@ class Mod:
         width, height: of the picture, in blocks. solid: False to walk through it, True to fill the blocks of width x height
         with invisible barriers, or (wide, high, deep) in blocks; wide is from left to right as you look at its front.
         default_clip, effects, title: as in mod.entity. behavior: only `behavior.on(...)`, with the events used, near, away, spawn, every,
-        day and night: `on("used", toggle="lit")` makes a lamp that players switch. `/mcfa give` gives an item that places it.
+        day and night: `on("used", toggle="lit")` makes a lamp that players switch. wild: `behavior.scatter(...)` lets it stand in the world by itself.
+        `/mcfa give` gives an item that places it.
         """
         where = f"scenery {name!r}"
         if solid is True:
@@ -201,7 +202,10 @@ class Mod:
             if getattr(b, "type", None) != "mcforall:on" or b.params["event"] not in ("used", "near", "away", "spawn", "every", "day", "night"):
                 raise McfaError(where, f"{getattr(b, 'type', b)!r} is not for scenery, which has no will and no health",
                                 "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
+        if wild is not None and not getattr(wild, "chunks", 0):
+            raise McfaError(where, f"wild={wild!r} is not for scenery", 'use behavior.scatter(["plains", "#is_forest"], chunks=12)')
         e = self.entity(name, model, width, height, health=1, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title)
+        e.wild = wild
         e.scenery, e.solid, e.hurt_clip, e.death_clip = True, tuple(solid) if solid else None, None, None
         return e
 
@@ -312,7 +316,7 @@ def _drops(where, drops) -> list:
 
 def _wild(where, wild):
     from .model.ir import Wild
-    if wild is not None and not isinstance(wild, Wild):
+    if wild is not None and (not isinstance(wild, Wild) or wild.chunks):
         raise McfaError(where, f"wild={wild!r} is not possible", 'use behavior.wild(["plains", "#is_forest"])')
     return wild
 

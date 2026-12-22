@@ -40,6 +40,12 @@ NUMBER = r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"          # Minecraft writes small n
 _barriers: set[tuple[int, int, int]] = set()          # blocks that look() put under the viewer
 
 
+def clear(radius: int = 48) -> None:
+    """Remove every entity near the middle of the test world. Also in the corners of the square that lab.clear() looks at, where scenery can stand by itself."""
+    cmd(f"execute positioned 0 {lab.GROUND} 0 run kill @e[type=!minecraft:player,distance=..{math.ceil(radius * 1.5)}]")
+    lab.clear(radius)
+
+
 class Trial:
     """Collects ok/FAIL checks during an in-game trial and prints a clear report."""
 
@@ -142,15 +148,10 @@ def count_all_dimensions(entity_type: str, dimensions: tuple[str, ...] = DIMENSI
 
 
 def find_entity(entity_type: str, view: dict | None = None, *, alive_only: bool = True) -> dict | None:
-    """Return the first matching entity in the Java client view (or ``None`` if absent)."""
+    """Return the matching entity in the Java client view that is nearest to the middle of the test world (or ``None`` if absent)."""
     entities = (view if view is not None else lab.client_view())["entities"]
-    for entity in entities:
-        if entity["type"] != entity_type:
-            continue
-        if alive_only and entity.get("health", 1) <= 0:
-            continue
-        return entity
-    return None
+    found = [e for e in entities if e["type"] == entity_type and not (alive_only and e.get("health", 1) <= 0)]
+    return min(found, key=lambda e: math.hypot(e.get("x", 0), e.get("z", 0)), default=None)
 
 
 def until(test: Callable[[], Any], seconds: float, step: float = 0.1) -> Any:
@@ -314,7 +315,7 @@ def fresh_entity(
     cmd(f"kill @e[type={entity_type}]", f"tp {v} 0.5 {lab.GROUND} -8.5")
     lab.wait_for_view(lambda view: find_entity(entity_type, view) is None, f"no {entity_type} left", 15)
     clear_barriers()
-    lab.clear(radius=clear_radius)
+    clear(clear_radius)
     ai_nbt = "" if ai else "NoAI:1b,"
     cmd(
         "fill -12 -60 -12 12 -50 12 minecraft:air replace minecraft:barrier",
