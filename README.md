@@ -86,7 +86,7 @@ Everything is in `content/*.py`. `mcfa list` shows all functions and `mcfa descr
 
 ## Documentation
 
-`mcfa docs` shows these pages on the command line too. The examples in them work: the tests build every one.
+`mcfa docs` shows these pages on the command line too. The examples in them are complete, and work as they are.
 
 - **Start**: [projects](docs/projects.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [versions](docs/versions.md), [limits](docs/limits.md)
 - **Look and movement**: [models and materials](docs/models.md), [animation clips](docs/clips.md), [effects](docs/effects.md), [the camera and the screen](docs/screen.md),

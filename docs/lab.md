@@ -23,7 +23,7 @@ mcfa lab stop
 ```
 
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
-  Run it after every change of a mod or of MCForAll. `mcfa lab test wolf` does one entity. It cannot see how things look: open a photo or a film for that.
+  Run it after every change. `mcfa lab test wolf` does one entity. It cannot see how things look: open a photo or a film for that.
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.

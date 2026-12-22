@@ -11,9 +11,6 @@ license-files = ["LICENSE", "NOTICE.md"]
 dependencies = ["numpy>=2", "pillow>=11"]
 dynamic = ["version"]
 
-[project.optional-dependencies]
-dev = ["pytest>=8"]
-
 [project.scripts]
 mcfa = "mcforall.cli:main"
 
@@ -23,6 +20,3 @@ package-data = { mcforall = ["VERSION", "versions.json", "lab/bot.js", "export/G
 
 [tool.setuptools.dynamic]
 version = { file = "mcforall/VERSION" }
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]

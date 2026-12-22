@@ -15,8 +15,11 @@ logs/
 *.mp4
 *.ogg
 
-# Notes for working on the tool itself: kept on the computer only. docs/ is for who makes mods with it
+# For working on the tool itself: kept on the computer only. docs/ is for who makes mods with it
 /dev/
+/tests/
+/runtime/src/test/
+/pytest.ini
 /AGENTS.md
 /CLAUDE.md
 /GEMINI.md
