@@ -2,6 +2,7 @@
 import io
 import json
 import zipfile
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image
@@ -14,8 +15,13 @@ def json_bytes(data, compact: bool = False) -> bytes:
 
 
 def png_bytes(texture: np.ndarray) -> bytes:
+    return _png(texture.tobytes(), texture.shape)
+
+
+@lru_cache(64)                       # Java and Bedrock get many of the same pictures, and small files take time to make
+def _png(data: bytes, shape: tuple) -> bytes:
     out = io.BytesIO()
-    Image.fromarray(texture, "RGBA" if texture.shape[-1] == 4 else "RGB").save(out, "PNG", optimize=False, compress_level=9)
+    Image.fromarray(np.frombuffer(data, np.uint8).reshape(shape), "RGBA" if shape[-1] == 4 else "RGB").save(out, "PNG", optimize=False, compress_level=9)
     return out.getvalue()
 
 

@@ -62,7 +62,15 @@ def render(model: ir.Model, camera: Camera, size=(480, 480), clip: ir.Clip | Non
            ground: bool = True, background=BACKGROUND, smooth: int = 2, flags=None, plain: bool = False, focus=None) -> Image.Image:
     """Draw the model from a camera. smooth: samples per pixel side. plain: grey, so that only light and shape are left.
     focus: names of the bones that matter; what is in front of them and does not touch them is left out."""
-    w, h = size[0] * smooth, size[1] * smooth
+    image, _ = raster(model, camera, (size[0] * smooth, size[1] * smooth), clip, t, ground, background, flags, plain, focus)
+    img = Image.fromarray(image, "RGB")
+    return img.resize(size, Image.Resampling.BOX) if smooth > 1 else img
+
+
+def raster(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, ground: bool = False, background=BACKGROUND, flags=None, plain: bool = False,
+           focus=None) -> tuple[np.ndarray, np.ndarray]:
+    """The picture of `render` as (height, width, 3) uint8, and per pixel whether there is something."""
+    w, h = size
     right, up, forward = camera.axes()
     eye = np.array(camera.position, float)
     k = math.tan(math.radians(camera.fov) / 2)
@@ -121,8 +129,7 @@ def render(model: ir.Model, camera: Camera, size=(480, 480), clip: ir.Clip | Non
     for rr, cc, depth, added in glowing:               # light goes on top of whatever is in front
         front = depth >= near[rr, cc] - 1e-9
         image[rr[front], cc[front]] += added[front]
-    img = Image.fromarray(image.clip(0, 255).astype(np.uint8), "RGB")
-    return img.resize(size, Image.Resampling.BOX) if smooth > 1 else img
+    return image.clip(0, 255).astype(np.uint8), near > 0
 
 
 def _window(points, right, up, forward, k, w, h):

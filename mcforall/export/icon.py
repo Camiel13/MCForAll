@@ -28,8 +28,7 @@ def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 
         return np.zeros((size, size, 4), np.uint8)
     finer = FINER if size <= SIZE else 3
     camera = render.fit(model, YAW, PITCH, ((clip, 0.0),), fov=20.0)
-    dark, light = (np.asarray(render.render(model, camera, (size * finer,) * 2, clip, 0.0, ground=False, background=(v, v, v), smooth=1, flags=set(flags)), np.float32) for v in (0, 255))
-    there = (np.abs(light - dark).max(2) < 128).astype(np.float32)
+    dark, there = (a.astype(np.float32) for a in render.raster(model, camera, (size * finer,) * 2, clip, background=(0, 0, 0), flags=set(flags)))
     if roll:
         dark, there = _leaning(dark, there, roll)
     small = there.reshape(size, finer, size, finer).mean((1, 3))
