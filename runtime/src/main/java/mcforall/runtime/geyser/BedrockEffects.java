@@ -137,7 +137,7 @@ final class BedrockEffects implements Effects.Other {
     }
 
     @Override
-    public void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length) {
+    public void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length, float line) {
         if (player == null || effect == null || emitter < 0 || emitter >= effect.emitters().size()) return;
         if (!finite(at) || !finite(forward) || !Float.isFinite(scale) || !Float.isFinite(length)) return;
         GeyserApi api = GeyserApi.api();
@@ -149,7 +149,7 @@ final class BedrockEffects implements Effects.Other {
         float safeLength = Math.max(0.05f, length);
         Vec3 dir = forward.lengthSqr() > 1e-6 ? forward.normalize() : new Vec3(0, 1, 0);
 
-        if (send(connection, player, effect.id() + "_" + emitter, at, -1, variable("scale", safeScale), variable("time", safeLength), variable("fx", dir.x), variable("fy", dir.y), variable("fz", dir.z))) return;
+        if (send(connection, player, effect.id() + "_" + emitter, at, -1, variable("scale", safeScale), variable("time", safeLength), variable("line", line / 2), variable("fx", dir.x), variable("fy", dir.y), variable("fz", dir.z))) return;
         PlainParticles.show(player, effect, emitter, at, dir, safeScale, safeLength);
     }
 
@@ -190,7 +190,7 @@ final class BedrockEffects implements Effects.Other {
     /** Geyser only covers a view completely. A sheet of light before the eyes, that goes along with them, can be as weak as it has to be, and fades as on Java. */
     private void flash(GeyserConnection connection, ServerPlayer player, EffectDefinition effect, Part.Flash f, float strength) {
         Vec3 before = player.getViewVector(1f).scale(FLASH_AWAY).add(0, player.getEyeHeight(), 0);
-        if (send(connection, player, effect.id().getNamespace() + ":screen_flash", before, connection.entities().playerEntity().geyserId(), variable("time", f.seconds()), variable("strength", strength),
+        if (send(connection, player, effect.id().getNamespace() + ":screen_flash", before, connection.entities().byJavaId(player.getId()).geyserId(), variable("time", f.seconds()), variable("strength", strength),
                 variable("r", (f.color() >> 16 & 255) / 255f), variable("g", (f.color() >> 8 & 255) / 255f), variable("b", (f.color() & 255) / 255f))) return;
         if (strength < 0.3f) return;
         connection.camera().sendCameraFade(CameraFade.builder().color(new Color(f.color())).fadeInSeconds(0f).fadeHoldSeconds(0f)

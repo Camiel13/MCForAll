@@ -6,6 +6,7 @@ import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.EffectDefinition.Emitter;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.Effects;
+import mcforall.runtime.fx.Piece;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.client.Minecraft;
@@ -18,7 +19,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -46,20 +46,21 @@ final class EffectPlayer {
         final EffectDefinition effect;
         final Source source;
         final Entity entity;
-        final float scale, length;
+        final float scale, length, reach;
         final float[] owed;
         final int seed;
         boolean loops;
         Vec3 last;
         double age, total;                             // seconds since it began, or since it last began again; and since it was made
 
-        Running(EffectDefinition effect, Source source, Entity entity, float scale, float length, int seed) {
+        Running(EffectDefinition effect, Source source, Entity entity, float scale, float length, int seed, float reach) {
             this.seed = seed;
             this.effect = effect;
             this.source = source;
             this.entity = entity;
             this.scale = scale;
             this.length = length;
+            this.reach = reach;
             this.owed = new float[effect.emitters().size()];
         }
     }
@@ -83,7 +84,7 @@ final class EffectPlayer {
             }
         };
         started++;
-        RUNNING.add(new Running(d, here, on, p.scale(), p.length(), p.seed()));
+        RUNNING.add(new Running(d, here, on, p.scale(), p.length(), p.seed(), p.reach()));
     }
 
     /** Once per tick, after the entities have moved. */
@@ -128,7 +129,7 @@ final class EffectPlayer {
                 public Vec3 forward() {
                     return m.locatorDirection(a.at());
                 }
-            }, m, 1f, d.length(), m.getId());
+            }, m, 1f, d.length(), m.getId(), 0);
             r.loops = true;
             started++;
             RUNNING.add(r);
@@ -150,11 +151,7 @@ final class EffectPlayer {
             if (s.at() >= r.age - 1e-6 && s.at() < r.age + TICK - 1e-6) sound(s, at, r.entity);
         }
         boolean more = false;
-        float many = switch (Minecraft.getInstance().options.particles().get()) {
-            case ALL -> 1f;
-            case DECREASED -> 0.6f;
-            case MINIMAL -> 0.3f;
-        };
+        float many = many();
         for (int k = 0; k < r.owed.length; k++) {
             Emitter e = r.effect.emitters().get(k);
             double end = e.start() + (e.length() < 0 ? r.length : e.length());
@@ -162,17 +159,13 @@ final class EffectPlayer {
                 if (e.start() < r.age - 1e-6) continue;
                 more = true;
                 if (e.start() >= r.age + TICK - 1e-6) continue;
-                float[] line = e.paths()[r.seed % e.paths().length];
-                for (int i = 0; i < line.length; i += EffectDefinition.PIECE) {
-                    add(new EffectParticle(level, r.effect, e, at.add(new Vec3(line[i], line[i + 1], line[i + 2]).scale(r.scale)), Vec3.ZERO,
-                            r.scale * line[i + 6], 0, new Vector3f(line[i + 3], line[i + 4], line[i + 5]), null, null, null));
-                }
+                for (Piece piece : Piece.of(e, r.seed + (int) Math.round(r.total * 20), at, forward, r.scale, r.reach)) add(new EffectParticle(level, r.effect, e, piece, r.scale));
             } else if (e.burst() > 0) {
                 if (e.start() < r.age - 1e-6) continue;
                 more = true;
                 if (e.start() >= r.age + TICK - 1e-6) continue;
                 int n = e.burst() <= 2 ? e.burst() : Math.max(1, Math.round(e.burst() * many));
-                for (int i = 0; i < n; i++) emit(level, r, e, at, forward, moved, 0);
+                for (int i = 0; i < n; i++) emit(level, r, e, from(r, e, at, forward), forward, moved, 0);
             } else if (r.age < end - 1e-6) {
                 more = true;
                 if (r.age < e.start() - 1e-6) continue;
@@ -180,7 +173,7 @@ final class EffectPlayer {
                 int n = (int) r.owed[k];
                 r.owed[k] -= n;
                 // Spread over the tick, so that a fast stream has no gaps
-                for (int i = 0; i < n; i++) emit(level, r, e, at, forward, moved, (i + level.getRandom().nextFloat()) / n);
+                for (int i = 0; i < n; i++) emit(level, r, e, from(r, e, at, forward), forward, moved, (i + level.getRandom().nextFloat()) / n);
             }
         }
         r.age += TICK;
@@ -192,13 +185,34 @@ final class EffectPlayer {
         return more || r.effect.sounds().stream().anyMatch(s -> s.at() >= r.age - 1e-6);
     }
 
-    /** {@code back}: which part of the last tick ago it came out. */
+    /** The share of particles that the player asked for. */
+    private static float many() {
+        return switch (Minecraft.getInstance().options.particles().get()) {
+            case ALL -> 1f;
+            case DECREASED -> 0.6f;
+            case MINIMAL -> 0.3f;
+        };
+    }
+
+    private static Vec3 from(Running r, Emitter e, Vec3 at, Vec3 forward) {
+        return e.more().there() ? at.add(forward.scale((r.reach > 0 ? r.reach : r.effect.reach()) * r.scale)) : at;
+    }
+
     private static void emit(ClientLevel level, Running r, Emitter e, Vec3 at, Vec3 forward, Vec3 moved, float back) {
+        emit(level, r.effect, e, at, forward, moved, back, r.scale, r.source, r.total);
+    }
+
+    /** What a particle leaves where it is: on its way, or when it is over. It goes up. {@code speed}: of that particle, in blocks per second. */
+    static void leave(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 speed, float scale) {
+        int n = e.burst() <= 2 ? Math.max(1, e.burst()) : Math.max(1, Math.round(e.burst() * many()));
+        for (int i = 0; i < n; i++) emit(level, effect, e, at, new Vec3(0, 1, 0), speed.scale(TICK), 0, scale, null, 0);
+    }
+
+    /** {@code back}: which part of the last tick ago it came out. {@code total}: seconds since the effect was made. */
+    private static void emit(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 forward, Vec3 moved, float back, float scale, Source source, double total) {
         RandomSource random = level.getRandom();
-        Vec3 way;
-        Vec3 side = new Vec3(0, 1, 0).cross(forward);
-        side = side.lengthSqr() < 1e-6 ? new Vec3(1, 0, 0) : side.normalize();
-        Vec3 up = forward.cross(side);
+        if (e.more().upward()) forward = new Vec3(0, 1, 0);
+        Vec3 way, side = Piece.side(forward), up = forward.cross(side);
         if (e.flat()) {
             double a = random.nextDouble() * Math.PI * 2;
             way = new Vec3(Math.cos(a), 0.06, Math.sin(a));
@@ -207,21 +221,21 @@ final class EffectPlayer {
                     sin = Math.sqrt(Math.max(0, 1 - cos * cos));
             way = forward.scale(cos).add(side.scale(Math.cos(a) * sin)).add(up.scale(Math.sin(a) * sin));
         }
-        Vec3 start = (e.attach() ? at : at.subtract(moved.scale(back))).add((e.facing().equals("ground") ? new Vec3(0, 1, 0) : forward).scale(e.ahead() * r.scale));
+        Vec3 start = (e.attach() ? at : at.subtract(moved.scale(back))).add((e.facing().equals("ground") ? new Vec3(0, 1, 0) : forward).scale(e.ahead() * scale));
         if (e.height() >= 0) {
-            start = start.add((random.nextDouble() * 2 - 1) * e.area() * r.scale, random.nextDouble() * e.height() * r.scale, (random.nextDouble() * 2 - 1) * e.area() * r.scale);
+            start = start.add((random.nextDouble() * 2 - 1) * e.area() * scale, random.nextDouble() * e.height() * scale, (random.nextDouble() * 2 - 1) * e.area() * scale);
         } else if (e.area() > 0) {
             Vec3 d = new Vec3(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize();
-            start = start.add(d.scale(e.area() * r.scale * Math.cbrt(random.nextDouble())));
+            start = start.add(d.scale(e.area() * scale * Math.cbrt(random.nextDouble())));
         }
         if (e.orbit() != null) {
-            add(new EffectParticle(level, r.effect, e, start, r.scale, (float) (back * TICK), Circle.of(e.orbit(), side, up, forward, r.total - back * TICK, random),
-                    e.attach() ? r.source : null, side, up));
+            add(new EffectParticle(level, effect, e, start, scale, (float) (back * TICK), Circle.of(e.orbit(), side, up, forward, total - back * TICK, random),
+                    e.attach() ? source : null, side, up));
             return;
         }
-        double speed = (e.speedLow() + (e.speedHigh() - e.speedLow()) * random.nextDouble()) * r.scale, late = back * TICK;
+        double speed = (e.speedLow() + (e.speedHigh() - e.speedLow()) * random.nextDouble()) * scale, late = back * TICK;
         Vec3 v = way.scale(speed).add(moved.scale(e.inherit() / TICK));
-        add(new EffectParticle(level, r.effect, e, start.add(v.scale(late)), v, r.scale, (float) late, null, e.attach() ? r.source : null, side, up));
+        add(new EffectParticle(level, effect, e, start.add(v.scale(late)), v, scale, (float) late, null, e.attach() ? source : null, side, up));
     }
 
     /** Around what a particle with an orbit goes: two ways across and the axis, and the angle in degrees where it begins. */
@@ -277,12 +291,11 @@ final class EffectPlayer {
                 }
             };
             started++;
-            RUNNING.add(new Running(d, mouth, mob, 1f, cue.end() - cue.start(), run));
+            RUNNING.add(new Running(d, mouth, mob, 1f, cue.end() - cue.start(), run, 0));
         }
     }
 
-    /** For the test lab. */
-    /** How many effects have begun since the game started; a flash is over before anybody asks what is running. */
+    /** For the test lab: how many effects have begun since the game started; a flash is over before anybody asks what is running. */
     static int started() {
         return started;
     }

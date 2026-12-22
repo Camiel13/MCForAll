@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.behavior.Names;
+import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -161,8 +162,13 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return a instanceof CarriedMob x && b instanceof CarriedMob y && java.util.Objects.equals(x.owner(), y.owner()) && x.definition().id().getNamespace().equals(y.definition().id().getNamespace());
     }
 
-    /** The same effect again and again on the way there: it seems to fly. */
+    /** What was made to go from one place to another does so at once. Of anything else a row, one after the other: it seems to fly. */
     private void ray(LivingEntity doer, ServerLevel level, Vec3 from, Vec3 to) {
+        EffectDefinition d = Effects.get(ray);
+        if (d != null && d.reach() > 0) {                  // it is a line by itself
+            Effects.aim(level, d, from, to, 1f, doer, null);
+            return;
+        }
         Vec3 way = to.subtract(from);
         double far = way.length();
         for (double at = 0; at < far; at += RAY) {

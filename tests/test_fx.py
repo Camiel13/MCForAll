@@ -82,7 +82,7 @@ def test_fire_reaches_about_as_far_as_asked():
 
 
 def test_light_adds_and_smoke_covers():
-    sheet = Sheet([(n, n not in ("smoke", "chunk")) for n in SPRITES])
+    sheet = Sheet([fx.particles(n, burst=1, light=n not in ("smoke", "chunk")) for n in SPRITES])
     x, y, size, _, _ = sheet.place["glow", True]
     glow = sheet.java[y:y + size, x:x + size]
     x, y, size, _, _ = sheet.place["smoke", False]
@@ -136,7 +136,7 @@ def test_your_own_sprite(tmp_path):
     own = fx.sprite(tmp_path / "a.png")
     assert (own.size, len(own.pictures)) == (8, 2)
     round_one = fx.sprite(lambda x, y, r, a: r < 0.8, size=12)
-    sheet = Sheet([(n, True) for n in (own, round_one, "glow")] + [(own, False)])
+    sheet = Sheet([fx.particles(n, burst=1, light=light) for n, light in ((own, True), (round_one, True), ("glow", True), (own, False))])
     x0, y0, side, step, frames = sheet.place[own, True]
     assert sheet.bedrock[y0, x0].tolist() == [255, 0, 0, 255] and sheet.bedrock[y0, x0 + step].tolist() == [0, 0, 255, 255] and art(own)[2] == frames == 2
     assert fx.particles(own, burst=1).light is False and fx.particles("star", burst=1).light is True
@@ -153,14 +153,14 @@ def test_mistakes_in_your_own_effects(wrong, text):
     assert text in str(e.value)
 
 
-@each("name", ["aura", "burst", "circle", "fall", "gather", "slash", "splash", "trail", "wave"])
+@each("name", ["arc", "aura", "burst", "circle", "confetti", "fall", "fire", "fireworks", "gather", "lightning", "pillar", "ray", "slash", "splash", "swarm", "trail", "wave", "whirl"])
 def test_general_effects_end_and_stay_small(name):
     effect = getattr(fx, name)()
     swarm, most = Swarm(effect), 0
     while swarm.time < effect.lasts() + 0.2:
         swarm.step()
         most = max(most, len(swarm.live))
-    assert not swarm.live and 0 < most < 250
+    assert not swarm.live and 0 < most <= effect.most() * 1.05 + 1 and most < 350
 
 
 def test_what_moves_leaves_a_trail():
@@ -173,6 +173,91 @@ def test_what_moves_leaves_a_trail():
     while glued.time < 1.5:
         glued.step()
     assert all(abs(p["at"][2] - glued.place[2]) < 0.21 for p in glued.live)
+
+
+def _run(emitter, seconds, **how):
+    """What is there after some seconds, of an effect with one kind of particle."""
+    swarm = Swarm(fx.Effect([emitter]), (0, 1, 0), **how)
+    seen = []
+    while swarm.time < seconds - 1e-6:
+        swarm.step()
+        seen.append([(p["emitter"], p["at"].copy()) for p in swarm.live])
+    return seen
+
+
+def test_a_particle_leaves_others_behind():
+    smoke, stars = fx.particles("smoke", rate=20, life=0.5), fx.particles("star", burst=12, life=1, speed=3, spread=180)
+    rocket = fx.particles("ember", burst=1, life=1, speed=8, trail=smoke, end=stars)
+    seen = _run(rocket, 1.6)
+    line = [at[1] for e, at in seen[17] if e is smoke]
+    assert 8 <= len(line) <= 11 and max(line) - min(line) > 3                 # half a second of its way
+    late = [at for e, at in seen[-1] if e is stars]
+    assert len(late) == 12 and 7 < np.mean(late, axis=0)[1] < 9 and np.std(late, axis=0).min() > 0.5
+    assert rocket.lasts() == 2 and 20 < rocket.alive() < 26 and [k for k, _ in rocket.family()] == ["", "t", "e"]
+
+
+def test_a_particle_jumps_slides_or_ends_where_it_lands():
+    def high(**how):
+        return [at[1] for moment in _run(fx.particles("chunk", burst=1, life=3, speed=6, gravity=20, **how), 2.9) for e, at in moment if e.sprite == "chunk"]
+    jumps, stays, ends = high(collide=True, bounce=0.6), high(collide=True), high(collide="end", end=fx.particles("ring", burst=1, life=0.4))
+    landed = stays.index(0.0, 1)                                                          # it begins on the ground
+    assert 0.2 < max(jumps[landed + 1:]) < 0.5 and max(stays[landed:]) == 0 and len(ends) == landed
+
+
+def test_a_leaf_sways_about_as_far_as_asked():
+    x = np.array([m[0][1][0] for m in _run(fx.particles("leaf", burst=1, life=9, sway=(0.5, 2), drag=0.01), 8)])
+    x -= np.polyval(np.polyfit(range(len(x)), x, 1), range(len(x)))                       # without where it drifts to
+    assert 0.35 < x.max() < 0.75 and -0.75 < x.min() < -0.35
+
+
+def test_bedrock_stretches_and_turns_pages_as_the_preview_does():
+    """The formulas of the pack, worked out here."""
+    import math
+    from mcforall.export.effects import _frame, _height
+    e = fx.particles("spark", burst=1, speed=(4, 8), drag=1.5, gravity=9, life=1, size=0.2, stretch=0.05, facing="speed", film=12)
+
+    class V:
+        particle_random_1, particle_random_4, particle_age, particle_lifetime, size, scale = 0.6, 0.5, 0.0, 1.0, 0.1, 1.0
+
+    class M:
+        exp, floor, min, mod = math.exp, math.floor, min, math.fmod
+    for age in (0.0, 0.1):
+        V.particle_age = age
+        assert abs(eval(_height(e), {"v": V, "math": M}) - 0.1 * e.aspect(0.2, 6 * math.exp(-1.5 * age) + 9 * age / 2)) < 1e-3
+    assert eval(_frame(e, 8), {"v": V, "math": M}) == 6                       # 0.6 of 8 pictures, and 0.1 second of 12
+    V.particle_age = 0.99
+    assert eval(_frame(fx.particles("puff", burst=1, film="life"), 8), {"v": V, "math": M}) == 7
+
+
+def test_lines_reach_to_where_they_are_aimed(make):
+    line = [(0, 0, 2, 0, 0, 1, 4), (0, 0, 6, 0, 0, 1, 4)]
+    e = fx.particles("beam", paths=[line], along=True, life=1, size=0.2)
+    assert e.along == 8 and fx.Effect([e]).reach() == 8 and fx.arc(length=5).reach() == pytest.approx(5, abs=0.2) and fx.lightning().reach() == 0
+    swarm = Swarm(fx.Effect([e, fx.particles("glow", burst=1, there=True)]), (1, 0, 0))
+    swarm.step()
+    assert [p["at"].round(3).tolist() for p in swarm.live] == [[2, 0, 0], [6, 0, 0], [8, 0, 0]] and all(p["way"].round(3).tolist() == [1, 0, 0] for p in swarm.live[:2])
+    project = make("""from mcforall import fx
+mod.effect('zap', fx.arc(length=6))
+mod.effect('rocket', fx.fireworks())
+""")
+    data = json.loads(java_files(project)["mcforall/effects/zap.json"])
+    assert [e.get("there", False) for e in data["emitters"][-3:]] == [False, True, True] and data["emitters"][0]["along"] == pytest.approx(6, abs=0.2)
+    pack = pack_files(project)
+    rocket = json.loads(pack["particles/rocket_0.particle.json"])["particle_effect"]
+    assert rocket["events"]["trail"]["particle_effect"] == {"effect": "made:rocket_0t", "type": "particle"} and "particles/rocket_0t.particle.json" in pack
+    assert json.loads(pack["particles/rocket_0t.particle.json"])["particle_effect"]["components"]["minecraft:emitter_rate_manual"]
+    assert check(project) == []
+
+
+@each("wrong, text", [
+    (lambda: fx.particles("glow", burst=1, bounce=0.5), "collide=True"), (lambda: fx.particles("glow", burst=1, collide="yes"), "bounce"), (lambda: fx.particles("glow", burst=1, sway=3), "sway=(0.4, 2)"),
+    (lambda: fx.particles("glow", burst=1, film="slow"), "film"), (lambda: fx.particles("glow", burst=1, stretch=0.1), "speed"), (lambda: fx.particles("ring", burst=1, tall=2, facing="ground"), "upright"),
+    (lambda: fx.particles("glow", burst=1, tall=20), "1 to 8"), (lambda: fx.particles("glow", burst=1, trail=fx.particles("glow", burst=3)), "rate=20"),
+    (lambda: fx.particles("glow", burst=1, end="boom"), "burst=12"), (lambda: fx.particles("glow", burst=1, along=True), "paths"), (lambda: fx.lightning(strikes=0), "1 to 6"), (lambda: fx.arc(strikes=40), "1 to 12")])
+def test_mistakes_with_rich_particles(wrong, text):
+    with pytest.raises(McfaError) as e:
+        wrong()
+    assert text in str(e.value)
 
 
 def test_what_lies_flat_is_lifted(tmp_path):

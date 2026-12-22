@@ -100,7 +100,12 @@ public final class Mcfa {
 
         public boolean play(ServerLevel level, Vec3 at) {
             if (effect == null) return false;
-            return Effects.play(level, only == null ? effect : effect.personal(), at, way, scale, by, only == null ? null : to(), null, effect.length());
+            return Effects.play(level, only == null ? effect : effect.personal(), at, way, 0, scale, by, only == null ? null : to(), null, effect.length());
+        }
+
+        /** From one place to another: a flash of lightning ({@code fx.arc}) or a ray ({@code fx.ray}) reaches to there, anything else goes that way. */
+        public boolean play(ServerLevel level, Vec3 from, Vec3 to) {
+            return effect != null && Effects.aim(level, only == null ? effect : effect.personal(), from, to, scale, by, only == null ? null : to());
         }
 
         /** Where the middle of somebody is now. It stays there, also when they go. */

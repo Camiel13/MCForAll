@@ -37,6 +37,7 @@ public final class PlainParticles {
         // Those of the game hardly move, so they begin where ours are after a part of their life
         double later = (e.lifeLow() + e.lifeHigh()) / 2 * LATER, speed = (e.speedLow() + e.speedHigh()) / 2;
         double far = speed * (e.drag() > 0.01 ? (1 - Math.exp(-e.drag() * later)) / e.drag() : later) * scale, open = Math.toRadians(e.spread());
+        if (e.more().upward()) way = new Vec3(0, 1, 0);
         Vec3 pos = at.add(way.scale(e.ahead() * scale + (e.flat() ? 0 : far * (1 + Math.cos(open)) / 2)));
         double wide = (e.area() * scale + far * Math.sin(Math.min(open, Math.PI / 2))) / 2, high = e.flat() ? 0.05 : wide;
         if (e.orbit() != null) wide = high = EffectDefinition.Emitter.at(e.orbit().radius(), 1, 0, LATER) * scale / 2;

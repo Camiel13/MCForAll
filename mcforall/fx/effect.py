@@ -6,9 +6,10 @@ from ..errors import McfaError
 from .parts import Blast, Bolt, Flash, Glow, Part, Rubble, Shake, between as _range, rgba as _rgba
 from .sprites import Sprite, check_name, gives_light
 
-FACINGS = ("camera", "ground", "speed", "forward")
+FACINGS = ("camera", "ground", "speed", "forward", "upright")
+TALLEST = 8.0      # how many times as long as it is wide a particle can be; the same number as in EffectParticle.java
 # How far before the ground, a wall or a creature a sprite begins to fade, as a share of its size
-SOFT = {"cloud": 0.5, "smoke": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
+SOFT = {"cloud": 0.5, "smoke": 0.35, "puff": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
 
 
 @dataclass
@@ -71,33 +72,78 @@ class Emitter:
     inherit: float
     height: "float | None" = None
     attach: bool = False
-    paths: list = field(default_factory=list)          # variants of [(x, y, z, way x, way y, way z, size), ...]
+    paths: list = field(default_factory=list)          # variants of [(x, y, z, way x, way y, way z, length), ...]
     soft: float = 0.0
     orbit: "Orbit | None" = None
     angle: "float | None" = None
+    film: float = 0.0                                  # pictures per second; -1 goes through them once in its life; 0 each particle has one
+    bounce: float = 0.0
+    gone: bool = False                                 # its life ends where it hits something
+    sway: "tuple[float, float] | None" = None
+    stretch: float = 0.0
+    tall: float = 1.0
+    along: float = 0.0                                 # the length of its lines, when they go the way of the effect
+    there: bool = False
+    trail: "Emitter | None" = None
+    end: "Emitter | None" = None
+    up: bool = False                                   # whatever way the effect goes
+
+    def aspect(self, size: float, speed: float) -> float:
+        """How many times as long as it is wide it is, at a size and a speed."""
+        return min(TALLEST, self.tall + (self.stretch * speed / size if self.stretch and size > 1e-6 else 0.0))
+
+    def longest(self) -> float:
+        return TALLEST if self.stretch or self.paths else self.tall
+
+    def alive(self) -> float:
+        """About how many there are at once, with what they leave behind."""
+        own = self.burst * max(1, len(self.paths[0]) if self.paths else 1) or self.rate * self.life[1]
+        left = self.trail.rate * min(self.trail.life[1], self.life[1]) * self.trail.alive_each() if self.trail else 0
+        return own * (1 + left + (self.end.burst * self.end.alive_each() * (1 if self.burst else min(1.0, self.end.life[1] / self.life[1])) if self.end else 0))
+
+    def alive_each(self) -> float:
+        """The same for one of them, that something else leaves."""
+        return replace(self, rate=0.0, burst=1).alive()
+
+    def lasts(self) -> float:
+        """Seconds until one of them and all that it leaves is gone."""
+        return max([self.life[1]] + [self.life[1] + e.lasts() for e in (self.trail, self.end) if e])
+
+    def family(self) -> list:
+        """It, and what it leaves behind, as pairs of (what to add to its name, emitter)."""
+        return [("", self), *((key + more, e) for key, child in (("t", self.trail), ("e", self.end)) if child for more, e in child.family())]
 
 
 def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, length: "float | None" = None, spread: float = 0.0,
               area: float = 0.0, flat: bool = False, ahead: float = 0.0, speed=0.0, drag: float = 0.0, gravity: float = 0.0, life=1.0,
-              size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: bool = False,
+              size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: "bool | str" = False,
               inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
-              orbit: "Orbit | None" = None, angle: "float | None" = None) -> Emitter:
+              orbit: "Orbit | None" = None, angle: "float | None" = None, film: "float | str" = 0.0, bounce: float = 0.0, sway=None, stretch: float = 0.0, tall: float = 1.0,
+              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: bool = False) -> Emitter:
     """One kind of particle in an effect.
 
-    sprite: glow, flame, smoke, cloud, spark, ember, ring, flash, chunk, beam, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, heart or
-    note, or one of your own: `fx.sprite([".X.", "XXX", ".X."])`. rate: particles per second, or burst: all at once.
+    sprite: glow, flame, fire, smoke, puff, cloud, spark, ember, ring, flash, chunk, beam, shaft, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, scorch, heart
+    or note, or one of your own: `fx.sprite([".X.", "XXX", ".X."])`. rate: particles per second, or burst: all at once.
     start, length: when it begins and for how many seconds (default: as long as the effect plays). spread: degrees away
     from forward, 180 is every way. area: radius in which they begin. flat: only sideways, along the ground. ahead: how
     far in front it begins, and with facing="ground" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
     falls like an item, below 0 rises. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
     {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity. light: adds to what is behind it, instead of covering it (default:
     what shines). spin: most degrees per second. angle: how far it is turned at first, in degrees; it then turns exactly `spin` per second (default: any
-    angle, for what spins). facing: camera, ground (flat on it), speed (its top where it goes) or forward (square to the way of the effect, as a
-    slash or a gate). orbit: fx.Orbit(...), to go around. collide: stops at blocks. inherit: share of the speed of whatever it comes out of. height: they begin in a flat box, `area` to every
+    angle, for what spins). facing: camera, ground (flat on it), speed (its top where it goes), forward (square to the way of the effect, as a
+    slash or a gate) or upright (it turns to the camera but stays straight up: a flame, a pillar of light). orbit: fx.Orbit(...), to go around. collide: stops at blocks and slides
+    on; with bounce, 0 to 1, it jumps up again; "end" is that its life ends there: a raindrop. inherit: share of the speed of whatever it comes out of. height: they begin in a flat box, `area` to every
     side and this high, instead of a ball. attach: they stay with whatever they come out of, such as a glow around a lamp.
-    paths: for lines such as lightning, see fx.lightning: variants of [(x, y, z, way x, way y, way z, size), ...], with one
-    particle for each. soft: how far before the ground, a wall or a creature it fades out, as a share of its size, so that
+    paths: for lines such as lightning, see fx.lightning and fx.arc: variants of [(x, y, z, way x, way y, way z, length), ...], with one
+    particle for each piece; `size` is then how wide it is. soft: how far before the ground, a wall or a creature it fades out, as a share of its size, so that
     no line shows where they meet; 0 is a hard edge (default: soft for clouds, smoke, fire and glows). Only on Java.
+
+    What makes it richer. film: it goes through the pictures of its sprite, so many per second, or "life" for once in its life (fire, puff, or your own with more frames).
+    sway: (blocks, seconds) that it swings from side to side, such as (0.4, 2) for a leaf. tall: how many times as high as wide it is, up to 8, with facing camera,
+    speed or upright. stretch: with facing="speed" it is as much longer as it goes in so many seconds: 0.05 makes sparks into streaks. trail: what it
+    leaves on its way, itself `fx.particles(..., rate=20)`: smoke behind a piece of debris. end: what comes when its life is over, `fx.particles(..., burst=12)`: the stars of a
+    rocket, the splash of a drop. Both go up when they have a speed, or everywhere with spread=180. along: the lines of `paths` go
+    the way of the effect (forward is z) and reach to where it is aimed: see fx.arc. there: it begins at that far end. up: it goes up, whatever way the effect is played: smoke, a flame.
     """
     where = f"particles {sprite!r}"
     check_name(where, sprite)
@@ -111,6 +157,27 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         raise McfaError(where, f"orbit={orbit!r} is not possible", "write orbit=fx.Orbit(radius=2, turn=90)")
     if orbit and (speed or gravity or drag or flat or collide or height is not None or paths):
         raise McfaError(where, "with an orbit it does not listen to speed, gravity, drag, flat, collide, height or paths", "leave those out, and let radius and rise of fx.Orbit say how it moves")
+    if film == "life":
+        film = -1
+    if not isinstance(film, (int, float)) or film < -1 or film > 60:
+        raise McfaError(where, f"film={film!r} is not possible", 'use pictures per second, such as 12, or "life" for once in its life')
+    if (stretch or tall != 1) and not (0 <= stretch <= 1 and 1 <= tall <= TALLEST and facing in ("speed", "upright", "camera")) or stretch and facing != "speed":
+        raise McfaError(where, f"tall={tall:g}, stretch={stretch:g} and facing={facing!r} do not go together", 'use tall from 1 to 8 with facing "camera", "speed" or "upright", and stretch from 0 to 1 with "speed"')
+    if collide not in (True, False, "end") or not 0 <= bounce <= 1 or bounce and collide is not True:
+        raise McfaError(where, f"collide={collide!r}, bounce={bounce:g} is not possible", 'use collide=True, with bounce from 0 to 1, or collide="end"')
+    if sway is not None and not (isinstance(sway, (tuple, list)) and len(sway) == 2 and sway[0] >= 0 and sway[1] > 0.1) or sway and orbit:
+        raise McfaError(where, f"sway={sway!r} is not possible", "write sway=(0.4, 2): so many blocks to each side, there and back in so many seconds; not with an orbit")
+    if along and not paths or there and (attach or paths):
+        raise McfaError(where, "along is for lines, and there for what is no line", "give paths too, or use fx.arc or fx.ray")
+    for what, child in (("trail", trail), ("end", end)):
+        if child is None:
+            continue
+        if not isinstance(child, Emitter) or child.paths or child.attach or child.start or child.orbit or not (child.rate if what == "trail" else child.burst):
+            raise McfaError(where, f"{what}: that cannot be left behind", f"write {what}=fx.particles(..., {'rate=20' if what == 'trail' else 'burst=12'}), without start, attach, orbit or paths")
+        if any(len(key) > 1 for key, _ in child.family()):
+            raise McfaError(where, f"{what}: what it leaves, leaves something that leaves something", "at most two after each other: that is many particles")
+    if (trail or end) and paths:
+        raise McfaError(where, "a line leaves nothing behind", "put it on particles of their own")
     life = _range(life)
     if not 0 < life[0] <= life[1]:
         raise McfaError(where, f"life {life} is not possible", "use seconds above 0, the shortest first")
@@ -118,6 +185,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         soft = SOFT.get(str(sprite), 0.0) if facing == "camera" else 0.0
     if not 0 <= soft <= 2:
         raise McfaError(where, f"soft {soft} is not possible", "use 0 to 2, as a share of its size")
+    if facing == "ground" and not ahead:
+        ahead = 0.04                                   # in the same place as the ground it would flicker
     sizes = sorted(size.items()) if isinstance(size, dict) else [(0.0, size)]
     colors = sorted(color.items()) if isinstance(color, dict) else [(0.0, color)]
     return Emitter(sprite, gives_light(sprite) if light is None else bool(light), float(rate), int(burst), float(start),
@@ -126,7 +195,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    [(float(t), _rgba(where, v)) for t, v in colors], float(spin), facing, bool(collide), float(inherit),
                    None if height is None else float(height), bool(attach),
                    [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
-                   None if angle is None else float(angle))
+                   None if angle is None else float(angle), float(film), float(bounce), collide == "end", (float(sway[0]), float(sway[1])) if sway else None, float(stretch), float(tall),
+                   max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up))
 
 
 @dataclass(init=False, repr=False)
@@ -196,7 +266,16 @@ class Effect:
 
     def lasts(self) -> float:
         """Seconds until its last particle is gone."""
-        return max([e.start + (0 if e.burst else self.length if e.length is None else e.length) + e.life[1] for e in self.emitters] + [0.0])
+        return max([e.start + (0 if e.burst else self.length if e.length is None else e.length) + e.lasts() for e in self.emitters] + [0.0])
+
+    def most(self) -> float:
+        """About how many particles there are at its busiest moment."""
+        spans = [(e.start, e.start + (0 if e.burst else self.length if e.length is None else e.length) + e.lasts(), e.alive()) for e in self.emitters]
+        return max([sum(n for a, b, n in spans if a <= t < b) for t, _, _ in spans] + [0.0])
+
+    def reach(self) -> float:
+        """How far its lines go, for an effect that can be aimed at a place; 0 is for one that cannot."""
+        return max([e.along for e in self.emitters] + [0.0])
 
 
 def at(keys, u: float):

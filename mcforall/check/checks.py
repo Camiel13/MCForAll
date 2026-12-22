@@ -15,7 +15,7 @@ from . import overlap
 from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
 from ..model.planes import describe_box, flicker
 
-PARTICLES = 400   # at once, for one effect
+PARTICLES = 400   # at once, for one effect; on epic half more
 RAY = 0.8         # blocks between the effects of a ray, as in OwnItems
 MAX_TURN = 1200  # degrees per second; faster reads as a glitch
 BLOW = 0.2       # seconds before a mark, such as the hit of an attack, in which twice as fast is fine
@@ -49,9 +49,9 @@ def check(mod: Mod) -> list[Issue]:
         out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
-        live = sum(e.burst or e.rate * e.life[1] for e in effect.emitters)
-        if live > PARTICLES:
-            out.append(Issue("warn", f"effect {name!r}", f"it has about {live:.0f} particles at once", f"stay under {PARTICLES}: fewer, larger ones look the same"))
+        live, most = effect.most(), PARTICLES * mod.detail.pick(1, 1, 1.5)
+        if live > most:
+            out.append(Issue("warn", f"effect {name!r}", f"it has about {live:.0f} particles at once", f"stay under {most:.0f}: fewer, larger ones look the same"))
     return sorted(out, key=lambda i: i.level != "error")
 
 
@@ -114,9 +114,6 @@ def _cues(mod: Mod, e: ir.Entity):
         for _, _, name, locator in c.effects:
             if name not in mod.effects:
                 yield Issue("error", where, f"there is no effect {name!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
-            elif any(x.paths for x in mod.effects[name].emitters):
-                yield Issue("error", where, f"effect {name!r} draws lines, and Bedrock cannot play those from a clip",
-                            "play it from the server: on_hit, on_death, `/mcfa effect` or Effects.play")
             if locator not in locators:
                 yield Issue("error", where, f"effect {name!r} comes out of {locator!r}, which is not a locator", "add it with bone.locator(name, (x, y, z))")
 
@@ -138,7 +135,7 @@ def _deed(mod: Mod, where: str, b, reach: float):
         owner, _, short = (p[key] or "").partition(":")
         if owner == mod.id and short not in mod.effects:
             yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
-        elif key == "ray" and owner == mod.id and (live := sum(e.burst or e.rate * e.life[1] for e in mod.effects[short].emitters) * reach / RAY) > PARTICLES:
+        elif key == "ray" and owner == mod.id and not mod.effects[short].reach() and (live := mod.effects[short].most() * reach / RAY) > PARTICLES:
             yield Issue("warn", where, f"a ray of {reach:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / reach)} or fewer, or a shorter reach")
     if p["sound"] and (problem := _sound(mod, p["sound"])):
         yield Issue("error", where, *problem)
@@ -260,9 +257,6 @@ def _attached(mod: Mod, e: ir.Entity):
             yield Issue("error", where, f"effects: {a.at!r} is not a locator", "add it with bone.locator(name, (x, y, z))")
         if a.effect and a.effect not in mod.effects:
             yield Issue("error", where, f"effects: there is no effect {a.effect!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
-        elif a.effect and any(p.paths for p in mod.effects[a.effect].emitters):
-            yield Issue("error", where, f"effects: {a.effect!r} has lines, such as a bolt, and those cannot be carried",
-                        "play it from on_hit, on_death or `/mcfa effect`")
     for f in e.fogs:
         if ":" not in f.fog and f.fog not in mod.fogs:
             yield Issue("error", where, f"effects: there is no fog {f.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")

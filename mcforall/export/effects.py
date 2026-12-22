@@ -1,7 +1,7 @@
 """Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
 import numpy as np
 
-from ..fx.effect import Effect, Emitter, _rgba, at
+from ..fx.effect import TALLEST, Effect, Emitter, _rgba, at
 from ..fx.parts import Flash
 from ..fx.sprites import Sheet, cover
 from ..project import Mod
@@ -10,11 +10,12 @@ from .geometry import number, numbers
 
 NODES = 8           # straight pieces in a Bedrock curve
 FOG_STEPS = 4       # the same number as in FogZones.java
+TRAIL = 60           # the most that one particle leaves on its way on Bedrock: each is a moment in its file
 CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
 
 
 def sheet(mod: Mod) -> "Sheet | None":
-    used = [(e.sprite, e.light) for effect in mod.effects.values() for e in effect.emitters]
+    used = [x for effect in mod.effects.values() for e in effect.emitters for _, x in e.family()]
     return Sheet(used) if used else None
 
 
@@ -29,7 +30,7 @@ def cues(mod: Mod, sounds) -> list:
 
 
 # What each sprite becomes for a player who has only the particles of the game. All others: dust in their own color
-PLAIN = {"flame": "flame", "smoke": "smoke", "cloud": "smoke", "flake": "snow", "heart": "heart", "note": "note", "ring": "ring", "circle": "ring"}
+PLAIN = {"flame": "flame", "fire": "flame", "smoke": "smoke", "puff": "smoke", "cloud": "smoke", "flake": "snow", "heart": "heart", "note": "note", "ring": "ring", "circle": "ring"}
 
 
 def java_effects(mod: Mod) -> dict[str, bytes]:
@@ -54,20 +55,27 @@ def _definition(mod: Mod, name: str, effect: Effect, art) -> dict:
     return {
         "format": 6, "id": f"{mod.id}:{name}", "sheet": f"{mod.id}:textures/effect/sheet.png", "sheet_size": [width, height],
         "length": number(effect.length),
-        "emitters": [{
-            "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),
-            "length": None if e.length is None else number(e.length), "spread": number(e.spread), "area": number(e.area), "flat": e.flat,
-            "ahead": number(e.ahead), "speed": numbers(e.speed), "drag": number(e.drag), "gravity": number(e.gravity), "life": numbers(e.life),
-            "size": [number(v) for key in e.size for v in key], "color": [number(v) for t, c in e.color for v in (t, *c)],
-            "spin": number(e.spin), "facing": e.facing, "collide": e.collide, "inherit": number(e.inherit),
-            "height": None if e.height is None else number(e.height), "attach": e.attach,
-            "paths": [[number(v) for p in line for v in p] for line in e.paths], "soft": number(e.soft),
-            "angle": None if e.angle is None else number(e.angle), "orbit": _orbit(e.orbit) if e.orbit else None,
-            "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
-        } for e in effect.emitters],
+        "emitters": [_emitter(e, art) for e in effect.emitters],
         "sounds": cues(mod, effect.sounds),
         "parts": [_part(mod, p) for p in effect.parts],
     }
+
+
+def _emitter(e: Emitter, art) -> dict:
+    return {
+        "sprite": list(art.place[e.sprite, e.light]), "light": e.light, "rate": number(e.rate), "burst": e.burst, "start": number(e.start),
+        "length": None if e.length is None else number(e.length), "spread": number(e.spread), "area": number(e.area), "flat": e.flat,
+        "ahead": number(e.ahead), "speed": numbers(e.speed), "drag": number(e.drag), "gravity": number(e.gravity), "life": numbers(e.life),
+        "size": [number(v) for key in e.size for v in key], "color": [number(v) for t, c in e.color for v in (t, *c)],
+        "spin": number(e.spin), "facing": e.facing, "collide": e.collide, "inherit": number(e.inherit),
+        "height": None if e.height is None else number(e.height), "attach": e.attach,
+        "paths": [[number(v) for p in line for v in p] for line in e.paths], "soft": number(e.soft),
+        "angle": None if e.angle is None else number(e.angle), "orbit": _orbit(e.orbit) if e.orbit else None,
+        "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
+        # What most do not have is only there when they do
+        **{k: number(v) for k, v in (("film", e.film), ("bounce", e.bounce), ("stretch", e.stretch), ("tall", e.tall - 1), ("along", e.along)) if v},
+        **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
+        **{k: _emitter(child, art) for k, child in (("trail", e.trail), ("end", e.end)) if child}}
 
 
 def _part(mod: Mod, part) -> dict:
@@ -111,9 +119,10 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
         files[f"{texture}.png"] = png_bytes(art.bedrock)
     for name, effect in mod.effects.items():
         for i, e in enumerate(effect.emitters):
-            files[f"particles/{name}_{i}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}", e, effect, art, texture))
+            for key, one in e.family():
+                files[f"particles/{name}_{i}{key}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}{key}", one, effect, art, texture, left=key[-1:]))
             if name in looping:
-                files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop=True))
+                files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop="_loop"))
     if any(effect.of(Flash) for effect in mod.effects.values()):
         files[f"{texture}_white.png"] = png_bytes(np.full((4, 4, 4), 255, np.uint8))
         files["particles/screen_flash.particle.json"] = json_bytes(_screen_flash(mod.id, f"{texture}_white"))
@@ -149,9 +158,10 @@ def _between(low: float, high: float, random: str) -> "str | float":
     return number(low) if low == high else f"{number(low)} + {number(high - low)} * {random}"
 
 
-def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: str, loop: bool = False) -> dict:
-    """One kind of particle. Whoever starts it may set v.scale, v.time and the way it goes (v.fx, v.fy, v.fz). loop: for
-    what a creature always carries. One of a line (e.paths) is one piece of it; the server starts one for each piece."""
+def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: str, loop: str = "", left: str = "") -> dict:
+    """One kind of particle. Whoever starts it may set v.scale, v.time, v.line (half the length of a piece of a line) and the way it goes (v.fx, v.fy, v.fz). loop: what the name ends with, for
+    what a creature always carries. One of a line (e.paths) is one piece of it; the server starts one for each piece. left: "t" or "e" for what another
+    particle leaves on its way or at its end. The game tells that nothing about the scale or the way of that other one, so it is one block large and goes up."""
     x, y, side, step, frames = art.place[e.sprite, e.light]
     height, width = art.bedrock.shape[:2]
     spread = number(e.spread)
@@ -179,27 +189,28 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         kind, shape["radius"] = "sphere", f"{number(e.area)} * v.scale"
     components = {
         "minecraft:emitter_initialization": {"creation_expression": " ".join((
-            f"v.scale = v.scale ?? 1; v.time = v.time ?? {number(effect.length)};",
-            "v.fx = v.fx ?? 0; v.fy = v.fy ?? 0; v.fz = v.fz ?? -1;",
+            f"v.scale = v.scale ?? 1; v.time = v.time ?? {number(effect.length)}; v.line = v.line ?? 0.5;",
+            "v.fx = 0; v.fy = 1; v.fz = 0;" if left or e.up else "v.fx = v.fx ?? 0; v.fy = v.fy ?? 0; v.fz = v.fz ?? -1;",
             "t.l = math.sqrt(v.fx * v.fx + v.fz * v.fz);",
             "v.sx = t.l > 0.001 ? v.fz / t.l : 1; v.sy = 0; v.sz = t.l > 0.001 ? -v.fx / t.l : 0;",
             "v.ux = v.fy * v.sz; v.uy = v.fz * v.sx - v.fx * v.sz; v.uz = -v.fy * v.sx;"))},
         "minecraft:emitter_local_space": {"position": e.attach, "rotation": False, "velocity": e.inherit > 0 and not e.attach},
-        **({"minecraft:emitter_lifetime_looping": {"active_time": number(max(0.1, effect.length - e.start)), "sleep_time": number(e.start)}} if loop else
+        **({"minecraft:emitter_lifetime_expression": {"activation_expression": 1, "expiration_expression": 0}} if left == "t" else {"minecraft:emitter_lifetime_looping": {"active_time": number(max(0.1, effect.length - e.start)), "sleep_time": number(e.start)}} if loop else
            {"minecraft:emitter_lifetime_once": {"active_time": 0.1 if e.burst else number(e.length) if e.length is not None else "v.time"}}),
         f"minecraft:emitter_shape_{kind}": shape,
         "minecraft:particle_initial_speed": f"({_between(*e.speed, 'v.particle_random_4')}) * v.scale",
         "minecraft:particle_lifetime_expression": {"max_lifetime": _between(*e.life, "v.particle_random_3")},
-        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, f"{number(-e.gravity)} * v.scale", 0], "linear_drag_coefficient": number(e.drag)},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": _pushed(e), "linear_drag_coefficient": number(e.drag)},
         "minecraft:particle_appearance_billboard": {
-            "size": ["v.size * v.scale", "v.size * v.scale"],
-            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z"}[e.facing],
-            "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * math.floor(v.particle_random_1 * {frames} * 0.999)", y]
-                   if frames > 1 else [x, y], "uv_size": [side, side]}},
+            "size": [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)],
+            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
+            "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * {_frame(e, frames)}" if frames > 1 else x, y], "uv_size": [side, side]}},
         "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
                                                             "gradient": {f"{t:g}" if t else "0.0": _argb(c) for t, c in e.color}}},
     }
-    if e.burst:
+    if left == "t":
+        components["minecraft:emitter_rate_manual"] = {"max_particles": 400}
+    elif e.burst:
         components["minecraft:emitter_rate_instant"] = {"num_particles": e.burst}
     else:
         components["minecraft:emitter_rate_steady"] = {"spawn_rate": number(e.rate), "max_particles": int(e.rate * e.life[1]) + 8}
@@ -223,7 +234,14 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
             components["minecraft:particle_appearance_billboard"]["direction"] = {"mode": "custom", "custom_direction": [
                 f"-math.sin({turn} * 360 + {number(e.orbit.turn)} * v.particle_age)", 0, f"math.cos({turn} * 360 + {number(e.orbit.turn)} * v.particle_age)"]}
     if e.collide:
-        components["minecraft:particle_motion_collision"] = {"collision_radius": 0.05, "collision_drag": 3, "coefficient_of_restitution": 0}
+        components["minecraft:particle_motion_collision"] = {"collision_radius": 0.05, "collision_drag": 0 if e.gone else 3, "coefficient_of_restitution": number(e.bounce)} | ({"expire_on_contact": True} if e.gone else {})
+    events = {}
+    if e.trail:
+        times = [i / e.trail.rate for i in range(min(TRAIL, int(e.life[1] * e.trail.rate) + 1))]
+        events["minecraft:particle_lifetime_events"] = {"timeline": {f"{t:.3f}": "trail" for t in times}}
+    if e.end:
+        events.setdefault("minecraft:particle_lifetime_events", {})["expiration_event"] = "end"
+    components |= events
     if not e.light:
         components["minecraft:particle_appearance_lighting"] = {}
     # Bedrock can add a picture or cover with it, not something in between
@@ -231,7 +249,38 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
     return {"format_version": "1.10.0", "particle_effect": {
         "description": {"identifier": identifier, "basic_render_parameters": {"material": material, "texture": texture}},
         "curves": curves,
-        "components": components}}
+        "components": components,
+        **({"events": {what: {"particle_effect": {"effect": identifier.removesuffix(loop) + key, "type": kind}} for what, key, kind, child in
+                       (("trail", "t", "particle_with_velocity" if e.trail and e.trail.inherit else "particle", e.trail), ("end", "e", "emitter", e.end)) if child}} if events else {})}}
+
+
+def _pushed(e: Emitter) -> list:
+    """Its weight, and what swings it from side to side."""
+    down = f"{number(-e.gravity)} * v.scale"
+    if not e.sway:
+        return [0, down, 0]
+    turn = 360 / e.sway[1]                             # degrees per second; the strength is as in preview/effects.py
+    push = f"{number(e.sway[0] * (2 * np.pi / e.sway[1]) ** 2)} * v.scale"
+    return [f"math.sin({number(turn)} * v.particle_age + 360 * v.particle_random_2) * {push}", down, f"math.cos({number(turn * 0.83)} * v.particle_age + 360 * v.particle_random_2) * {push}"]
+
+
+def _height(e: Emitter) -> str:
+    """Bedrock does not tell how fast a particle goes, so it is worked out: how it began, slowed down, and what its weight adds."""
+    high = "v.size * v.scale" + (f" * {number(e.tall)}" if e.tall != 1 else "")
+    if not e.stretch:
+        return high
+    began, fall = _between(*e.speed, "v.particle_random_4"), number(abs(e.gravity))
+    speed = f"(({began}) * math.exp({number(-e.drag)} * v.particle_age)" + (f" + {fall} * v.particle_age * 0.5)" if e.gravity else ")")
+    return f"math.min({high} + {number(e.stretch / 2)} * v.scale * {speed}, {number(TALLEST)} * v.size * v.scale)"
+
+
+def _frame(e: Emitter, frames: int) -> str:
+    """Which of its pictures it shows."""
+    if e.film < 0:
+        return f"math.min({frames - 1}, math.floor(v.particle_age / v.particle_lifetime * {frames}))"
+    if e.film:
+        return f"math.mod(math.floor(v.particle_age * {number(e.film)} + v.particle_random_1 * {frames}), {frames})"
+    return f"math.floor(v.particle_random_1 * {frames} * 0.999)"
 
 
 def _curve(keys) -> dict:

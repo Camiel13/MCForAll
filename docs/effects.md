@@ -54,6 +54,11 @@ mod.effect("cast", fx.gather(color=["#ffffff", "#c79bff"], seconds=0.9) + (fx.ci
 mod.effect("claws", fx.slash("#ffffff", marks=3) + fx.slash("#ffffff", angle=150, marks=3).after(0.25))
 mod.effect("autumn", fx.fall("leaf", ["#c8742a", "#8a3d1a"], area=6, height=5, speed=0.9, size=0.3))
 mod.effect("comet", fx.trail("star", ["#ffffff", "#8fd8ff", "#3a5cff"], rate=50, size=0.5, life=1))
+mod.effect("lava", fx.burst("ember", ["#fff2c0", "#ff8a2a", "#7a1a08"], 9, size=0.35, speed=7, spread=30, gravity=14, life=1.6, bounce=0.4,       # drops that jump, smoke and hiss out
+                            trail=fx.particles("puff", film="life", rate=16, life=0.8, size={0: 0.15, 1: 0.5}, color=("#5a504a", 0.5)),
+                            end=fx.particles("spark", burst=4, spread=70, speed=(1, 3), gravity=9, life=0.4, size=0.12, color="#ffb45a", stretch=0.05, facing="speed")))
+mod.effect("torch", fx.fire(0.6))
+mod.effect("won", fx.pillar("#ffe9a0", 6) + fx.confetti(count=24) + fx.fireworks(["#ffd36a", "#ff5a7a"], height=9).after(2))
 
 stone = mat.stone("#5c5a66")
 altar = Model("altar")
@@ -79,15 +84,44 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.gather(sprite, color, radius, seconds)` | drawn in from all sides, before something big |
 | `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
 | `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground |
+| `fx.fire(size, palette, smoke, area)` | something that burns, as long as it plays: a torch, a campfire, a wreck |
+| `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears |
+| `fx.fireworks(color, height, count, size)`, `fx.confetti(colors, count)` | a rocket that opens into stars; scraps that flutter down |
+| `fx.whirl(color, radius, height, turn, debris)`, `fx.swarm(sprite, color, count, radius)` | a tornado, a dust devil; fireflies, gnats, spirits |
+| `fx.arc(color, length, branches, wild, strikes)`, `fx.ray(color, length, width, seconds)` | [from here to there](#from-here-to-there): electricity, a laser |
 | `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
 
 - **A color** is one, or a list that every particle goes through: `["#ffffff", "#8fd8ff", "#1c4fb0"]`. White first and dark last looks like heat.
-- **Sprites**: `glow`, `flame`, `smoke`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`, `heart`, `note`,
-  or your own with `fx.sprite`: rows of characters, a function, or a .png.
+- **Sprites**: `glow`, `flame`, `fire`, `smoke`, `puff`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `shaft`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`,
+  `scorch`, `heart`, `note`, or your own with `fx.sprite`: rows of characters, a function, or a .png.
 - **Around something**: `orbit=fx.Orbit(radius, turn, rise, arms, sweep, around)` on `fx.particles`. A tornado is `Orbit(radius={0: 0.3, 1: 2}, rise={0: 0, 1: 4}, turn=400)`.
+- **Like a film**: `film="life"` goes through the pictures of a sprite once in the life of each particle, `film=12` goes round 12 a second. `puff` is smoke that swells and
+  dissolves, `fire` a tongue of fire that licks; a sprite of your own takes as many pictures as you give it.
+- **What it leaves**: `trail=fx.particles(..., rate=20)` comes out of a particle on its way, `end=fx.particles(..., burst=12)` where its life is over. With `collide="end"` that is
+  where it hits something: a drop that splashes. On Bedrock the game does not tell these how large the effect was played, so they keep their own size.
+- **How it moves**: `bounce=0.5` with `collide=True` jumps up again, `sway=(0.4, 2)` swings like a leaf, `stretch=0.05` with `facing="speed"` makes a fast spark a streak,
+  `tall=3` a particle that is higher than wide, and `facing="upright"` one that stays straight up, as a flame does.
 - **Which way**: from a clip or a locator it goes where that looks; what the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes
-  where you look.
+  where you look, or up from the console. What burns, explodes or splashes goes up in any case: `up=True` on `fx.particles`.
 - Good ones have **layers**: something bright and short, something colored that lasts, and a few slow ones that stay behind. Add them with `+` and `.after()`.
+
+## From here to there
+
+```python
+from mcforall import fx, item, mod
+
+mod.effect("zap", fx.arc("#9fd8ff", length=8) + fx.Effect(sounds=["entity.lightning_bolt.impact"]))
+mod.effect("laser", fx.ray("#ff6a5a", length=12, width=0.8, seconds=0.4))
+mod.item("zapper", item.draw(" ca", " oc", "o  ", c="#7a4a2a", a="#9fd8ff", o="#4a3a5a"), stack=1, tool=True,
+         does=[item.on("used", to="aim", ray="zap", damage=6, reach=20, cooldown=1)])
+```
+
+A line of light reaches exactly to where it is aimed, however far that is; it gets longer, not thicker, and sparks fly off at its end.
+
+- **Aimed**: as `ray=` of an item or of behavior; `/mcfa effect my_mod:zap ~ ~1 ~ to ~ ~1 ~9`; or from Java `Mcfa.effect("my_mod:zap").play(level, from, to)`.
+- **From a clip**, from `fx.loop` or without a goal it goes `length` blocks the way of the locator: a coil that crackles.
+- **Your own**: `fx.particles("beam", paths=[...], along=True)` with pieces of a line along z, and `there=True` on what belongs at the far end.
+- The ordinary particles of an effect that is used as a ray come once per block or so, all along it.
 
 ## Explosions and lightning
 
@@ -105,13 +139,14 @@ keg.bone("keg", pivot=(0, 5, 0)).box((8, 10, 8), mat.color("#70502f"), center=(0
 mod.entity("keg", keg, width=0.5, height=0.65, on_death="mine")
 ```
 
-- **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
+- **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`, and `scorch`, a burnt spot that stays on the ground for a while and only comes when you name it:
+  `phases=fx.PHASES`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
   Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
 - **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
 - **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing.
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
-- `fx.lightning(height, color, branches, damage, width, vanilla)` strikes at the place where you play it. `vanilla=True` shows the ordinary bolt of the
-  game, for both platforms, without its fire. Lines such as a bolt start from the server (`/mcfa effect`, `on_hit`, `on_death`), not from a clip.
+- `fx.lightning(height, color, branches, damage, width, strikes, vanilla)` comes down on the place where you play it: a thin first line, the bolt, and `strikes` flashes in all, each
+  along another way, with light that flickers. `vanilla=True` shows the ordinary bolt of the game, for both platforms, without its fire.
 
 ## Sounds
 

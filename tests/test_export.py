@@ -226,7 +226,7 @@ def _mod_jar(path, id, minecraft, license="MIT"):
              "contact": {"sources": f"https://example.org/{id}"}}
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("fabric.mod.json", json.dumps(about))
+        z.writestr(zipfile.ZipInfo("fabric.mod.json"), json.dumps(about))                # without the time of now: a download is the same file the next time
     return path
 
 

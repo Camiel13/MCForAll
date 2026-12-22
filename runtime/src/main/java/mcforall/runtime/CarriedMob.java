@@ -68,6 +68,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * The entity behind every MCForAll creature, on the server and on Java clients. On the network it is a vanilla
@@ -845,7 +846,12 @@ public class CarriedMob extends PathfinderMob {
         Set<String> flags = flags();
         for (int i = 0; i < d.attached().size(); i++) {
             EntityDefinition.Attached a = d.attached().get(i);
-            if (a.level() <= 0 || !EntityDefinition.holds(a.when(), flags)) continue;
+            if (!EntityDefinition.holds(a.when(), flags)) continue;
+            EffectDefinition has = a.effect() == null ? null : Effects.get(a.effect());
+            if (has != null && (tickCount + getId()) % Math.max(2, Math.round(has.length() * 20)) == 0) {
+                Effects.lines(level, has, () -> locator(a.at()) == null ? null : new Stage.Spot(locator(a.at()), locatorDirection(a.at())));
+            }
+            if (a.level() <= 0) continue;
             Vec3 at = locator(a.at());
             if (at == null) continue;
             int dim = 0;
@@ -877,10 +883,12 @@ public class CarriedMob extends PathfinderMob {
                 EffectDefinition d = Effects.get(cue.effect());
                 if (d == null) return;
                 for (EffectDefinition.Cue s : d.sounds()) Effects.later(level, s.at(), () -> Effects.sound(level, s, position()));
-                Stage.play(level, d, () -> {
+                Supplier<Stage.Spot> where = () -> {
                     Vec3 at = isRemoved() || !plays(run) ? null : locator(cue.locator());
                     return at == null ? null : new Stage.Spot(at, locatorDirection(cue.locator()));
-                }, true, 1f, cue.end() - cue.start(), CarriedMob.this, CarriedMob.this, p -> Effects.about(p, CarriedMob.this), p -> true);
+                };
+                Effects.lines(level, d, where);
+                Stage.play(level, d, where, true, 1f, cue.end() - cue.start(), CarriedMob.this, CarriedMob.this, p -> Effects.about(p, CarriedMob.this), p -> true);
             }
 
             @Override

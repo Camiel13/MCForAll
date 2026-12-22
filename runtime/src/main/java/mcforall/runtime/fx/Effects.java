@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** Plays effects from the server: {@code Effects.play(level, id, place, forward, scale, source)}. */
@@ -45,14 +46,15 @@ public final class Effects {
 
     /** Shows an effect to a player without this mod: the Geyser bridge fills it in for Bedrock players. */
     public interface Other {
-        Other NONE = (player, effect, emitter, at, forward, scale, length) -> {};
+        Other NONE = (player, effect, emitter, at, forward, scale, length, line) -> {};
 
         /** Whether this is a player whom it shows things to. */
         default boolean knows(ServerPlayer player) {
             return false;
         }
 
-        void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length);
+        /** {@code line}: how long this piece of a line is, or 0 for what is no line. */
+        void show(ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 forward, float scale, float length, float line);
 
         /** A part of an effect that begins on the screen of this player now, see {@link PartPayload}. */
         default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {}
@@ -139,46 +141,68 @@ public final class Effects {
     }
 
     static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source) {
-        return play(level, d, at, forward, scale, source, null, null, d.length());
+        return play(level, d, at, forward, 0, scale, source, null, null, d.length());
     }
 
-    /** {@code only}: who of the players nearby gets it, or null for all. {@code on}: it goes along with the middle of this one, or null. {@code length}: how long its streams go on. */
-    public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length) {
+    /** From one place to another: what has lines, such as a flash of lightning or a ray, reaches to there. */
+    public static boolean aim(ServerLevel level, EffectDefinition d, Vec3 from, Vec3 to, float scale, Entity source, Predicate<ServerPlayer> only) {
+        return play(level, d, from, to.subtract(from), (float) (to.distanceTo(from) / scale), scale, source, only, null, d.length());
+    }
+
+    /**
+     * {@code reach}: how far its lines go, or 0 for as they were drawn. {@code only}: who of the players nearby gets it, or null for all. {@code on}: it goes along with the middle of
+     * this one, or null. {@code length}: how long its streams go on.
+     */
+    public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float reach, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length) {
         Predicate<ServerPlayer> to = only == null ? p -> true : only;
         Identifier id = d.id();
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         int seed = level.getRandom().nextInt(1 << 20);
         for (ServerPlayer player : around(level, at, to)) {
             if (plays(player)) {
-                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, scale, length, seed, on == null ? 0 : on.getId() + 1));
+                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1));
             }
         }
         for (int i = 0; i < d.emitters().size(); i++) {
             int emitter = i;
             EffectDefinition.Emitter e = d.emitters().get(i);
             float lasts = e.length() < 0 ? length : e.length();
+            Vec3 off = e.more().there() ? way.scale((reach > 0 ? reach : d.reach()) * scale) : Vec3.ZERO;
             later(level, e.start(), () -> around(level, on == null ? at : middle(on), to.and(p -> !plays(p))).forEach(p -> {
                 if (e.paths().length == 0) {
                     boolean along = on != null && e.burst() == 0;
                     for (float t = 0; t == 0 || along && t < lasts - 0.01f; t += ALONG) {
                         float left = along ? Math.min(ALONG, lasts - t) : lasts;
                         later(level, t, () -> {
-                            if (on == null || !on.isRemoved()) show(p, d, emitter, on == null ? at : middle(on), way, scale, left);
+                            if (on == null || !on.isRemoved()) show(p, d, emitter, (on == null ? at : middle(on)).add(off), way, scale, left, 0);
                         });
                     }
                     return;
                 }
-                float[] line = e.paths()[seed % e.paths().length];
-                for (int k = 0; k < line.length; k += EffectDefinition.PIECE) {
-                    show(p, d, emitter, at.add(new Vec3(line[k], line[k + 1], line[k + 2]).scale(scale)),
-                            new Vec3(line[k + 3], line[k + 4], line[k + 5]), scale * line[k + 6], d.length());
-                }
+                line(p, d, emitter, seed + Math.round(e.start() * 20), on == null ? at : middle(on), way, scale, reach);
             }));
         }
         for (EffectDefinition.Cue cue : d.sounds()) later(level, cue.at(), () -> sound(level, cue, on == null ? at : middle(on), to));
         Stage.play(level, d, () -> on == null ? new Stage.Spot(at, way) : on.isRemoved() ? null : new Stage.Spot(middle(on), way), on != null, scale, length, source, on,
                 only != null ? only : p -> about(p, source) || p == on, to);
         return true;
+    }
+
+    private static void line(ServerPlayer player, EffectDefinition d, int emitter, int seed, Vec3 at, Vec3 way, float scale, float reach) {
+        for (Piece piece : Piece.of(d.emitters().get(emitter), seed, at, way, scale, reach)) show(player, d, emitter, piece.at(), piece.way(), scale, d.length(), piece.length());
+    }
+
+    /** The lines of an effect that comes out of a creature. The client of Bedrock plays the rest by itself, but no animation can hold a line. {@code where}: null when it is over. */
+    public static void lines(ServerLevel level, EffectDefinition d, Supplier<Stage.Spot> where) {
+        int seed = level.getRandom().nextInt(1 << 20);
+        for (int i = 0; i < d.emitters().size(); i++) {
+            int emitter = i;
+            EffectDefinition.Emitter e = d.emitters().get(i);
+            if (e.paths().length > 0) later(level, e.start(), () -> {
+                Stage.Spot spot = where.get();
+                if (spot != null) around(level, spot.at(), p -> !plays(p)).forEach(p -> line(p, d, emitter, seed + Math.round(e.start() * 20), spot.at(), spot.way(), 1, 0));
+            });
+        }
     }
 
     /** Whether something that this one does is about a player: it is them, or they ride it. */
@@ -196,7 +220,7 @@ public final class Effects {
     private static void along(Entity who, EffectDefinition d, Vec3 way, float scale, long left, long age, Predicate<ServerPlayer> to, boolean[] stopped) {
         if (stopped[0] || left <= 0 || who.isRemoved() || !(who.level() instanceof ServerLevel level)) return;
         int round = Math.max(2, Math.round(d.length() * 20));
-        if (age % round == 0) play(level, d.quiet(), middle(who), way, scale, null, to, who, Math.min(round, left) / 20f);
+        if (age % round == 0) play(level, d.quiet(), middle(who), way, 0, scale, null, to, who, Math.min(round, left) / 20f);
         if (d.light() > 0 && age % 3 == 0) LightSpots.shine(level, middle(who), d.light(), 5, false);
         later(level, 0.05f, () -> along(who, d, way, scale, left - 1, age + 1, to, stopped));
     }
@@ -210,8 +234,8 @@ public final class Effects {
     }
 
     /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */
-    private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length) {
-        if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length);
+    private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length, float line) {
+        if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length, line);
         else PlainParticles.show(player, d, emitter, at, way, scale, length);
     }
 

@@ -13,6 +13,7 @@ import com.mojang.blaze3d.platform.CompareOp;
 //? end
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.EffectDefinition.Emitter;
+import mcforall.runtime.fx.Piece;
 //? if >=26.4
 //~ import net.minecraft.client.renderer.pipeline.RenderPipelines;
 //? else
@@ -30,15 +31,18 @@ import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 //~ import net.minecraft.client.renderer.MultiBufferSource;
 //~ import net.minecraft.client.renderer.RenderType;
 //? end
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -102,14 +106,20 @@ final class EffectParticle extends SingleQuadParticle {
     //? else
     //~ private final RenderType layer;
     //? end
-    private final float scale, life, turn, u0, v0, u1, v1;
+    private final float scale, life, turn, line, v0, v1, swing;
+    private final int first;                             // which picture it has, or begins with
     private final Vector3f way;                          // for a piece of a line: how it lies
     private final EffectPlayer.Source source;            // what it stays with, or null
     private final Vec3 side, up;                         // how a picture hangs that stands square to the way of the effect
     private EffectPlayer.Circle circle;                  // what it goes around, or null
     private Vec3 middle;
     private Vec3 anchor;
-    private float seconds;
+    private float seconds, owed;
+
+    /** One piece of a line. */
+    EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Piece piece, float scale) {
+        this(level, effect, e, piece.at(), Vec3.ZERO, scale, 0, piece, null, null, null);
+    }
 
     /** One that goes around {@code middle}. */
     EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 middle, float scale, float late, EffectPlayer.Circle circle,
@@ -135,7 +145,7 @@ final class EffectParticle extends SingleQuadParticle {
         zd = speed.z;
     }
 
-    EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 speed, float scale, float late, Vector3f way,
+    EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Vec3 at, Vec3 speed, float scale, float late, Piece piece,
                    EffectPlayer.Source source, Vec3 side, Vec3 up) {
         //? if >=1.21.9
         super(level, at.x, at.y, at.z, null);
@@ -166,15 +176,14 @@ final class EffectParticle extends SingleQuadParticle {
         this.yd = speed.y;
         this.zd = speed.z;
         int[] s = e.sprite();
-        int frame = s[0] + random.nextInt(s[4]) * s[3];
-        this.u0 = frame / effect.sheetWidth();
-        this.u1 = (frame + s[2]) / effect.sheetWidth();
+        this.first = random.nextInt(s[4]);
+        this.swing = random.nextFloat() * Mth.TWO_PI;
         this.v0 = s[1] / effect.sheetHeight();
         this.v1 = (s[1] + s[2]) / effect.sheetHeight();
         setSize(0.1f, 0.1f);
         setPos(at.x, at.y, at.z);
-        this.hasPhysics = e.collide();
-        this.way = way;
+        this.way = piece == null ? null : piece.way().toVector3f();
+        this.line = piece == null ? 0 : piece.length();
         this.source = source;
         this.anchor = source == null ? null : source.at();
     }
@@ -187,7 +196,7 @@ final class EffectParticle extends SingleQuadParticle {
         oRoll = roll;
         seconds += TICK;
         if (seconds >= life) {
-            remove();
+            end();
             return;
         }
         if (source != null) {
@@ -205,22 +214,78 @@ final class EffectParticle extends SingleQuadParticle {
             setPos(at.x, at.y, at.z);
             go(new Vec3(x - xo, y - yo, z - zo).scale(1 / TICK));
             roll += turn * TICK;
+            leave();
             return;
         }
         double slow = Math.exp(-emitter.drag() * TICK);
         xd *= slow;
         yd = yd * slow - emitter.gravity() * scale * TICK;
         zd *= slow;
-        double wanted = yd * TICK;
-        move(xd * TICK, wanted, zd * TICK);
-        if (hasPhysics && Math.abs(y - yo) < Math.abs(wanted) * 0.5) { // hit the ground: slides on a little
-            xd *= 0.7;
-            yd = 0;
-            zd *= 0.7;
-            roll = oRoll;
-        } else {
-            roll += turn * TICK;
+        if (emitter.more().sway() != null) {               // pushed to and fro, so hard that it is that many blocks off in the middle
+            float round = Mth.TWO_PI / emitter.more().sway()[1], push = emitter.more().sway()[0] * scale * round * round * TICK;
+            xd += Mth.sin(round * seconds + swing) * push;
+            zd += Mth.cos(round * 0.83f * seconds + swing) * push;
         }
+        roll += turn * TICK;
+        Vec3 way = new Vec3(xd, yd, zd).scale(TICK);
+        if (!emitter.collide() || way.lengthSqr() > 100) {
+            setPos(x + way.x, y + way.y, z + way.z);
+        } else {
+            Vec3 went = Entity.collideBoundingBox((Entity) null, way, getBoundingBox(), level, List.of());
+            setPos(x + went.x, y + went.y, z + went.z);
+            if (went.distanceToSqr(way) > 1e-9 && !hit(way, went)) return;
+        }
+        leave();
+    }
+
+    /** It touches a block: jumps back, slides on, or is over. Returns whether it still lives. */
+    private boolean hit(Vec3 way, Vec3 went) {
+        if (emitter.more().gone()) {
+            end();
+            return false;
+        }
+        boolean floor = Math.abs(went.y - way.y) > 1e-5;
+        xd = Math.abs(went.x - way.x) > 1e-5 ? back(xd) : floor ? xd * 0.7 : xd;
+        zd = Math.abs(went.z - way.z) > 1e-5 ? back(zd) : floor ? zd * 0.7 : zd;
+        if (floor) yd = back(yd);
+        if (floor && yd == 0) roll = oRoll;
+        return true;
+    }
+
+    /** What is left of a speed after a blow. Slow ones stay where they are, or they would tremble for ever. */
+    private double back(double speed) {
+        double left = -speed * emitter.more().bounce();
+        return Math.abs(left) > 0.8 ? left : 0;
+    }
+
+    private void leave() {
+        Emitter trail = emitter.more().trail();
+        if (trail == null) return;
+        owed += trail.rate() * TICK;
+        int many = (int) owed;
+        owed -= many;
+        for (int i = 0; i < many; i++) {
+            double part = (i + random.nextFloat()) / many;
+            EffectPlayer.leave(level, effect, trail, new Vec3(Mth.lerp(part, xo, x), Mth.lerp(part, yo, y), Mth.lerp(part, zo, z)), new Vec3(xd, yd, zd), scale);
+        }
+    }
+
+    /** The light where it is. A cloud whose middle is in the ground would be black, so it takes what is above that. */
+    private int lit(float partialTick) {
+        double was = y;
+        for (int i = 0; i < 3; i++) {
+            BlockPos at = BlockPos.containing(x, y, z);
+            if (!level.getBlockState(at).isCollisionShapeFullBlock(level, at)) break;
+            y++;
+        }
+        int light = getLightCoords(partialTick);
+        y = was;
+        return light;
+    }
+
+    private void end() {
+        remove();
+        if (emitter.more().end() != null) EffectPlayer.leave(level, effect, emitter.more().end(), new Vec3(x, y, z), new Vec3(xd, yd, zd), scale);
     }
 
     //? if >=1.21.9
@@ -254,7 +319,10 @@ final class EffectParticle extends SingleQuadParticle {
     //~ public void renderCustom(PoseStack stack, MultiBufferSource buffers, Camera camera, float partialTick) {
     //? end
         float u = Math.clamp((seconds + partialTick * TICK) / life, 0f, 1f);
-        float half = Emitter.at(emitter.size(), 1, 0, u) * scale / 2;
+        // The game draws only squares: one that is long and thin is a square whose picture takes a part of the width. The sheet is empty beside it
+        float wide = Emitter.at(emitter.size(), 1, 0, u) * scale / 2;
+        if (line > 0) wide = Math.clamp(wide, line / 2 / EffectDefinition.TALLEST, line / 2);        // a line only gets thinner
+        float half = line > 0 ? line / 2 : wide * emitter.aspect(wide * 2, Math.sqrt(xd * xd + yd * yd + zd * zd)), aspect = wide > 0 ? half / wide : 1;
         float alpha = Emitter.at(emitter.color(), 4, 3, u);
         if (half <= 0 || alpha <= 0.004f) return;
         Vec3 eye = camera.position();
@@ -264,12 +332,17 @@ final class EffectParticle extends SingleQuadParticle {
             case "ground" -> new Quaternionf().rotationX(-Mth.HALF_PI).rotateZ(Mth.lerp(partialTick, oRoll, roll));
             case "forward" -> upright().rotateZ(Mth.lerp(partialTick, oRoll, roll));
             case "speed" -> along(px, py, pz);
+            case "upright" -> new Quaternionf().rotationY((float) Math.atan2(-px, -pz));
             default -> new Quaternionf(camera.rotation()).rotateZ(Mth.lerp(partialTick, oRoll, roll));
         };
         int color = ARGB.colorFromFloat(alpha, Emitter.at(emitter.color(), 4, 0, u), Emitter.at(emitter.color(), 4, 1, u), Emitter.at(emitter.color(), 4, 2, u));
-        int soft = Math.min(127, Math.round(emitter.soft() * half * 2 * 16)) << 8; // unused bits of the light, see effect.vsh
+        int soft = Math.min(127, Math.round(emitter.soft() * wide * 2 * 16)) << 8; // unused bits of the light, see effect.vsh
         if (soft > 0) SoftDepth.want();
-        int light = (emitter.light() ? LightCoordsUtil.FULL_BRIGHT : getLightCoords(partialTick)) | soft;
+        int light = (emitter.light() ? LightCoordsUtil.FULL_BRIGHT : lit(partialTick)) | soft;
+        int[] s = emitter.sprite();
+        float film = emitter.more().film(), beside = s[2] * (aspect - 1) / 2;
+        int picture = film == 0 ? first : film < 0 ? Math.min(s[4] - 1, (int) (u * s[4])) : (first + (int) ((seconds + partialTick * TICK) * film)) % s[4];
+        float left = s[0] + picture * s[3], u0 = (left - beside) / effect.sheetWidth(), u1 = (left + s[2] + beside) / effect.sheetWidth();
         //? if >=1.21.9
         state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u0, u1, v0, v1, color, light);
         //? else

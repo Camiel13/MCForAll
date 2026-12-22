@@ -7,7 +7,8 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa list                                   entities and their clips
 /mcfa play @e[type=my_mod:wolf] bite         play a clip
 /mcfa pose @e[type=my_mod:wolf] bite 0.35    freeze a clip at a moment
-/mcfa effect my_mod:blast ~ ~ ~5 1.5         play an effect at a place, at a scale
+/mcfa effect my_mod:blast ~ ~ ~5 1.5         play an effect at a place, at a scale; it goes where you look, and up from the console
+/mcfa effect my_mod:zap ~ ~1 ~ to ~ ~1 ~9    an effect with a line, from here to there
 /mcfa go @e[type=my_mod:wolf] 10 -60 4       walk, fly or swim there
 /mcfa fly @e[type=my_mod:wolf] up            take off (down: land), for creatures with fly()
 /mcfa fog place pond my_mod:swamp -20 60 -20 20 72 20    a fog zone between two corners (also: list, remove pond)

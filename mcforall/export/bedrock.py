@@ -92,8 +92,8 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     used = {name for c in m.clips.values() for *_, name, _ in c.effects}
     carried = sorted({a.effect for a in e.attached if a.effect})
     if used or carried:
-        description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in range(len(mod.effects[n].emitters))} \
-            | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in range(len(mod.effects[n].emitters))}
+        description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
+            | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
     if m.clips or e.look or carried or e.turns_freely():
         animations, scripts, machines = _animations(mod, e, prefix, [n for n, (_, top) in strongest.items() if top is not None])
         description["animations"], description["scripts"] = animations, scripts
@@ -166,6 +166,8 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
         streams = {}
         for start, end, name, locator in clip.effects:
             for i, emitter in enumerate(mod.effects[name].emitters):
+                if emitter.paths:                      # no animation can hold a line, so those come from the server
+                    continue
                 at = min(start + emitter.start, clip.length)
                 streams.setdefault(f"{at:g}" if at else "0.0", []).append(
                     {"effect": f"{name}_{i}", "locator": locator, "pre_effect_script": f"v.time = {number(max(0.05, end - at))};"})
@@ -175,6 +177,11 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
             out["timeline"] = dict(sorted(timeline.items(), key=lambda kv: float(kv[0])))
         return out
     return fields
+
+
+def _played(mod: Mod, name: str) -> list:
+    """Which particles of an effect an animation plays: all but lines."""
+    return [i for i, e in enumerate(mod.effects[name].emitters) if not e.paths]
 
 
 def _steps(keys):
@@ -226,7 +233,7 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
             on = _vis_expr(mod.id, a.when) if a.when else "true"
             machines[f"{name}.has{i}"] = {"initial_state": "off", "states": {
                 "off": {"transitions": [{"on": on}]},
-                "on": {"particle_effects": [{"effect": f"{a.effect}_{k}_loop", "locator": a.at} for k in range(len(mod.effects[a.effect].emitters))],
+                "on": {"particle_effects": [{"effect": f"{a.effect}_{k}_loop", "locator": a.at} for k in _played(mod, a.effect)],
                        "transitions": [{"off": f"!({on})"}] if a.when else []}}}
             if not a.when:
                 del machines[f"{name}.has{i}"]["states"]["on"]["transitions"]

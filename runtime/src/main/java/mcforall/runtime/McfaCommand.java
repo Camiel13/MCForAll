@@ -38,6 +38,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -158,6 +159,7 @@ final class McfaCommand {
                         .executes(c -> effect(c, c.getSource().getPosition(), 1f))
                         .then(argument("place", Vec3Argument.vec3())
                                 .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))
+                                .then(literal("to").then(argument("there", Vec3Argument.vec3()).executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))))
                                 .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f))
                                         .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "scale"))))))));
     }
@@ -338,8 +340,13 @@ final class McfaCommand {
             c.getSource().sendFailure(Component.literal("There is no effect " + id + "; there are: " + Effects.all().keySet()));
             return 0;
         }
-        Vec3 way = d.has(mcforall.runtime.fx.Part.Blast.class) ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
-        Effects.play(c.getSource().getLevel(), id, at, way, scale, c.getSource().getEntity());
+        if (c.getNodes().stream().anyMatch(n -> n.getNode().getName().equals("there"))) {
+            Effects.aim(c.getSource().getLevel(), d, at, Vec3Argument.getVec3(c, "there"), scale, c.getSource().getEntity(), null);
+        } else {
+            boolean nobody = c.getSource().getEntity() == null && c.getSource().getRotation().equals(Vec2.ZERO);      // the console and a command block do not look anywhere
+            Vec3 way = nobody || d.has(mcforall.runtime.fx.Part.Blast.class) ? new Vec3(0, 1, 0) : Vec3.directionFromRotation(c.getSource().getRotation());
+            Effects.play(c.getSource().getLevel(), id, at, way, scale, c.getSource().getEntity());
+        }
         c.getSource().sendSuccess(() -> Component.literal("Playing " + id), false);
         return 1;
     }

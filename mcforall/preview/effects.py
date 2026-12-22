@@ -4,7 +4,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from ..fx.effect import Effect, at
+from ..fx.effect import TALLEST, Effect, at
 from ..fx.sprites import Sheet
 from .render import BACKGROUND, Camera, _ground
 
@@ -19,16 +19,20 @@ class Swarm:
         self.effect, self.scale, self.floor = effect, scale, floor
         self.forward = np.array(forward, float) / np.linalg.norm(forward)
         self.random = np.random.default_rng(seed)
-        self.sheet = Sheet([(e.sprite, e.light) for e in effect.emitters])
+        self.sheet = Sheet([x for e in effect.emitters for _, x in e.family()])
         self.time, self.live, self.left = 0.0, [], [0.0] * len(effect.emitters)
         self.fired = [False] * len(effect.emitters)
         self.variant = seed
         self.moving, self.place = np.array(moving, float), np.zeros(3)     # blocks per second that it goes itself, and where it is
 
     def step(self):
+        self.fresh = []
         for p in self.live:
             p["age"] += TICK
             e = p["emitter"]
+            if p["age"] >= p["life"]:
+                self._leave(e.end, p)
+                continue
             p["roll"] += p["spin"] * TICK
             if e.attach:
                 p["middle"], p["at"] = p["middle"] + self.moving * TICK, p["at"] + self.moving * TICK
@@ -37,17 +41,33 @@ class Swarm:
                 p["at"] = self._around(p)
                 p["v"] = (p["at"] - was) / TICK
                 continue
-            p["v"] = p["v"] * math.exp(-e.drag * TICK) - np.array([0, e.gravity * TICK, 0])
+            was = p["at"]
+            p["v"] = p["v"] * math.exp(-e.drag * TICK) - np.array([0, e.gravity * self.scale * TICK, 0])
+            if e.sway:                                 # pushed to and fro, so that it is `sway` blocks off in the middle
+                turn = math.tau / e.sway[1]
+                push = e.sway[0] * self.scale * turn * turn * TICK
+                p["v"] = p["v"] + np.array([math.sin(turn * p["age"] + p["first"]), 0, math.cos(turn * p["age"] * 0.83 + p["first"])]) * push
             p["at"] = p["at"] + p["v"] * TICK
             if e.collide and self.floor is not None and p["at"][1] < self.floor:
                 p["at"][1] = self.floor
-                p["v"] = p["v"] * (0.7, 0, 0.7)
-        self.live = [p for p in self.live if p["age"] < p["life"]]
+                if e.gone:
+                    self._leave(e.end, p)
+                    p["age"] = p["life"]
+                    continue
+                up = -p["v"][1] * e.bounce
+                p["v"] = p["v"] * (0.7, 0, 0.7) + (0, up if up > 0.8 else 0, 0)
+            if e.trail:
+                p["owed"] += e.trail.rate * TICK
+                many = int(p["owed"])
+                p["owed"] -= many
+                for i in range(many):
+                    self._leave(e.trail, {**p, "at": was + (p["at"] - was) * (i + self.random.random()) / many})
+        self.live = [p for p in self.live if p["age"] < p["life"]] + self.fresh
         for i, e in enumerate(self.effect.emitters):
             if e.paths:
                 if not self.fired[i] and self.time + 1e-6 >= e.start:
                     self.fired[i] = True
-                    for piece in e.paths[self.variant % len(e.paths)]:
+                    for piece in e.paths[(self.variant + round(e.start * 20)) % len(e.paths)]:
                         self._piece(e, piece)
             elif e.burst:
                 if not self.fired[i] and self.time + 1e-6 >= e.start:
@@ -62,8 +82,19 @@ class Swarm:
         self.time += TICK
         self.place = self.place + self.moving * TICK
 
+    def _leave(self, e, p):
+        """What a particle leaves behind where it is: it goes up, or everywhere."""
+        if e:
+            forward, place, moving, live = self.forward, self.place, self.moving, self.live
+            self.forward, self.place, self.moving, self.live = np.array([0, 1.0, 0]), p["at"], p["v"], self.fresh
+            for _ in range(max(1, e.burst)):
+                self._spawn(e, 0.0)
+            self.forward, self.place, self.moving, self.live = forward, place, moving, live
+
     def _spawn(self, e, late):
-        r = self.random
+        r, forward = self.random, self.forward
+        if e.up:
+            self.forward = np.array([0, 1.0, 0])
         if e.flat:
             a = r.random() * math.tau
             way = np.array([math.cos(a), 0.06, math.sin(a)])
@@ -73,7 +104,7 @@ class Swarm:
             cos = 1 - r.random() * (1 - math.cos(math.radians(e.spread)))
             sin = math.sqrt(max(0.0, 1 - cos * cos))
             way = self.forward * cos + (side * math.cos(turn) + up * math.sin(turn)) * sin
-        start = (np.array([0, 1.0, 0]) if e.facing == "ground" else self.forward) * e.ahead * self.scale + self.place - (0 if e.attach else self.moving * late)
+        start = (np.array([0, 1.0, 0]) if e.facing == "ground" else self.forward) * e.ahead * self.scale + forward * (self.effect.reach() * self.scale if e.there else 0) + self.place - (0 if e.attach else self.moving * late)
         if e.height is not None:
             start = start + (r.random(3) * (2, 1, 2) - (1, 0, 1)) * (e.area, e.height, e.area) * self.scale
         elif e.area:
@@ -87,11 +118,12 @@ class Swarm:
         v = way * (e.speed[0] + (e.speed[1] - e.speed[0]) * r.random()) * self.scale + self.moving * e.inherit
         self.live.append({"emitter": e, "v": v, "at": start + v * late, "age": late, "life": e.life[0] + (e.life[1] - e.life[0]) * r.random(),
                           "roll": e.angle if e.angle is not None else r.random() * 360 if e.spin else 0.0,
-                          "spin": e.spin if e.angle is not None else (r.random() * 2 - 1) * e.spin, "middle": start, "axes": axes, "first": first,
+                          "spin": e.spin if e.angle is not None else (r.random() * 2 - 1) * e.spin, "middle": start, "axes": axes, "first": first, "owed": 0.0,
                           "frame": int(r.random() * self.sheet.place[e.sprite, e.light][4])})
         if axes:
             p = self.live[-1]
             p["at"], p["v"] = self._around(p), (self._around({**p, "age": late + TICK}) - self._around(p)) / TICK
+        self.forward = forward
 
     def _sides(self):
         """Left and up, as somebody who looks along the effect has them."""
@@ -104,9 +136,13 @@ class Swarm:
         return p["middle"] + np.array(orbit.place(p["axes"], p["first"] + orbit.turn * p["age"], p["age"] / p["life"])) * self.scale
 
     def _piece(self, e, piece):
-        x, y, z, wx, wy, wz, size = piece
-        self.live.append({"emitter": e, "v": np.zeros(3), "way": np.array([wx, wy, wz]), "at": np.array([x, y, z]) * self.scale, "age": 0.0,
-                          "life": e.life[0] + (e.life[1] - e.life[0]) * self.random.random(), "roll": 0.0, "spin": 0.0, "frame": 0, "size": size})
+        x, y, z, wx, wy, wz, long = piece
+        at, way = np.array([x, y, z]), np.array([wx, wy, wz])
+        if e.along:
+            side, up = self._sides()
+            at, way = side * x + up * y + self.forward * z, side * wx + up * wy + self.forward * wz
+        self.live.append({"emitter": e, "v": np.zeros(3), "way": way, "at": at * self.scale, "age": 0.0,
+                          "life": e.life[0] + (e.life[1] - e.life[0]) * self.random.random(), "roll": 0.0, "spin": 0.0, "frame": 0, "line": long * self.scale, "first": 0.0, "owed": 0.0})
 
 
 def _any(random):
@@ -135,7 +171,7 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
     for p in swarm.live:                               # in the order in which they began, as the game draws them
         e = p["emitter"]
         u = p["age"] / p["life"]
-        half, color = at(e.size, u) * p.get("size", 1.0) * swarm.scale / 2, at(e.color, u)
+        half, color = at(e.size, u) * swarm.scale / 2, at(e.color, u)
         center = p["at"] + np.array(origin) - eye
         c, s = math.cos(math.radians(p["roll"])), math.sin(math.radians(p["roll"]))
         if e.facing in ("ground", "forward"):
@@ -148,16 +184,23 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
             a = a / max(np.linalg.norm(a), 1e-6)
         else:
             a, b = right * c + up * s, up * c - right * s
-        corners = np.array([center + a * i * half + b * j * half for i in (-1, 1) for j in (-1, 1)])
+            if e.facing == "upright":
+                a, b = np.cross([0, 1.0, 0], center), np.array([0, 1.0, 0])
+                a = -a / max(np.linalg.norm(a), 1e-6)
+        if "line" in p:                                # a line only gets thinner
+            wide, half = min(max(half, p["line"] / 2 / TALLEST), p["line"] / 2), p["line"] / 2
+        else:
+            wide, half = half, half * e.aspect(half * 2, np.linalg.norm(p["v"]))
+        corners = np.array([center + a * i * wide + b * j * half for i in (-1, 1) for j in (-1, 1)])
         z = corners @ forward
-        if half <= 0 or (z < 0.05).any():
+        if wide <= 0 or (z < 0.05).any():
             continue
         px = (corners @ right / z / (k * w / h) + 1) / 2 * w
         py = (1 - corners @ up / z / k) / 2 * h
         x0, x1, y0, y1 = max(0, int(px.min())), min(w, int(px.max()) + 2), max(0, int(py.min())), min(h, int(py.max()) + 2)
         if x0 >= x1 or y0 >= y1:
             continue
-        m = np.linalg.pinv(np.column_stack([a * half, b * half, center]))
+        m = np.linalg.pinv(np.column_stack([a * wide, b * half, center]))
         gx, gy = np.meshgrid(sx[x0:x1], sy[y0:y1])
         q = [m[i] @ right * gx + m[i] @ up * gy + m[i] @ forward for i in range(3)]
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -166,11 +209,12 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
         if e.soft:                                     # fades where the ground is close behind it, as effect.fsh does
             with np.errstate(divide="ignore", invalid="ignore"):
                 room = np.where(near[y0:y1, x0:x1] > 1e-6, 1 / near[y0:y1, x0:x1] - 1 / q[2], np.inf)
-            soft = np.clip(room / (e.soft * half * 2), 0, 1)
+            soft = np.clip(room / (e.soft * wide * 2), 0, 1)
             soft = soft * soft * (3 - 2 * soft)
         hit = (tu >= 0) & (tu < 1) & (tv >= 0) & (tv < 1) & (q[2] > near[y0:y1, x0:x1] - 1e-4)
-        x, y, side, step, _ = swarm.sheet.place[e.sprite, e.light]
-        texel = sheet[y + np.minimum((tv[hit] * side).astype(int), side - 1), x + p["frame"] * step + np.minimum((tu[hit] * side).astype(int), side - 1)]
+        x, y, side, step, many = swarm.sheet.place[e.sprite, e.light]
+        frame = p["frame"] if not e.film else min(many - 1, int(u * many)) if e.film < 0 else (p["frame"] + int(p["age"] * e.film)) % many
+        texel = sheet[y + np.minimum((tv[hit] * side).astype(int), side - 1), x + frame * step + np.minimum((tu[hit] * side).astype(int), side - 1)]
         lit = 1.0 if e.light else world_light
         if e.soft:
             texel = texel * soft[hit][:, None]

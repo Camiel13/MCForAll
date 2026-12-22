@@ -29,11 +29,17 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * {@code paths}: lines to choose from, {@link #PIECE} numbers for each piece. {@code soft}: how far before a
      * block or a creature it begins to fade, as a share of its size. {@code angle}: how far it is turned at first, in degrees, or NaN for
      * any way. {@code orbit}: it goes around, or null. {@code plain}: which kind of particle of the game comes closest, see {@link PlainParticles}.
+     * {@code more}: what only some have.
      */
     public record Emitter(int[] sprite, boolean light, float rate, int burst, float start, float length, float spread,
                           float area, boolean flat, float ahead, float speedLow, float speedHigh, float drag, float gravity,
                           float lifeLow, float lifeHigh, float[] size, float[] color, float spin, String facing,
-                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft, float angle, Orbit orbit, String plain) {
+                          boolean collide, float inherit, float height, boolean attach, float[][] paths, float soft, float angle, Orbit orbit, String plain, More more) {
+        /** How many times as long as it is wide it is, when it goes {@code speed} blocks per second. */
+        public float aspect(float size, double speed) {
+            return more.stretch == 0 || size < 1e-6f ? more.tall : (float) Math.min(TALLEST, more.tall + more.stretch * speed / size);
+        }
+
         /** Value {@code k} of a curve with {@code width} values per key, at part {@code u} of a life. */
         public static float at(float[] curve, int width, int k, float u) {
             int step = width + 1, last = curve.length - step;
@@ -47,6 +53,16 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
             return curve[last + 1 + k];
         }
     }
+
+    /** The same as in mcforall/fx/effect.py. */
+    public static final float TALLEST = 8;
+
+    /**
+     * {@code film}: pictures per second, -1 for once in its life, 0 for one that stays. {@code gone}: it ends where it hits something. {@code sway}: blocks and seconds, or null.
+     * {@code stretch}: it is as much longer as it goes in so many seconds. {@code tall}: how many times as high as it is wide. {@code along}: the length of its lines, when those
+     * go the way of the effect. {@code there}: it begins at the end of those. {@code upward}: it goes up, whatever way the effect goes. {@code trail}, {@code end}: what it leaves on its way and when it is over, or null.
+     */
+    public record More(float film, float bounce, boolean gone, float[] sway, float stretch, float tall, float along, boolean there, boolean upward, Emitter trail, Emitter end) {}
 
     /**
      * Goes around the place it came out of. {@code radius} and {@code rise} (along the axis): blocks over its life, as time and value in a row.
@@ -73,6 +89,13 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         return parts.stream().anyMatch(kind::isInstance);
     }
 
+    /** How far its lines go when nothing says how far, or 0 for an effect without lines that can be aimed. */
+    public float reach() {
+        float far = 0;
+        for (Emitter e : emitters) far = Math.max(far, e.more.along);
+        return far;
+    }
+
     /** The level of its brightest light, or 0. */
     public int light() {
         return parts.stream().mapToInt(p -> p instanceof Part.Glow g ? g.level() : 0).max().orElse(0);
@@ -85,23 +108,31 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
                     + "): rebuild the mod, or install the matching MCForAll version");
         }
         List<Emitter> emitters = new ArrayList<>();
-        for (JsonElement element : json.getAsJsonArray("emitters")) {
-            JsonObject e = element.getAsJsonObject();
-            float[] sprite = floats(e, "sprite"), speed = floats(e, "speed"), life = floats(e, "life");
-            int[] place = new int[sprite.length];
-            for (int i = 0; i < place.length; i++) place[i] = (int) sprite[i];
-            emitters.add(new Emitter(place, e.get("light").getAsBoolean(), number(e, "rate"), (int) number(e, "burst"), number(e, "start"),
-                    e.get("length").isJsonNull() ? -1 : number(e, "length"), number(e, "spread"), number(e, "area"), e.get("flat").getAsBoolean(),
-                    number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),
-                    floats(e, "color"), number(e, "spin"), e.get("facing").getAsString(), e.get("collide").getAsBoolean(), number(e, "inherit"),
-                    e.get("height").isJsonNull() ? -1 : number(e, "height"), e.get("attach").getAsBoolean(), paths(e.getAsJsonArray("paths")), number(e, "soft"),
-                    e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit")), e.has("plain") ? e.get("plain").getAsString() : "dust"));
-        }
+        for (JsonElement e : json.getAsJsonArray("emitters")) emitters.add(emitter(e.getAsJsonObject()));
         float[] size = floats(json, "sheet_size");
         List<Part> parts = new ArrayList<>();
         for (JsonElement p : json.getAsJsonArray("parts")) parts.add(Part.parse(p.getAsJsonObject()));
         return new EffectDefinition(Identifier.parse(json.get("id").getAsString()), Identifier.parse(json.get("sheet").getAsString()), size[0], size[1],
                 number(json, "length"), List.copyOf(emitters), cues(json.getAsJsonArray("sounds")), List.copyOf(parts));
+    }
+
+    private static Emitter emitter(JsonObject e) {
+        if (e == null) return null;
+        float[] sprite = floats(e, "sprite"), speed = floats(e, "speed"), life = floats(e, "life");
+        int[] place = new int[sprite.length];
+        for (int i = 0; i < place.length; i++) place[i] = (int) sprite[i];
+        More more = new More(maybe(e, "film"), maybe(e, "bounce"), e.has("gone"), e.has("sway") ? floats(e, "sway") : null, maybe(e, "stretch"), 1 + maybe(e, "tall"), maybe(e, "along"),
+                e.has("there"), e.has("up"), e.has("trail") ? emitter(e.getAsJsonObject("trail")) : null, e.has("end") ? emitter(e.getAsJsonObject("end")) : null);
+        return new Emitter(place, e.get("light").getAsBoolean(), number(e, "rate"), (int) number(e, "burst"), number(e, "start"),
+                e.get("length").isJsonNull() ? -1 : number(e, "length"), number(e, "spread"), number(e, "area"), e.get("flat").getAsBoolean(),
+                number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),
+                floats(e, "color"), number(e, "spin"), e.get("facing").getAsString(), e.get("collide").getAsBoolean(), number(e, "inherit"),
+                e.get("height").isJsonNull() ? -1 : number(e, "height"), e.get("attach").getAsBoolean(), paths(e.getAsJsonArray("paths")), number(e, "soft"),
+                e.get("angle").isJsonNull() ? Float.NaN : number(e, "angle"), orbit(object(e, "orbit")), e.has("plain") ? e.get("plain").getAsString() : "dust", more);
+    }
+
+    private static float maybe(JsonObject json, String name) {
+        return json.has(name) ? number(json, name) : 0;
     }
 
     private static Orbit orbit(JsonObject o) {
