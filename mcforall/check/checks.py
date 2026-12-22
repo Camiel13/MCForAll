@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from ..behavior import ATTACKS
-from ..errors import McfaError
+from ..errors import McfaError, meant
 from ..model import ir
 from ..model.builder import swap_side
 from ..model.pose import Surface, bone_matrices, sample
@@ -30,6 +30,9 @@ class Issue:
     where: str
     cause: str
     fix: str
+
+    def __post_init__(self):
+        self.fix = meant(self.cause, self.fix)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -180,7 +183,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("warn", where, f"clip {p['clip']!r} has no mark {p['from']!r}", "it hurts for the whole clip; add the marks to limit it")
         if b.type == "mcforall:fly":
             if not {"fly", "hover"} & set(e.moves):
-                yield Issue("error", where, "it flies but has no looping clip fly or hover", "add one, or give moves={'fly': ...}")
+                yield Issue("error", where, "it flies but has no looping clip fly or hover",
+                            "add one" + (", or for something that floats as it stands: moves={'hover': 'idle'}" if "idle" in e.moves else ", or give moves={'fly': ...}"))
             for clip, mark in ((p["takeoff"], "lift"), (p["land"], "touch")):
                 if clip in clips and mark not in clips[clip].marks:
                     yield Issue("warn", where, f"clip {clip!r} has no mark {mark!r}", f"add clip.mark({mark!r}, at=...) where the feet leave or touch the ground")

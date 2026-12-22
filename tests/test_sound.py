@@ -16,7 +16,7 @@ PARTS = {
     "bell": lambda: sound.tone("a4"), "horn": lambda: sound.tone("a3", 1, "horn"), "wind": lambda: sound.noise(1.5, 150, [(0, 500), (0.5, 1100), (1, 500)], gusts=0.8),
     "rattle": lambda: sound.grains(0.8, 45, 2500, 6000, 0.008), "bubbles": lambda: sound.grains(1, 12, 300, 900, 0.06, "drop"),
     "howl": lambda: sound.voice(1.4, [(0, 230), (0.2, 480), (1, 260)], "uou", 0.05), "growl": lambda: sound.voice(1, 75, "mo", 0.9, size=1.4),
-    "whoosh": sound.whoosh, "tune": lambda: sound.tune("c5 e5+g5 - c6"),
+    "whoosh": sound.whoosh, "tune": lambda: sound.tune("c5 e5+g5 - c6"), "tune from a list": lambda: sound.tune(["c5", "e5+g5", "-", "c6"]),
     **{f"hit {m}": (lambda m=m: sound.hit(m)) for m in ("bone", "crystal", "drum", "earth", "glass", "metal", "stone", "wood")},
     **{f"step {g}": (lambda g=g: sound.step(g, claws=0.5)) for g in ("earth", "grass", "gravel", "metal", "mud", "snow", "stone", "wood")},
 }

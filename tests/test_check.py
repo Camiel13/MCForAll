@@ -5,8 +5,8 @@ import subprocess
 import numpy as np
 import pytest
 
-from mcforall import Model, mat, sound
-from mcforall.check.checks import check
+from mcforall import McfaError, Model, mat, sound
+from mcforall.check.checks import Issue, check
 from mcforall.cli import main
 from mcforall.project import Mod, activate
 from mcforall.sound import loudness
@@ -243,3 +243,11 @@ c.move(leg.foot, lambda t: (0, 0, back * (t - .25)) if t <= .5 else (0, 4 * (1 -
 mod.entity('m', m)
 """.replace("m = Model", "from mcforall import rig\nm = Model", 1)))
     assert any("slides" in i.cause for i in found) == said, found
+
+
+@pytest.mark.parametrize("cause, fix, said", [
+    ("unknown sprite 'snowflake'", "use one of: glow, flake, drop, or draw one", "did you mean 'flake'? Use one of: glow, flake"),
+    ("unknown sprite 'electricity_spark'", "use one of: glow, spark", "did you mean 'spark'?"), ("unknown side 'fornt'", "use front, back, left", "did you mean 'front'? Use front"), ("clip 'bite' does not exist", "use one of: idle, walk", "use one of: idle, walk"),
+    ("it becomes 'x'", "use x, y or z", "use x, y or z"), ("size='abc' is wrong", "give a number", "give a number")])
+def test_a_name_that_is_nearly_right_is_guessed(cause, fix, said):
+    assert McfaError("here", cause, fix).fix.startswith(said) and Issue("warn", "here", cause, fix).fix.startswith(said)

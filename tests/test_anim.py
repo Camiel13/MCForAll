@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from mcforall import attack, chains, gait, mat, motion, rig, wings
+from mcforall import arms, attack, chains, gait, mat, motion, rig, wings
 from mcforall.check.checks import check
 from mcforall.check.overlap import find
 from mcforall.check.motion import FOOT_SLIP, sinks, slips
@@ -391,3 +391,36 @@ def test_a_wing_with_feathers_says_what_is_wrong():
     for wrong in ({"count": (1, 2, 3)}, {"count": (4, 4)}, {"length": 0}):
         with pytest.raises(McfaError):
             rig.feathered(body, "left_wing", (4, 14, 0), **({"arm": 5, "forearm": 6, "length": 9, "bone": "#808080", "feather": "#808080"} | wrong))
+
+
+def held(way=None, amount=1.0, turned=(0, 0, 0), points=(0, 1, 0)):
+    """Where a staff points while the arm goes up and the body bows, per moment."""
+    m = Model("m")
+    body = m.bone("body", (0, 12, 0)).box((6, 12, 4), "#808080", center=(0, 18, 0))
+    arm = rig.arm(body, "left_arm", [(4, 23, 0), (5, 18, 0.5), (5, 13, -1)]).dress([2, 2], "#808080")
+    staff = arm.hand.bone("staff", (5, 12, -1.5), rotation=turned).box((1, 24, 1), "#808080", center=(5, 14, -1.5))
+    c = m.clip("cast", 1).rotate(body, {0: 0, 0.5: (20, 30, 0), 1: 0})
+    arms.reach(c, arm, (6, 26, -8), amount=motion.bump(0, 0.4, 1))
+    arms.hold(c, staff, way, points, amount)
+    model = m.bake()
+    k = [b.name for b in model.bones].index("staff")
+    return np.array([p[k][:3, :3] @ points for p in bone_poses(model, model.clips["cast"], np.arange(0, 1.001, 0.05))]), model
+
+
+@pytest.mark.parametrize("turned", [(0, 0, 0), (10, 40, -20)])
+def test_what_is_held_stays_as_it_was_or_points_where_you_say(turned):
+    up = rotation_matrix(*turned) @ (0, 1, 0)
+    assert np.allclose(held(turned=turned)[0], up, atol=0.01)
+    assert np.allclose(held((0, 0.5, -1), turned=turned)[0], np.array([0, 0.5, -1]) / np.hypot(0.5, 1), atol=0.01)
+    ways = held({0: (0, 1, 0), 1: (0, 0, -1)}, turned=turned)[0]
+    assert ways[0] == pytest.approx((0, 1, 0), abs=0.01) and ways[-1] == pytest.approx((0, 0, -1), abs=0.01)
+
+
+def test_holding_can_come_and_go():
+    free, half = held(amount=0)[0], held((0, 0, -1), amount=motion.bump(0, 0.4, 1))[0]
+    assert free[10] @ (0, 1, 0) < 0.6                                                    # the arm takes it along
+    assert np.allclose(half[[0, -1]], (0, 1, 0), atol=0.01) and half[8] == pytest.approx((0, 0, -1), abs=0.01)
+    assert np.degrees(np.arccos(np.clip((half[1:] * half[:-1]).sum(1), -1, 1))).max() < 40      # without a jump
+    for wrong in ((0, 0, 0), {0: (0, 0, 0)}):
+        with pytest.raises(McfaError):
+            held(wrong)

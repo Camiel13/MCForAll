@@ -293,12 +293,12 @@ def step(ground: str = "earth", size: float = 1.0, claws: float = 0.0, seed: int
 
 
 def tune(notes: str, every: float = 0.14, kind: str = "bell", length: "float | None" = None) -> Sound:
-    """A row of notes: a reward, a warning, a spell. notes: such as "c5 e5 g5 c6"; "-" is a rest and "c4+e4+g4" a chord. every: seconds from one to the
+    """A row of notes: a reward, a warning, a spell. notes: such as "c5 e5 g5 c6", or a list; "-" is a rest and "c4+e4+g4" a chord. every: seconds from one to the
     next. length: seconds that each lasts (default: until the next one, and longer for a kind that rings out)."""
     if length is None:
         length = every if _pick("sound.tune", "kind", kind, KINDS)[1] else max(0.5, every * 3)
     out = None
-    for i, group in enumerate(notes.split()):
+    for i, group in enumerate(notes.split() if isinstance(notes, str) else notes):
         for note in group.split("+") if group != "-" else ():
             one = tone(note, length, kind).after(i * every)
             out = one if out is None else out + one

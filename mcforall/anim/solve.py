@@ -26,6 +26,10 @@ class Scene:
         keys = self._clip.tracks.get(bone, {}).get("rotation", [(0.0, ir.REST["rotation"])])
         return [sample(keys, t) for t in self.times]
 
+    def rest(self, bone: str) -> np.ndarray:
+        """The world matrix of a bone in the rest pose."""
+        return bone_poses(self._model, ir.Clip("", 1.0, "hold", {}), [0.0])[0][list(self.bones).index(bone)]
+
     def still(self, bone: str) -> "Scene":
         """The same moments with this bone in its rest place."""
         other = object.__new__(Scene)
