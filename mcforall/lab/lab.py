@@ -52,7 +52,7 @@ FLAT_WORLD, HALL = "flat", "hall"                      # endless grass for trial
 WORLDS = {FLAT_WORLD: ("world", FLAT, "game.txt"), HALL: ("hall", VOID, "game-hall.txt")}      # folder, ground, and the file that says for which game it is
 PROPERTIES = {
     "server-ip": "127.0.0.1", "server-port": JAVA_PORT, "enable-rcon": "true", "rcon.port": RCON_PORT, "broadcast-rcon-to-ops": "false",
-    "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false",
+    "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false", "function-permission-level": 3,
     "gamemode": "creative", "difficulty": "normal", "spawn-protection": 0, "view-distance": 6, "simulation-distance": 5,
     "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "true", "motd": "MCForAll lab",
 }

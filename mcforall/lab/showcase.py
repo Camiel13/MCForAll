@@ -9,7 +9,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .. import download, paths
+from .. import download
 from ..behavior import ATTACKS
 from ..errors import McfaError
 from ..fx import Blast
@@ -52,15 +52,7 @@ class World:
         """A sign next to the path that runs commands when somebody clicks on it. side: 1 is on the left when you walk, -1 right."""
         name = f"s{len(self.functions)}"
         self.functions[name] = commands
-        words, lines = label.replace("_", " ").split(), [""]
-        for w in words:                                # a line of a sign holds about 13 letters
-            if lines[-1] and len(lines[-1]) + len(w) > 12:
-                lines.append("")
-            lines[-1] = f"{lines[-1]} {w}".strip()
-        click = {"action": "run_command", "command": f"function {PACK}:{name}"}
-        body = [self.text("▶", color="green", click_event=click), *(self.text(line, bold=True, color="white") for line in (lines + ["", "", ""])[:3])]
-        self.setup.append(f"setblock {x * side} {G} {z} minecraft:spruce_sign[rotation={4 if side > 0 else 12}]"
-                          f"{{is_waxed:1b,front_text:{{has_glowing_text:1b,messages:[{','.join(body)}]}}}}")
+        self.setup.append(hall.sign(side, z, label, f"{PACK}:{name}", x))
 
     def floor(self, x: int, z: int, r: int, edge: str = "polished_deepslate", inside: str = "deepslate_tiles"):
         """A round floor, with lanterns around it."""
@@ -349,15 +341,17 @@ def plan(mods: list[Mod], in_hall: bool = False) -> World:
     (_hall if in_hall else _grass)(world, " + ".join(m.name for m in mods), end)
     world.reset += ["gamerule mob_griefing true"]
     world.functions["reset"] = world.reset
-    for z, (label, commands) in enumerate((("Day", ["time set noon"]), ("Evening", ["time set 12600"]), ("Night", ["time set midnight"]), ("Everything again", [f"function {PACK}:reset"]))):
-        world.sign(1, z, label, commands)
+    if not in_hall:                                    # the hall has these at its entrance
+        for z, (label, commands) in enumerate((("Day", ["time set noon"]), ("Evening", ["time set 12600"]), ("Night", ["time set midnight"]))):
+            world.sign(1, z, label, commands)
+    world.sign(1, 3, "Everything again", [f"function {PACK}:reset"])
     return world
 
 
 def _hall(world: World, name: str, end: int) -> None:
     """The corridor under the stands. What stood in the hall before goes away in build(), which knows how far it went."""
     world.end = max(hall.SHORTEST, end + 6)
-    world.setup = [*hall.corridor(hall.START, world.end), *hall.gate(name), *world.setup]
+    world.setup = [*hall.corridor(hall.START, world.end), hall.across(world.end + 1), *hall.gate(name), *hall.entrance()[1], *world.setup]
 
 
 def _grass(world: World, name: str, end: int) -> None:
@@ -401,19 +395,16 @@ def build(mods: list[Mod]) -> dict:
     from . import lab
     in_hall = lab.world() == lab.HALL
     world, pack = plan(mods, in_hall), _pack()
-    shutil.rmtree(pack, ignore_errors=True)
-    folder = pack / "data" / PACK / "function"
-    folder.mkdir(parents=True)
-    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", **_format()}}))
+    hall.write_pack(PACK, world.functions)
+    if in_hall:
+        hall.write_pack(hall.TOOLS, hall.entrance()[0])
     (pack / "about.json").write_text(json.dumps(sorted(m.id for m in mods)))
-    for name, commands in world.functions.items():
-        (folder / f"{name}.mcfunction").write_text("\n".join(lab.dialect(c, paths.VERSIONS["minecraft"]) for c in commands) + "\n")
     lab.command("reload", *(f"schedule clear {PACK}:{name}" for name in world.later))         # what an earlier click still had to do
     problems = []
     if in_hall:
         far = max(hall.end(), world.end) + 8
-        lab.command(*hall.load(hall.START, far), f"kill @e[type=!minecraft:player,x={-hall.WIDE},y=-64,z={hall.START},dx={2 * hall.WIDE},dy=384,dz={far - hall.START}]",
-                    *hall.empty(-hall.WIDE, hall.START, hall.WIDE, far, hall.HIGHEST + 12))
+        lab.command(*hall.load(hall.START - 1, far), f"kill @e[type=!minecraft:player,x={-hall.WIDE},y=-64,z={hall.START - 1},dx={2 * hall.WIDE},dy=384,dz={far - hall.START}]",
+                    *hall.empty(-hall.WIDE, hall.START - 1, hall.WIDE, far, hall.HIGHEST + 12))
         hall.write(world.places, world.end, max(world.ends.values()) + 2)
     answers = lab.command(*world.setup, f"function {PACK}:reset", f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "time set noon")
     for command, answer in zip(world.setup, answers):
@@ -438,7 +429,7 @@ def try_all() -> list[str]:
     return wrong
 
 
-def _format() -> dict:
+def pack_format() -> dict:
     """The number of data packs in this version of the game, which its own files tell."""
     with zipfile.ZipFile(download.client_jar()) as z:
         v = json.loads(z.read("version.json"))["pack_version"]

@@ -99,7 +99,9 @@ mcfa lab stand den --clear                         # an empty platform again; --
 
 - No coordinates are needed. A stand gets the first free place, the corridor grows with it, and `~ ~ ~` in `--do` is the middle of its floor. `^ ^ ^3` is three blocks towards the corridor.
 - `--room` is the number of blocks from the middle to every side (2 to 32), `--height` how high the things on it are (1 to 64), which the camera needs to know.
-- Things that fall off are gone. Something that walks around by itself belongs on a large platform, or in the flat world.
+- Invisible walls stand around the corridor and every platform, at least 5 blocks high and without a roof, so nothing walks or rolls off. What flies can get over them.
+- Behind the gate are signs with what helps while testing: netherite, weapons, food, buckets, blocks, effects, survival and creative, time, weather, slow motion, a dummy and enemies to fight. There is also
+  water to swim in. A program runs them with `mcfa lab cmd "execute as NAME run function mcfa_tools:netherite_set"`; the other names are the words on the signs.
 - Stands are for now: `start --fresh` and `showcase` begin the hall again. What has to come back every time is a [scene](#scenes-in-the-showcase).
   After `showcase`, its own stands work with `--stand` too, by the name above them: `mcfa lab shot wolf --stand wolf`.
 - `shot --of` and `compare` work here as well, on a platform of their own far away from the corridor.

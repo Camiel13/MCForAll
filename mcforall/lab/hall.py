@@ -6,6 +6,7 @@ The corridor runs along z, between x = -6 and 6. Side 1 is at positive x. Everyt
 import json
 import math
 import re
+import shutil
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -16,10 +17,12 @@ from . import lab
 
 G = lab.GROUND
 EDGE = 6                                               # the last block of the corridor, with a railing on it where no platform is
-START, FIRST, SHORTEST = -8, 6, 40                     # where the corridor begins, the first place for a stand, and how far an empty hall goes
+START, FIRST, SHORTEST = -34, 6, 40                    # where the corridor begins, the first place for a stand, and how far an empty hall goes
 LARGEST = 32                                           # blocks from the middle of a platform to its side
 HIGHEST = 64
 WIDE = EDGE + 2 * LARGEST + 4                          # how far from the middle of the corridor anything stands
+WALL = 5                                               # how high the invisible walls are at least
+TOOLS = "mcfa_tools"                                   # the data pack behind the signs at the entrance
 STUDIO = 24                                            # the platform for portraits, at lab.middle()
 VOLUME = 32768                                         # blocks that the game fills with one command
 NAME = "mcfa_name"                                     # tag of the names in the air
@@ -108,18 +111,26 @@ def load(z1: int, z2: int) -> list[str]:
 
 
 def corridor(z1: int, z2: int) -> list[str]:
-    """This piece of the corridor, with a railing on both sides."""
+    """This piece of the corridor, with a railing on both sides and an invisible wall behind it."""
     out = [*load(z1, z2), fill(-EDGE, -2, z1, EDGE, -2, z2, "deepslate_bricks"), fill(-EDGE, -1, z1, EDGE, -1, z2, "polished_deepslate"),
            fill(-4, -1, z1, 4, -1, z2, "polished_andesite"), fill(-1, -1, z1, 1, -1, z2, "smooth_stone")]
     out += [fill(x, 0, z1, x, 0, z2, "polished_deepslate_wall") for x in (-EDGE, EDGE)]
+    out += [fill(x, 0, z1, x, WALL - 1, z2, "barrier") for x in (-EDGE - 1, EDGE + 1)]
     return out + [fill(x, -1, z, x, -1, z, "sea_lantern") for z in range(z1, z2 + 1) if z % 8 == 4 for x in (-5, 5)]
 
 
+def across(z: int, block: str = "barrier") -> str:
+    """The invisible wall at an end of the corridor; with "air" it goes away."""
+    return fill(-EDGE - 1, 0, z, EDGE + 1, WALL - 1, z, block)
+
+
 def platform(s: Stand) -> list[str]:
-    """The floor of a stand with a light on its corners, a way in, two columns beside it and its name."""
+    """The floor of a stand with a light on its corners, a way in, two columns beside it and its name. Invisible walls keep everything on it."""
     r, x, z, near = s.room, s.x, s.z, s.side * EDGE
     out = [fill(x - r, -2, z - r, x + r, -2, z + r, "deepslate_bricks"), fill(x - r, -1, z - r, x + r, -1, z + r, "polished_deepslate"),
-           fill(x - r + 1, -1, z - r + 1, x + r - 1, -1, z + r - 1, "smooth_stone"), fill(near, 0, z - r, near, 0, z + r, "air")]
+           fill(x - r + 1, -1, z - r + 1, x + r - 1, -1, z + r - 1, "smooth_stone"), fill(near, 0, z - r, near + s.side, WALL - 1, z + r, "air")]
+    first, last, high = s.side * (EDGE + 1), s.side * (EDGE + 2 * r + 2), max(WALL, math.ceil(s.height) + 2) - 1
+    out += [fill(first, 0, at, last, high, at, "barrier") for at in (z - r - 1, z + r + 1)] + [fill(last, 0, z - r - 1, last, high, z + r + 1, "barrier")]
     out += [fill(x + a, -1, z + b, x + a, -1, z + b, "sea_lantern") for a in (-r, r) for b in (-r, r)]
     for at in (s.begin, s.begin + s.length):
         out += [fill(near, 0, at, near, 3, at, "polished_deepslate"), fill(near, 4, at, near, 4, at, "lantern")]
@@ -140,16 +151,98 @@ def away(s: Stand) -> list[str]:
     x1, x2 = sorted((s.side * (EDGE + 1), s.side * (EDGE + 2 * s.room + 2)))
     end, near = s.begin + s.length, s.side * EDGE
     return [f"kill @e[type=!minecraft:player,x={x1},y={G - 4},z={a},dx={x2 - x1},dy={top + 4},dz={b - a}]", *empty(x1, a, x2, b, top),
-            fill(s.side * 4, 0, s.begin, near, 4, end, "air"), fill(near, 0, s.begin, near, 0, end, "polished_deepslate_wall")]
+            fill(s.side * 4, 0, s.begin, near, 4, end, "air"), fill(near, 0, s.begin, near, 0, end, "polished_deepslate_wall"),
+            fill(near + s.side, 0, s.begin, near + s.side, WALL - 1, end, "barrier")]
 
 
 def gate(name: str) -> list[str]:
     """Where a visitor begins."""
-    out = [fill(-EDGE, 0, START, EDGE, 0, START, "polished_deepslate_wall")]
+    out = [fill(-EDGE, 0, START, EDGE, 0, START, "polished_deepslate_wall"), across(START - 1)]
     for x in (-EDGE, EDGE):
         out += [fill(x, 0, 4, x, 6, 4, "polished_deepslate"), fill(x, 7, 4, x, 7, 4, "lantern")]
     return [*out, fill(-EDGE, 6, 4, EDGE, 6, 4, "polished_deepslate"), fill(-3, 5, 4, -3, 5, 4, "lantern[hanging=true]"), fill(3, 5, 4, 3, 5, 4, "lantern[hanging=true]"),
             title(0.5, G + 7.5, 4.5, name, 4)]
+
+
+def sign(side: int, z: int, label: str, function: str, x: int = 4) -> str:
+    """A sign next to the path that runs a function when somebody clicks on it. side: 1 is on the left when you walk, -1 right."""
+    words, lines = label.replace("_", " ").split(), [""]
+    for w in words:                                    # a line of a sign holds about 13 letters
+        if lines[-1] and len(lines[-1]) + len(w) > 12:
+            lines.append("")
+        lines[-1] = f"{lines[-1]} {w}".strip()
+    click = {"action": "run_command", "command": f"function {function}"}
+    body = [text("▶", color="green", click_event=click), *(text(line, bold=True, color="white") for line in (lines + ["", "", ""])[:3])]
+    return (f"setblock {x * side} {G} {z} minecraft:spruce_sign[rotation={4 if side > 0 else 12}]"
+            f"{{is_waxed:1b,front_text:{{has_glowing_text:1b,messages:[{','.join(body)}]}}}}")
+
+
+def _magic(**levels: int) -> str:
+    """Enchantments of an item in a command, as this version of the game wants them."""
+    new = tuple(map(int, paths.VERSIONS["minecraft"].split("."))) >= (1, 21, 5)
+    each = ",".join(f'"minecraft:{k}":{v}' for k, v in levels.items())
+    return f"[unbreakable={{}},enchantments={{{each}}}]" if new else f"[unbreakable={{}},enchantments={{levels:{{{each}}}}}]"
+
+
+def tools() -> list[tuple]:
+    """What the signs at the entrance do: (side, group, [(label, commands)]). @s is who clicks."""
+    armor = [f"item replace entity @s armor.{where} with minecraft:netherite_{what}{_magic(protection=4, **more)}" for where, what, more in (
+        ("head", "helmet", {"respiration": 3}), ("chest", "chestplate", {}), ("legs", "leggings", {}), ("feet", "boots", {"feather_falling": 4}))]
+    foe = '{Tags:["mcfa_foe"],PersistenceRequired:1b}'
+    return [
+        (1, "Time and weather", [("Day", ["time set noon"]), ("Evening", ["time set 12600"]), ("Night", ["time set midnight"]), ("Dry", ["weather clear"]), ("Rain", ["weather rain"]),
+                                 ("Thunder", ["weather thunder"])]),
+        (1, "World", [("Slow motion", ["tick unfreeze", "tick rate 5"]), ("Freeze", ["tick freeze"]), ("Normal speed", ["tick unfreeze", "tick rate 20"]),
+                      ("Blocks can break", ["gamerule mob_griefing true"]), ("Blocks stay whole", ["gamerule mob_griefing false"]),
+                      ("Take drops away", ["kill @e[type=minecraft:item]", "kill @e[type=minecraft:experience_orb]"])]),
+        (1, "Fight", [("Dummy", ['execute at @s run summon minecraft:husk ^ ^ ^3 {Tags:["mcfa_foe"],NoAI:1b,Silent:1b,PersistenceRequired:1b}']),
+                      ("Four enemies", [f"execute at @s run summon minecraft:husk {at} {foe}" for at in ("~2 ~ ~4", "~-2 ~ ~4", "~2 ~ ~-4", "~-2 ~ ~-4")]),
+                      ("Enemies away", ["kill @e[tag=mcfa_foe]"])]),
+        (-1, "Gear", [("Netherite set", [*armor, f"give @s minecraft:netherite_sword{_magic(sharpness=5, sweeping_edge=3)}", "item replace entity @s weapon.offhand with minecraft:shield[unbreakable={}]"]),
+                      ("More weapons", [f"give @s minecraft:bow{_magic(power=5, infinity=1)}", f"give @s minecraft:crossbow{_magic(quick_charge=3)}", f"give @s minecraft:trident{_magic(loyalty=3)}",
+                                        f"give @s minecraft:mace{_magic(density=5, wind_burst=1)}", "give @s minecraft:arrow 64", "give @s minecraft:wind_charge 64"]),
+                      ("Food and totems", ["give @s minecraft:cooked_beef 64", "give @s minecraft:golden_apple 16", "give @s minecraft:enchanted_golden_apple 4", *["give @s minecraft:totem_of_undying"] * 3]),
+                      ("Buckets", [f"give @s minecraft:{b}_bucket" for b in ("water", "lava", "powder_snow", "milk")]),
+                      ("Tools", [f"give @s minecraft:netherite_pickaxe{_magic(efficiency=5)}", f"give @s minecraft:netherite_axe{_magic(efficiency=5)}", f"give @s minecraft:netherite_shovel{_magic(efficiency=5)}",
+                                 "give @s minecraft:ender_pearl 16", "give @s minecraft:spyglass", "give @s minecraft:lead 4", "give @s minecraft:debug_stick"]),
+                      ("Blocks", [f"give @s minecraft:{b} 64" for b in ("stone", "oak_planks", "glass", "torch", "tnt", "barrier")] + ["give @s minecraft:flint_and_steel"]),
+                      ("Empty my bag", ["clear @s"])]),
+        (-1, "You", [("Survival", ["gamemode survival @s"]), ("Creative", ["gamemode creative @s"]),
+                     ("Heal", ["effect give @s minecraft:instant_health 1 10 true", "effect give @s minecraft:saturation 1 20 true"]),
+                     ("Strong", ["effect give @s minecraft:strength 600 2", "effect give @s minecraft:resistance 600 2", "effect give @s minecraft:regeneration 600 1"]),
+                     ("Night vision", ["effect give @s minecraft:night_vision 3600 0 true"]), ("Water breathing", ["effect give @s minecraft:water_breathing 3600 0 true"]),
+                     ("No effects", ["effect clear @s"])]),
+    ]
+
+
+def entrance() -> tuple[dict, list[str]]:
+    """The place behind the gate: signs with what helps while testing, and water to swim in. Returns the functions of the signs and the commands that build it."""
+    functions, build, at = {}, [], {1: 2, -1: 2}
+    for side, group, signs in tools():
+        first = at[side]
+        for label, commands in signs:
+            name = re.sub(r"[^a-z]+", "_", label.lower())
+            functions[name] = commands
+            build.append(sign(side, at[side], label, f"{TOOLS}:{name}"))
+            at[side] -= 1
+        build.append(title(side * 5 + 0.5, G + 2, (first + at[side] + 1) / 2 + 0.5, group, 1.2))
+        at[side] -= 1
+    a, b = START + 2, START + 10
+    build += [fill(-4, -4, a, 4, -1, b, "polished_deepslate"), fill(-3, -3, a + 1, 3, -1, b - 1, "water"), fill(-1, -4, a + 4, 1, -4, a + 4, "sea_lantern")]
+    return functions, build
+
+
+def write_pack(name: str, functions: dict) -> Path:
+    """A data pack of functions in the world that runs. `reload` makes the game read it."""
+    from .showcase import pack_format
+    pack = lab.world_folder() / "datapacks" / name
+    shutil.rmtree(pack, ignore_errors=True)
+    folder = pack / "data" / name / "function"
+    folder.mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll lab", **pack_format()}}))
+    for n, commands in functions.items():
+        (folder / f"{n}.mcfunction").write_text("\n".join(lab.dialect(c, paths.VERSIONS["minecraft"]) for c in commands) + "\n")
+    return pack
 
 
 def studio() -> list[str]:
@@ -201,7 +294,9 @@ def end() -> int:
 
 def begin() -> None:
     """Build an empty hall in a new world."""
-    lab.command(*corridor(START, SHORTEST), *gate("MCForAll"), *studio(), f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "gamerule immediate_respawn true")
+    functions, build = entrance()
+    write_pack(TOOLS, functions)
+    lab.command("reload", *corridor(START, SHORTEST), across(SHORTEST + 1), *gate("MCForAll"), *build, *studio(), f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "gamerule immediate_respawn true")
     write([], SHORTEST)
 
 
@@ -227,7 +322,7 @@ def add(name: str, room: int = 5, height: float = 4) -> Stand:
     length = room * 2 + 3
     side, at = spot(there, length, about["first"])
     s = Stand(name, side, at, length, room, height)
-    longer = corridor(about["end"] + 1, at + length + 8) if at + length + 2 > about["end"] else []
+    longer = [across(about["end"] + 1, "air"), *corridor(about["end"] + 1, at + length + 8), across(at + length + 9)] if at + length + 2 > about["end"] else []
     _done([*longer, *platform(s)])
     write([*there, s], max(about["end"], at + length + 8) if longer else about["end"], about["first"])
     return s
