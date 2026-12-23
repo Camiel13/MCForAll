@@ -39,9 +39,9 @@ final class Cover {
     }
 
     /** A new one takes the place of the last, as on Bedrock. */
-    static void start(Part.Fade next) {
+    static void start(Part.Fade next, float late) {
         fade = next;
-        since = Director.now();
+        since = Director.now() - late;
     }
 
     static void clear() {

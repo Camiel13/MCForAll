@@ -100,6 +100,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
         "life": _life(mod, e),
         "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else []} for v in e.ways()], "sizes": numbers(e.sizes),
+        "flinch": number(e.flinches()),
     }
 
 
@@ -176,7 +177,7 @@ def rig(mod: Mod, m: ir.Model) -> dict:
         "bones": [[b.name, index[b.parent] if b.parent else -1, numbers(b.pivot), numbers(b.rotation), b.light] for b in m.bones],
         "locators": {n: [b.name, numbers(p)] for b in m.bones for n, p in b.locators.items()},
         "clips": [{
-            "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look),
+            "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look), **({"blend": number(c.blend)} if c.blend != ir.BLEND else {}),
             "tracks": [[index[bone], CHANNEL[channel], flat(keys)] for bone, tracks in c.tracks.items() for channel, keys in tracks.items()],
             "lights": {n: flat([(t, (v,)) for t, v in keys]) for n, keys in c.lights.items()},
             "marks": {n: number(t) for n, t in c.marks.items()}, "sounds": cues(mod, c.sounds),

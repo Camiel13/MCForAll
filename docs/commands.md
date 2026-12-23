@@ -9,6 +9,7 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa pose @e[type=my_mod:wolf] bite 0.35    freeze a clip at a moment
 /mcfa effect my_mod:blast ~ ~ ~5 1.5         play an effect at a place, at a scale; it goes where you look, and up from the console
 /mcfa effect my_mod:zap ~ ~1 ~ to ~ ~1 ~9    an effect with a line, from here to there
+/mcfa release @a                             end the scene, camera, lock, fade and hidden HUD of these players at once
 /mcfa sound my_mod:thunder ~ ~ ~80 1         a sound at a place, as an effect plays it: `playsound` does not know what it is like from far
 /mcfa go @e[type=my_mod:wolf] 10 -60 4       walk, fly or swim there
 /mcfa variant @e[type=my_mod:wolf] black      one of its variants; "own" is the model itself

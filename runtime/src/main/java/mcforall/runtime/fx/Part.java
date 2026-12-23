@@ -44,7 +44,26 @@ public sealed interface Part {
     /** The lightning of the game itself, only the picture. */
     record Bolt(float start) implements Part {}
 
-    record Shake(float start, float strength, float seconds, float radius, String way) implements Timed {}
+    record Shake(float start, float strength, float seconds, float radius, String way) implements Timed {
+        private static final int PIECES = 20;
+
+        /** How much is left of it after so many seconds, from 1 to 0. */
+        public float left(float t) {
+            float left = 1 - t / seconds;
+            return left <= 0 ? 0 : left * left;
+        }
+
+        /** Bedrock only knows shakes that stay as strong and then stop. So there it comes in pieces, each weaker than the last. In ticks: how long one is. */
+        public int piece() {
+            return Math.max(2, (int) Math.ceil(seconds * 20 / PIECES));
+        }
+
+        /** How strong the piece is that begins after so many ticks: as {@link #left} is on average there. */
+        public float part(int tick) {
+            float a = Math.max(0, 1 - tick / 20f / seconds), b = Math.max(0, 1 - (tick + piece()) / 20f / seconds);
+            return a - b < 1e-6f ? 0 : (a * a * a - b * b * b) / 3 / (a - b);
+        }
+    }
 
     /** The view lights up. */
     record Flash(float start, int color, float strength, float seconds, float radius) implements Timed {}
@@ -73,6 +92,9 @@ public sealed interface Part {
 
     record Lock(float start, float seconds, float radius, boolean look, boolean walk) implements Timed {}
 
+    /** Nothing can hurt them. */
+    record Safe(float start, float seconds, float radius) implements Timed {}
+
     record Hide(float start, float seconds, float radius, List<String> what) implements Timed {}
 
     record Haze(float start, float seconds, float radius, String fog) implements Timed {}
@@ -86,7 +108,7 @@ public sealed interface Part {
     Gson GSON = new Gson();
     Map<String, Class<? extends Part>> KINDS = Map.ofEntries(Map.entry("glow", Glow.class), Map.entry("blast", Blast.class), Map.entry("rubble", Rubble.class), Map.entry("bolt", Bolt.class), Map.entry("force", Force.class),
             Map.entry("shake", Shake.class), Map.entry("flash", Flash.class), Map.entry("fade", Fade.class), Map.entry("camera", Camera.class), Map.entry("view", View.class),
-            Map.entry("lock", Lock.class), Map.entry("hide", Hide.class), Map.entry("haze", Haze.class), Map.entry("sense", Sense.class), Map.entry("title", Title.class), Map.entry("toast", Toast.class));
+            Map.entry("lock", Lock.class), Map.entry("safe", Safe.class), Map.entry("hide", Hide.class), Map.entry("haze", Haze.class), Map.entry("sense", Sense.class), Map.entry("title", Title.class), Map.entry("toast", Toast.class));
 
     static Part parse(JsonObject json) {
         Class<? extends Part> kind = KINDS.get(json.get("kind").getAsString());

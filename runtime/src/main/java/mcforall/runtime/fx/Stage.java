@@ -44,8 +44,10 @@ public final class Stage {
     public static void play(ServerLevel level, EffectDefinition d, Supplier<Spot> where, boolean moves, float scale, float length, Entity source, Entity on,
                             Predicate<ServerPlayer> about, Predicate<ServerPlayer> to) {
         List<Part> parts = d.parts();
-        // Rubble is made of the blocks that a blast of the same moment takes away
-        IntStream.range(0, parts.size()).boxed().sorted(Comparator.comparing(i -> parts.get(i) instanceof Part.Blast)).forEach(i -> {
+        long turn = Scenes.turn();
+        Scenes.Cast cast = new Scenes.Cast();
+        // Rubble is made of the blocks that a blast of the same moment takes away, and who takes part in a scene has to be known first
+        IntStream.range(0, parts.size()).boxed().sorted(Comparator.comparing(i -> parts.get(i) instanceof Part.Blast ? 2 : parts.get(i) instanceof Part.Safe ? 0 : 1)).forEach(i -> {
             Part p = parts.get(i);
             Effects.later(level, p.start(), () -> {
                 Spot spot = where.get();
@@ -64,7 +66,7 @@ public final class Stage {
                         bolt.setPos(spot.at().x, spot.at().y, spot.at().z);
                         level.addFreshEntity(bolt);
                     }
-                    case Part.Screen s -> screen(level, d, i, s, spot, scale, source, on, about, to);
+                    case Part.Screen s -> screen(level, d, i, s, spot, scale, source, on, about, to, cast, turn);
                 }
             });
         });
@@ -77,42 +79,58 @@ public final class Stage {
         Effects.later(level, LIT / 20f, () -> shine(level, g, where, scale, left - LIT / 20f));
     }
 
-    private static void screen(ServerLevel level, EffectDefinition d, int index, Part.Screen p, Spot spot, float scale, Entity source, Entity on, Predicate<ServerPlayer> about, Predicate<ServerPlayer> to) {
+    private static void screen(ServerLevel level, EffectDefinition d, int index, Part.Screen p, Spot spot, float scale, Entity source, Entity on, Predicate<ServerPlayer> about, Predicate<ServerPlayer> to,
+                               Scenes.Cast cast, long turn) {
+        float yaw = heading(spot, source, on);
+        if (d.has(Part.Camera.class)) Scenes.began(new Scenes.Begun(level, d, index, p, spot.at(), yaw, scale, on, to, cast, level.getServer().getTickCount(), turn));
+        if (p instanceof Part.Safe) cast.begin();
         for (ServerPlayer player : List.copyOf(level.players())) {
-            double far = player.getEyePosition().distanceTo(spot.at()), reach = p.radius() * Math.max(scale, 0.1);
-            if (!to.test(player) || (reach > 0 ? far > reach : !about.test(player))) continue;
+            // What shakes and lights up is about what they see; everything else is about where they are
+            double far = p instanceof Part.Shake || p instanceof Part.Flash ? Scenes.away(player, spot.at()) : player.getEyePosition().distanceTo(spot.at()), reach = p.radius() * Math.max(scale, 0.1);
+            Boolean in = p instanceof Part.Safe ? null : cast.has(player, p);
+            if (Scenes.released(player, turn) || !to.test(player) || (in != null ? !in : reach > 0 ? far > reach : !about.test(player))) continue;
+            if (p instanceof Part.Safe) cast.add(player);
             float strength = switch (p) {
                 case Part.Shake s -> shake(s, scale, reach > 0 ? 1 - far / reach : 1);
-                case Part.Flash f -> flash(f, spot.at().subtract(player.getEyePosition()), reach > 0 ? 1 - far / reach : 1, player);
+                case Part.Flash f -> flash(f, spot.at(), reach > 0 ? 1 - far / reach : 1, Scenes.view(player));
                 default -> 1;
             };
-            if (strength < 0.02f) continue;
-            switch (p) {
-                case Part.Haze h -> FogZones.veil(player, Part.id(h.fog()), h.seconds());
-                case Part.Sense s -> sense(level, player, s);
-                case Part.Title t -> title(player, t);
-                default -> {
-                    float yaw = p instanceof Part.Camera c && c.ofViewer() ? player.getYRot() : heading(spot, source, on, player);
-                    if (Effects.plays(player)) {
-                        ServerPlayNetworking.send(player, new PartPayload(d.id(), index, spot.at(), yaw, scale, strength, on == null ? 0 : on.getId() + 1));
-                    } else if (Effects.other().knows(player)) {
-                        Effects.other().screen(player, d, p, spot.at(), yaw, scale, strength, on);
-                    } else if (p instanceof Part.Toast t) {
-                        player.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(t.text().isEmpty() ? t.title() : t.title() + ": " + t.text())));
-                    }
+            if (strength >= 0.02f) begin(level, player, d, index, p, spot.at(), yaw, scale, strength, on, 0);
+        }
+    }
+
+    /** Lets a part begin for one player. {@code yaw}: which way ahead is, or NaN for away from them. {@code late}: how many seconds ago it began for the others. */
+    static void begin(ServerLevel level, ServerPlayer player, EffectDefinition d, int index, Part.Screen p, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {
+        switch (p) {
+            case Part.Haze h -> FogZones.veil(player, Part.id(h.fog()), h.seconds() - late);
+            case Part.Sense s -> sense(level, player, s);
+            case Part.Title t -> title(player, t);
+            case Part.Safe s -> {
+                if (Effects.plays(player) || Effects.other().knows(player)) Scenes.protect(player, s.seconds() - late);     // who sees nothing of a scene can walk away
+            }
+            default -> {
+                float ahead = p instanceof Part.Camera c && c.ofViewer() ? player.getYRot() : Float.isNaN(yaw) ? toward(at.subtract(player.position())) : yaw;
+                boolean plays = Effects.plays(player), knows = !plays && Effects.other().knows(player);
+                if (p instanceof Part.Camera c && (plays || knows)) Scenes.film(player, c, at, ahead, scale, on, late);
+                if (plays) {
+                    ServerPlayNetworking.send(player, new PartPayload(d.id(), index, at, ahead, scale, strength, on == null ? 0 : on.getId() + 1, late));
+                } else if (knows) {
+                    Effects.other().screen(player, d, p, at, ahead, scale, strength, on, late);
+                } else if (p instanceof Part.Toast t) {
+                    player.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(t.text().isEmpty() ? t.title() : t.title() + ": " + t.text())));
                 }
             }
         }
     }
 
-    /** Which way ahead is, in degrees: where it goes, else where whoever does it looks, else away from the player. */
-    private static float heading(Spot spot, Entity source, Entity on, ServerPlayer player) {
-        Vec3 way = spot.way();
-        if (way.horizontalDistance() < 0.3) {
-            Entity who = on != null ? on : source;
-            if (who != null) return who.getYRot();
-            way = spot.at().subtract(player.position());
-        }
+    /** Which way ahead is, in degrees: where it goes, else where whoever does it looks, else NaN: away from the player. */
+    private static float heading(Spot spot, Entity source, Entity on) {
+        if (spot.way().horizontalDistance() >= 0.3) return toward(spot.way());
+        Entity who = on != null ? on : source;
+        return who != null ? who.getYRot() : Float.NaN;
+    }
+
+    private static float toward(Vec3 way) {
         return (float) Math.toDegrees(Math.atan2(-way.x, way.z));
     }
 
@@ -122,8 +140,9 @@ public final class Stage {
     }
 
     /** How bright a flash is, 0 to 1. Who looks away from it sees less of it. */
-    static float flash(Part.Flash f, Vec3 to, double near, ServerPlayer player) {
-        double facing = to.lengthSqr() < 1 ? 1 : 0.6 + 0.4 * Math.max(0, to.normalize().dot(player.getViewVector(1f)));
+    static float flash(Part.Flash f, Vec3 at, double near, CameraPath.Pose view) {
+        Vec3 to = at.subtract(view.at());
+        double facing = to.lengthSqr() < 1 ? 1 : 0.6 + 0.4 * Math.max(0, to.normalize().dot(view.ahead(1).subtract(view.at())));
         return (float) Math.min(1, f.strength() * Math.sqrt(near) * facing);
     }
 

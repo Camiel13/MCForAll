@@ -8,6 +8,7 @@ import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.Piece;
 import mcforall.runtime.fx.Sounds;
+import mcforall.runtime.fx.Spots;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.client.Minecraft;
@@ -50,6 +51,7 @@ final class EffectPlayer {
         final float scale, length, reach;
         final float[] owed;
         final int seed;
+        float ahead = Float.NaN;                       // see EffectPayload
         boolean loops;
         Vec3 last;
         double age, total;                             // seconds since it began, or since it last began again; and since it was made
@@ -85,7 +87,9 @@ final class EffectPlayer {
             }
         };
         started++;
-        RUNNING.add(new Running(d, here, on, p.scale(), p.length(), p.seed(), p.reach()));
+        Running r = new Running(d, here, on, p.scale(), p.length(), p.seed(), p.reach());
+        r.ahead = p.ahead();
+        RUNNING.add(r);
     }
 
     /** Once per tick, after the entities have moved. */
@@ -165,6 +169,11 @@ final class EffectPlayer {
                 if (e.start() < r.age - 1e-6) continue;
                 more = true;
                 if (e.start() >= r.age + TICK - 1e-6) continue;
+                if (e.more().spots() != null) {
+                    Vec3 ahead = Float.isNaN(r.ahead) ? Spots.ahead(forward, null) : Vec3.directionFromRotation(0, r.ahead);
+                    for (Vec3 spot : Spots.of(level, e, at, ahead, r.scale)) emit(level, r, e, spot, forward, moved, 0);
+                    continue;
+                }
                 int n = e.burst() <= 2 ? e.burst() : Math.max(1, Math.round(e.burst() * many));
                 for (int i = 0; i < n; i++) emit(level, r, e, from(r, e, at, forward), forward, moved, 0);
             } else if (r.age < end - 1e-6) {

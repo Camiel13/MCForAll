@@ -38,7 +38,9 @@ def spec(mods: list, packs: list[Path]) -> dict:
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
         "rubble": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(isinstance(p, Rubble) for p in x.parts)][:2],
-        "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() for e in x.emitters)],
+        "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() and not e.spots for e in x.emitters)],
+        "ahead": [{"id": f"{m.id}:{n}", "far": max(a for e in x.emitters for a, _ in e.spots)} for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.spots for e in x.emitters)],
+        "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width, e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],

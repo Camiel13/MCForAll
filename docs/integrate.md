@@ -83,6 +83,7 @@ public final class EventMod implements ModInitializer {
 | `spawn(name, level, place, yaw)` | a creature or scenery; `play(entity, clip)`, `flag(entity, flag, true)`, `locator(entity, name)` and `id(entity)` work on it |
 | `item(name, count, level)` | a stack; `id(stack)` says which one of yours it is |
 | `sound(name, level, place, volume, pitch)` | for everybody nearby |
+| `release(player)` | ends the scene, camera, lock and fade that this player has now, for who wants to skip it |
 | `block(name)` | a block of `mod.block`, to put down with `level.setBlockAndUpdate(place, Mcfa.block(...).defaultBlockState())` or to compare with |
 | `ambient(...)`, `fog(...)` | go on at a place, also after a restart, until `removeAmbient` and `removeFog`. The same name again moves it: a zone that closes in |
 | `MARK` | tells you when a clip comes to a `clip.mark`: the moment that something is open, hits or lands |

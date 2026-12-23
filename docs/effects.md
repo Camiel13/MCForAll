@@ -51,6 +51,8 @@ mod.effect("runes", fx.Effect([
 ], length=3))
 mod.sound("cast", sound.tune("a4 e5 a5", 0.09, "chime") + sound.whoosh(0.9, 0.7).volume(0.4))
 mod.effect("cast", fx.gather(color=["#ffffff", "#c79bff"], seconds=0.9) + (fx.circle("#c79bff", 1.6, 2.5) + fx.burst("star", "#e8d5ff", 24, speed=6)).after(0.9))
+mod.effect("charge", fx.warn(seconds=1.2, lane=(8, 2)) + fx.wave(3).after(1.2))                      # shows where a blow comes, before it does
+mod.effect("breath", fx.warn(seconds=1.5, cone=(6, 60), color="#c79bff"))
 mod.effect("claws", fx.slash("#ffffff", marks=3) + fx.slash("#ffffff", angle=150, marks=3).after(0.25))
 mod.effect("autumn", fx.fall("leaf", ["#c8742a", "#8a3d1a"], area=6, height=5, speed=0.9, size=0.3))
 mod.effect("comet", fx.trail("star", ["#ffffff", "#8fd8ff", "#3a5cff"], rate=50, size=0.5, life=1))
@@ -92,6 +94,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.force(way, speed, radius, seconds, lift, what)` | nothing to see: moves players, creatures, items and [bodies](physics.md#blow-pull-and-whirl) away, towards, around or along |
 | `fx.arc(color, length, branches, wild, strikes)`, `fx.ray(color, length, width, seconds)` | [from here to there](#from-here-to-there): electricity, a laser |
 | `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
+| `fx.warn(radius, seconds, color)`, with `lane=(8, 2)` or `cone=(6, 60)` | where a blow lands and when: a shape on the ground that fills up until then, readable on snow and in the dark |
 
 - **A color** is one, or a list that every particle goes through: `["#ffffff", "#8fd8ff", "#1c4fb0"]`. White first and dark last looks like heat.
 - **Sprites**: `glow`, `flame`, `fire`, `smoke`, `puff`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `shaft`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`,

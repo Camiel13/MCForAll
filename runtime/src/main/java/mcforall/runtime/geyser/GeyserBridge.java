@@ -85,6 +85,7 @@ public final class GeyserBridge implements EventRegistrar {
     private static final int MOST_BLOCKS = 1024;
 
     private volatile Piece piece;
+    private final Horizon horizon = new Horizon();
     private final Map<Integer, BedrockRubble.Look> lies = new ConcurrentHashMap<>();
     private final Map<Integer, Live> live = new ConcurrentHashMap<>();
     private final Map<net.minecraft.resources.Identifier, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
@@ -123,6 +124,7 @@ public final class GeyserBridge implements EventRegistrar {
                     bridge.push(e.getKey(), now);
                 }
             }
+            bridge.horizon.tick(level, bridge.live.keySet());
         });
     }
 

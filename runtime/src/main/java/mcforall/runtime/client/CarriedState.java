@@ -10,4 +10,5 @@ final class CarriedState extends LivingEntityRenderState {
     int variant;
     boolean[] hidden;        // per bone, or null
     Quaternionf turn;        // for free physics, or null
+    float flinch;            // degrees that it leans back from a blow
 }

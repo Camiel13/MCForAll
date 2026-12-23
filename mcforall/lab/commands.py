@@ -48,6 +48,7 @@ def add_parser(sub, project) -> None:
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
     s.add_argument("entities", nargs="*", help="only these")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
+    s.add_argument("--speed", type=float, default=2, help="how many times as fast as usual the game runs meanwhile (2); 1 on a slow computer, or when a check only fails now and then")
     s = add("stress", _stress, "keys, commands, blows and logging out at random, at a creature that can be ridden")
     s.add_argument("entity", nargs="?")
     s.add_argument("--seconds", type=float, default=60)
@@ -55,7 +56,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
     s = add("bot", _bot, "join as a Bedrock player without a screen and check what arrives; needs Node.js and `lab start --raknet`")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
-    add("stop", _stop, "stop everything the lab started")
+    add("stop", _stop, "stop everything the lab started").add_argument("--discard", action="store_true", help="without saving the world, which is quicker: the next start makes a new one")
     add("status", _status, "what runs, and how much memory is free")
     add("cmd", _cmd, "run console commands, each in quotes").add_argument("commands", nargs="+")
     s = add("press", _press, "hold a key in the client, such as w, space, shift or ctrl")
@@ -266,7 +267,7 @@ def _test(args):
     names = [n for m in mods for n in (*m.entities, *m.items)]
     if unknown := [n for n in args.entities if n not in names]:
         raise McfaError("lab test", f"there is no entity or item {unknown[0]!r}", f"use one of: {', '.join(names)}")
-    return _report(args, "test", lambda: gametest.run(mods, args.entities))
+    return _report(args, "test", lambda: gametest.run(mods, args.entities, args.speed))
 
 
 def _stress(args):
@@ -336,7 +337,7 @@ def _restart(args):
 
 def _stop(args):
     from . import lab
-    r = lab.stop()
+    r = lab.stop(save=not args.discard)
     text = f"stopped: {', '.join(r['stopped']) or 'nothing was running'}" + (f"\nstill alive: {r['left']}" if r["left"] else "")
     return r, text, not r["left"]
 

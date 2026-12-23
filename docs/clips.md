@@ -37,7 +37,8 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `fly`, `hover`, `swim`, `float`).
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
-works while walking. Every change between clips blends in a quarter of a second, per bone.
+works while walking. Every change between clips blends in a quarter of a second, per bone. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy
+that comes to rest, `0` for a machine that snaps back.
 
 `look=[*neck, head]` in `mod.entity` turns those bones towards the target, on top of every clip. `model.clip(..., look=0)` switches that off.
 

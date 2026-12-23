@@ -1,8 +1,10 @@
 package mcforall.runtime.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.rig.Jolt;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -63,6 +65,8 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
             stack.translate(0, -half, 0);
         }
         super.setupRotations(entity, stack, age, bodyRot, partialTick, scale);
+        float flinch = definition.flinch() * Jolt.at(entity.hurtTime - partialTick);
+        if (flinch != 0) stack.mulPose(Axis.XP.rotationDegrees(flinch));
     }
 
     /** The picture is larger than the hitbox: a wing can be in view while the body is not. */

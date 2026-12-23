@@ -287,15 +287,17 @@ class Model:
         from ..anim.poses import make
         return make(self, name, turns, move, base)
 
-    def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0) -> ClipBuilder:
+    def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0, blend: float = ir.BLEND) -> ClipBuilder:
         """Add an animation clip of `length` seconds. loop: True, False, or "hold" to stay on the last frame.
 
         speed: for walking: the speed in blocks per second at which the feet stand still on the ground. The game plays
-        the clip faster or slower with the real speed. look: how much the head still follows a target meanwhile, 0 to 1.
+        the clip faster or slower with the real speed. look: how much the head still follows a target meanwhile, 0 to 1. blend:
+        seconds in which it goes over into whatever comes after it: 0 for a trap that snaps shut, 0.8 for somebody who gets up slowly. What begins always takes 0.25,
+        so an attack is as fast as it was made.
         """
         if any(c.name == name for c in self._clips):
             raise McfaError(f"model {self.name!r}", f"there are two clips called {name!r}", "give every clip its own name")
-        c = ClipBuilder(name, length, loop, speed, look, self)
+        c = ClipBuilder(name, length, loop, speed, look, self, blend)
         self._clips.append(c)
         return c
 

@@ -71,6 +71,13 @@ def render(model: ir.Model, camera: Camera, size=(480, 480), clip: ir.Clip | Non
 def raster(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, ground: bool = False, background=BACKGROUND, flags=None, plain: bool = False,
            focus=None) -> tuple[np.ndarray, np.ndarray]:
     """The picture of `render` as (height, width, 3) uint8, and per pixel whether there is something."""
+    image, near = layers(model, camera, size, clip, t, ground, background, flags, plain, focus)
+    return image.clip(0, 255).astype(np.uint8), near > 0
+
+
+def layers(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, ground: bool = False, background=BACKGROUND, flags=None, plain: bool = False,
+           focus=None) -> tuple[np.ndarray, np.ndarray]:
+    """The same, to draw more in it: the colors as numbers, and per pixel 1 / distance along the view; 0 is infinitely far."""
     w, h = size
     right, up, forward = camera.axes()
     eye = np.array(camera.position, float)
@@ -130,7 +137,7 @@ def raster(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, gro
     for rr, cc, depth, added in glowing:               # light goes on top of whatever is in front
         front = depth >= near[rr, cc] - 1e-9
         image[rr[front], cc[front]] += added[front]
-    return image.clip(0, 255).astype(np.uint8), near > 0
+    return image, near
 
 
 def _window(points, right, up, forward, k, w, h):

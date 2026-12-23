@@ -57,9 +57,10 @@ public final class Rig {
     /**
      * {@code loop}: "loop", "once" or "hold". {@code speed}: blocks per second at which its feet do not slide, 0 when it
      * does not depend on movement. {@code look}: how much the head still follows a target. {@code moves}: per bone,
-     * whether this clip moves it. {@code marks}: named moments, such as "hit".
+     * whether this clip moves it. {@code marks}: named moments, such as "hit". {@code blend}: seconds
+     * in which it goes over into what comes after it.
      */
-    public record Clip(String name, float length, String loop, float speed, float look, Track[] tracks, Track[] lights, boolean[] moves,
+    public record Clip(String name, float length, String loop, float speed, float look, float blend, Track[] tracks, Track[] lights, boolean[] moves,
                        Map<String, Float> marks, List<EffectDefinition.Cue> sounds, List<EffectCue> effects) {
         public boolean loops() {
             return loop.equals("loop");
@@ -136,7 +137,7 @@ public final class Rig {
                 if (lights.contains(l.getKey())) glow.add(track(lights.indexOf(l.getKey()), 0, floats(l.getValue()), 1));
             }
             clips.add(new Clip(c.get("name").getAsString(), c.get("length").getAsFloat(), c.get("loop").getAsString(),
-                    c.get("speed").getAsFloat(), c.get("look").getAsFloat(), tracks.toArray(Track[]::new), glow.toArray(Track[]::new), moves,
+                    c.get("speed").getAsFloat(), c.get("look").getAsFloat(), c.has("blend") ? c.get("blend").getAsFloat() : Animator.BLEND, tracks.toArray(Track[]::new), glow.toArray(Track[]::new), moves,
                     marks(c.getAsJsonObject("marks")), EffectDefinition.cues(c.getAsJsonArray("sounds")), effects(c.getAsJsonArray("effects"))));
         }
         return new Rig(bones, lights, locators, clips);

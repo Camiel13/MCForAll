@@ -604,22 +604,26 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
     return time.monotonic() - began
 
 
-def stop() -> dict:
-    """Stop client, server and display, and tell what is left (should be nothing)."""
+def stop(save: bool = True) -> dict:
+    """Stop client, server and display, and tell what is left (should be nothing). save: whether this world has to be there next time; without it, it takes seconds
+    less, and the next start makes a new one."""
     if _state().get(BEDROCK):
         from . import bedrock
         bedrock.stop()
     ours = [n for n in (CLIENT, SERVER, "display") if alive(n)]
     pids = [_state()[n] for n in ours]
-    _end(CLIENT, 15)
-    _cleanup_state_audio_sink()
-    if alive(SERVER):
+    if save and alive(SERVER):                         # it saves its world while the client goes
         try:
             command("stop")
         except McfaError:
             pass
+    _end(CLIENT, 1)                                    # it has nothing to save, and mostly does not listen
+    _cleanup_state_audio_sink()
+    if save:
         _until(lambda: not alive(SERVER), 60)
-    _end(SERVER, 20)
+    if not save and alive(SERVER):
+        (home() / "server" / WORLDS[world()][2]).unlink(missing_ok=True)      # what says for which game the world is: without it that starts again
+    _end(SERVER, 20 if save else 0)
     _end("display", 10)
     (home() / "state.json").unlink(missing_ok=True)
     return {"stopped": ours, "left": [p["pid"] for p in pids if _born(p["pid"]) == p["born"]]}
@@ -713,7 +717,7 @@ def clear(radius: int = 48, seconds: float = 20) -> None:
         command(f"kill @e[type=!minecraft:player,x={mx - radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={mz - radius - 1},dz={2 * radius + 2}]")
         return all(abs(e["x"] - mx) > radius or abs(e["z"] - mz) > radius for e in client_view()["entities"])
     time.sleep(0.3)  # a client that just joined or moved gets its entities a moment later
-    if not _until(empty, seconds, 0.4):
+    if not _until(empty, seconds, 0.1):
         raise McfaError("lab", f"the entities near {mx}, {mz} do not go away", "see `mcfa lab view`")
 
 

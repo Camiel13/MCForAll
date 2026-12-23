@@ -9,6 +9,7 @@ import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogZones;
+import mcforall.runtime.fx.Scenes;
 import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
 import net.fabricmc.fabric.api.event.Event;
@@ -123,6 +124,18 @@ public final class Mcfa {
         private Predicate<ServerPlayer> to() {
             return only == null ? p -> true : p -> only.contains(p.getUUID());
         }
+    }
+
+    /**
+     * Gives these players everything back at once that effects took: their camera, controls and screen, and that nothing could hurt them. What effects that already play still wanted to do on
+     * their screen does not come any more. For a scene that somebody skips, or a match that is over. What the game itself does, such as darkness or a title, just runs out.
+     */
+    public static void release(Collection<ServerPlayer> players) {
+        players.forEach(Scenes::release);
+    }
+
+    public static void release(ServerPlayer... players) {
+        release(List.of(players));
     }
 
     /** Lets an effect go on at a place, also after a restart, until {@link #removeAmbient}. {@code name}: your own, one for each place. */

@@ -88,6 +88,7 @@ class Emitter:
     trail: "Emitter | None" = None
     end: "Emitter | None" = None
     up: bool = False                                   # whatever way the effect goes
+    spots: list = field(default_factory=list)          # for a mark: one at each of these places, as (ahead, right) in blocks
     hollow: float = 0.0                                # of a glow that is carried: how much of it, from the middle, is before the thing that gives the light. Only Bedrock needs it
 
     def aspect(self, size: float, speed: float) -> float:
@@ -99,7 +100,7 @@ class Emitter:
 
     def alive(self) -> float:
         """About how many there are at once, with what they leave behind."""
-        own = self.burst * max(1, len(self.paths[0]) if self.paths else 1) or self.rate * self.life[1]
+        own = self.burst * max(1, len(self.paths[0]) if self.paths else 1, len(self.spots)) or self.rate * self.life[1]
         left = self.trail.rate * min(self.trail.life[1], self.life[1]) * self.trail.alive_each() if self.trail else 0
         return own * (1 + left + (self.end.burst * self.end.alive_each() * (1 if self.burst else min(1.0, self.end.life[1] / self.life[1])) if self.end else 0))
 
@@ -125,7 +126,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
               size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: "bool | str" = False,
               inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
               orbit: "Orbit | None" = None, angle: "float | None" = None, film: "float | str" = 0.0, bounce: float = 0.0, sway=None, stretch: float = 0.0, tall: float = 1.0,
-              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: bool = False) -> Emitter:
+              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: bool = False, spots=()) -> Emitter:
     """One kind of particle in an effect.
 
     sprite: glow, flame, fire, smoke, puff, cloud, spark, ember, ring, flash, chunk, beam, shaft, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, scorch, heart
@@ -151,6 +152,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     leaves on its way, itself `fx.particles(..., rate=20)`: smoke behind a piece of debris. end: what comes when its life is over, `fx.particles(..., burst=12)`: the stars of a
     rocket, the splash of a drop. Both go up when they have a speed, or everywhere with spread=180. along: the lines of `paths` go
     the way of the effect (forward is z) and reach to where it is aimed: see fx.arc. there: it begins at that far end. up: it goes up, whatever way the effect is played: smoke, a flame.
+    spots: for a mark on the ground (facing="ground", burst=1): one at each of these places, `[(ahead, right), ...]` in blocks over the ground, up and down with it: the shape of
+    a blow that comes, see fx.warn.
     """
     where = f"particles {sprite!r}"
     check_name(where, sprite)
@@ -185,6 +188,12 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
             raise McfaError(where, f"{what}: that cannot be left behind", f"write {what}=fx.particles(..., {'rate=20' if what == 'trail' else 'burst=12'}), without start, attach, orbit or paths")
         if any(len(key) > 1 for key, _ in child.family()):
             raise McfaError(where, f"{what}: what it leaves, leaves something that leaves something", "at most two after each other: that is many particles")
+    try:
+        spots = [(round(float(a), 3), round(float(b), 3)) for a, b in spots]
+    except (TypeError, ValueError):
+        raise McfaError(where, f"spots={spots!r:.60} is not possible", "write (ahead, right) in blocks for each: spots=[(1, 0), (2, 0)]") from None
+    if spots and (facing != "ground" or burst != 1 or orbit or area or _range(speed)[1] or height is not None or attach or len(spots) > 64):
+        raise McfaError(where, "spots are for marks that stay where they are, 64 at most", 'use facing="ground" and burst=1, without speed, area, height, orbit and attach')
     if (trail or end) and paths:
         raise McfaError(where, "a line leaves nothing behind", "put it on particles of their own")
     life = _range(life)
@@ -205,7 +214,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    None if height is None else float(height), bool(attach),
                    [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
                    None if angle is None else float(angle), float(film), float(bounce), collide == "end", (float(sway[0]), float(sway[1])) if sway else None, float(stretch), float(tall),
-                   max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up))
+                   max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up), spots)
 
 
 @dataclass(init=False, repr=False)

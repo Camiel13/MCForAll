@@ -79,13 +79,17 @@ def is_visible(visible_when: str | None, flags=None) -> bool:
     return (not active) if visible_when.startswith("!") else active
 
 
+BLEND = 0.25                                           # seconds between two clips, when nothing else was asked
+
+
 @dataclass
 class Clip:
     """Tracks are linear between keys: {bone: {channel: [(time, (x, y, z)), ...]}}. Easing is already sampled.
 
     lights: strength of the glow per light name, as [(time, strength), ...]; 1 is the strength in the texture.
     speed: blocks per second at which the feet of a walking clip stand still; it plays faster when the entity does. 0 for
-    clips that do not depend on movement. look: how much the head still turns towards a target, 0 to 1.
+    clips that do not depend on movement. look: how much the head still turns towards a target, 0 to 1. blend: seconds in
+    which it goes over into what comes after it.
     """
     name: str
     length: float
@@ -100,6 +104,7 @@ class Clip:
     loose: list[str] = field(default_factory=list)     # bones that physics lets fall, so they may end up in each other
     short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
     fits: dict[str, float] = field(default_factory=dict)                         # foot that cannot take such long steps -> length of the clip that it can do
+    blend: float = BLEND
     ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
 
 
@@ -177,10 +182,17 @@ class Entity:
     takes: dict = field(default_factory=dict)          # kind of damage -> what it counts for
     variants: list = field(default_factory=list)       # Variant: other ways that it can look, besides its own model
     sizes: "tuple[float, float]" = (1.0, 1.0)          # one is made between these, 1 as the model is
+    flinch: "float | None" = None                      # degrees that a blow throws it back, or None for what fits its size
 
     def ways(self) -> list:
         """Every way that it can look: first its own model, without a name."""
         return [Variant("", self.model, 1.0), *self.variants]
+
+    def flinches(self) -> float:
+        """Degrees that it leans back from a blow, on top of its clips. Something large hardly moves; what has a hurt clip shows it in its own way."""
+        if self.flinch is not None or not self.alive or self.hurt_clip or self.turns_freely():
+            return self.flinch or 0.0
+        return round(8 / max(1.0, self.width, self.height) ** 0.5, 1)
 
     def sized(self) -> bool:
         """Not all of them are equally large, or not all their lives."""

@@ -4,7 +4,6 @@ import com.google.gson.JsonParser;
 import mcforall.runtime.McForAll;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -65,8 +64,11 @@ public final class Effects {
         /** A piece of a picture on a wall or a ceiling, square to an {@code axis} of the world. */
         default void hang(ServerPlayer player, EffectDefinition effect, int emitter, int axis, AABB box, Vec3 at, Vec3 middle, float part, float scale) {}
 
-        /** A part of an effect that begins on the screen of this player now, see {@link PartPayload}. */
-        default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {}
+        /** A part of an effect that begins on the screen of this player now, or {@code late} seconds ago, see {@link PartPayload}. */
+        default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {}
+
+        /** Gives everything back that {@link #screen} took, now. */
+        default void release(ServerPlayer player) {}
 
         /** Go from one fog to another; null is clear air. */
         default void fog(ServerPlayer player, FogDefinition from, FogDefinition to) {}
@@ -110,6 +112,7 @@ public final class Effects {
             }
         }
         Sounds.register();
+        Scenes.register();
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlacesPayload.TYPE, PlacesPayload.CODEC);
@@ -169,9 +172,11 @@ public final class Effects {
         Identifier id = d.id();
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         int seed = level.getRandom().nextInt(1 << 20);
+        Vec3 ahead = Spots.ahead(way, on != null ? on : source);
+        float yaw = d.spotted() && way.horizontalDistance() < 0.3 ? (float) Math.toDegrees(Math.atan2(-ahead.x, ahead.z)) : Float.NaN;
         for (ServerPlayer player : around(level, at, to)) {
             if (plays(player)) {
-                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1));
+                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1, yaw));
             }
         }
         for (int i = 0; i < d.emitters().size(); i++) {
@@ -179,6 +184,10 @@ public final class Effects {
             EffectDefinition.Emitter e = d.emitters().get(i);
             float lasts = e.length() < 0 ? length : e.length();
             Vec3 off = e.more().there() ? way.scale((reach > 0 ? reach : d.reach()) * scale) : Vec3.ZERO;
+            if (e.more().spots() != null) {
+                later(level, e.start(), () -> marks(level, d, emitter, on == null ? at : middle(on), way, ahead, scale, to));
+                continue;
+            }
             later(level, e.start(), () -> around(level, on == null ? at : middle(on), to.and(p -> !plays(p))).forEach(p -> {
                 if (e.paths().length == 0) {
                     boolean along = on != null && e.burst() == 0;
@@ -199,16 +208,26 @@ public final class Effects {
         return true;
     }
 
+    private static void marks(ServerLevel level, EffectDefinition d, int emitter, Vec3 at, Vec3 way, Vec3 ahead, float scale, Predicate<ServerPlayer> to) {
+        List<ServerPlayer> players = around(level, at, to.and(p -> !plays(p)));
+        if (players.isEmpty()) return;
+        for (Vec3 spot : Spots.of(level, d.emitters().get(emitter), at, ahead, scale)) for (ServerPlayer p : players) show(p, d, emitter, spot, way, scale, d.length(), 0);
+    }
+
     private static void line(ServerPlayer player, EffectDefinition d, int emitter, int seed, Vec3 at, Vec3 way, float scale, float reach) {
         for (Piece piece : Piece.of(d.emitters().get(emitter), seed, at, way, scale, reach)) show(player, d, emitter, piece.at(), piece.way(), scale, d.length(), piece.length());
     }
 
-    /** The lines of an effect that comes out of a creature. The client of Bedrock plays the rest by itself, but no animation can hold a line. {@code where}: null when it is over. */
+    /** The lines, and the marks ahead, of an effect that comes out of a creature. The client of Bedrock plays the rest by itself, but no animation can hold those. {@code where}: null when it is over. */
     public static void lines(ServerLevel level, EffectDefinition d, Supplier<Stage.Spot> where) {
         int seed = level.getRandom().nextInt(1 << 20);
         for (int i = 0; i < d.emitters().size(); i++) {
             int emitter = i;
             EffectDefinition.Emitter e = d.emitters().get(i);
+            if (e.more().spots() != null) later(level, e.start(), () -> {
+                Stage.Spot spot = where.get();
+                if (spot != null) marks(level, d, emitter, spot.at(), spot.way(), Spots.ahead(spot.way(), null), 1, p -> true);
+            });
             if (e.paths().length > 0) later(level, e.start(), () -> {
                 Stage.Spot spot = where.get();
                 if (spot != null) around(level, spot.at(), p -> !plays(p)).forEach(p -> line(p, d, emitter, seed + Math.round(e.start() * 20), spot.at(), spot.way(), 1, 0));
@@ -241,7 +260,7 @@ public final class Effects {
     }
 
     private static List<ServerPlayer> around(ServerLevel level, Vec3 at, Predicate<ServerPlayer> to) {
-        return PlayerLookup.around(level, at, SEEN).stream().filter(to).toList();
+        return level.players().stream().filter(p -> Scenes.away(p, at) < SEEN && to.test(p)).toList();
     }
 
     /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */

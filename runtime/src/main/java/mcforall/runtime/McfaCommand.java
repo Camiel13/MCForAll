@@ -19,6 +19,7 @@ import mcforall.runtime.fx.Bodies;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogZones;
 import mcforall.runtime.fx.LightSpots;
+import mcforall.runtime.fx.Scenes;
 import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
 import mcforall.runtime.rig.Rig;
@@ -178,6 +179,12 @@ final class McfaCommand {
                             m.discard();
                             return true;
                         }))))
+                .then(literal("release").then(argument("players", EntityArgument.players()).executes(c -> {
+                    var players = EntityArgument.getPlayers(c, "players");
+                    players.forEach(Scenes::release);
+                    c.getSource().sendSuccess(() -> Component.literal("Gave " + players.size() + " players their view and controls back"), true);
+                    return players.size();
+                })))
                 .then(literal("status").executes(McfaCommand::status))
                 .then(literal("sound").then(argument("id", IdentifierArgument.id())
                         .suggests(ids(() -> Sounds.all().stream()))

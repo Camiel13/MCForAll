@@ -32,7 +32,7 @@ public final class Director {
 
         Film(Part.Camera camera, PartPayload p, LocalPlayer player) {
             this.camera = camera;
-            since = now();
+            since = now() - p.late();
             yaw = p.yaw();
             scale = p.scale();
             Entity found = p.on() == 0 ? null : player.level().getEntity(p.on() - 1);
@@ -59,21 +59,22 @@ public final class Director {
     static void receive(PartPayload p) {
         EffectDefinition d = Effects.get(p.effect());
         Minecraft mc = Minecraft.getInstance();
-        if (d == null || p.part() >= d.parts().size() || mc.player == null) return;
+        if (p.part() < 0) clear();
+        if (p.part() < 0 || d == null || p.part() >= d.parts().size() || mc.player == null) return;
         switch (d.parts().get(p.part())) {
             case Part.Shake s -> Shake.start(s, p.strength());
             case Part.Flash f -> Cover.start(f, p.strength());
-            case Part.Fade f -> Cover.start(f);
+            case Part.Fade f -> Cover.start(f, p.late());
             case Part.Camera c -> film = new Film(c, p, mc.player);
             case Part.View v -> {
                 view = CameraType.valueOf(v.of().equals("third_person") ? "THIRD_PERSON_BACK" : v.of().toUpperCase(Locale.ROOT));
-                viewed = now() + v.seconds();
+                viewed = now() + v.seconds() - p.late();
             }
             case Part.Lock l -> {
-                if (l.look()) noLook = Math.max(noLook, now() + l.seconds());
-                if (l.walk()) noWalk = Math.max(noWalk, now() + l.seconds());
+                if (l.look()) noLook = Math.max(noLook, now() + l.seconds() - p.late());
+                if (l.walk()) noWalk = Math.max(noWalk, now() + l.seconds() - p.late());
             }
-            case Part.Hide h -> h.what().forEach(w -> HIDDEN.merge(w, now() + h.seconds(), Math::max));
+            case Part.Hide h -> h.what().forEach(w -> HIDDEN.merge(w, now() + h.seconds() - p.late(), Math::max));
             case Part.Toast t -> SystemToast.add(mc.gui.toastManager(), new SystemToast.SystemToastId(), Component.literal(t.title()), t.text().isEmpty() ? null : Component.literal(t.text()));
             default -> {}
         }

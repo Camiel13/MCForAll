@@ -66,9 +66,11 @@ class Trial:
         self.name = name
         self.results: list[dict[str, Any]] = []
         self.failed: list[str] = []
+        self.sections: list[tuple[float, str]] = []    # when each began
 
     def section(self, title: str) -> None:
         """Print a section header for a group of related checks."""
+        self.sections.append((time.monotonic(), title))
         print(f"-- {title}", flush=True)
 
     def check(self, what: str, ok: bool, detail: object = "") -> bool:
@@ -101,11 +103,19 @@ class Trial:
 
     def finish(self, *, exit_process: bool = False) -> int:
         """Print the trial summary and return exit code 0 (all ok) or 1 (failures)."""
+        self.longest()
         print(self.summary(), flush=True)
         code = 0 if self.ok else 1
         if exit_process:
             sys.exit(code)
         return code
+
+    def longest(self) -> None:
+        """Print which sections took the most time, when all of it took more than a minute."""
+        ends = [at for at, _ in self.sections[1:]] + [time.monotonic()]
+        took = sorted(((end - at, title) for (at, title), end in zip(self.sections, ends)), reverse=True)
+        if sum(s for s, _ in took) > 60:
+            print("longest: " + ", ".join(f"{title} {s:.0f}s" for s, title in took[:8]), flush=True)
 
 
 def cmd(*commands: str) -> list[str]:

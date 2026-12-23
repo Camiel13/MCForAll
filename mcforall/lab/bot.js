@@ -200,7 +200,12 @@ async function main () {
     show(`the block ${b.id} is known`, missing.length === 0, missing.join(', '))
     const wrong = []
     for (let i = 0; i < b.looks.length; i++) {
-      const said = await number(b.looks.length > 1 ? `${b.id}[stage=${i}]` : b.id, b.looks[i])
+      const look = () => number(b.looks.length > 1 ? `${b.id}[stage=${i}]` : b.id, b.looks[i])
+      let said = await look()
+      if (said === 'nothing arrives') {                 // a plant without earth can be gone before anybody is told
+        cmd(`setblock 0 ${G} 2 minecraft:air`)
+        said = await look()
+      }
       if (said) wrong.push(`${b.looks[i]}: ${said}`)
     }
     show(`  and arrives as itself${b.looks.length > 1 ? `, in ${b.looks.length} looks` : ''}`, wrong.length === 0, wrong.join('; '))
@@ -242,6 +247,42 @@ async function main () {
     show(`  ${id} lies over a block`, seen.top > 1 && seen.x > 0 && seen.z > 0, plain(seen))
   }
   if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:air`)
+  // A row of marks, ahead: south, because nobody does it
+  for (const { id, far } of spec.ahead) {
+    let last = 0
+    const on = p => { if (p.particle_name.startsWith(id + '_')) last = Math.max(last, p.position.z - 0.5) }
+    client.on('spawn_particle_effect', on)
+    cmd(`mcfa effect ${id} 0.5 ${G + 0.1} 0.5`)
+    for (let i = 0; i < 40 && last < far - 1; i++) await wait(100)
+    client.off('spawn_particle_effect', on)
+    show(`  ${id} lies ahead`, last >= far - 1, `up to ${last.toFixed(1)} of ${far} blocks`)
+  }
+  // Bedrock draws nothing beyond 64 blocks: what is large comes nearer, and as much smaller
+  for (const id of spec.large) {
+    const seen = { z: null, scale: null }
+    let who = null
+    const add = p => { if (p.entity_type === id) who = p.runtime_id }
+    const move = p => { if (who !== null && (p.runtime_entity_id ?? p.runtime_id) === who && (p.position?.z ?? p.z) !== undefined) seen.z = p.position?.z ?? p.z }
+    const data = p => { const s = p.runtime_entity_id === who && p.metadata.find(m => m.key === 'scale'); if (s) seen.scale = s.value }
+    client.on('add_entity', add).on('move_entity', move).on('move_entity_delta', move).on('set_entity_data', data)
+    cmd(`tp ${ME} 0.5 ${G} 0.5`)
+    await wait(500)
+    cmd(`summon ${id} 0.5 ${G} 72.5 {NoAI:1b,Tags:["bot"]}`)
+    // New land that far away takes a while, and who stands still there is only told about to a player who has that land already
+    for (let i = 0; i < 25 && who === null; i++) { await wait(400); cmd(`tp @e[tag=bot] 0.5 ${G} ${i % 2 ? 73.5 : 72.5}`) }
+    cmd(`tp @e[tag=bot] 0.5 ${G} 72.5`)
+    for (let i = 0; i < 40 && !(Math.abs(seen.scale - 0.777) < 0.005 && Math.abs(seen.z - 56.5) < 0.3); i++) await wait(100)
+    show(`${id} at 72 blocks comes to 56`, Math.abs(seen.scale - 0.777) < 0.005 && Math.abs(seen.z - 56.5) < 0.3, plain(seen))
+    cmd(`tp @e[tag=bot] 0.5 ${G} 69.5`)               // a short way, that the game tells as a step from where it was
+    await wait(800)
+    show('  also when it walks', Math.abs(seen.z - 56.5) < 0.3, plain(seen))
+    cmd(`tp @e[tag=bot] 0.5 ${G} 30.5`)
+    for (let i = 0; i < 60 && !(seen.scale === 1 && Math.abs(seen.z - 30.5) < 0.1); i++) await wait(100)
+    await wait(300)
+    show('  and at 30 blocks it is itself again', seen.scale === 1 && Math.abs(seen.z - 30.5) < 0.1, plain(seen))
+    client.off('add_entity', add).off('move_entity', move).off('move_entity_delta', move).off('set_entity_data', data)
+    cmd('mcfa remove @e[tag=bot]', `tp ${ME} 0.5 ${G + 4} -8`)
+  }
   // What belongs to the screen: the packet with which it begins, and the one with which it is over
   // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"
   const cold = p => p.metadata.find(m => m.key === 'freezing_effect_strength')?.value          // frost is no effect like the others, but a number of the player
@@ -270,6 +311,21 @@ async function main () {
     cmd(`execute as ${ME} at @s run mcfa effect ${id} ~ ~ ~`)
     for (const [k, begin] of begins) await comes(`screen of ${id}: ${k}`, begin, said)
     for (const [k, end] of ends) await comes(`  ${k} is given back`, end)
+  }
+  const film = spec.screens.find(s => s.kinds.includes('camera') && s.kinds.includes('lock'))
+  if (film) {                                        // stopped halfway. A client can lose a clear that comes while its camera moves, so there have to be more
+    const begun = until('camera_instruction', 'camera', p => p.instruction_set?.position, film.lasts * 1000 + 6000)
+    cmd(`execute as ${ME} at @s run mcfa effect ${film.id} ~ ~ ~`)
+    await comes(`${film.id} once more`, begun)
+    let clears = 0
+    const count = p => { if (p.clear) clears++ }
+    client.on('camera_instruction', count)
+    const free = until('update_client_input_locks', 'controls', () => true, 3000)
+    cmd(`mcfa release ${ME}`)
+    await comes('  /mcfa release gives the controls back', free)
+    for (let i = 0; i < 20 && clears < 2; i++) await wait(100)
+    client.off('camera_instruction', count)
+    show('  and the camera, twice', clears >= 2, `${clears} times`)
   }
   for (const id of spec.fogs) {
     const inside = until('player_fog', 'fog', p => plain(p.stack).includes(id), 8000)

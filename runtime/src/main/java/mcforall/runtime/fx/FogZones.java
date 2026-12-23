@@ -140,6 +140,10 @@ public final class FogZones {
         if (ALL.containsKey(fog) && player.level() instanceof ServerLevel level) VEILS.put(player.getUUID(), new Veil(fog, level, level.getGameTime() + Math.round(seconds * 20)));
     }
 
+    static void unveil(ServerPlayer player) {
+        VEILS.remove(player.getUUID());
+    }
+
     /** The fog that this player is in, or null. */
     public static Identifier inside(ServerPlayer player) {
         return INSIDE.get(player.getUUID());

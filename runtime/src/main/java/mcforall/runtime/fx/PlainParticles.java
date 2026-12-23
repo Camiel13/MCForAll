@@ -33,7 +33,7 @@ public final class PlainParticles {
 
     private static void puff(ServerLevel level, ServerPlayer player, EffectDefinition effect, int emitter, Vec3 at, Vec3 way, float scale) {
         EffectDefinition.Emitter e = effect.emitters().get(emitter);
-        ParticleOptions particle = choose(effect, emitter, e, scale);
+        ParticleOptions particle = choose(effect, emitter, e, scale, Effects.other().knows(player));
         // Those of the game hardly move, so they begin where ours are after a part of their life
         double later = (e.lifeLow() + e.lifeHigh()) / 2 * LATER, speed = (e.speedLow() + e.speedHigh()) / 2;
         double far = speed * (e.drag() > 0.01 ? (1 - Math.exp(-e.drag() * later)) / e.drag() : later) * scale, open = Math.toRadians(e.spread());
@@ -57,13 +57,15 @@ public final class PlainParticles {
         level.sendParticles(player, particle, false, false, pos.x, pos.y, pos.z, count, Math.min(wide, 4), Math.min(high, 4), Math.min(wide, 4), Math.min(speed * 0.01 * scale, 0.2));
     }
 
-    static ParticleOptions choose(EffectDefinition effect, int emitter, EffectDefinition.Emitter e, float scale) {
+    /** {@code bedrock}: there the flames of the game hang still in the air, so what burns is dust in its own color. */
+    static ParticleOptions choose(EffectDefinition effect, int emitter, EffectDefinition.Emitter e, float scale, boolean bedrock) {
         if (effect.has(Part.Blast.class) && emitter == 0) return scale >= 0.8f ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION;
         float[] c = new float[4];
         for (int k = 0; k < 4; k++) c[k] = Math.clamp(EffectDefinition.Emitter.at(e.color(), 4, k, LATER), 0f, 1f);
         boolean grey = Math.max(c[0], Math.max(c[1], c[2])) - Math.min(c[0], Math.min(c[1], c[2])) < 0.12f;
         switch (e.plain()) {
             case "flame" -> {
+                if (bedrock) break;
                 if (c[0] > c[2] + 0.1f) return ParticleTypes.FLAME;
                 if (c[2] > c[0] + 0.1f) return ParticleTypes.SOUL_FIRE_FLAME;
             }

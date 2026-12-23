@@ -3,7 +3,7 @@ import math
 
 from ..errors import McfaError
 from .effect import Effect
-from .parts import Camera, Fade, Haze, Hide, Lock, Sense, Shake, Shot, Title, Toast, View, ease as _ease
+from .parts import Camera, Fade, Haze, Hide, Lock, Safe, Sense, Shake, Shot, Title, Toast, View, ease as _ease
 
 
 def _only(part, length: float) -> Effect:
@@ -71,6 +71,46 @@ def lock(seconds: float = 3.0, look: bool = True, walk: bool = True, radius: flo
     if not look and not walk:
         raise McfaError("fx.lock", "it locks nothing", "leave look or walk True")
     return _only(Lock(float(seconds), float(radius), bool(look), bool(walk)), seconds)
+
+
+def safe(seconds: float = 3.0, radius: float = 0.0) -> Effect:
+    """Nothing can hurt the players for some seconds: no blow, no fire, no fall. Only what also hurts in creative, such as the void and /kill. For a scene, a cast, a landing. Who sees nothing
+    of a scene, such as a Java player without the mod, is not safe either: they can walk away."""
+    return _only(Safe(float(seconds), float(radius)), seconds)
+
+
+def scene(*shots, back: float = 1.0, black: float = 0.3, around: str = "effect", follow: bool = False, radius: float = 32.0, hud: bool = False) -> Effect:
+    """A film with everything that belongs to it: the camera goes along `shots` (as in fx.camera), and until it is back the players stand still, nothing can hurt them and the HUD is gone. Every
+    cut (a shot with seconds=0) goes behind black, and back=0 is a cut at the end.
+
+    black: seconds in which the view goes dark before a cut, and light again after it; 0 cuts hard. When the first shot is a cut the film itself begins
+    after `black + 0.1` seconds, so let what belongs to it come as much later: `fx.scene(...) + fx.title("The Hollow King").after(1.5)`. hud: True leaves the HUD.
+    around, follow, radius: as in fx.camera. Who is near when it begins takes part until the end, who dies is out of it, and who logs in halfway sees the rest.
+    `/mcfa release` and `Mcfa.release(players)` stop it for who wants to skip it."""
+    film = camera(*shots, back=back, around=around, follow=follow, radius=radius).parts[0]
+    if radius <= 0:
+        raise McfaError("fx.scene", "it is for nobody", "give a radius in blocks; for one player: Mcfa.effect(...).only(player)")
+    if black and not 0.15 <= black <= 5:
+        raise McfaError("fx.scene", f"black={black} is not possible", "use 0.15 to 5 seconds, or 0 for hard cuts")
+    dark = 0.1                                         # that it stays black around a cut, because the camera and the black do not come in the same picture
+    cuts, t = [], 0.0
+    for s in film.shots:
+        if s.seconds == 0:
+            cuts.append(t)
+        t += s.seconds + s.hold
+    if back == 0:
+        cuts.append(t)
+    late = black + dark if black and cuts and cuts[0] == 0 else 0.0
+    out = Effect(parts=[film], length=0.05).after(late)
+    if black:
+        for before, cut in zip([None, *cuts], cuts):
+            if cut - (-late if before is None else before) < (1 if before is None else 2) * (black + dark) - 1e-6:
+                raise McfaError("fx.scene", f"the shot before the cut at {cut:g} s is over before anybody sees it", f"let it last {2 * (black + dark):.2g} s or more, or make black smaller; black=0 cuts hard")
+            out += fade("#000000", black, 2 * dark, black, radius).after(round(cut + late - black - dark, 3))
+    long = late + film.lasts()
+    out = safe(long, radius) + lock(long, radius=radius) + (Effect() if hud else hide(seconds=long, radius=radius)) + out
+    out.length = long
+    return out
 
 
 def hide(*what, seconds: float = 3.0, radius: float = 0.0) -> Effect:

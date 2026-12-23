@@ -19,8 +19,10 @@ from .rubble import bedrock_rubble
 from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
-BLEND = 0.25
 TURN = "mcfa_turn"  # the bone around all others of something with free physics
+JOLT = "mcfa_jolt"  # the same for what leans back from a blow
+# How far, from 0 to 1, as in Jolt.java: up in 0.06 seconds, and then less and less
+JOLTED = "(q.hurt_time > 8.8 ? (10 - math.min(10, q.hurt_time)) / 1.2 : math.exp((q.hurt_time - 8.8) / 2.2) * math.min(1, q.hurt_time / 2))"
 LIGHTS = 14         # how quickly a light goes to its new strength: the part of the way per second
 
 
@@ -115,12 +117,14 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     if any(_played(mod, n) for n in (*used, *carried)):       # with an empty list the game shows nothing of the creature
         description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
             | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
-    if m.clips or e.look or carried or e.turns_freely():
+    if m.clips or e.look or carried or e.turns_freely() or e.flinches():
         animations, scripts, machines = _animations(mod, e, prefix, list(lights))
         description["animations"], description["scripts"] = animations, scripts
         extra = {}
         if e.turns_freely():
             extra[f"{prefix}.turn"] = {"loop": True, "bones": {TURN: {"rotation": [f"v.turn_{k}" for k in "xyz"]}}}
+        if e.flinches():
+            extra[f"{prefix}.jolt"] = {"loop": True, "bones": {JOLT: {"rotation": [f"-{number(e.flinches())} * {JOLTED}", 0, 0]}}}
         if e.look:
             extra[f"{prefix}.look"] = {"loop": True, "bones": {
                 bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
@@ -144,6 +148,11 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
     shape = geometry_file(m, geometry)
     if e.turns_freely():
         _around_all(shape, e)
+    elif e.flinches():
+        bones = shape["minecraft:geometry"][0]["bones"]
+        for bone in bones:
+            bone.setdefault("parent", JOLT)
+        bones.insert(0, {"name": JOLT, "pivot": [0, 0, 0]})
     files[f"{textures}.png"] = png_bytes(m.texture)
     out = {"materials": {}, "textures": {short: textures}, "geometry": {short: geometry}}
     main_controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.default"}], "textures": [f"Texture.{short}"]}
@@ -236,7 +245,7 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
         streams = {}
         for start, end, name, locator in clip.effects:
             for i, emitter in enumerate(mod.effects[name].emitters):
-                if emitter.paths:                      # no animation can hold a line, so those come from the server
+                if emitter.paths or emitter.spots:     # no animation can hold a line or a row of marks, so those come from the server
                     continue
                 at = min(start + emitter.start, clip.length)
                 streams.setdefault(f"{at:g}" if at else "0.0", []).append(
@@ -250,8 +259,8 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
 
 
 def _played(mod: Mod, name: str) -> list:
-    """Which particles of an effect an animation plays: all but lines."""
-    return [i for i, e in enumerate(mod.effects[name].emitters) if not e.paths]
+    """Which particles of an effect an animation plays: all but lines and marks ahead of it."""
+    return [i for i, e in enumerate(mod.effects[name].emitters) if not e.paths and not e.spots]
 
 
 def _steps(keys):
@@ -271,20 +280,20 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     name = f"controller.animation.{mod.id}.{e.name}"
     loops = [(i, c) for i, c in enumerate(clips) if c.loop == "loop"]
     if loops:
-        states = {"none": {"transitions": [{f"c{i}": f"{base} == {i} && {pose} < 0"} for i, _ in loops], "blend_transition": BLEND}}
+        states = {"none": {"transitions": [{f"c{i}": f"{base} == {i} && {pose} < 0"} for i, _ in loops], "blend_transition": ir.BLEND}}
         for i, c in loops:
-            states[f"c{i}"] = {"animations": [c.name], "blend_transition": BLEND,
+            states[f"c{i}"] = {"animations": [c.name], "blend_transition": number(c.blend),
                                "transitions": [{"none": f"{pose} >= 0 || {base} < 0"}]
                                + [{f"c{j}": f"{base} == {j}"} for j, _ in loops if j != i]}
         machines[f"{name}.base"] = {"initial_state": "none", "states": states}
         animations["base"] = f"{name}.base"
         animate.append("base")
     # Two equal states per clip: a restart (seq changes) blends straight into the other one. Frozen loops play here too.
-    states = {"none": {"transitions": [{f"c{i}a": f"{action} == {i}"} for i in range(len(clips))], "blend_transition": BLEND}}
+    states = {"none": {"transitions": [{f"c{i}a": f"{action} == {i}"} for i in range(len(clips))], "blend_transition": ir.BLEND}}
     for i, c in enumerate(clips):
         for side, other in (("a", "b"), ("b", "a")):
             states[f"c{i}{side}"] = {
-                "animations": [c.name], "on_entry": [f"v.seq = {seq};"], "blend_transition": BLEND,
+                "animations": [c.name], "on_entry": [f"v.seq = {seq};"], "blend_transition": number(c.blend),
                 "transitions": [{"none": f"{action} < 0" + (" || q.all_animations_finished" if c.loop == "once" else "")},
                                 {f"c{i}{other}": f"{action} == {i} && {seq} != v.seq"}]
                 + [{f"c{j}{other}": f"{action} == {j}"} for j in range(len(clips)) if j != i]}
@@ -298,6 +307,9 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if e.turns_freely():
         animations["turn"] = f"{prefix}.turn"
         animate.append("turn")
+    if e.flinches():
+        animations["jolt"] = f"{prefix}.jolt"
+        animate.append({"jolt": "q.hurt_time > 0"})
     for i, a in enumerate(e.attached):                 # goes on for as long as the state lasts
         if a.effect:
             on = _vis_expr(mod.id, a.when) if a.when else "true"

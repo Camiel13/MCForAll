@@ -1,5 +1,6 @@
 package mcforall.runtime.geyser;
 
+import mcforall.runtime.McForAll;
 import mcforall.runtime.fx.CameraPath;
 import mcforall.runtime.fx.Part;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -18,7 +19,10 @@ import org.geysermc.geyser.api.bedrock.camera.GuiElement;
 import org.geysermc.geyser.api.connection.GeyserConnection;
 
 import java.awt.Color;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -29,6 +33,9 @@ import java.util.UUID;
  */
 final class BedrockScreen {
     private static final UUID OWNER = UUID.nameUUIDFromBytes("mcforall".getBytes());
+    private static final int ARRIVED = 3, AGAIN = 10;    // ticks after which a camera is given back that was on its way, and is given back once more
+    /** In seconds. Geyser refuses a fade that is shorter. */
+    static final float SHORTEST_FADE = 0.5f;
     private static final int STEP = 2;                   // ticks between two places of a camera that goes along with something, or in a bend
     private static final Map<String, GuiElement> HUD = Map.ofEntries(Map.entry("hotbar", GuiElement.HOTBAR), Map.entry("health", GuiElement.HEALTH), Map.entry("food", GuiElement.FOOD_BAR),
             Map.entry("armor", GuiElement.ARMOR), Map.entry("air", GuiElement.AIR_BUBBLES_BAR), Map.entry("experience", GuiElement.PROGRESS_BAR), Map.entry("crosshair", GuiElement.CROSSHAIR),
@@ -40,8 +47,10 @@ final class BedrockScreen {
         final ServerPlayer player;
         final Level level;
         final Map<GuiElement, Long> hidden = new HashMap<>();
+        final List<Blow> blows = new ArrayList<>();
         CameraPerspective view;
-        long viewed, noLook, noWalk;
+        Color cover;
+        long viewed, covered, noLook, noWalk;
         Film film;
 
         Held(ServerPlayer player) {
@@ -50,12 +59,41 @@ final class BedrockScreen {
         }
 
         boolean empty() {
-            return hidden.isEmpty() && view == null && noLook == 0 && noWalk == 0 && film == null;
+            return hidden.isEmpty() && blows.isEmpty() && view == null && covered == 0 && noLook == 0 && noWalk == 0 && film == null;
         }
     }
 
+    /** A shake, that goes in pieces: see {@link Part.Shake#piece}. */
+    private static final class Blow {
+        final Part.Shake shake;
+        final float strength;
+        final long since;
+        int next;                                        // the age at which the next piece begins
+
+        Blow(Part.Shake shake, float strength, long since) {
+            this.shake = shake;
+            this.strength = strength;
+            this.since = since;
+        }
+
+        /** Sends the piece that begins now, if any. Returns whether it is over. */
+        boolean send(CameraData camera, long now) {
+            int age = (int) (now - since), piece = shake.piece(), all = Math.max(1, Math.round(shake.seconds() * 20));
+            if (age >= all) return true;
+            if (age < next) return false;
+            next = age + piece;
+            float hard = strength * shake.part(age), lasts = Math.min(piece, all - age) / 20f;
+            if (!shake.way().equals("turn")) camera.shakeCamera(Math.min(hard * (shake.way().equals("move") ? 1f : 0.6f), 4f), lasts, CameraShake.POSITIONAL);
+            if (!shake.way().equals("move")) camera.shakeCamera(Math.min(hard * (shake.way().equals("turn") ? 1f : 0.4f), 4f), lasts, CameraShake.ROTATIONAL);
+            return false;
+        }
+    }
+
+    /** A camera to give back (once more) at that tick. By the name of the player, who may be somebody else by then as far as the game knows: a death makes a new one. */
+    private record Back(UUID player, long at) {}
+
     /** {@code sent}: how many shots began; one more than there are when it is on its way back. {@code next}: the tick of the next. {@code bend}: until when it goes in small steps,
-     * and {@code after}: when the shot after that begins. */
+     * and {@code after}: when the shot after that begins. {@code cut}: the next place is no movement. */
     private static final class Film {
         Part.Camera camera;
         Vec3 at, off;
@@ -64,55 +102,70 @@ final class BedrockScreen {
         float yaw, scale;
         long since, next, bend, after;
         int sent;
+        boolean cut;
     }
 
     private final Map<UUID, Held> held = new HashMap<>();
+    private final List<Back> backs = new ArrayList<>();
+    private Method loop;                                 // of Geyser itself, or null when it has none
+    private boolean searched;
 
     BedrockScreen() {
-        ServerTickEvents.END_SERVER_TICK.register(server -> held.values().removeIf(h -> {
-            GeyserConnection c = BedrockEffects.connection(h.player);
-            if (c == null || h.player.hasDisconnected()) return true;
-            boolean gone = !h.player.isAlive() || h.player.level() != h.level;
-            keep(h, c, gone ? Long.MAX_VALUE : now(h.player));
-            return h.empty();
-        }));
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            held.values().removeIf(h -> {
+                GeyserConnection c = BedrockEffects.connection(h.player);
+                if (c == null || h.player.hasDisconnected()) return true;
+                if (!h.player.isAlive() || h.player.level() != h.level) stop(h, c);
+                else keep(h, c, now(h.player));
+                return h.empty();
+            });
+            backs.removeIf(b -> {
+                if (server.getTickCount() < b.at) return false;
+                ServerPlayer player = server.getPlayerList().getPlayer(b.player);
+                GeyserConnection c = player == null ? null : BedrockEffects.connection(player);
+                Held h = held.get(b.player);
+                if (c != null && (h == null || h.film == null)) back(h, c);
+                return true;
+            });
+        });
     }
 
     private static long now(ServerPlayer player) {
         return player.level().getServer().getTickCount();
     }
 
-    void show(ServerPlayer player, GeyserConnection c, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {
-        long now = now(player);
+    void show(ServerPlayer player, GeyserConnection c, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {
+        long now = now(player), began = now - Math.round(late * 20);
         CameraData camera = c.camera();
         Held h = held.computeIfAbsent(player.getUUID(), id -> new Held(player));
         if (h.player != player || h.level != player.level()) held.put(player.getUUID(), h = new Held(player));
         switch (part) {
             case Part.Shake s -> {
-                if (!s.way().equals("turn")) camera.shakeCamera(Math.min(strength * (s.way().equals("move") ? 1f : 0.6f), 4f), s.seconds(), CameraShake.POSITIONAL);
-                if (!s.way().equals("move")) camera.shakeCamera(Math.min(strength * (s.way().equals("turn") ? 1f : 0.4f), 4f), s.seconds(), CameraShake.ROTATIONAL);
+                Blow blow = new Blow(s, strength, now);
+                blow.send(camera, now);
+                h.blows.add(blow);
             }
-            case Part.Fade f -> camera.sendCameraFade(CameraFade.builder().color(new Color(f.color())).fadeInSeconds(f.into()).fadeHoldSeconds(f.hold()).fadeOutSeconds(f.out()).build());
+            case Part.Fade f -> {
+                float into = Math.max(0, f.into() - late), hold = Math.max(0, f.hold() - Math.max(0, late - f.into())), out = Math.min(f.out(), f.into() + f.hold() + f.out() - late);
+                h.cover = new Color(f.color());
+                h.covered = now + ticks(into + hold + out);
+                if (into + hold + out >= SHORTEST_FADE) camera.sendCameraFade(CameraFade.builder().color(h.cover).fadeInSeconds(into).fadeHoldSeconds(hold).fadeOutSeconds(out).build());
+            }
             case Part.View v -> {
                 h.view = CameraPerspective.valueOf(v.of().toUpperCase(Locale.ROOT));
-                h.viewed = now + ticks(v.seconds());
+                h.viewed = began + ticks(v.seconds());
                 if (h.film == null) camera.forceCameraPerspective(h.view);
             }
             case Part.Lock l -> {
-                if (l.look()) {
-                    h.noLook = Math.max(h.noLook, now + ticks(l.seconds()));
-                    camera.lockCamera(true, OWNER);
-                }
-                if (l.walk()) {
-                    h.noWalk = Math.max(h.noWalk, now + ticks(l.seconds()));
-                    c.entities().lockMovement(true, OWNER);
-                }
+                if (l.look()) h.noLook = Math.max(h.noLook, began + ticks(l.seconds()));
+                if (l.walk()) h.noWalk = Math.max(h.noWalk, began + ticks(l.seconds()));
+                lock(c, true, l.look(), l.walk());
             }
             case Part.Hide hide -> {
                 for (String name : hide.what()) {
                     GuiElement element = HUD.get(name);
                     if (element == null) continue;
-                    h.hidden.merge(element, now + ticks(hide.seconds()), Math::max);
+                    h.hidden.merge(element, began + ticks(hide.seconds()), Math::max);
                     camera.hideElement(element);
                 }
             }
@@ -126,7 +179,10 @@ final class BedrockScreen {
                 f.from = eyes(player);
                 f.yaw = yaw;
                 f.scale = scale;
-                f.since = f.next = now;
+                f.since = began;
+                f.next = now;
+                f.cut = began < now || film.follow() && film.shots().getFirst().seconds() == 0;
+                if (began < now && !film.follow()) halfway(f, now);
                 roll(h, c, now);
             }
             default -> {}
@@ -141,22 +197,86 @@ final class BedrockScreen {
         return new CameraPath.Pose(player.getEyePosition(), player.getYRot(), player.getXRot());
     }
 
+    /** For who comes in while the camera is somewhere on its way: to there at once, and from there on as for everybody. */
+    private static void halfway(Film f, long now) {
+        List<Part.Shot> shots = f.camera.shots();
+        float until = 0;
+        for (Part.Shot s : shots) {
+            f.sent++;
+            until += s.seconds() + s.hold();
+            f.bend = f.since + Math.round((until - s.hold()) * 20);
+            f.after = f.since + Math.round(until * 20);
+            if (now < f.after) break;
+        }
+        if (now < f.after) f.bend = Math.max(f.bend, now + 1);
+    }
+
+    /**
+     * Holds or lets go of the controls. Geyser sends the lock on looking at once and that on walking later from its own thread, each with what it knows of the other at that moment: from here the
+     * last one could be the older, and then somebody stays locked. On that thread they come in the order in which they are asked.
+     */
+    private void lock(GeyserConnection c, boolean on, boolean look, boolean walk) {
+        Runnable both = () -> {
+            if (look) c.camera().lockCamera(on, OWNER);
+            if (walk) c.entities().lockMovement(on, OWNER);
+        };
+        try {
+            if (!searched) {
+                searched = true;
+                loop = c.getClass().getMethod("executeInEventLoop", Runnable.class);
+            }
+            if (loop != null) {
+                loop.invoke(c, both);
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            loop = null;
+            McForAll.LOGGER.warn("[MCForAll] this Geyser does not let us on its own thread ({}): the locks of fx.lock may come in another order", e.toString());
+        }
+        both.run();
+    }
+
+    /** Everything back at once. */
+    void release(ServerPlayer player, GeyserConnection c) {
+        Held h = held.remove(player.getUUID());
+        if (h != null) stop(h, c);
+    }
+
+    private void stop(Held h, GeyserConnection c) {
+        h.blows.clear();
+        if (h.covered > now(h.player) && h.player.isAlive()) c.camera().sendCameraFade(CameraFade.builder().color(h.cover).fadeInSeconds(0f).fadeHoldSeconds(0f).fadeOutSeconds(SHORTEST_FADE).build());
+        h.covered = 0;
+        if (h.film != null) {
+            h.film = null;
+            // Bedrock forgets to give a camera back that is on its way (MCPE-181364). So that one first goes home, in a moment
+            send(c, eyes(h.player), STEP / 20f, "linear");
+            backs.add(new Back(h.player.getUUID(), now(h.player) + ARRIVED));
+            backs.add(new Back(h.player.getUUID(), now(h.player) + AGAIN));
+            h.view = null;
+        }
+        keep(h, c, Long.MAX_VALUE);
+    }
+
+    /** The camera is the player's own again, or looks the way that something else still asks for. */
+    private static void back(Held h, GeyserConnection c) {
+        c.camera().clearCameraInstructions();
+        if (h != null && h.view != null) c.camera().forceCameraPerspective(h.view);
+    }
+
     /** Gives back whatever is over. */
-    private static void keep(Held h, GeyserConnection c, long now) {
+    private void keep(Held h, GeyserConnection c, long now) {
         CameraData camera = c.camera();
         h.hidden.entrySet().removeIf(e -> {
             if (e.getValue() > now) return false;
             camera.resetElement(e.getKey());
             return true;
         });
-        if (h.noLook > 0 && h.noLook <= now) {
-            camera.lockCamera(false, OWNER);
-            h.noLook = 0;
-        }
-        if (h.noWalk > 0 && h.noWalk <= now) {
-            c.entities().lockMovement(false, OWNER);
-            h.noWalk = 0;
-        }
+        boolean looks = h.noLook > 0 && h.noLook <= now, walks = h.noWalk > 0 && h.noWalk <= now;
+        if (looks) h.noLook = 0;
+        if (walks) h.noWalk = 0;
+        if (looks || walks) lock(c, false, looks, walks);
+        if (h.covered <= now) h.covered = 0;
+        h.blows.removeIf(b -> b.send(camera, now));
         boolean looked = h.view != null && h.viewed <= now;
         if (looked) h.view = null;
         if (h.film != null) roll(h, c, now);
@@ -164,14 +284,14 @@ final class BedrockScreen {
     }
 
     /** The next place of the camera, when it is time. Bedrock itself moves between two shots; a camera that goes along gets a new place every few ticks. */
-    private static void roll(Held h, GeyserConnection c, long now) {
+    private void roll(Held h, GeyserConnection c, long now) {
         Film f = h.film;
         if (now < f.next) return;
         float t = (now - f.since) / 20f, end = f.camera.scene() + f.camera.back();
-        if (now == Long.MAX_VALUE || t >= end - 0.01f) {
+        if (t >= end - 0.01f) {
             h.film = null;
-            c.camera().clearCameraInstructions();
-            if (h.view != null) c.camera().forceCameraPerspective(h.view);
+            back(h, c);
+            backs.add(new Back(h.player.getUUID(), now + AGAIN));       // its last movement may still go on there, and then this is lost
             return;
         }
         CameraPath.Pose eyes = eyes(h.player);
@@ -200,8 +320,8 @@ final class BedrockScreen {
         float end = f.camera.scene() + f.camera.back();
         Vec3 origin = f.camera.follow() && f.on != null && !f.on.isRemoved() ? f.on.position().add(f.off) : f.at;
         CameraPath.Pose pose = CameraPath.at(f.camera, Math.min(t + STEP / 20f, end - 0.001f), origin, f.yaw, f.scale, f.from, eyes, h.level, h.player);
-        // The first one of a cut has no way to go
-        if (pose != null) send(c, pose, f.camera.follow() && f.sent++ == 0 && f.camera.shots().getFirst().seconds() == 0 ? 0 : STEP / 20f, "linear");
+        if (pose != null) send(c, pose, f.cut ? 0 : STEP / 20f, "linear");
+        f.cut = false;
         f.next = !f.camera.follow() && now + STEP >= f.bend ? f.after : now + STEP;
     }
 

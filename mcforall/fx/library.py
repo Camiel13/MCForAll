@@ -1,6 +1,7 @@
 """Ready-made effects. Every number is a parameter of fx.particles, so copy one to make your own."""
 import functools
 import inspect
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -8,7 +9,7 @@ import numpy as np
 from ..errors import McfaError
 from .effect import Effect, Orbit, particles
 from .parts import Blast, Flash, Force, Glow, Rubble, Shake
-from .sprites import Sprite
+from .sprites import Sprite, sprite
 
 # core, hot, middle, dark, smoke, dust
 PALETTES = {
@@ -544,6 +545,60 @@ def circle(color="#c79bff", radius: float = 2.0, seconds: float = 3.0, sprite="c
         *([particles("ember", rate=_many(motes), length=max(0.1, seconds - 0.8), life=(0.6, 1.1), size={0: 0.12, 1: 0.04}, color=_fading("fx.circle", color),
                      orbit=Orbit(radius={0: radius, 1: radius * 0.9}, rise={0: 0, 1: radius * 0.8}, turn=turn, around="up" if flat else "forward"))] if motes else []),
     ], length=seconds, glow=(8, seconds, 0.0))
+
+
+# For fx.warn. They give light and cover: so a warning can be read in a dark cave and on snow
+DISC = sprite(lambda x, y, r, a: (r < 0.97) * 0.9, size=64, cover=0.9, light=True)
+EDGE = sprite(lambda x, y, r, a: (r < 0.98) * (r > 0.9) + (r <= 0.9) * (r > 0.8) * 0.25, size=64, cover=0.9, light=True)
+STEPS = 8          # in so many times at most a lane or a cone fills
+
+
+def warn(radius: float = 2.5, seconds: float = 1.2, color: str = "#ff4a2a", lane=None, cone=None) -> Effect:
+    """Shows on the ground where a blow is going to land and when: a dark shape with a bright edge that fills up, and is full at the blow. Everybody can read it, on snow and in the dark.
+
+    radius: a circle, in blocks. lane: `(length, width)` instead, a strip ahead that fills away from the effect: a charge, a beam, a row of spikes. cone: `(length, degrees)`, for a breath
+    or a sweep. seconds: from its start to the blow. What is ahead: where the effect goes, or where the creature behind it looks. Lanes and cones are rows of round marks, because Bedrock
+    cannot turn a picture on uneven ground. It does no damage: let that come after so many seconds, `fx.warn(3, 1.2) + fx.explosion(3).after(1.2)`, or in an attack:
+    `b.at("aim", to="spot", effect=fx.warn(2, 1))` with the mark of the blow a second later."""
+    where = "fx.warn"
+    if lane and cone:
+        raise McfaError(where, "a lane and a cone at once", "give one of them, or add two warnings with +")
+    if not 0.2 <= seconds <= 30:
+        raise McfaError(where, f"seconds={seconds!r} is not possible", "use 0.2 to 30: shorter than half a second nobody can act on")
+
+    def mark(sprite, size, colors, start=0.0, spots=()):
+        return particles(sprite, burst=1, start=start, life=round(seconds - start, 3), facing="ground", angle=0, size=size, color=colors, spots=spots)
+    fades = min(0.12, seconds / 5) / seconds           # in and out
+    dark, edge = ({0: (c, 0), fades: (c, a), 1: (c, a)} for c, a in (("#140a08", 0.4), (color, 0.95)))
+    if not lane and not cone:
+        if not 0.3 <= radius <= 20:
+            raise McfaError(where, f"radius={radius!r} is not possible", "use 0.3 to 20 blocks")
+        return Effect([mark(DISC, radius * 2, dark), mark(EDGE, radius * 2, edge), mark(DISC, {0: 0.0, 1: radius * 2}, {0: (color, 0.55), 0.85: (color, 0.65), 1: ("#ffffff", 0.75)})], length=seconds)
+    try:
+        long, wide = (float(v) for v in lane or cone)
+    except (TypeError, ValueError):
+        raise McfaError(where, f"{lane or cone!r} is not possible", "write lane=(8, 2) or cone=(6, 60)") from None
+    if not 1 <= long <= 32 or lane and not 0.5 <= wide <= long or cone and not 10 <= wide <= 180:
+        raise McfaError(where, f"{'lane' if lane else 'cone'}=({long:g}, {wide:g}) is not possible", "use 1 to 32 blocks long, a lane no wider than it is long, and a cone of 10 to 180 degrees")
+    if lane:
+        rows = max(1, round(long / wide))
+    else:
+        rows = max(2, min(6, round(long / 1.4)))
+    size = wide if lane else long / rows               # of one mark
+    places = []                                        # one list per row
+    for i in range(rows):
+        far = (i + 0.5) * long / rows
+        beside = max(1, round((i + 0.5) * math.radians(wide))) if cone else 1      # so that they touch
+        turns = [math.radians(wide) * ((k + 0.5) / beside - 0.5) for k in range(beside)] if cone else [0.0]
+        places.append([(far * math.cos(t), far * math.sin(t)) for t in turns])
+    steps = min(STEPS, rows)
+    every, out = [p for row in places for p in row], []
+    for k in range(steps):
+        row = [p for i, r in enumerate(places) if i * steps // rows == k for p in r]
+        begin = round(seconds * k / steps, 2)
+        full = min(0.95, seconds / steps / (seconds - begin))
+        out.append(mark(DISC, {0: size * 0.2, full: size, 1: size}, {0: (color, 0.55), 0.85: (color, 0.65), 1: ("#ffffff", 0.75)}, begin, row))
+    return Effect([mark(DISC, size, dark, 0.0, every), mark(EDGE, size, edge, 0.0, every), *out], length=seconds)
 
 
 _palette = palette

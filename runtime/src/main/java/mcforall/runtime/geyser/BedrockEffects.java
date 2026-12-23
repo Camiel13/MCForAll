@@ -47,8 +47,6 @@ final class BedrockEffects implements Effects.Other {
     private static final int MAX_FAILURES = 5;
     /** Blocks before the eyes: nearer than any wall can be. */
     private static final double FLASH_AWAY = 0.35;
-    /** In seconds. Geyser refuses a fade that is shorter. */
-    private static final float SHORTEST_FADE = 0.5f;
 
     private boolean packetReady;
     private int failures;                                // in a row; effects are only shown from the server thread
@@ -197,12 +195,23 @@ final class BedrockEffects implements Effects.Other {
     }
 
     @Override
-    public void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {
+    public void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {
         GeyserConnection connection = connection(player);
         if (connection == null) return;
         try {
             if (part instanceof Part.Flash f) flash(connection, player, effect, f, strength);
-            else screen.show(player, connection, part, at, yaw, scale, strength, on);
+            else screen.show(player, connection, part, at, yaw, scale, strength, on, late);
+        } catch (LinkageError | RuntimeException e) {
+            warnOnce(screenWarned, "effects on the screen", e);
+        }
+    }
+
+    @Override
+    public void release(ServerPlayer player) {
+        GeyserConnection connection = connection(player);
+        if (connection == null) return;
+        try {
+            screen.release(player, connection);
         } catch (LinkageError | RuntimeException e) {
             warnOnce(screenWarned, "effects on the screen", e);
         }
@@ -215,7 +224,7 @@ final class BedrockEffects implements Effects.Other {
                 variable("r", (f.color() >> 16 & 255) / 255f), variable("g", (f.color() >> 8 & 255) / 255f), variable("b", (f.color() & 255) / 255f))) return;
         if (strength < 0.3f) return;
         connection.camera().sendCameraFade(CameraFade.builder().color(new Color(f.color())).fadeInSeconds(0f).fadeHoldSeconds(0f)
-                .fadeOutSeconds(Math.clamp(f.seconds() * strength, SHORTEST_FADE, 1f)).build());
+                .fadeOutSeconds(Math.clamp(f.seconds() * strength, BedrockScreen.SHORTEST_FADE, 1f)).build());
     }
 
     /**

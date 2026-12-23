@@ -25,6 +25,14 @@ def _status() -> dict[str, int]:
     return {k: int(re.search(p, text)[1]) for k, p in STATUS.items()}
 
 
+SPEED = 2.0            # how many times as fast as usual the game runs meanwhile
+
+
+def _rest(seconds: float) -> None:
+    """Let the game go on for so long, in seconds of the game."""
+    time.sleep(seconds / SPEED)
+
+
 def _there() -> bool:
     return trial.passed(f"execute if entity {ME}")
 
@@ -145,7 +153,7 @@ def _use_item(t, mod: Mod, it):
         target = OTHER if aim or p["radius"] else lab.VIEWER
         trial.look(0.5, G + 1.62, -1.0, (0.5, G + (0.7 if aim else 12), far - 1.5), floor=False)
         _hold(mod, me, it.stack)
-        time.sleep(max(0.4, p["cooldown"] if any(x.params["event"] == p["event"] for x in it.does[:i]) else 0))
+        _rest(max(0.4, p["cooldown"] if any(x.params["event"] == p["event"] for x in it.does[:i]) else 0))
         if p["heal"]:
             trial.cmd(f"damage {target} 8 minecraft:generic")
             time.sleep(0.6)
@@ -156,7 +164,7 @@ def _use_item(t, mod: Mod, it):
             trial.click(1)
         elif p["event"] == "eaten":
             trial.cmd(f"effect give {lab.VIEWER} minecraft:hunger 2 200 true")
-            time.sleep(1.5)
+            _rest(1.5)
             trial.press(2.2)
         for what, test in said.items():
             t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "held" else 0), 0.05) is not None)
@@ -165,7 +173,7 @@ def _use_item(t, mod: Mod, it):
             t.check(f"  costs {cost}", trial.until(lambda: _hand(f"damage~{{damage:{{min:{cost}}}}}") if it.lasts > cost else not _hand(f"count={it.stack}"), 2) is not None)
     if it.food:
         trial.cmd(f"effect give {lab.VIEWER} minecraft:hunger 3 200 true")
-        time.sleep(2.5)
+        _rest(2.5)
         _hold(mod, me, it.stack)
         time.sleep(0.4)
         trial.press(2.2)
@@ -338,7 +346,7 @@ def _reacts(t, mod, kind, e, at):
         said = {
             "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
             "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
-            "drop": p["drop"] and p["drop"][1] and (lambda: trial.passed("execute if entity @e[type=item]")),
+            "drop": p["drop"] and p["drop"][1] and (lambda: _fell(mod, p["drop"][0]) or p["drop"][0] not in p["item"] and _has(mod, p["drop"][0])),       # who stands near picks it up
             "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test,{NEAR}]")),
             "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])},{NEAR}]")),
             "gone": p["gone"] and not p["become"] and (lambda: not trial.passed(f"execute if entity {ME}")),
@@ -497,7 +505,7 @@ def _together(t, mod, kind, e):
             _meet(p["when"])
             trial.cmd(f"summon {kind_of(mod, who)} 0.5 {G} 4.5 {{Tags:[\"mcfa_other\"],NoAI:1b,Invulnerable:0b}}", f"gamemode survival {lab.VIEWER}",
                       f"effect give {lab.VIEWER} minecraft:resistance 30 4 true", f"tp {lab.VIEWER} 3.5 {G} 4.5")
-            time.sleep(1)
+            _rest(1)
             trial.cmd(f"damage {other} 1 minecraft:player_attack by {lab.VIEWER}")
             names = list(e.model.clips)
             fights = trial.until(lambda: (v := trial.find_entity(kind)) and v["action"] >= 0 and names[v["action"]] in clips, 12, 0.05)
@@ -635,7 +643,7 @@ def _tamed(t, kind, e, p):
         t.check(f"  with {p['sit']}", trial.until(lambda: (v := trial.find_entity(kind)) and v["base"] == clip, 3) is not None)
         trial.tp(lab.VIEWER, 0.5, G, 14.5)
         before = trial.place(ME)
-        time.sleep(2)
+        _rest(2)
         t.check("  and stays there", math.dist(before, trial.place(ME)) < 0.3)
         trial.cmd(f"mcfa flag {ME} sitting false")
     trial.cmd(f"data merge entity {ME} {{NoAI:0b}}")
@@ -681,7 +689,7 @@ def _swims(t, kind, e, p):
         around = trial.until(lambda: (q := trial.place(ME)) and math.dist((q[0], q[2]), (goes, 0.5)) < 1.5 + e.width / 2, 15 + 4 * half / p["speed"])
         t.check("swims around a reef", around is not None, [round(v, 1) for v in trial.place(ME)])
         trial.cmd(f"fill 0 {G} {-half} 0 {G + depth - 1} {half - gap} minecraft:water")
-    time.sleep(3)
+    _rest(3)
     t.check("does not drown", trial.number(ME, "Health") >= before, f"{before:g} to {trial.number(ME, 'Health'):g}")
     if p["land"] != "walk":
         t.check("stays in the water", trial.passed(wet), [round(v, 1) for v in trial.place(ME)])
@@ -823,7 +831,7 @@ def _body(t, mod, kind, e):
         _summon(kind)
         if both:
             trial.cmd(f"summon {kind} 0.5 {G} {z:.2f} {{Tags:[\"mcfa_beside\"]}}")
-        time.sleep(1.5)
+        _rest(1.5)
         far.append(max(math.dist((0.5, middle), trial.place(who)[::2]) for who, middle in ((ME, 0.5), (beside, z))[:1 + both]))
     trial.cmd(f"mcfa remove {beside}")
     t.check("is not pushed by the hitbox of a neighbour", far[1] < far[0] + 0.03, f"it moves {far[1]:.2f} blocks, and {far[0]:.2f} alone")
@@ -835,7 +843,7 @@ def _carries(t, kind, e):
     for who, name in ((pig, "a creature"), (lab.VIEWER, "a player")):
         trial.clear()
         _summon(kind, at=(0.5, G, 0.5))
-        time.sleep(1.5)
+        _rest(1.5)
         start = trial.place(ME)
         if not start:
             return
@@ -847,7 +855,7 @@ def _carries(t, kind, e):
         stands, before = trial.place(who), trial.place(ME)
         t.check(f"{name} stands on it", stands and abs(stands[1] - before[1] - e.height) < 0.1, f"{stands[1] - before[1]:.2f} blocks above its feet, and it is {e.height:g} high" if stands else "gone")
         trial.cmd(f"mcfa push {ME} 3 0 0")
-        time.sleep(1.5)
+        _rest(1.5)
         after, there = trial.place(ME), trial.place(who)
         went, along = after[0] - before[0], there[0] - stands[0]
         t.check(f"and {name} goes along", went > 0.3 and abs(along - went) < 0.25, f"it goes {went:.2f} blocks, {name} {along:.2f}")
@@ -871,14 +879,14 @@ def _thing(t, kind, e):
     trial.cmd(f"effect give {lab.VIEWER} minecraft:resistance 60 4 true", f"gamemode survival {lab.VIEWER}")
     _summon(kind)
     trial.until(lambda: trial.find_entity(kind), 5)
-    time.sleep(1.5)
+    _rest(1.5)
     start = trial.place(ME)
     if not start:
         return trial.cmd(f"gamemode spectator {lab.VIEWER}")              # it burst when it landed
     trial.cmd(f"tp {lab.VIEWER} {start[0] + 0.2} {G} {start[2] + 0.1}")
     time.sleep(0.4)
     stood = trial.place(lab.VIEWER)
-    time.sleep(1.2)
+    _rest(1.2)
     pushed, moved = math.dist(stood, trial.place(lab.VIEWER)), math.dist(start, trial.place(ME) or start)
     trial.cmd(f"gamemode spectator {lab.VIEWER}", f"tp {lab.VIEWER} {start[0]} {G + 1} {start[2] - max(4, e.width * 2)} 0 10")
     if not e.seats:
@@ -912,7 +920,7 @@ def _creature(t, kind, e, types):
     red = _reddest(kind)
     t.check("feels a blow", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None and red > 0, f"{before:g} to {trial.number(ME, 'Health'):g}, red for {red} ticks")
     _summon(kind)
-    time.sleep(3)
+    _rest(3)
     at = trial.place(ME)
     t.check("lives by itself for a while", len(at) == 3 and all(abs(v) < 1e3 for v in at) and at[1] > G - 0.1, [round(v, 1) for v in at])
     if "mcforall:fly" in types:
@@ -971,7 +979,7 @@ def _pulls(t, name: str, effect):
         most = max(most, (far - math.hypot(x - 0.5, z - 0.5)) * (1 if into else -1))
     t.check(f"{name} moves a player {f.way}", most >= want, f"{most:.1f} blocks, at least {want:.1f} expected")
     trial.cmd(f"gamemode spectator {lab.VIEWER}", f"effect clear {lab.VIEWER}")
-    time.sleep(max(p.start + p.seconds for p in effect.of(Force)) - f.start - min(lasts, f.seconds))       # or the next one feels it too
+    _rest(max(p.start + p.seconds for p in effect.of(Force)) - f.start - min(lasts, f.seconds))       # or the next one feels it too
 
 
 # How to see on the client that a part is there. Java has no tips, touch controls or paper doll
@@ -1006,6 +1014,18 @@ def _screens(t, mod: Mod, names: list[str]):
         t.check(f"{name} on the screen", trial.until(all_came, effect.over() + 2, 0.05), f"never seen: {', '.join(left)}" if left else "")
         back = trial.until(lambda: calm() and lab.client_view()["screen"]["view"] == before, effect.over() + 6, 0.2)
         t.check("  and all is given back", back, "" if back else str(lab.client_view()["screen"]))
+    for name in [n for n in names if {"camera", "safe"} <= {p.kind for p in mod.effects[n].parts}][:1]:
+        hurt = lambda: trial.cmd(f"damage {lab.VIEWER} 4 minecraft:generic")
+        trial.cmd(f"gamemode survival {lab.VIEWER}", f"execute as {lab.VIEWER} at @s run mcfa effect {mod.id}:{name} ~ ~ ~")
+        begun = trial.until(lambda: lab.client_view()["screen"]["film"], mod.effects[name].over(), 0.05)
+        health = trial.number(lab.VIEWER, "Health")
+        hurt()
+        t.check(f"nothing hurts who is in {name}", begun and trial.number(lab.VIEWER, "Health") >= health)
+        trial.cmd(f"mcfa release {lab.VIEWER}")
+        t.check("  /mcfa release gives everything back at once", trial.until(calm, 1.5, 0.1), str(lab.client_view()["screen"]))
+        hurt()
+        t.check("  and then a blow counts again", trial.until(lambda: trial.number(lab.VIEWER, "Health") < health, 1, 0.1))
+        trial.cmd(f"effect give {lab.VIEWER} minecraft:instant_health 1 5", f"gamemode spectator {lab.VIEWER}")
 
 
 def _fogs(t, mod: Mod):
@@ -1234,7 +1254,7 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
             late = {what: test for what, test in late.items() if not test()}
         if not late or p["become"] and not _is(me):
             break
-        time.sleep(p["cooldown"])
+        _rest(p["cooldown"])
     if event == "grown":
         trial.cmd("gamerule random_tick_speed 3")
     t.check(f"on {event}: {', '.join(said) or 'nothing to measure'}", not late, f"not: {', '.join(late)}" if late else "")
@@ -1279,12 +1299,21 @@ def _structure(t, mod, s):
     trial.cmd(f"kill @e[type=!player,x={x},y={G},z={z},distance=..80]", f"forceload remove {x - 48} {z - 48} {x + 64} {z + 64}")
 
 
+def run(mods: list[Mod], only: "list[str] | None" = None, speed: float = SPEED) -> trial.Trial:
+    """Try all that is in these mods, or only the entities with these names. speed: how many times as fast as usual the game runs meanwhile."""
+    global SPEED
+    SPEED = speed
+    try:
+        return _run(mods, only)
+    finally:
+        trial.cmd("tick rate 20")
+
+
 @trial.no_craters()
-def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
-    """Try all that is in these mods, or only the entities with these names."""
+def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
     t = trial.Trial("the mods in the game")
     trial.setup_viewer()
-    trial.cmd("gamerule advance_time false", "tick rate 20",
+    trial.cmd("gamerule advance_time false", f"tick rate {20 * SPEED:g}",
               f"fill -16 {G - 1} -16 16 {G - 1} 16 minecraft:grass_block", f"fill -16 {G - 3} -16 16 {G - 2} 16 minecraft:dirt", f"fill -16 {G} -16 16 {G + 20} 16 minecraft:air")
     for mod in mods:
         for e in mod.entities.values():
@@ -1303,10 +1332,12 @@ def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
             _effects(t, mod)
             _fogs(t, mod)
     t.section("afterwards")
+    trial.cmd("kill @e[type=!minecraft:player]")               # also what grew by itself far away, which may give light
     trial.clear()
     t.check("nothing stays behind", trial.until(lambda: not any(_status().values()), 15, 0.3), _status())
     ms = float(re.search(r"per tick: ([\d.]+)ms", trial.cmd("tick query")[0])[1])
     t.check("the server keeps up", ms < 25, f"{ms} ms per tick")
     errors = [x for w in ("server", "client") for x in lab.log(w, errors=True)]
     t.check("no errors in the logs", not errors, errors[:3])
+    t.longest()
     return t

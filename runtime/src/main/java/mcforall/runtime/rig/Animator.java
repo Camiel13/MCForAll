@@ -8,7 +8,7 @@ import java.util.Arrays;
 /**
  * Turns what an entity plays into a pose, the same way on server and client. The base clip moves the whole body, an
  * action takes over the bones that it moves, and the head turns towards its target on top of both. A bone never jumps:
- * when something else starts to move it, it fades over from where it was.
+ * when something else starts to move it, it fades over from where it was, in the time that belongs to the clip that it leaves.
  */
 public final class Animator {
     public static final float BLEND = 0.25f;
@@ -25,6 +25,8 @@ public final class Animator {
     private final double[] since;
     private final int[] lightSource;
     private final double[] lightSince;
+    private final Fade[] fades;
+    private final Fade[] lightFades;
 
     private double last = Double.NaN;
     private int base = -1;
@@ -58,6 +60,21 @@ public final class Animator {
         this.since = new double[rig.bones.size()];
         this.lightSource = new int[rig.lights.size()];
         this.lightSince = new double[rig.lights.size()];
+        this.fades = new Fade[rig.bones.size()];
+        this.lightFades = new Fade[rig.lights.size()];
+        Arrays.setAll(fades, i -> new Fade());
+        Arrays.setAll(lightFades, i -> new Fade());
+    }
+
+    /** {@code now}: how long the fade that goes on takes. {@code next}: how long it takes to leave the clip that moves this bone. */
+    private static final class Fade {
+        float now = BLEND, next = BLEND;
+
+        /** Another clip takes over. An action that begins comes over what is under it in the usual time, as on Bedrock: there only the end belongs to a clip. */
+        void turn(int from, int to, Rig.Clip clip) {
+            now = from < ACTION && to >= ACTION ? BLEND : next;
+            next = clip == null ? BLEND : clip.blend();
+        }
     }
 
     /** The pose after the last update. It is reused, so copy it to keep it. */
@@ -150,6 +167,7 @@ public final class Animator {
             plain.copyTo(out);
             Arrays.fill(source, POSED);
             Arrays.fill(lightSource, POSED);
+            for (Fade[] all : new Fade[][]{fades, lightFades}) for (Fade f : all) f.next = BLEND;
             sequence = s.sequence();
             action = -1;
             return out;
@@ -185,9 +203,10 @@ public final class Animator {
             if (mine != source[b]) {
                 if (!first) System.arraycopy(plain.values, b * Rig.CHANNELS, from.values, b * Rig.CHANNELS, Rig.CHANNELS);
                 since[b] = first ? Double.NEGATIVE_INFINITY : last;
+                fades[b].turn(source[b], mine, mine >= ACTION ? over : ground);
                 source[b] = mine;
             }
-            float w = weight(since[b]);
+            float w = weight(since[b], fades[b].now);
             for (int k = b * Rig.CHANNELS; k < (b + 1) * Rig.CHANNELS; k++) {
                 plain.values[k] = w >= 1f ? target.values[k] : from.values[k] + (target.values[k] - from.values[k]) * w;
             }
@@ -197,9 +216,10 @@ public final class Animator {
             if (mine != lightSource[l]) {
                 from.lights[l] = plain.lights[l];
                 lightSince[l] = first ? Double.NEGATIVE_INFINITY : last;
+                lightFades[l].turn(lightSource[l], mine, mine >= ACTION ? over : ground);
                 lightSource[l] = mine;
             }
-            float w = weight(lightSince[l]);
+            float w = weight(lightSince[l], lightFades[l].now);
             plain.lights[l] = from.lights[l] + (target.lights[l] - from.lights[l]) * w;
         }
         plain.copyTo(out);
@@ -227,8 +247,8 @@ public final class Animator {
         return false;
     }
 
-    private float weight(double start) {
-        float u = (float) Math.clamp((last - start) / BLEND, 0.0, 1.0);
+    private float weight(double start, float fade) {
+        float u = fade <= 0 ? 1 : (float) Math.clamp((last - start) / fade, 0.0, 1.0);
         return u * u * (3 - 2 * u);
     }
 }

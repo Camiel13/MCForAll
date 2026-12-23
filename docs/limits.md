@@ -3,6 +3,7 @@
 ## Never checked
 
 - **How anything looks on Bedrock.** `mcfa lab bot` proves what arrives there, not what is drawn.
+- **Lanes and cones of `fx.warn` on Bedrock** over uneven ground: every round mark is flat on its own spot.
 - **`mcfa lab bedrock`**, for a Bedrock client on Linux, was never tried with a real game.
 - **Using something on a touch screen** (`b.on("used")`, `b.tame`): the Bedrock bot does not touch anything.
 - **Sounds** were measured (loudness, clipping), but nobody judged them by ear.
@@ -23,6 +24,8 @@
 - A small or large creature (`sizes`) has the hitbox that the server says, on Bedrock too; whether that game makes it as large as the picture was not checked.
 - Before Minecraft 1.21.6 a conversation is a chest with papers to click on, because that game has no dialogs.
 - The item of an entity is not in the creative menu of Bedrock.
+- Bedrock draws no creature beyond about 64 blocks. One that is 2 blocks or larger is shown to those players at 56 blocks on the same line of sight, and as much smaller, so it looks as far
+  away as it is. Smaller ones, what is ridden, and what stands partly behind a hill disappear there. The particles of its clips keep their size, so from far they are too large.
 - Riders on Minecraft 1.21.1 cannot sprint on a creature: that version does not tell the server which keys a rider holds.
 - Without our mod, a Java player sees creatures and scenery as an illusioner, and with Fabric API Fabric refuses them: see [in a mod of your own](integrate.md).
 - An item of a mod (`mod.item`) is a poisonous potato to the game, with everything of it replaced. On 1.21.1 all items with a wait show that wait at once.

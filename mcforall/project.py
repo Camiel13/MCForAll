@@ -158,7 +158,7 @@ class Mod:
 
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1)) -> Entity:
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None) -> Entity:
         """Add an entity that players can summon as `<mod id>:<name>`: a creature, or a thing such as a chair, a cart or a rock.
 
         alive: True is a creature. False is a thing: a blow does not turn it red or make it cry out, it does not push anybody and nobody pushes it, nothing poisons, freezes
@@ -183,7 +183,8 @@ class Mod:
 
         variants: other ways that it can look, by name: `{"black": wolf("#222222"), "grey": (wolf("#888888"), 0.3)}`, models with the same bones, and how often one comes against 1 for
         the model itself. Each one that appears gets one of them and keeps it; `behavior.on(..., variant="black")` and `/mcfa variant` change it. sizes: the smallest and the largest, such
-        as `(0.85, 1.15)` times the model, for one size `1.5`. behavior.breed lets them have young. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
+        as `(0.85, 1.15)` times the model, for one size `1.5`. behavior.breed lets them have young. flinch: how many degrees a blow throws it back for a moment, on top of whatever it does, 0 to 45; by itself a small creature a lot,
+        a large one a little, and none that has a "hurt" clip. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached
         from .fx.effect import Effect
@@ -225,7 +226,11 @@ class Mod:
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
-                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes))
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes), flinch=flinch)
+        if flinch and not alive:
+            raise McfaError(where, "flinch is for a creature, and this is a thing", "add alive=True, or leave flinch out")
+        if flinch and (not 0 < flinch <= 45 or self.entities[name].turns_freely()):
+            raise McfaError(where, f"flinch={flinch!r} is not possible", "use 0 to 45 degrees; what physics turn, or leans when it swims, has none")
         return self.entities[name]
 
     def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),

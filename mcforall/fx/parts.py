@@ -267,6 +267,11 @@ class Lock(_Timed):
 
 
 @dataclass
+class Safe(_Timed):
+    kind = "safe"
+
+
+@dataclass
 class Hide(_Timed):
     kind = "hide"
     what: tuple = ()

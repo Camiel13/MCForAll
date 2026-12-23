@@ -83,8 +83,9 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * {@code film}: pictures per second, -1 for once in its life, 0 for one that stays. {@code gone}: it ends where it hits something. {@code sway}: blocks and seconds, or null.
      * {@code stretch}: it is as much longer as it goes in so many seconds. {@code tall}: how many times as high as it is wide. {@code along}: the length of its lines, when those
      * go the way of the effect. {@code there}: it begins at the end of those. {@code upward}: it goes up, whatever way the effect goes. {@code trail}, {@code end}: what it leaves on its way and when it is over, or null.
+     * {@code spots}: blocks ahead and to the right, for each of the marks that it is, or null; see {@link Spots}.
      */
-    public record More(float film, float bounce, boolean gone, float[] sway, float stretch, float tall, float along, boolean there, boolean upward, Emitter trail, Emitter end) {}
+    public record More(float film, float bounce, boolean gone, float[] sway, float stretch, float tall, float along, boolean there, boolean upward, Emitter trail, Emitter end, float[] spots) {}
 
     /**
      * Goes around the place it came out of. {@code radius} and {@code rise} (along the axis): blocks over its life, as time and value in a row.
@@ -109,6 +110,11 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
 
     public boolean has(Class<? extends Part> kind) {
         return parts.stream().anyMatch(kind::isInstance);
+    }
+
+    /** Whether it has marks that lie ahead of it, so that it matters which way that is. */
+    public boolean spotted() {
+        return emitters.stream().anyMatch(e -> e.more.spots != null);
     }
 
     /** How far its lines go when nothing says how far, or 0 for an effect without lines that can be aimed. */
@@ -144,7 +150,8 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         int[] place = new int[sprite.length];
         for (int i = 0; i < place.length; i++) place[i] = (int) sprite[i];
         More more = new More(maybe(e, "film"), maybe(e, "bounce"), e.has("gone"), e.has("sway") ? floats(e, "sway") : null, maybe(e, "stretch"), 1 + maybe(e, "tall"), maybe(e, "along"),
-                e.has("there"), e.has("up"), e.has("trail") ? emitter(e.getAsJsonObject("trail")) : null, e.has("end") ? emitter(e.getAsJsonObject("end")) : null);
+                e.has("there"), e.has("up"), e.has("trail") ? emitter(e.getAsJsonObject("trail")) : null, e.has("end") ? emitter(e.getAsJsonObject("end")) : null,
+                e.has("spots") ? floats(e, "spots") : null);
         return new Emitter(place, e.get("light").getAsBoolean(), number(e, "rate"), (int) number(e, "burst"), number(e, "start"),
                 e.get("length").isJsonNull() ? -1 : number(e, "length"), number(e, "spread"), number(e, "area"), e.get("flat").getAsBoolean(),
                 number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),

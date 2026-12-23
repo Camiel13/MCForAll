@@ -104,7 +104,7 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
     b.attack("slam", b.at("up", leap=True, until="down"),
              b.at("down", radius=3.5, damage=8, push=9, lift=7, effect=fx.wave(3.5) + fx.rubble(2), sound=sound.hit("stone", 3)), range=(3, 10), cooldown=4),
     b.attack("beam", b.at("on", until="off", every=0.2, ray=fx.burst("glow", "#59e0c8", 1, size=0.3, speed=0.2, life=0.2), damage=2, burn=1), at="gem", range=(4, 16), cooldown=6),
-    b.attack("call", b.at("aim", to="spot", effect=fx.circle(2, "#59e0c8")),
+    b.attack("call", b.at("aim", to="spot", effect=fx.warn(2, 1, "#59e0c8")),
              b.at("fall", to="spot", radius=2, damage=9, inflict=("slowness", 3, 2), effect=fx.explosion(1.5, "soul")), range=(0, 20), cooldown=9, when="angry")])
 ```
 
@@ -114,11 +114,15 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 - **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; `teleport=True` appears behind
   its enemy.
 
+**Warn first.** A blow that nobody can see coming is not fair. `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow
+lands: put it on a mark that is `seconds` before that one. `lane=(8, 2)` is a strip ahead for a charge or a beam, `cone=(6, 60)` for a breath or a sweep; those go where the creature
+looks, so use them with `to="self"`.
+
 Some that work:
 
 | Idea | Steps |
 |---|---|
-| charge | `at("go", until="stop", dash=12, radius=1.5, damage=7, push=14, lift=5)` |
+| charge | `at("aim", to="self", effect=fx.warn(seconds=0.8, lane=(9, 2)))`, `at("go", until="stop", dash=12, radius=1.5, damage=7, push=14, lift=5)` |
 | volley | `at(["one", "two", "three"], throw="arrow", speed=40, spread=4)` |
 | pull closer | `at("pull", push=-14, lift=4, ray=...)` |
 | call for help | `at("call", summon="minion", count=3, most=6)` |

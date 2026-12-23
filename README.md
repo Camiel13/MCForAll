@@ -29,7 +29,7 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
 - **Effects**: explosions with rubble, lightning, rays, fire, magic, weather and water, light and fog. Put your own together from particles that film, bounce, trail and burst.
   Burnt spots, rings and signs lie on the blocks, over steps and against walls.
-- **The screen**: scenes with a moving camera, third person, fades, flashes, titles and locked controls. One call does the same on Java and on Bedrock.
+- **The screen**: scenes with a moving camera, third person, fades, flashes, titles and locked controls. One call does the same on Java and on Bedrock, and `mcfa preview` draws the storyboard.
 - **Sounds**: made from parts, so no files are needed, and heard from near and far.
 - **Things**: a lamp, a chair or a crate is no creature. It does not turn red, cry out or walk about, and only breaks when you say so.
 - **Physics**: things that fall, tumble, stack, float, swing from a chain and roll over who stands in their way; blows, whirlwinds and black holes that move everything near them.

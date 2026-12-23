@@ -21,11 +21,11 @@ mcfa lab test                  # tries everything in the mod and reports what is
 mcfa lab showcase --op NAME    # a world to walk through, with signs to click for everything in the mod
 mcfa lab view                  # what the client knows: class, place, hitbox, vehicle and clip of every entity
 mcfa lab log client --errors
-mcfa lab stop
+mcfa lab stop                  # `--discard`: quicker, without saving the world, so the next start makes a new one
 ```
 
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
-  Run it after every change. `mcfa lab test wolf` does one entity. It cannot see how things look: open a photo or a film for that.
+  Run it after every change. `mcfa lab test wolf` does one entity. The game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.

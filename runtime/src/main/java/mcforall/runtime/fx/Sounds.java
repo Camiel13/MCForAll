@@ -106,7 +106,7 @@ public final class Sounds {
         long seed = level.getRandom().nextLong();
         double most = known == null ? range : Math.max(range, known.far);
         for (ServerPlayer player : List.copyOf(level.players())) {
-            double far = Math.sqrt(player.distanceToSqr(at));
+            double far = Scenes.view(player).at().distanceTo(at);
             if (far > most || !to.test(player)) continue;
             if (known == null) {
                 send(player, sound, at, source, volume, high, seed);

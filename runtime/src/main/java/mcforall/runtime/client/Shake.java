@@ -30,7 +30,7 @@ public final class Shake {
         float yaw = 0, pitch = 0, up = 0, side = 0, allowed = Minecraft.getInstance().options.damageTiltStrength().get().floatValue(), now = Director.now();
         BLOWS.removeIf(b -> now - b.since() > b.shake().seconds());
         for (Blow b : BLOWS) {
-            float t = now - b.since(), left = 1 - t / b.shake().seconds(), strength = b.strength() * left * left * allowed;
+            float t = now - b.since(), strength = b.strength() * b.shake().left(t) * allowed;
             float turn = b.shake().way().equals("move") ? 0 : strength * DEGREES, move = b.shake().way().equals("turn") ? 0 : strength * BLOCKS;
             yaw += turn * wave(t, 61, 97, 0);
             pitch += turn * wave(t, 73, 113, 2);

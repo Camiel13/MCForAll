@@ -194,6 +194,8 @@ def _preview(args):
         from .preview.make import preview_effect
         carried = {e for m in mod.entities.values() for e in [*(a.effect for a in m.attached), *(c[2] for clip in m.model.clips.values() for c in clip.effects)]}
         written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := preview_effect(n, mod.effects[n], args.root, args.times, args.moving, n in carried or None))]
+        from .preview.film import storyboard
+        written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := storyboard(mod, n, args.times))]
     for e in [] if args.effect or args.sound else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look or args.flag else mod.entities.values():
         if args.clip:
             pick_clip(e, args.clip)

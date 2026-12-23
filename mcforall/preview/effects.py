@@ -73,6 +73,12 @@ class Swarm:
             elif e.burst:
                 if not self.fired[i] and self.time + 1e-6 >= e.start:
                     self.fired[i] = True
+                    if e.spots:
+                        ahead = self.forward * (1, 0, 1) if math.hypot(self.forward[0], self.forward[2]) >= 0.3 else np.array([0, 0, 1.0])
+                        ahead = ahead / np.linalg.norm(ahead)
+                        for a, right in e.spots:
+                            self._spawn(e, 0.0, (ahead * a + np.array([-ahead[2], 0, ahead[0]]) * right) * self.scale)
+                        continue
                     for _ in range(e.burst):
                         self._spawn(e, 0.0)
             elif e.start <= self.time + 1e-6 < e.start + (self.effect.length if e.length is None else e.length):
@@ -92,7 +98,7 @@ class Swarm:
                 self._spawn(e, 0.0)
             self.forward, self.place, self.moving, self.live = forward, place, moving, live
 
-    def _spawn(self, e, late):
+    def _spawn(self, e, late, off=0.0):
         r, forward = self.random, self.forward
         if e.up:
             self.forward = np.array([0, 1.0, 0])
@@ -105,7 +111,7 @@ class Swarm:
             cos = 1 - r.random() * (1 - math.cos(math.radians(e.spread)))
             sin = math.sqrt(max(0.0, 1 - cos * cos))
             way = self.forward * cos + (side * math.cos(turn) + up * math.sin(turn)) * sin
-        start = (np.array([0, 1.0, 0]) if e.facing == "level" else self.forward) * e.ahead * self.scale + forward * (self.effect.reach() * self.scale if e.there else 0) + self.place - (0 if e.attach else self.moving * late)
+        start = (np.array([0, 1.0, 0]) if e.facing == "level" else self.forward) * e.ahead * self.scale + forward * (self.effect.reach() * self.scale if e.there else 0) + self.place + off - (0 if e.attach else self.moving * late)
         if e.height is not None:
             start = start + (r.random(3) * (2, 1, 2) - (1, 0, 1)) * (e.area, e.height, e.area) * self.scale
         elif e.area:
@@ -155,8 +161,8 @@ def _any(random):
 
 
 def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, origin=(0.0, 1.0, 0.0),
-         world_light: float = 1.0, mark_origin: bool = False) -> Image.Image:
-    """Draw a swarm as it is now, with its origin at a place in blocks."""
+         world_light: float = 1.0, mark_origin: bool = False, under=None) -> Image.Image:
+    """Draw a swarm as it is now, with its origin at a place in blocks. under: what is there already, from `render.layers`."""
     w, h = size
     right, up, forward = camera.axes()
     eye = np.array(camera.position, float)
@@ -165,7 +171,10 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
     image = np.empty((h, w, 3), np.float32)
     image[:] = np.array(background) * (0.25 + 0.75 * world_light)
     near = np.zeros((h, w))
-    _ground(image, near, eye, right, up, forward, sx, sy)
+    if under:
+        image, near = under[0].copy(), under[1]
+    else:
+        _ground(image, near, eye, right, up, forward, sx, sy)
     if world_light < 1:
         image[near > 0] *= world_light
     sheet = swarm.sheet.java.astype(np.float32) / 255
