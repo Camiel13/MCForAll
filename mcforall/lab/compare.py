@@ -18,7 +18,7 @@ def _mask(image: np.ndarray, empty: np.ndarray) -> np.ndarray:
 
 
 class Studio:
-    """One entity at 0, 0, frozen, with the camera at the place where all of it is in the picture."""
+    """One entity in the middle of the world, frozen, with the camera at the place where all of it is in the picture."""
 
     def __init__(self, mod_id: str, entity: ir.Entity, clip: "ir.Clip | None", times: list[float], yaw: float, pitch: float, size=(480, 480),
                  high: bool = False):
@@ -30,12 +30,11 @@ class Studio:
         self.high = high or pitch < 0                  # from below the ground is in the way, and in the air there is no shadow
         x, y, z = self.camera.position
         floor = lab.GROUND + (8 if self.high else 0)
-        lab.command(f"gamemode spectator {lab.VIEWER}",
-                    f"tp {lab.VIEWER} {x + 0.5:.5f} {y + floor - EYE:.5f} {z + 0.5:.5f} {yaw} {pitch}")
-        lab.wait_for_view(lambda v: abs(v["player"]["x"] - x - 0.5) < 0.01, "the viewer at its place")
+        mx, mz = (k + 0.5 for k in lab.middle())
+        lab.place_viewer(round(x + mx, 5), round(y + floor - EYE, 5), round(z + mz, 5), yaw, pitch)
         trial.clear()
         self.empty = self.photo()
-        lab.command(f"summon {self.kind} 0.5 {floor} 0.5 {{NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[0f,0f],Tags:[\"{TAG}\"]}}")
+        lab.command(f"summon {self.kind} {mx} {floor} {mz} {{NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[0f,0f],Tags:[\"{TAG}\"]}}")
 
     def photo(self) -> Image.Image:
         return Image.fromarray(lab.still_frame()).crop(self.crop).resize(self.size, Image.Resampling.BOX)

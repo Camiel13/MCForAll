@@ -1,5 +1,7 @@
 """`mcfa lab ...`"""
+import contextlib
 import json
+import math
 from pathlib import Path
 
 from .. import events, paths
@@ -19,6 +21,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to load with it")
     s.add_argument("--only", choices=["server", "client"])
     s.add_argument("--with", dest="others", type=Path, nargs="+", action="extend", default=[], metavar="FILE", help="jars of other mods, to see whether they go together, and a shader pack (.zip) for Iris")
+    s.add_argument("--world", choices=["flat", "hall"], default="flat", help="flat: endless grass, for trials (default). hall: nothing but a corridor with platforms, to show things: see `lab stand`")
     s.add_argument("--fresh", action="store_true", help="begin with a new world")
     s.add_argument("--accept-eula", action="store_true", help="you accept the Minecraft EULA (needed once)")
     s.add_argument("--bedrock", action="store_true", help="with Geyser, so that Bedrock players can join; takes more memory")
@@ -26,10 +29,20 @@ def add_parser(sub, project) -> None:
     s.add_argument("--audio", action="store_true", help="let the client make sound for `lab film`, on an output that nobody hears; without it the client is silent")
     s.add_argument("--phone-host", metavar="ADDRESS", help="address of this computer on your network, to join with a phone; also does --bedrock")
     s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check, for `lab bot`; also does --bedrock")
-    add("restart", _restart, "build again and start what was running again, with the same projects and options; the world stays")
+    s = add("restart", _restart, "build again and start what was running again, with the same projects and options; the world stays")
+    s.add_argument("--world", choices=["flat", "hall"], help="go to the other world; this one stays as it is")
+    s = add("stand", _stand, "a platform in the hall with a name, to put things on without coordinates; without a name: what stands there")
+    s.add_argument("name", nargs="?", help="a new one is made at the first free place; one that is there is used again")
+    s.add_argument("--room", type=int, help="blocks from the middle to every side, 2 to 32 (default: what fits --of, or 5)")
+    s.add_argument("--height", type=float, help="how high the things on it are, for the photo (default: what fits --of, or 4)")
+    s.add_argument("--of", nargs="+", action="extend", default=[], metavar="ENTITY", help="put these entities of the project on it in a row, standing still, with the name of the stand as tag")
+    s.add_argument("--do", nargs="+", action="extend", default=[], metavar="COMMAND", help='console commands as seen from the middle of the stand, such as "setblock ~2 ~ ~ stone"')
+    s.add_argument("--clear", action="store_true", help="first take away everything on it")
+    s.add_argument("--remove", action="store_true", help="take the stand away")
     s = add("showcase", _showcase, "a world to walk through, with signs to click for everything in a mod; starts the server when it is off")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to show with it")
     s.add_argument("--op", nargs="+", action="extend", default=[], metavar="PLAYER", help="players who may use commands, which the signs need")
+    s.add_argument("--world", choices=["flat", "hall"], help="where it starts the server: the hall (default), or on grass")
     s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
     s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
@@ -54,12 +67,15 @@ def add_parser(sub, project) -> None:
     s.add_argument("--of", metavar="ENTITY", help="put this one at 0, 0 (which clears the entities there) and aim the camera at it")
     s.add_argument("--clip", help="with --of: freeze this clip")
     s.add_argument("--times", type=float, nargs="+", default=[0.0], help="with --clip: at these seconds, side by side")
-    s.add_argument("--from", dest="angle", type=float, nargs=2, default=(145, 18), metavar=("YAW", "PITCH"), help="with --of: where the camera looks")
+    s.add_argument("--from", dest="angle", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with --of or --stand: where the camera looks")
+    s.add_argument("--stand", metavar="NAME", help="put the viewer where it sees all of this stand in the hall")
     s.add_argument("--at", type=float, nargs=5, metavar=("X", "Y", "Z", "YAW", "PITCH"), help="first put the viewer here")
     s = add("film", _film, "film of the client's screen, with a contact sheet")
     s.add_argument("name")
     s.add_argument("--seconds", type=float, default=5)
     s.add_argument("--at", type=float, nargs=5, metavar=("X", "Y", "Z", "YAW", "PITCH"), help="first put the viewer here")
+    s.add_argument("--stand", metavar="NAME", help="film this stand in the hall; the commands of --do are then seen from its middle")
+    s.add_argument("--from", dest="angle", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with --stand: where the camera looks")
     s.add_argument("--do", nargs="+", action="extend", default=[], metavar="SECOND:COMMAND", help='console commands at their time, such as "1.5:mcfa play @e fly"')
     s.add_argument("--slow", type=float, default=1, help="run the game this much slower and speed the film up again: smooth on a slow computer")
     s.add_argument("--pictures", type=int, default=12, help="how many pictures the contact sheet has")
@@ -123,8 +139,70 @@ def _files(mod) -> dict:
     return files(mod, DIST if (lab.remembered() or {}).get("shipped") else LAB)
 
 
+def _remember(args, world: str) -> None:
+    from . import lab
+    more = {k: getattr(args, k, False) for k in ("bedrock", "raknet", "audio", "shipped")}
+    lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], **more, "world": world,
+                  "phone_host": getattr(args, "phone_host", None), "others": [str(p.resolve()) for p in getattr(args, "others", [])]})
+
+
+def _stand(args):
+    from ..cli import open_project, pick_entity
+    from ..model import ir
+    from . import hall, lab
+    there = hall.stands()
+    if not args.name:
+        if args.of or args.do or args.clear or args.remove or args.room or args.height:
+            raise McfaError("lab stand", "it has no name", "write for example `mcfa lab stand wolves --of wolf`")
+        lines = [f"{s.name}: middle {' '.join(f'{k:g}' for k in s.middle)}, room {s.room}, height {s.height:g}" for s in there]
+        return {"stands": [_about(s) for s in there]}, "\n".join(lines) or "the hall is empty: make a stand with `mcfa lab stand <name>`", True
+    if args.remove:
+        s = hall.find(args.name)
+        hall.remove(s)
+        return {"removed": s.name}, f"{s.name} is gone", True
+    mod, shown = None, []
+    if args.of:
+        mod = open_project(args)
+        shown: list[ir.Entity] = [pick_entity(mod, n) for n in args.of]
+    wide = [max(1.0, e.width) * 1.5 for e in shown]
+    room = args.room or (min(hall.LARGEST, max(3, math.ceil(sum(wide) / 2 + 0.5))) if shown else 5)
+    height = args.height or max([2.0 if shown else 4.0, *(e.height for e in shown)])
+    old = next((s for s in there if s.name.lower().replace(" ", "_") == args.name.lower().replace(" ", "_")), None)
+    if old and ((args.room and args.room != old.room) or (args.height and args.height != old.height)):
+        raise McfaError("lab stand", f"{old.name} is there already, with room {old.room} and height {old.height:g}", f"use another name, or first `mcfa lab stand {args.name} --remove`")
+    if old and args.clear:
+        hall.clear(old)
+    s = old or hall.add(args.name, room, height)
+    tag, at, commands = args.name.lower(), -sum(wide) / 2, []
+    for e, w in zip(shown, wide):
+        still = "" if e.scenery or any(b.type == "mcforall:body" for b in e.behavior) else "NoAI:1b,"
+        commands.append(f'summon {mod.id}:{e.name} ~ ~ ~{at + w / 2:.2f} {{Tags:["{tag}"],{still}Rotation:[{s.yaw}f,0f]}}')
+        at += w
+    answers = lab.command(*(s.run(c) for c in [*commands, *args.do])) if commands or args.do else []
+    wrong = hall.refused(answers) or [a for a in answers if a.startswith(hall.MISSING)]
+    lines = [f"{s.name}: middle {' '.join(f'{k:g}' for k in s.middle)}, room {s.room}, height {s.height:g}; what looks at the corridor has Rotation:[{s.yaw}f,0f]",
+             *(a for a in answers if a), *([] if wrong else [f"see it with `mcfa lab shot {args.name} --stand {args.name}`"])]
+    return {**_about(s), "answers": answers}, "\n".join(lines), not wrong
+
+
+def _about(s) -> dict:
+    return {"name": s.name, "middle": s.middle, "room": s.room, "height": s.height, "yaw": s.yaw, "camera": s.camera()}
+
+
+def _to_stand(args):
+    """Put the viewer before the stand of --stand, if there is one."""
+    from . import hall, lab
+    if not args.stand:
+        return None
+    if args.at or getattr(args, "of", None):
+        raise McfaError(f"lab {args.action}", "--stand goes without --at and --of", "choose one of them")
+    s = hall.find(args.stand)
+    lab.place_viewer(*s.camera(*(args.angle or ())))
+    return s
+
+
 def _showcase(args):
-    from . import lab, showcase
+    from . import hall, lab, showcase
     mods, built = _build(args)
     lines, missing = [], []
     if lab.alive(lab.SERVER):
@@ -132,9 +210,15 @@ def _showcase(args):
         missing = [b["server"].name for b in built if b["server"].name not in there]
         if missing:
             raise McfaError("showcase", f"the server runs without {', '.join(missing)}", "run `mcfa lab stop` first, and then this again")
+        if args.world and args.world != lab.world():
+            raise McfaError("showcase", f"the server runs with the world {lab.world()!r}", f"run `mcfa lab restart --world {args.world}` first, or leave out --world")
         lines.append("the server was already running: restart it to see changes in the mod")
+        if lab.world() == lab.HALL and (lost := [s.name for s in hall.stands() if s.name not in showcase.plan(mods, True).stands]):
+            lines.append(f"taken away, because the showcase builds the hall again: {', '.join(lost)}. A scene in `showcase/` comes back every time")
     else:
-        lines.append(f"server ready in {lab.start_server([b['server'] for b in built], fresh=True):.0f}s")
+        world = args.world or lab.HALL
+        _remember(args, world)
+        lines.append(f"server ready in {lab.start_server([b['server'] for b in built], fresh=True, world=world):.0f}s")
     result = showcase.build(mods)
     if args.try_all:
         result["problems"] += showcase.try_all()
@@ -152,7 +236,6 @@ def _showcase(args):
 
 def _report(args, trial, run):
     """Run a trial. Its lines go to the screen as they come, and out of the way of --json."""
-    import contextlib
     import sys
     with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
         try:
@@ -173,6 +256,7 @@ def _loaded(args) -> list:
     for m in mods:
         if _files(m)["server"].name not in there or not lab.alive(lab.SERVER):
             raise McfaError("lab", f"the server does not run {m.id} {m.version} for Minecraft {m.minecraft}", "run `mcfa lab start`, with the same --also")
+    lab.needs_flat(f"lab {args.action}")
     return mods
 
 
@@ -211,21 +295,23 @@ def _start(args):
     from . import lab, showcase
     others = lab.other_mods(args.others)
     mods, built = _build(args)
-    if not lab.alive(lab.SERVER):
-        showcase.forget(mods)
-    lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
-                  "phone_host": args.phone_host, "raknet": args.raknet, "audio": args.audio, "shipped": args.shipped,
-                  "others": [str(p.resolve()) for p in args.others]})
+    if lab.alive(lab.SERVER):
+        args.world = lab.world()                       # only the client is new
+    else:
+        showcase.forget(mods, args.world)
+    _remember(args, args.world)
     if args.accept_eula:
         lab.accept_eula()
     lines = []
-    for name, run in (("server", lambda: lab.start_server([*[b["server"] for b in built], *others["server"]], args.fresh, args.phone_host, args.raknet, args.bedrock, args.shipped)),
+    for name, run in (("server", lambda: lab.start_server([*[b["server"] for b in built], *others["server"]], args.fresh, args.phone_host, args.raknet, args.bedrock, args.shipped, args.world)),
                       ("client", lambda: lab.start_client([*[b["client"] for b in built], *others["client"]], audio=args.audio, shipped=args.shipped, shaders=others["shaders"]))):
         if args.only in (None, name):
             seconds = run()
             events.emit(args.root, "lab", "ok", started=name, seconds=round(seconds, 1))
             lines.append(f"{name} ready in {seconds:.0f}s")
     bedrock = f"Bedrock: UDP {lab.BEDROCK_PORT}" if (args.shipped and "geyser" in paths.VERSIONS) or args.bedrock or args.raknet or args.phone_host else "no Bedrock (--bedrock)"
+    if lab.world() == lab.HALL:
+        lines.append("the hall: put things on a platform with `mcfa lab stand <name>`, and see them with `mcfa lab shot <file> --stand <name>`")
     lines.append(f"Minecraft {paths.VERSIONS['minecraft']}, Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
     return lab.status(), "\n".join(lines), True
 
@@ -238,7 +324,7 @@ def _restart(args):
         raise McfaError("lab restart", "nothing is running", "run `mcfa lab start`")
     args.project, args.detail, args.also = Path(last["project"]), last["detail"], [Path(p) for p in last["also"]]
     args.minecraft = args.minecraft or last.get("minecraft")
-    args.shipped = last.get("shipped", False)
+    args.shipped, args.world = last.get("shipped", False), args.world or last.get("world", lab.FLAT_WORLD)
     args.others = [Path(p) for p in last.get("others", [])]
     _build(args)                                       # a mistake in the project must not stop a lab that works
     lab.stop()
@@ -259,6 +345,7 @@ def _status(args):
     from . import lab
     s = lab.status()
     lines = [f"{n}: " + (f"pid {s[n]['pid']}, {s[n]['memory_mb']} MB" if s[n] else "off") for n in ("server", "client", "display")]
+    lines += [f"world: {s['world']}"] if s["world"] else []
     return s, "\n".join([*lines, f"free memory: {s['free_memory_mb']} MB", f"mods: {', '.join(s['mods'])}"]), True
 
 
@@ -293,16 +380,18 @@ def _shot(args):
     from PIL import Image
 
     from . import lab
-    if args.of:
+    if args.of and not args.stand:
         from ..cli import open_project, pick_clip, pick_entity
         from .compare import portrait
         mod = open_project(args)
         e = pick_entity(mod, args.of)
-        image = portrait(mod.id, e, pick_clip(e, args.clip) if args.clip else None, args.times, *args.angle)
+        image = portrait(mod.id, e, pick_clip(e, args.clip) if args.clip else None, args.times, *(args.angle or (145, 18)))
     else:
-        if args.at:
-            lab.place_viewer(*args.at)
-        image = Image.fromarray(lab.still_frame(3))
+        from . import hall
+        with hall.no_names() if _to_stand(args) else contextlib.nullcontext():
+            if args.at:
+                lab.place_viewer(*args.at)
+            image = Image.fromarray(lab.still_frame(3))
     out = _root(args) / ".mcfa" / "shots" / f"{args.name}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
     image.save(out)
@@ -322,10 +411,15 @@ def _film(args):
             colon = ""
         if not colon:
             raise McfaError("lab film", f"{text!r} does not start with a second", 'write for example --do "1.5:mcfa play @e fly"')
+    from . import hall
+    s = _to_stand(args)
+    if s:
+        steps = [(second, s.run(command)) for second, command in steps]
     if args.at:
         lab.place_viewer(*args.at)
     audio_mode = True if args.audio else False if args.no_audio else "auto"
-    r = film(_root(args) / ".mcfa" / "films" / f"{args.name}.mp4", args.seconds, steps, args.slow, args.pictures, audio=audio_mode)
+    with hall.no_names() if s else contextlib.nullcontext():
+        r = film(_root(args) / ".mcfa" / "films" / f"{args.name}.mp4", args.seconds, steps, args.slow, args.pictures, audio=audio_mode)
     events.emit(args.root, "film", "ok", image=r["sheet"], audio=r["audio"])
     peak = r["audio_peak_db"]
     heard = "no sound track" if not r["audio"] else f"sound: peak {peak:g} dB" + (" (silent)" if peak < SILENT else "") if peak is not None else "sound: could not be measured"
@@ -333,6 +427,8 @@ def _film(args):
 
 
 def _bench(args):
+    from . import lab
+    lab.needs_flat("lab bench")
     from ..cli import open_project, pick_entity
     from ..project import find_root
     from .bench import bench_entities

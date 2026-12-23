@@ -1,9 +1,10 @@
-"""The test lab: a flat test world on its own server with Geyser, and a game client on a hidden display.
+"""The test lab: a test world on its own server with Geyser, and a game client on a hidden display.
 
 It uses its own ports, display, game folder and offline player, and only ever stops processes it started itself.
 """
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -34,6 +35,7 @@ LAB = _which()
 JAVA_PORT, RCON_PORT, BEDROCK_PORT = (port + 10 * (LAB - 1) for port in (25610, 25611, 19142))
 DISPLAY, VIEWER = f":{87 + LAB}", "Viewer"
 SIZE = (960, 720)
+FAR = 2.5                                              # seconds in which the client gets and draws the land at another place
 WATCHED = 8                                            # seconds that the client keeps drawing at full speed after the last look
 # The lab shares one computer with everything else: small heaps that shrink again, and few threads
 JAVA = ["-Xmn48M", "-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:TieredStopAtLevel=1", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25",
@@ -45,9 +47,12 @@ GROUND = -60                                           # feet height on the flat
 
 FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("dirt", 2), ("grass_block", 1))],
         "biome": "minecraft:plains"}
+VOID = {"layers": [{"block": "minecraft:air", "height": 1}], "biome": "minecraft:plains"}
+FLAT_WORLD, HALL = "flat", "hall"                      # endless grass for trials, and nothing but a corridor with platforms to show things: hall.py
+WORLDS = {FLAT_WORLD: ("world", FLAT, "game.txt"), HALL: ("hall", VOID, "game-hall.txt")}      # folder, ground, and the file that says for which game it is
 PROPERTIES = {
     "server-ip": "127.0.0.1", "server-port": JAVA_PORT, "enable-rcon": "true", "rcon.port": RCON_PORT, "broadcast-rcon-to-ops": "false",
-    "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generator-settings": json.dumps(FLAT), "generate-structures": "false",
+    "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false",
     "gamemode": "creative", "difficulty": "normal", "spawn-protection": 0, "view-distance": 6, "simulation-distance": 5,
     "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "true", "motd": "MCForAll lab",
 }
@@ -392,12 +397,13 @@ def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
 
 
 def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False,
-                 shipped: bool = False) -> float:
+                 shipped: bool = False, world: str = FLAT_WORLD) -> float:
     """Start the server with these server jars; returns the seconds it took.
 
     bedrock: with Geyser, which takes more memory. phone_host and raknet need it, so they switch it on.
     phone_host: the address a phone uses to reach this computer. raknet: also accept the older Bedrock connection,
     without a login check, for test programs. shipped: the jars hold every other mod they need, so nothing is added.
+    world: "flat" or "hall". Each keeps what is in it while the other one runs; fresh begins this one again.
     """
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
@@ -422,13 +428,14 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         mods.append(download.geyser())
         mods += [download.helper(m) for m in paths.VERSIONS.get("geyser_with", [])]     # they translate for a Geyser of another version
     _room_for(SERVER)
-    if fresh or _state_of_world(folder) != game:       # a world does not go back to an older game
-        shutil.rmtree(folder / "world", ignore_errors=True)
-    new_world = not (folder / "world").is_dir()
+    level, ground, about = WORLDS[world]
+    if fresh or _read(folder / about).decode() != game:       # a world does not go back to an older game
+        shutil.rmtree(folder / level, ignore_errors=True)
+    new_world = not (folder / level).is_dir()
     _mods(folder, mods)
     (folder / "eula.txt").write_text("eula=true\n")
     password = secrets.token_hex(16)
-    (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, "rcon.password": password}.items()))
+    (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, "level-name": level, "generator-settings": json.dumps(ground), "rcon.password": password}.items()))
     config = folder / "config"
     (config / "Geyser-Fabric").mkdir(parents=True, exist_ok=True)
     loader = config / "fabric_loader_dependencies.json"
@@ -438,8 +445,8 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         loader.write_text(json.dumps({"version": 1, "overrides": {"geyser-fabric": {"-depends": {"minecraft": ""}}}}, indent=1))
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
-    _save({**_state(), "rcon": password, "minecraft": game})
-    (folder / "game.txt").write_text(game)
+    _save({**_state(), "rcon": password, "minecraft": game, "world": world})
+    (folder / about).write_text(game)
     p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
     if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
@@ -450,12 +457,31 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         raise McfaError("lab server", f"phones cannot connect: {refused[1]}", "give this computer's own Wi-Fi address to --phone-host")
     if new_world:
         command(*RULES)
+        if world == HALL:
+            from . import hall
+            hall.begin()
     _tidy(SERVER)
     return time.monotonic() - began
 
 
-def _state_of_world(folder: Path) -> str:
-    return _read(folder / "game.txt").decode()
+def world() -> str:
+    """Which world the lab runs: "flat" or "hall"."""
+    return _state().get("world", FLAT_WORLD)
+
+
+def world_folder(name: "str | None" = None) -> Path:
+    return home() / "server" / WORLDS[name or world()][0]
+
+
+def middle(name: "str | None" = None) -> tuple[int, int]:
+    """x and z of the place for portraits: far from the hall, because everything around it is taken away first."""
+    return (0, -160) if (name or world()) == HALL else (0, 0)
+
+
+def needs_flat(what: str) -> None:
+    """Trials walk, dig and fly around 0, 0, and need ground everywhere."""
+    if alive(SERVER) and world() != FLAT_WORLD:
+        raise McfaError(what, "it needs ground everywhere, and the lab runs with the hall", "run `mcfa lab restart --world flat`")
 
 
 def _mods(folder: Path, jars: list[Path]) -> None:
@@ -606,6 +632,7 @@ def status() -> dict:
         out[name] = {"pid": pid, "memory_mb": int(re.search(r"VmRSS:\s+(\d+)", Path(f"/proc/{pid}/status").read_text())[1]) // 1024} if pid else None
     sink = current_audio_sink()
     out["audio_sink"] = sink["name"] if sink else None
+    out["world"] = world() if out[SERVER] else None
     out["mods"] = sorted(p.name for p in (home() / "server" / "mods").glob("*.jar"))
     return out
 
@@ -670,18 +697,24 @@ def wait_for_view(test, what: str, seconds: float = 15) -> dict:
 
 def place_viewer(x: float, y: float, z: float, yaw: float, pitch: float) -> None:
     """Use the viewer as a camera. In spectator mode, or it would fall when there is nothing under it."""
+    was = client_view()["player"]
     command(f"gamemode spectator {VIEWER}", f"tp {VIEWER} {x} {y} {z} {yaw} {pitch}")
     wait_for_view(lambda v: all(abs(v["player"][k] - p) < 0.05 for k, p in (("x", x), ("y", y), ("z", z))), "the viewer at its place")
+    if math.dist((was["x"], was["z"]), (x, z)) > 40:
+        wake(FAR + WATCHED)
+        time.sleep(FAR)
 
 
 def clear(radius: int = 48, seconds: float = 20) -> None:
     """Remove every entity near the middle of the test world, also what they drop, until the client sees none."""
+    mx, mz = middle()
+
     def empty():
-        command(f"kill @e[type=!minecraft:player,x={-radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={-radius - 1},dz={2 * radius + 2}]")
-        return all(abs(e["x"]) > radius or abs(e["z"]) > radius for e in client_view()["entities"])
+        command(f"kill @e[type=!minecraft:player,x={mx - radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={mz - radius - 1},dz={2 * radius + 2}]")
+        return all(abs(e["x"] - mx) > radius or abs(e["z"] - mz) > radius for e in client_view()["entities"])
     time.sleep(0.3)  # a client that just joined or moved gets its entities a moment later
     if not _until(empty, seconds, 0.4):
-        raise McfaError("lab", "the entities near 0, 0 do not go away", "see `mcfa lab view`")
+        raise McfaError("lab", f"the entities near {mx}, {mz} do not go away", "see `mcfa lab view`")
 
 
 def click(button: int = 1) -> None:

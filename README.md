@@ -119,6 +119,7 @@ The lab works on Linux and needs `Xvfb` and about 2 GB of free memory.
 ```
 mcfa lab start --accept-eula      # server and hidden client with your mod; accepts Minecraft's EULA
 mcfa lab shot photo --of box      # a photo of an entity
+mcfa lab showcase                 # a hall with a platform for everything in your mod, to walk through
 mcfa lab cmd "time set noon"      # any command
 mcfa lab test                     # tries everything in the mod
 mcfa lab start --shipped          # the finished files on their own, as people get them

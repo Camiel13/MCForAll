@@ -9,25 +9,29 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from .. import download
+from .. import download, paths
 from ..behavior import ATTACKS
 from ..errors import McfaError
 from ..fx import Blast
 from ..model import hull, ir
 from ..project import Mod
+from . import hall
 
-G = -60             # the first free height of the lab's flat world
+G = -60             # the first free height of the lab's worlds
 SCENES = "showcase"  # the folder of a project with scenes of its own
 TREES = ("fancy_oak", "birch", "cherry", "oak", "azalea_tree")
 FLOWERS = ("short_grass", "short_grass", "poppy", "short_grass", "oxeye_daisy", "cornflower", "short_grass", "azure_bluet", "allium")
 PACK = "mcfa_showcase"
-BAD = ("Unknown", "Incorrect", "Expected", "Invalid", "Could not", "No such", "<--")
+LARGEST = 16         # room of a scene in the flat world; the hall has more
 
 
 class World:
-    """Collects stands. `functions` are what the signs run, `setup` builds the world, `reset` puts the creatures in it."""
+    """Collects stands. `functions` are what the signs run, `setup` builds the world, `reset` puts the creatures in it.
+    in_hall: stands are platforms beside the corridor of `hall.py`, and not round floors along a path in the grass."""
 
-    def __init__(self):
+    def __init__(self, in_hall: bool = False):
+        self.in_hall = in_hall
+        self.places: list[hall.Stand] = []
         self.functions: dict[str, list[str]] = {}
         self.setup: list[str] = []
         self.reset: list[str] = []
@@ -36,11 +40,10 @@ class World:
         self.later: list[str] = []                     # functions without a sign
 
     def text(self, value: str, **more) -> str:
-        return json.dumps({"text": value, **more})
+        return hall.text(value, **more)
 
     def title(self, x, y, z, value: str, scale: float = 2.5):
-        self.setup.append(f'summon minecraft:text_display {x} {y} {z} {{billboard:"vertical",text:{self.text(value, bold=True, color="gold")},transformation:'
-                          f'{{translation:[0f,0f,0f],scale:[{scale}f,{scale}f,{scale}f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}}}')
+        self.setup.append(hall.title(x, y, z, value, scale))
 
     def fill(self, x1, y1, z1, x2, y2, z2, block: str):
         self.setup.append(f"fill {x1} {G + y1} {z1} {x2} {G + y2} {z2} minecraft:{block}")
@@ -74,15 +77,21 @@ class World:
     def stand(self, name: str, room: float, signs: list, height: float = 3.0, build=None):
         """A stand on the side of the path with the most room: signs in a row and `room` blocks to every side behind them.
         signs: (label, commands) or a function that gets the middle of the stand and returns those. Returns the middle."""
+        if self.in_hall:
+            room = min(room, hall.LARGEST)
         side = 1 if self.ends[1] <= self.ends[-1] else -1
         count = signs if isinstance(signs, int) else len(signs)
         length = max(count, round(room * 2)) + 3
         first, middle = self.ends[side] + 2, self.ends[side] + 2 + length // 2
         self.ends[side] += length + 2
         x = side * (7 + round(room)) + 0.5
-        self.title(x, G + height + 1.2, middle + 0.5, name)
         self.stands.append(name)
-        self.floor(int(x - 0.5), middle, round(room))
+        if self.in_hall:
+            self.places.append(hall.Stand(name, side, first - 1, length, round(room), height))
+            self.setup += hall.platform(self.places[-1])
+        else:
+            self.title(x, G + height + 1.2, middle + 0.5, name)
+            self.floor(int(x - 0.5), middle, round(room))
         if build:
             signs = build(x, middle + 0.5, side)
         for k, (label, commands) in enumerate(signs):
@@ -122,7 +131,7 @@ def _creature(world: World, mod: Mod, e: ir.Entity):
             item = next(b.params.get("item") for b in e.behavior if b.type == "mcforall:ride")
             signs.append(("Get a saddle", [f"give @s {item}" if item else "tellraw @s \"Click on it with an empty hand\""]))
         if bool(types & {*ATTACKS}):
-            foe = f'summon minecraft:husk {x} {G} {z + room + 3} {{Tags:["{tag}_foe"],PersistenceRequired:1b,Health:20f}}'
+            foe = f'summon minecraft:husk {x} {G} {z + room - 1} {{Tags:["{tag}_foe"],PersistenceRequired:1b,Health:20f}}'
             signs.append(("Fight", [f"kill @e[tag={tag}_foe]", *free, foe, foe, f"damage @e[tag={tag},limit=1] 1 minecraft:mob_attack by @e[tag={tag}_foe,limit=1]"]))
         return signs
     world.stand(_title(mod, e.name), room, count, e.height, build)
@@ -230,27 +239,31 @@ def _sounds(world: World, mod: Mod, names: list[str]):
 
 
 def _scene(world: World, mod: Mod, file: Path):
-    """A stand from a function file of the project: `# room 8` says how large, the commands up to the first `#> Label` build it, and what comes after a label belongs to that
+    """A stand from a function file of the project: `# room 8` and `# height 6` say how large, the commands up to the first `#> Label` build it, and what comes after a label belongs to that
     sign. `# wait 1.5` lets the rest come later. A last sign builds it again. Places with ~ are seen from the middle of the stand."""
-    where, room, parts = f"scene {file.name}", 6, [["", []]]
+    where, size, parts = f"scene {file.name}", {"room": 6, "height": 6}, [["", []]]
     for line in file.read_text().splitlines():
         line = line.strip()
         words = line.lstrip("#> ").split()
         if line.startswith("#>"):
             parts.append([line[2:].strip(), []])
-        elif line.startswith("# wait") or line.startswith("# room"):
+        elif line.startswith(("# wait", "# room", "# height")):
             try:
                 number = float(words[1])
             except (IndexError, ValueError):
-                raise McfaError(where, f"{line!r} has no number", "write `# room 8` in blocks, or `# wait 1.5` in seconds") from None
-            if words[0] == "room":
-                room = number
+                raise McfaError(where, f"{line!r} has no number", "write `# room 8` or `# height 6` in blocks, or `# wait 1.5` in seconds") from None
+            if words[0] in size:
+                size[words[0]] = number
             else:
                 parts[-1][1].append(number)
         elif line and not line.startswith("#"):
             parts[-1][1].append(line.lstrip("/"))
-    if not 2 <= room <= 16:
-        raise McfaError(where, f"# room {room:g} is not possible", "use 2 to 16 blocks")
+    largest = hall.LARGEST if world.in_hall else LARGEST
+    room, height = size["room"], size["height"]
+    if not 1 <= height <= hall.HIGHEST:
+        raise McfaError(where, f"# height {height:g} is not possible", f"use 1 to {hall.HIGHEST} blocks")
+    if not 2 <= room <= largest:
+        raise McfaError(where, f"# room {room:g} is not possible", f"use 2 to {largest} blocks" + ("" if world.in_hall else f", or the hall, where it can be {hall.LARGEST}"))
     if not re.fullmatch(r"[a-z0-9_]+", file.stem):
         raise McfaError(where, "the game cannot use this name", "use only small letters, digits and _")
     key = f"{mod.id}_{file.stem}"
@@ -279,7 +292,7 @@ def _scene(world: World, mod: Mod, file: Path):
             run(f"{key}_{i}", lines, x, z)
             signs.append((label, [f"function {PACK}:{key}_{i}"]))
         return [*signs, ("Again", [f"function {PACK}:{key}_begin"])]
-    world.stand(file.stem.replace("_", " ").capitalize(), room, len(parts), 6, build)
+    world.stand(file.stem.replace("_", " ").capitalize(), room, len(parts), height, build)
 
 
 def _fogs(world: World, mod: Mod):
@@ -296,10 +309,10 @@ def _fogs(world: World, mod: Mod):
     world.stand(f"{mod.name}: fog", 11, len(mod.fogs) + 1, 6, build)
 
 
-def plan(mods: list[Mod]) -> World:
+def plan(mods: list[Mod], in_hall: bool = False) -> World:
     """Everything in these mods as stands along a path. Effects that belong to something else, such as the halo of a light,
     have no sign of their own."""
-    world = World()
+    world = World(in_hall)
     for mod in mods:
         for file in sorted((mod.root / SCENES).glob("*.mcfunction")) if mod.root else ():
             _scene(world, mod, file)
@@ -333,6 +346,22 @@ def plan(mods: list[Mod]) -> World:
     if not world.stands:
         raise McfaError("showcase", "these mods have nothing to show", "add something with mod.entity, mod.scenery, mod.effect or mod.fog")
     end = max(world.ends.values())
+    (_hall if in_hall else _grass)(world, " + ".join(m.name for m in mods), end)
+    world.reset += ["gamerule mob_griefing true"]
+    world.functions["reset"] = world.reset
+    for z, (label, commands) in enumerate((("Day", ["time set noon"]), ("Evening", ["time set 12600"]), ("Night", ["time set midnight"]), ("Everything again", [f"function {PACK}:reset"]))):
+        world.sign(1, z, label, commands)
+    return world
+
+
+def _hall(world: World, name: str, end: int) -> None:
+    """The corridor under the stands. What stood in the hall before goes away in build(), which knows how far it went."""
+    world.end = max(hall.SHORTEST, end + 6)
+    world.setup = [*hall.corridor(hall.START, world.end), *hall.gate(name), *world.setup]
+
+
+def _grass(world: World, name: str, end: int) -> None:
+    """A path through the flat world, with trees and flowers."""
     ground = []
     for z in range(-16, end + 16, 32):
         ground += [f"forceload add -48 {z} 47 {z + 31}"]
@@ -348,46 +377,47 @@ def plan(mods: list[Mod]) -> World:
             for k in range(9):                         # and flowers wherever there is still grass
                 x, at = side * (5 + (i * 7 + k * 11) % 33), z + (i * 5 + k * 3) % 9
                 world.setup.append(f"execute if block {x} {G - 1} {at} minecraft:grass_block run setblock {x} {G} {at} minecraft:{FLOWERS[(i + k) % len(FLOWERS)]} keep")
-    world.title(0.5, G + 4, 7.5, " + ".join(m.name for m in mods), 4)
+    world.title(0.5, G + 4, 7.5, name, 4)
     for z in range(6, end, 16):
         for x in (-3, 3):
             world.fill(x, 0, z, x, 1, z, "spruce_fence")
             world.fill(x, 2, z, x, 2, z, "soul_lantern")
-    world.reset += ["gamerule mob_griefing true"]
-    world.functions["reset"] = world.reset
-    for z, (label, commands) in enumerate((("Day", ["time set noon"]), ("Evening", ["time set 12600"]), ("Night", ["time set midnight"]), ("Everything again", [f"function {PACK}:reset"]))):
-        world.sign(1, z, label, commands)
-    return world
 
 
-def _pack() -> Path:
+def _pack(world: "str | None" = None) -> Path:
     from . import lab
-    return lab.home() / "server" / "world" / "datapacks" / PACK
+    return lab.world_folder(world) / "datapacks" / PACK
 
 
-def forget(mods: list[Mod]) -> None:
+def forget(mods: list[Mod], world: "str | None" = None) -> None:
     """Take away the signs of an earlier showcase, when it is about mods that do not run now: the game would report each of its commands as a mistake."""
-    file = _pack() / "about.json"
-    if _pack().is_dir() and not set(json.loads(file.read_text()) if file.is_file() else ["?"]) <= {m.id for m in mods}:
-        shutil.rmtree(_pack())
+    file = _pack(world) / "about.json"
+    if file.parent.is_dir() and not set(json.loads(file.read_text()) if file.is_file() else ["?"]) <= {m.id for m in mods}:
+        shutil.rmtree(file.parent)
 
 
 def build(mods: list[Mod]) -> dict:
     """Build the showcase in the world of the running lab. Returns the stands, and commands that the game did not take."""
     from . import lab
-    world, pack = plan(mods), _pack()
+    in_hall = lab.world() == lab.HALL
+    world, pack = plan(mods, in_hall), _pack()
     shutil.rmtree(pack, ignore_errors=True)
     folder = pack / "data" / PACK / "function"
     folder.mkdir(parents=True)
     (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "MCForAll showcase", **_format()}}))
     (pack / "about.json").write_text(json.dumps(sorted(m.id for m in mods)))
     for name, commands in world.functions.items():
-        (folder / f"{name}.mcfunction").write_text("\n".join(commands) + "\n")
+        (folder / f"{name}.mcfunction").write_text("\n".join(lab.dialect(c, paths.VERSIONS["minecraft"]) for c in commands) + "\n")
     lab.command("reload", *(f"schedule clear {PACK}:{name}" for name in world.later))         # what an earlier click still had to do
     problems = []
+    if in_hall:
+        far = max(hall.end(), world.end) + 8
+        lab.command(*hall.load(hall.START, far), f"kill @e[type=!minecraft:player,x={-hall.WIDE},y=-64,z={hall.START},dx={2 * hall.WIDE},dy=384,dz={far - hall.START}]",
+                    *hall.empty(-hall.WIDE, hall.START, hall.WIDE, far, hall.HIGHEST + 12))
+        hall.write(world.places, world.end, max(world.ends.values()) + 2)
     answers = lab.command(*world.setup, f"function {PACK}:reset", f"setworldspawn 0 {G} 0", "gamerule respawn_radius 0", "time set noon")
     for command, answer in zip(world.setup, answers):
-        if any(b in answer for b in BAD) and "No entity" not in answer:
+        if hall.refused([answer]):
             problems.append(f"{command[:100]}: {answer[:160]}")
     return {"stands": world.stands, "signs": len(world.functions) - 1 - len(world.later), "problems": problems}
 
@@ -403,7 +433,7 @@ def try_all() -> list[str]:
         commands = [c for c in f.read_text().splitlines() if not c.startswith(("give", "kill", "tellraw"))]
         for command, answer in zip(commands, lab.command(*commands) if commands else []):
             harmless = "within" in answer or command.startswith(("mcfa remove", "mcfa fog remove", "damage"))
-            if any(b in answer for b in (*BAD, "There is no", "No MCForAll", "Nothing here")) and not harmless:
+            if any(b in answer for b in (*hall.BAD, *hall.MISSING)) and not harmless:
                 wrong.append(f"{f.stem}: {command[:100]}: {answer[:160]}")
     return wrong
 

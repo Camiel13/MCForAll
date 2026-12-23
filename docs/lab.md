@@ -1,11 +1,13 @@
 # The test lab
 
-A flat world on its own server, and a real Java client on a hidden display. It needs Xvfb, the Java of that [version](versions.md)
+A test world on its own server, and a real Java client on a hidden display. It needs Xvfb, the Java of that [version](versions.md)
 (21 or 25), and the runtime (`cd runtime && ./gradlew build`). The first start downloads the game from Mojang, Fabric and Modrinth into `.cache/`.
 
 ```
 mcfa lab start                 # builds the project, starts server and client (--only server, --fresh for a new world,
                                #   --also ../other for more projects at once, --bedrock for Geyser, --minecraft 1.21.4)
+mcfa lab start --world hall    # an empty world with a corridor, to show things: see "The hall"
+mcfa lab stand den --of wolf   # there: a platform with a wolf on it, and then `mcfa lab shot den --stand den`
 mcfa lab restart               # after a change: builds again and starts the same things; the world stays
 mcfa lab status                # what runs, and the free memory
 mcfa lab cmd "summon my_mod:wolf 0 -60 5" "mcfa play @e[type=my_mod:wolf] bite"
@@ -28,7 +30,7 @@ mcfa lab stop
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.
 - `showcase` makes a path with a stand for every creature, thing, effect, sound and fog of the project (and of `--also ../other`), so that a person can try it all
-  by clicking: clips, flags, materials, craters that repair themselves, what a sound is like from far, day and night. It starts the server when it is off; join at
+  by clicking, in [the hall](#the-hall) or with `--world flat` on grass: clips, flags, materials, craters that repair themselves, what a sound is like from far, day and night. It starts the server when it is off; join at
   `localhost:25610`. A [scene](#scenes-in-the-showcase) shows things together.
   `--op NAME` gives a player the commands that the signs need, `--install FOLDER` copies the client jars to a mods folder, and `--try` first runs what is
   behind every sign and reports what fails.
@@ -79,6 +81,30 @@ raise SystemExit(t.finish())
 - Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
 - An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
 
+## The hall
+
+There are two worlds. `flat` (what `start` takes) is endless grass, for whatever walks, digs, flies or falls: `test`, `stress`, `bot` and `bench` need it. `hall` is for looking: there is nothing in it but
+a corridor, with a platform at its side for each thing, so that photos and films all have the same quiet background. `mcfa lab restart --world hall` goes from one to the other, and both keep what is in them.
+
+```
+mcfa lab start --world hall
+mcfa lab stand den --of wolf wolf cub              # a platform that fits them, in a row, standing still, looking at the corridor
+mcfa lab stand den --do "mcfa play @e[tag=den] bite"             # what --of puts there has the name of the stand as tag
+mcfa lab stand tower --room 12 --height 20 --do "fill ~-2 ~ ~-2 ~2 ~18 ~2 stone" "setblock ~ ~19 ~ lantern"
+mcfa lab shot den --stand den                      # the camera finds its own place; --from YAW PITCH looks from elsewhere
+mcfa lab film tower --stand tower --seconds 4 --do "1:mcfa effect my_mod:blast ~ ~8 ~"
+mcfa lab stand                                     # what stands there, and where; with --json for a program
+mcfa lab stand den --clear                         # an empty platform again; --remove takes it away
+```
+
+- No coordinates are needed. A stand gets the first free place, the corridor grows with it, and `~ ~ ~` in `--do` is the middle of its floor. `^ ^ ^3` is three blocks towards the corridor.
+- `--room` is the number of blocks from the middle to every side (2 to 32), `--height` how high the things on it are (1 to 64), which the camera needs to know.
+- Things that fall off are gone. Something that walks around by itself belongs on a large platform, or in the flat world.
+- Stands are for now: `start --fresh` and `showcase` begin the hall again. What has to come back every time is a [scene](#scenes-in-the-showcase).
+  After `showcase`, its own stands work with `--stand` too, by the name above them: `mcfa lab shot wolf --stand wolf`.
+- `shot --of` and `compare` work here as well, on a platform of their own far away from the corridor.
+- The names in the air are not in photos and films of a stand. Bedrock players never see them, and read them on a sign beside each platform.
+
 ## With a phone
 
 This only works on a computer that other devices on the network can reach. Linux on a Chromebook, a virtual machine or a container usually
@@ -95,7 +121,7 @@ has an internal address that they cannot: put the server jar on a server elsewhe
 
 A file `showcase/<name>.mcfunction` in the project becomes a stand of its own: what comes first builds it, and every `#> label` is a sign with the commands under it.
 A last sign, "Again", runs the first part once more, so let that also take away what an earlier try left behind.
-`~ ~ ~` is the middle of the stand, on the ground. The stand gets `# room` blocks to every side (2 to 16), and after `# wait` the rest comes that many seconds later.
+`~ ~ ~` is the middle of the stand, on the ground. The stand gets `# room` blocks to every side (2 to 32, on grass 16) and is `# height` blocks high for the camera and the name above it (6 without it), and after `# wait` the rest comes that many seconds later.
 
 ```text
 # room 7

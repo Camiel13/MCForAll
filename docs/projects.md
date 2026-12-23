@@ -11,6 +11,7 @@ mcfa review                       # only what deserves a look: every part up clo
 mcfa build                        # dist/: client jar, server jar, .mcpack
 mcfa lab start                    # a test world with this mod
 mcfa lab test                     # tries everything in the mod in the real game
+mcfa lab start --world hall       # an empty world with platforms, for photos and films: `mcfa lab stand`
 mcfa lab showcase                 # a world in which a person tries everything by clicking on signs
 ```
 

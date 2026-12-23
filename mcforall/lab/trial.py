@@ -44,7 +44,8 @@ _barriers: set[tuple[int, int, int]] = set()          # blocks that look() put u
 
 def clear(radius: int = 48) -> None:
     """Remove every entity near the middle of the test world. Also in the corners of the square that lab.clear() looks at, where scenery can stand by itself."""
-    cmd(f"execute positioned 0 {lab.GROUND} 0 run kill @e[type=!minecraft:player,distance=..{math.ceil(radius * 1.5)}]")
+    x, z = lab.middle()
+    cmd(f"execute positioned {x} {lab.GROUND} {z} run kill @e[type=!minecraft:player,distance=..{math.ceil(radius * 1.5)}]")
     lab.clear(radius)
 
 
