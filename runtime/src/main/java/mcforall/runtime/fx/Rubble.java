@@ -158,6 +158,11 @@ public final class Rubble extends Display.BlockDisplay {
         return body;
     }
 
+    /** How much of its size is left: it shrinks away at the end. */
+    float showing() {
+        return Math.clamp(left / (float) SHRINKS, 0.01f, 1f);
+    }
+
     @Override
     public boolean broadcastToPlayer(ServerPlayer player) {
         return !Effects.other().knows(player);

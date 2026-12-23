@@ -88,6 +88,7 @@ class Emitter:
     trail: "Emitter | None" = None
     end: "Emitter | None" = None
     up: bool = False                                   # whatever way the effect goes
+    hollow: float = 0.0                                # of a glow that is carried: how much of it, from the middle, is before the thing that gives the light. Only Bedrock needs it
 
     def aspect(self, size: float, speed: float) -> float:
         """How many times as long as it is wide it is, at a size and a speed."""
@@ -132,7 +133,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     start, length: when it begins and for how many seconds (default: as long as the effect plays). spread: degrees away
     from forward, 180 is every way. area: radius in which they begin. flat: only sideways, along the ground. ahead: how
     far in front it begins, and with facing="level" how high. speed, life: a number or (least, most). drag: how fast it slows down, per second. gravity: 20
-    falls like an item, below 0 rises. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
+    falls like an item, below 0 rises. size: how wide, in blocks. size, color: one value or {part of its life: value}, such as {0: 0.2, 1: 1.5} and
     {0: "#ffe9a0", 1: ("#802010", 0)} with an opacity; a list of colors is what they go through. light: adds to what is behind it, instead of covering it (default:
     what shines). spin: most degrees per second. angle: how far it is turned at first, in degrees; it then turns exactly `spin` per second (default: any
     angle, for what spins). facing: camera, ground (a mark that lies on the blocks under it, up to 1.5 blocks lower, over steps and down their

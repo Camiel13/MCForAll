@@ -90,7 +90,7 @@ iron, wood = mat.color("#5b6069", grain=0.2), mat.wood("#a5793f")
 lamp = Model("lamp")
 hanging = lamp.bone("lamp", (0, 32, 0)).locator("top", (0, 32, 0))
 hanging.box((1, 22, 1), iron, center=(0, 21, 0))
-hanging.box((6, 8, 6), mat.color("#ffcf7a"), center=(0, 7, 0))
+hanging.box((6, 8, 6), mat.glow("#ffcf7a"), center=(0, 7, 0))
 mod.entity("lamp", lamp, width=0.5, height=2, behavior=[b.body(shape="model", material="metal", hang="top", life=0)], effects=[fx.light("lamp", 13)])
 
 # A door that only turns around its hinge, and closes by itself

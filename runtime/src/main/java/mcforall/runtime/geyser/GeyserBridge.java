@@ -1,5 +1,6 @@
 package mcforall.runtime.geyser;
 
+import com.google.gson.JsonParser;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.ClipState;
@@ -39,15 +40,22 @@ import org.geysermc.geyser.api.pack.ResourcePack;
 import org.joml.Quaternionfc;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * Shows our entities to Bedrock players: registers the packs, definitions and properties with Geyser, swaps the
@@ -70,6 +78,14 @@ public final class GeyserBridge implements EventRegistrar {
                         GeyserFloatEntityProperty pose, GeyserFloatEntityProperty[] turn,
                         Map<String, GeyserBooleanEntityProperty> flags, GeyserIntEntityProperty variant, GeyserFloatEntityProperty size) {}
 
+    /** The cube of our packs that a piece of a block looks like. */
+    private record Piece(CustomEntityDefinition definition, GeyserIntEntityProperty block, GeyserFloatEntityProperty[] turn, GeyserFloatEntityProperty[] size) {}
+
+    private static final net.minecraft.resources.Identifier RUBBLE = net.minecraft.resources.Identifier.fromNamespaceAndPath("mcforall", "rubble");
+    private static final int MOST_BLOCKS = 1024;
+
+    private volatile Piece piece;
+    private final Map<Integer, BedrockRubble.Look> lies = new ConcurrentHashMap<>();
     private final Map<Integer, Live> live = new ConcurrentHashMap<>();
     private final Map<net.minecraft.resources.Identifier, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
     private final Map<net.minecraft.resources.Identifier, Kind> kinds = new ConcurrentHashMap<>();
@@ -95,6 +111,11 @@ public final class GeyserBridge implements EventRegistrar {
             if (entity instanceof CarriedMob) bridge.live.remove(entity.getId());
         });
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
+            for (Map.Entry<Integer, BedrockRubble> e : BedrockRubble.all().entrySet()) {
+                BedrockRubble.Look now = e.getValue().look();
+                if (e.getValue().level() == level && now != null && !now.equals(bridge.lies.put(e.getKey(), now))) bridge.push(e.getKey(), now);
+            }
+            bridge.lies.keySet().retainAll(BedrockRubble.all().keySet());
             for (Map.Entry<Integer, Live> e : bridge.live.entrySet()) {
                 if (level.getEntity(e.getKey()) instanceof CarriedMob m && !e.getValue().same(m)) {
                     Live now = Live.of(m);
@@ -122,9 +143,19 @@ public final class GeyserBridge implements EventRegistrar {
             definitions.put(d.id(), def);
         }
         McForAll.LOGGER.info("[MCForAll] Geyser: {} Bedrock entities registered", definitions.size());
+        CustomEntityDefinition cube = CustomEntityDefinition.of(id(RUBBLE, "rubble"));
+        event.register(cube);
+        definitions.put(RUBBLE, cube);
     }
 
     private void defineProperties(GeyserDefineEntityPropertiesEvent event) {
+        org.geysermc.geyser.api.util.Identifier cube = id(RUBBLE, "rubble");
+        GeyserFloatEntityProperty[] turns = new GeyserFloatEntityProperty[3], sizes = new GeyserFloatEntityProperty[3];
+        for (int i = 0; i < 3; i++) {
+            turns[i] = event.registerFloatProperty(cube, id(RUBBLE, "turn_" + "xyz".charAt(i)), -180f, 180f, 0f);
+            sizes[i] = event.registerFloatProperty(cube, id(RUBBLE, "size_" + "xyz".charAt(i)), 0f, 16f, 1f);
+        }
+        piece = new Piece(definitions.get(RUBBLE), event.registerIntegerProperty(cube, id(RUBBLE, "block"), 0, MOST_BLOCKS, 0), turns, sizes);
         for (EntityDefinition d : CarriedTypes.all().values()) {
             org.geysermc.geyser.api.util.Identifier entity = id(d.id(), d.id().getPath());
             float longest = (float) d.clips().stream().mapToDouble(Rig.Clip::length).max().orElse(1);
@@ -197,6 +228,7 @@ public final class GeyserBridge implements EventRegistrar {
                     McForAll.LOGGER.info("[MCForAll] Geyser: {} in Geyser's packs folder is not needed, using the one from the mod", name);
                 }
                 event.register(pack);
+                knowBlocks(out);
                 McForAll.LOGGER.info("[MCForAll] Geyser: Bedrock pack {} registered", name);
             } catch (IOException | RuntimeException e) {
                 McForAll.LOGGER.error("[MCForAll] Geyser did not accept the Bedrock pack {}", name, e);
@@ -204,10 +236,33 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
+    /** A pack with rubble says which blocks it has a texture for. */
+    private static void knowBlocks(Path pack) throws IOException {
+        try (ZipFile zip = new ZipFile(pack.toFile())) {
+            ZipEntry list = zip.getEntry("mcforall_rubble.json");
+            if (list == null) return;
+            List<String> names = new ArrayList<>();
+            try (Reader in = new InputStreamReader(zip.getInputStream(list), StandardCharsets.UTF_8)) {
+                JsonParser.parseReader(in).getAsJsonObject().getAsJsonArray("blocks").forEach(n -> names.add(n.getAsString()));
+            }
+            BedrockRubble.know(names);
+        }
+    }
+
     private void spawn(ServerSpawnEntityEvent event) {
-        Float rubble = BedrockRubble.size(event.entityId());
+        BedrockRubble rubble = BedrockRubble.all().get(event.entityId());
         if (rubble != null) {
-            event.preSpawnConsumer(entity -> entity.override(GeyserEntityDataTypes.SCALE, rubble));
+            BedrockRubble.Look look = rubble.look();
+            if (look == null || piece == null) {
+                event.preSpawnConsumer(entity -> entity.override(GeyserEntityDataTypes.SCALE, rubble.size()));
+                return;
+            }
+            event.definition(piece.definition());
+            event.preSpawnConsumer(entity -> {
+                entity.override(GeyserEntityDataTypes.WIDTH, 0f);
+                entity.override(GeyserEntityDataTypes.HEIGHT, 0f);
+                apply(entity, look);
+            });
             return;
         }
         Live e = live.get(event.entityId());
@@ -244,6 +299,25 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
+    private void push(int entityId, BedrockRubble.Look look) {
+        if (piece == null) return;
+        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+            GeyserEntity entity = connection.entities().byJavaId(entityId);
+            if (entity != null) apply(entity, look);
+        }
+    }
+
+    private void apply(GeyserEntity entity, BedrockRubble.Look look) {
+        float[] turn = Pose.angles(look.turn()), size = {look.x(), look.y(), look.z()};
+        entity.updatePropertiesBatched(b -> {
+            b.update(piece.block(), look.block());
+            for (int i = 0; i < 3; i++) {
+                b.update(piece.turn()[i], Math.clamp(turn[i], -180f, 180f));
+                b.update(piece.size()[i], Math.clamp(size[i], 0f, 16f));
+            }
+        }, false);
+    }
+
     private void push(int entityId, Live e) {
         Kind kind = kinds.get(e.definition().id());
         if (kind == null) return;
@@ -257,8 +331,8 @@ public final class GeyserBridge implements EventRegistrar {
      * The whole body and its parts at rest, around the feet. Bedrock aims with these; which part a blow hit is worked out
      * again on the server, so nothing depends on them but aiming.
      */
-    private static java.util.List<org.geysermc.geyser.api.entity.data.types.Hitbox> hitboxes(EntityDefinition d) {
-        java.util.List<org.geysermc.geyser.api.entity.data.types.Hitbox> out = new java.util.ArrayList<>();
+    private static List<org.geysermc.geyser.api.entity.data.types.Hitbox> hitboxes(EntityDefinition d) {
+        List<org.geysermc.geyser.api.entity.data.types.Hitbox> out = new ArrayList<>();
         float w = d.width() / 2;
         out.add(box(-w, 0, -w, w, d.height(), w));
         mcforall.runtime.rig.Pose rest = new mcforall.runtime.rig.Pose(d.rig());

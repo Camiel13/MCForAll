@@ -1,6 +1,32 @@
 # Light
 
-Light that a creature carries, and light for a moment. Both really light up the blocks around them, on Java and Bedrock, and move along.
+A thing that glows, light that a creature carries, and light for a moment. Light really lights up the blocks around it, on Java and Bedrock, and moves along.
+
+## What glows
+
+Paint what shines with `mat.glow(color)`: on a creature, on scenery, on an item and on a block. It is as bright at night as by day, pixel by pixel. `mat.ember` and `mat.crystal` glow by themselves.
+A lantern needs three things: a glass that glows, light on the blocks around it, and a soft glow in the air. `fx.light` does the last two.
+
+```python
+from mcforall import Model, fx, mat, mod
+
+iron = mat.metal("#3a3d44")
+lantern = Model("lantern")
+glass = lantern.bone("glass", pivot=(0, 5, 0))
+glass.box((5, 6, 5), mat.glow("#ffc766"), center=(0, 5, 0))
+frame = lantern.bone("frame", pivot=(0, 0, 0))
+frame.box((7, 2, 7), iron, center=(0, 1, 0)).box((7, 1, 7), iron, center=(0, 8.5, 0)).box((3, 2, 3), iron, center=(0, 10, 0))
+for x in (-3, 3):
+    for z in (-3, 3):
+        frame.box((1, 6, 1), iron, center=(x, 5, z))
+mod.scenery("lantern", lantern, width=0.45, height=0.7, effects=[fx.light("glass", 14, "#ffb347", size=2.2)])
+
+mod.block("glow_ore", mat.spots(mat.stone("#4b4a55"), mat.glow("#58e0d0"), amount=0.25), hardness=3, tool="pickaxe", light=4)
+```
+
+On a block that is per pixel from 1.21.2. Bedrock lights a block only as a whole, with its `light`: give what must shine there a high one. What is worn there gives no light of its own either.
+
+## Light that is carried
 
 ```python
 from mcforall import Model, behavior as b, fx, mat, mod
@@ -17,10 +43,12 @@ mod.entity("wisp", lamp, width=0.5, height=0.7, behavior=[b.wander()], on_death=
            effects=[fx.light("core", level=13, color="#ffb52e", size=2.4, flicker=0.3, when="!out")])
 ```
 
-- `fx.light(at, level, color, size, flicker, when)` hangs a light on a locator. `level` is the light on the blocks (1 to 15).
+- `fx.light(at, level, color, size, flicker, when)` hangs a light on a locator, or on a bone: then it comes out of what glows there. `level` is the light on the blocks (1 to 15).
   **Minecraft only knows white light on blocks**, so the color comes from a soft glow of `size` blocks around the locator. `flicker` makes it
   restless, as a fire. `when="!out"` puts it out with `/mcfa flag @e[type=my_mod:wisp] out true`.
-- `clip.light(...)` and `light=` on a bone make the *texture* glow. That is a different thing: it lights nothing else. Use both.
+- **What shines has to be painted with `mat.glow(...)`** (or `mat.ember`, `mat.crystal`): that part of the texture is as bright at night as by day. `fx.light` only lights up what is
+  around it, so without a glow the lamp itself is dark, and `mcfa check` says so.
+- `light=` gives the glow of a bone a name, and `clip.light(...)` changes how strong it is.
 - `glow=(level, seconds, start)` on an effect is light for a moment, also from a clip: a breath of fire then lights the ground below it.
 - `fx.flash(...)` is a burst of light that also lights up the view of players close by. "Hide lightning flashes" in the Java options switches that off.
 - `fx.lightning(height, color, branches, damage)` strikes where you play it. See [effects](effects.md).

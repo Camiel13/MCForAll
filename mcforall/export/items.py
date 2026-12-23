@@ -6,7 +6,7 @@ from ..paths import VERSIONS
 from ..project import Mod
 from .files import json_bytes, png_bytes
 from .geometry import number
-from .held import shape, sheet
+from .held import shape, sheet, shining
 
 BASE = "minecraft:poisonous_potato"      # nothing is made of it and no creature wants it; without its food components it does nothing
 FORMAT = 2
@@ -50,6 +50,8 @@ def shape_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
     if made is None:
         return {}
     out = {f"{assets}/textures/item/{it.name}_shape.png": png_bytes(sheet(it.model))}
+    if "glow" in made["textures"]:
+        out[f"{assets}/textures/item/{it.name}_shape_glow.png"] = png_bytes(shining(it.model))
     if not _since("1.21.4"):                           # there an item has one model for everything
         return out | {f"{assets}/models/item/{it.name}.json": json_bytes(made, compact=True)}
     return out | {f"{assets}/models/item/{it.name}_shape.json": json_bytes(made, compact=True),

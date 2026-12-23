@@ -27,8 +27,9 @@ class Around:
 
 
 def light(at: str, level: int = 12, color: str = "#ffa64d", size: float = 2.5, flicker: float = 0.0, when: "str | None" = None) -> Attached:
-    """A light on the locator `at` that moves along. Minecraft only knows white light: the blocks around it get `level`
-    (1 to 15), and the color comes from a soft glow of `size` blocks around it (0: no glow). flicker: 0 to 1, as a fire.
+    """A light on `at` that moves along: a locator, or a bone, and then it comes out of what glows there.
+    Minecraft only knows white light: the blocks around it get `level` (1 to 15), and the color comes from a soft glow of `size` blocks
+    around it (0: no glow). Paint what shines with mat.glow(...), or the lamp itself is dark at night. flicker: 0 to 1, as a fire.
     when: only while this flag of the creature is on (`/mcfa flag`), or "!flag" while it is off."""
     at = getattr(at, "name", at)
     where = f"light at {at!r}"

@@ -22,8 +22,8 @@ import java.util.TreeMap;
  */
 public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wild, Map<String, Double> attributes, Map<String, Double> takes,
                    List<String> states) {
-    /** Its sounds; one that is null sounds as in vanilla. {@code quiet}: no steps at all. {@code every}: ticks between two calls, about. */
-    public record Voice(SoundEvent ambient, SoundEvent hurt, SoundEvent death, SoundEvent step, boolean quiet, int every, float volume, float pitch) {}
+    /** Its sounds; one that is null sounds as in vanilla, or not at all when {@code silent} names it: "hurt", "death" or "step". {@code every}: ticks between two calls, about. */
+    public record Voice(SoundEvent ambient, SoundEvent hurt, SoundEvent death, SoundEvent step, List<String> silent, int every, float volume, float pitch) {}
 
     /** {@code looting}: how many more at most for every level of that enchantment. */
     public record Drop(Identifier item, int least, int most, float chance, int looting) {}
@@ -72,8 +72,14 @@ public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wil
     private static Voice voice(JsonElement e) {
         if (e.isJsonNull()) return null;
         JsonObject o = e.getAsJsonObject();
-        return new Voice(sound(o.get("ambient")), sound(o.get("hurt")), sound(o.get("death")), sound(o.get("step")), o.get("quiet").getAsBoolean(),
+        return new Voice(sound(o.get("ambient")), sound(o.get("hurt")), sound(o.get("death")), sound(o.get("step")), silent(o),
                 o.get("every").getAsInt(), o.get("volume").getAsFloat(), o.get("pitch").getAsFloat());
+    }
+
+    /** A mod from before 0.2 only says whether it has steps. */
+    private static List<String> silent(JsonObject voice) {
+        if (voice.has("silent")) return strings(voice.getAsJsonArray("silent"));
+        return voice.get("quiet").getAsBoolean() ? List.of("step") : List.of();
     }
 
     private static Wild wild(JsonElement e) {

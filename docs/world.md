@@ -51,7 +51,7 @@ mod.entity(
 | In `mod.entity` | What it does |
 |---|---|
 | `title="Fire fox"` | its name for players; per language with `{"en_us": ..., "nl_nl": ...}` |
-| `voice=b.voice(ambient, hurt, death, step, every, volume, pitch)` | its sounds: a name of `mod.sound`, a sound of the game, or one you make on the spot; `step=False` for none |
+| `voice=b.voice(ambient, hurt, death, step, every, volume, pitch)` | its sounds: a name of `mod.sound`, a sound of the game, or one you make on the spot; `False` for silence, such as `step=False` |
 | `drops=["bone", b.drop("feather", (0, 2), chance=0.5, looting=1)]` | what it leaves behind |
 | `xp=5` | experience for the player who kills it |
 | `wild=b.wild(["plains", "#is_forest"], weight, group, kind, light, height)` | where it appears by itself |
@@ -108,7 +108,7 @@ mod.entity(
         b.wander(when="!angry"), b.hunt(also=["zombie"]), b.boss("red", when="angry"),
         b.melee("slam", damage=6, at="right_arm_fist", cooldown=2, when="!angry"),
         b.melee("slam", damage=9, at="right_arm_fist", cooldown=0.4, inflict=("slowness", 3), when="angry"),
-        b.on("low", below=0.5, flag="angry", clip="roar", sound="entity.ravager.roar", summon="magma_cube", count=2, most=4),
+        b.on("low", below=0.5, flag="angry", clip="roar", stay=True, sound="entity.ravager.roar", summon="magma_cube", count=2, most=4),
         b.on("calm", flag="!angry", heal=80),
     ],
 )

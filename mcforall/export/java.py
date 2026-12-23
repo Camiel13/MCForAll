@@ -137,7 +137,7 @@ def _life(mod: Mod, e: ir.Entity) -> dict:
         "title": e.title["en_us"], "xp": e.xp, "states": ir.states(e),
         "attributes": {n: number(x) for n, x in e.attributes.items()}, "takes": {n: number(x) for n, x in e.takes.items()},
         "drops": [[item_id(mod, d.item), d.least, d.most, number(d.chance), d.looting] for d in e.drops],
-        "voice": {**{k: _sound(mod, getattr(v, k)) for k in ("ambient", "hurt", "death", "step")}, "quiet": v.quiet, "every": round(v.every * 20),
+        "voice": {**{k: _sound(mod, getattr(v, k)) for k in ("ambient", "hurt", "death", "step")}, "silent": list(v.silent), "every": round(v.every * 20),
                   "volume": number(v.volume), "pitch": number(v.pitch)} if v else None,
         "wild": {"biomes": w.biomes, "weight": w.weight, "least": w.least, "most": w.most, "monster": w.monster, "light": w.light, "water": w.water, "low": w.low,
                  "high": w.high, "chunks": number(w.chunks), "cave": w.cave, "old": w.old} if w else None,

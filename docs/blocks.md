@@ -50,7 +50,7 @@ mod.block("hot_stone", mat.spots(mat.stone("#4a3a36"), mat.glow("#ff5a1e"), amou
 - **Look**: a color or a material for a whole block, `{"front": ..., "*": ...}` per side, `block.glass(...)`, `block.plant(picture)`, or a `Model` of at most one block with its front to the north. What stops you follows
   the boxes of the model. With `turns=True` its front looks at who puts it down.
 - **Mining**: `hardness` (stone is 1.5), `tool` and, with `("pickaxe", "iron")`, what that has to be made of. `drops` as of a creature; without it the block drops itself.
-- **Light and power**: `light` 0 to 15, one for each look if you like; `power` is redstone that it always gives.
+- **Light and power**: `light` 0 to 15 on the blocks around it, one for each look if you like; what is painted with `mat.glow` [shines by itself](light.md); `power` is redstone that it always gives.
 - **In new land**: `block.vein` lies in the ground as ore, `block.patch` stands on it in groups. Only land that nobody has seen yet gets them.
 - **Plants**: a list of looks with `grows=block.grows(minutes=10)`. Bone meal helps. In its last look it gives its `drops`, before that only itself.
 - **Chests and machines**: `holds=27` opens as a chest, keeps its things and drops them when it breaks; hoppers work. `makes=[block.makes(...)]` turns what is in it into something else, and with two looks players see it at work.

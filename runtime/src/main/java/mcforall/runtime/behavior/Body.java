@@ -280,6 +280,19 @@ public final class Body implements Behavior, Bodies.Mover {
         return mob;
     }
 
+    /**
+     * For what hangs: where its feet would be when it hung straight down and looked at yaw 0, or null. That place never changes. The game tells clients this one, because Bedrock goes to a new
+     * place and to a new turn at different speeds: a long chain would leave its hook. So there it only turns, around that hook. A Java player with the mod gets the real places from us.
+     */
+    public Vec3 anchor() {
+        return hangs == null || hook == null ? null : hangs.subtract(hook.x, hook.y + mob.getBbHeight() / 2, hook.z);
+    }
+
+    /** Tell everybody how it lies, also when it does not move: somebody new sees it. */
+    public void tellAgain() {
+        if (rigid != null) rigid.wake();
+    }
+
     /** Whether clients have to hear where it is. */
     public boolean moves() {
         return rigid != null && was != null && !slept;

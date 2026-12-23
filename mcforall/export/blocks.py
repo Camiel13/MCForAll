@@ -1,10 +1,11 @@
 """Blocks of a mod: what the game reads by itself (looks, drops, tags, where they lie in the ground), and one file each for the runtime, which registers them."""
+from ..block import layer
 from ..model import ir
 from ..project import Mod
 from .files import json_bytes, png_bytes
 from .geometry import geometry_file, number
 from .held import block as shape
-from .held import sheet
+from .held import sheet, shining
 from .items import _since, item_id
 from .structures import loot
 
@@ -22,7 +23,10 @@ def block_files(mod: Mod) -> dict[str, bytes]:
         for i, m in enumerate(b.looks):
             texture = f"{mod.id}:block/{b.file(i)}"
             files[f"{assets}/textures/block/{b.file(i)}.png"] = png_bytes(_padded(sheet(m)))
-            files[f"{assets}/models/block/{b.file(i)}.json"] = json_bytes(_fitted(shape(m, texture, _since), m), compact=True)
+            made = _fitted(shape(m, texture, _since), m)
+            files[f"{assets}/models/block/{b.file(i)}.json"] = json_bytes(made, compact=True)
+            if "glow" in made["textures"]:
+                files[f"{assets}/textures/block/{b.file(i)}_glow.png"] = png_bytes(_padded(shining(m)))
             for side, turn in SIDES.items() if b.turns else [(None, 0)]:
                 key = ",".join(([f"facing={side}"] if side else []) + ([f"stage={i}"] if len(b.looks) > 1 else []))
                 variants[key] = {"model": texture, **({"y": turn} if turn else {})}
@@ -61,7 +65,6 @@ def _fitted(made: dict, model: ir.Model) -> dict:
 
 
 def definition(mod: Mod, b: ir.Block) -> dict:
-    from ..block import layer
     from .java import params
 
     def deed(x):
@@ -72,9 +75,15 @@ def definition(mod: Mod, b: ir.Block) -> dict:
     steps = len(b.looks) - 1
     return {"format": FORMAT, "id": f"{mod.id}:{b.name}", "hardness": number(b.hardness), "needs_tool": b.level is not None, "like": b.like, "light": b.light, "turns": b.turns, "solid": b.solid,
             "friction": number(0.6 + 0.38 * b.slide), "power": b.power, "stages": len(b.looks), "shapes": [[[number(v) for v in box] for box in s] for s in b.shapes], "full": all(b.full),
-            "layer": layer(b.looks), "ground": _same([n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.ground]), "holds": b.holds, "makes": [params(mod, m) for m in b.makes],
+            "layer": _layer(b), "ground": _same([n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.ground]), "holds": b.holds, "makes": [params(mod, m) for m in b.makes],
             "grows": {"chance": number(round(min(1, TICK * steps / (b.grows.minutes * 60)), 5)), "light": b.grows.light, "bone_meal": b.grows.bone_meal} if b.grows else None,
             "files": [b.file(i) for i in range(len(b.looks))], "wild": {"biomes": b.wild.biomes, "patch": b.wild.patch} if b.wild else None, "does": [deed(x) for x in b.does]}
+
+
+def _layer(b: ir.Block) -> str:
+    """Before 26.1 the game has to be told that a block has holes, and the texture of what shines on it has them."""
+    how = layer(b.looks)
+    return "cutout" if how == "solid" and not _since("26.1") and any("glow" in shape(m, "", _since)["textures"] for m in b.looks) else how
 
 
 def block_id(mod: Mod, name: str) -> str:

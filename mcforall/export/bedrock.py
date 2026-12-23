@@ -11,15 +11,17 @@ from ..project import Mod
 from .blocks import bedrock_blocks
 from .effects import bedrock_effects
 from .files import json_bytes, png_bytes
-from .geometry import animation_file, geometry_file, glowing_bones, number
-from .held import sheet
+from .geometry import animation_file, geometry_file, glowing_bones, number, numbers
+from .held import in_hue, sheet
 from .icon import mod_icon, picture
 from .java import titles
+from .rubble import bedrock_rubble
+from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
 BLEND = 0.25
 TURN = "mcfa_turn"  # the bone around all others of something with free physics
-STEPS = 5          # a light that changes in a clip gets this many textures, from off to its brightest
+LIGHTS = 14         # how quickly a light goes to its new strength: the part of the way per second
 
 
 def animation_prefix(mod_id: str, entity: str) -> str:
@@ -28,7 +30,7 @@ def animation_prefix(mod_id: str, entity: str) -> str:
 
 def pack_files(mod: Mod) -> dict[str, bytes]:
     """Every file of the pack except the manifest."""
-    files = bedrock_effects(mod)
+    files = bedrock_effects(mod) | bedrock_rubble(mod)
     icons = {}
     for e in mod.entities.values():
         files.update(_entity(mod, e))
@@ -110,7 +112,7 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
 
     used = {name for c in m.clips.values() for *_, name, _ in c.effects}
     carried = sorted({a.effect for a in e.attached if a.effect})
-    if used or carried:
+    if any(_played(mod, n) for n in (*used, *carried)):       # with an empty list the game shows nothing of the creature
         description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
             | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
     if m.clips or e.look or carried or e.turns_freely():
@@ -118,7 +120,7 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
         description["animations"], description["scripts"] = animations, scripts
         extra = {}
         if e.turns_freely():
-            extra[f"{prefix}.turn"] = {"loop": True, "bones": {TURN: {"rotation": [f"q.property('{mod.id}:turn_{k}')" for k in "xyz"]}}}
+            extra[f"{prefix}.turn"] = {"loop": True, "bones": {TURN: {"rotation": [f"v.turn_{k}" for k in "xyz"]}}}
         if e.look:
             extra[f"{prefix}.look"] = {"loop": True, "bones": {
                 bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
@@ -151,34 +153,46 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
     bone_map = {b.name: b for b in m.bones}
     strongest, own = _lights(m, e.model.clips), f"{v.name}_" if v.name else ""
     for light, (bones, top) in strongest.items():
-        # One more pass per light with only its own bones, drawn as added light
+        # One more pass per light with only its own bones, over the first. This is what the game draws the spots of its warden with
         key = f"glow_{light or 'steady'}"
-        out["materials"]["glow"] = "entity_beam_additive"
+        out["materials"]["glow"] = "entity_emissive_layer_alpha_blend"
         shows = [{"*": False}, *({b: _vis_expr(mod.id, bone_map[b].visible_when)} for b in bones)]
         controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.glow"}], "part_visibility": shows, "ignore_lighting": True}
         if top is None:
             steps = [1.0]
-            controller["textures"] = [f"Texture.{own}glow0"]
         else:
-            steps = [top * i / (STEPS - 1) for i in range(STEPS)]
-            controller["arrays"] = {"textures": {f"Array.{key}": [f"Texture.{own}{key}_{i}" for i in range(STEPS)]}}
-            controller["textures"] = [f"Array.{key}[math.clamp(math.round(v.light_{light} * {number((STEPS - 1) / top)}), 0, {STEPS - 1})]"]
+            steps = [1.0, top] if top > 1 else [1.0]    # the second comes over the first when it is stronger than usual
         for i, strength in enumerate(steps):
-            step = "glow0" if top is None else f"{key}_{i}"
+            step = "glow0" if i == 0 else f"{key}_most"
             out["textures"][own + step] = f"{textures}_{step}"
-            files[f"{textures}_{step}.png"] = png_bytes(np.clip(np.round(m.glow * strength), 0, 255).astype(np.uint8))
-        out["controllers"][f"{render}_glow_{light or 'steady'}"] = controller
+            files[f"{textures}_{step}.png"] = png_bytes(_lit(m.texture, m.glow * float(strength)))
+            how = 1.0 if top is None else f"math.clamp({f'(v.lit_{light} - 1) / {number(top - 1)}' if i else f'v.lit_{light}'}, 0, 1)"
+            out["controllers"][f"{render}_{key}{'_most' if i else ''}"] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
     return out, files, shape, strongest
 
 
+def _lit(texture: np.ndarray, glow: np.ndarray) -> np.ndarray:
+    """The layer that makes a texture give light. Java adds the glow to the texture; Bedrock can only cover it, so this covers as much as it glows, with the sum of both."""
+    glow = glow[..., :3].astype(np.float64)
+    cover = np.minimum(glow.max(-1, keepdims=True) / 255, 1)
+    color = np.where(cover > 0, texture[..., :3] + glow / np.maximum(cover, 1e-6), 0)
+    out = np.concatenate([np.round(in_hue(color)), np.round(cover * 255) * (texture[..., 3:] > 0)], -1)
+    out[out[..., 3] == 0] = 0
+    return out.astype(np.uint8)
+
+
 def _around_all(shape: dict, e: ir.Entity) -> None:
-    """One bone more, in the middle of the hitbox: Bedrock cannot turn an entity over, but it can turn a bone."""
+    """One bone more, in the middle of the hitbox: Bedrock cannot turn an entity over, but it can turn a bone. What hangs turns around its hook, and stays in its place: see `Body.anchor` in Java."""
     geometry = shape["minecraft:geometry"][0]
+    hook = next((b.params["hang"] for b in e.behavior if b.type == "mcforall:body" and b.params["hang"]), None)
+    at = next(b.locators[hook] for b in e.model.bones if hook in b.locators) if hook else (0, e.height * 8, 0)
     for bone in geometry["bones"]:
         bone.setdefault("parent", TURN)
-    geometry["bones"].insert(0, {"name": TURN, "pivot": [0, number(e.height * 8), 0]})
+    geometry["bones"].insert(0, {"name": TURN, "pivot": numbers(at)})
     size = geometry["description"]
-    size["visible_bounds_width"] = size["visible_bounds_height"] = max(size["visible_bounds_width"], size["visible_bounds_height"])
+    size["visible_bounds_width"] = size["visible_bounds_height"] = max(size["visible_bounds_width"], size["visible_bounds_height"]) * (2 if hook else 1)
+    if hook:
+        size["visible_bounds_offset"] = [0, number(at[1] / 16), 0]
 
 
 def _vis_expr(mod_id: str, condition: str | None):
@@ -295,9 +309,13 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
                 del machines[f"{name}.has{i}"]["states"]["on"]["transitions"]
             animations[f"has{i}"] = f"{name}.has{i}"
             animate.append(f"has{i}")
-    scripts = {"initialize": [f"v.light_{n} = 1;" for n in lights] + (["v.look = 1;"] if e.look else []), "animate": animate}
-    if not scripts["initialize"]:
-        del scripts["initialize"]
+    first = [f"v.light_{n} = 1; v.lit_{n} = 1;" for n in lights] + (["v.look = 1;"] if e.look else [])
+    # A light goes to its new strength in a moment: a clip can only set it in steps, and the next clip begins somewhere else
+    each = [f"v.lit_{n} = v.lit_{n} + (v.light_{n} - v.lit_{n}) * math.min(1, q.delta_time * {LIGHTS});" for n in lights]
+    if e.turns_freely():
+        first.append(TURN_FIRST)
+        each += turning(mod.id)
+    scripts = {**({"initialize": first} if first else {}), **({"pre_animation": each} if each else {}), "animate": animate}
     return animations, scripts, machines
 
 

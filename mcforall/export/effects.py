@@ -1,4 +1,6 @@
 """Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
+from dataclasses import replace
+
 import numpy as np
 
 from ..fx.effect import MARKS, TALLEST, Effect, Emitter, _rgba, at
@@ -11,6 +13,7 @@ from .geometry import number, numbers
 NODES = 8           # straight pieces in a Bedrock curve
 FOG_STEPS = 12      # the same number as in FogZones.java
 TRAIL = 60           # the most that one particle leaves on its way on Bedrock: each is a moment in its file
+HAZE = 8            # thin pictures for one glow, see _haze
 LIES = 0.03         # blocks above the ground, or a picture on it would flicker through the block. The same as in Effects.java
 SIDES = {"ground": ("top", "x", "z"), "surface": ("top", "x", "z", "wall_x", "wall_z")}   # what a cut picture lies on, see _cut
 CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
@@ -171,9 +174,12 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
     """One kind of particle. Whoever starts it may set v.scale, v.time, v.line (half the length of a piece of a line) and the way it goes (v.fx, v.fy, v.fz). loop: what the name ends with, for
     what a creature always carries. One of a line (e.paths) is one piece of it; the server starts one for each piece. left: "t" or "e" for what another
     particle leaves on its way or at its end. The game tells that nothing about the scale or the way of that other one, so it is one block large and goes up."""
-    x, y, side, step, frames = art.place[e.sprite, e.light]
+    along = e.facing == "speed"
+    x, y, side, step, frames = art.own[e.sprite, e.light, how] if (how := art.how(e)) else art.place[e.sprite, e.light]
     height, width = art.bedrock.shape[:2]
-    spread = number(e.spread)
+    spread, haze = number(e.spread), _haze(e)
+    if haze:
+        e = haze[0]
     if e.flat:
         way = ["math.cos(v.particle_random_2 * 360)", 0.06, "math.sin(v.particle_random_2 * 360)"]
     elif not e.spread:
@@ -198,6 +204,9 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         shape["half_dimensions"] = [f"{number(e.area)} * v.scale", f"{half} * v.scale", f"{number(e.area)} * v.scale"]
     elif e.area:
         kind, shape["radius"] = "sphere", f"{number(e.area)} * v.scale"
+    if haze:
+        kind, shape["radius"], shape["surface_only"] = "sphere", f"{number(haze[1])} * v.scale", True
+    size = [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)]
     components = {
         "minecraft:emitter_initialization": {"creation_expression": " ".join((
             f"v.scale = v.scale ?? 1; v.time = v.time ?? {number(effect.length)}; v.line = v.line ?? 0.5;",
@@ -213,7 +222,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         "minecraft:particle_lifetime_expression": {"max_lifetime": _between(*e.life, "v.particle_random_3")},
         "minecraft:particle_motion_dynamic": {"linear_acceleration": _pushed(e), "linear_drag_coefficient": number(e.drag)},
         "minecraft:particle_appearance_billboard": {
-            "size": [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)],
+            "size": size[::-1] if along else size,     # this game puts the width along the way it goes
             "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "surface": "emitter_transform_xz", "level": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
             "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * {_frame(e, frames)}" if frames > 1 else x, y], "uv_size": [side, side]}},
         "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
@@ -312,6 +321,16 @@ def _cut(identifier: str, e: Emitter, art: Sheet, texture: str, side: str) -> di
             "minecraft:particle_appearance_tinting": {"color": ["v.red", "v.green", "v.blue", "v.alpha * v.part"]},
             **({} if e.light else {"minecraft:particle_appearance_lighting": {}}),
         }}}
+
+
+def _haze(e: Emitter) -> "tuple[Emitter, float] | None":
+    """A glow that something carries is one flat picture through the middle of it, and Bedrock cuts it off sharply where it goes into the model. So there it is many thin ones on a small ball
+    around that place: each is cut somewhere else, and together they are as strong. In front of what gives light itself there is a hole in it, see `Emitter.hollow`. Returns one of those, and how large the ball is."""
+    if not (e.attach and e.light and e.sprite == "glow" and e.facing == "camera" and e.rate and not e.area and e.height is None and e.orbit is None):
+        return None
+    steady = e.life[0] == e.life[1]
+    longer, thin = (2, HAZE) if steady else (1, HAZE // 2)
+    return replace(e, rate=e.rate * thin / longer, life=tuple(v * longer for v in e.life), color=[(t, (*c[:3], c[3] / thin)) for t, c in e.color]), max(v for _, v in e.size) * 0.16
 
 
 def _material(e: Emitter) -> str:

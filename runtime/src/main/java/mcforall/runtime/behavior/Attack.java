@@ -89,6 +89,7 @@ public abstract class Attack implements Behavior {
             return;
         }
         if (!mob.play(clip)) return;
+        mob.striking(this);
         Rig.Clip c = mob.definition().clips().get(idx);
         int lengthTicks = Math.max(1, Math.round(c.length() * 20));
         startedAt = mob.tickCount;
@@ -96,7 +97,18 @@ public abstract class Attack implements Behavior {
     }
 
     public boolean running(CarriedMob mob) {
-        return clip != null && clip.equals(mob.action());
+        return clip != null && clip.equals(mob.action()) && mob.mine(this);
+    }
+
+    /** Whose clip this is when something else plays it, such as a command: the first that may begin now, or else the first. */
+    public static Attack of(CarriedMob mob, List<Behavior> all, String clip) {
+        Attack first = null;
+        for (Behavior b : all) {
+            if (!(b instanceof Attack a) || !clip.equals(a.clip)) continue;
+            if (mob.holds(a.when)) return a;
+            if (first == null) first = a;
+        }
+        return first;
     }
 
     @Override

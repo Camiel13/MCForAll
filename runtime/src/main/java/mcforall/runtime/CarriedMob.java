@@ -28,6 +28,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
@@ -89,6 +90,8 @@ public class CarriedMob extends PathfinderMob {
 
     // Made while the superclass is built (registerGoals), so these have no initial value of their own
     private List<Behavior> behaviors;
+    private Attack striking;                              // the attack whose clip plays now
+    private String stays;                                 // the clip that it stands still for
     private List<Attack> attacks;
     private Flight flight;
     private Swim swim;
@@ -487,6 +490,19 @@ public class CarriedMob extends PathfinderMob {
         return sent;
     }
 
+    @Override
+    public void startSeenByPlayer(ServerPlayer player) {
+        super.startSeenByPlayer(player);
+        if (body != null && body.anchor() != null) body.tellAgain();         // the game tells only where it hangs
+    }
+
+    /** What the game tells clients. */
+    @Override
+    public Vec3 trackingPosition() {
+        Vec3 anchor = body == null || level().isClientSide() ? null : body.anchor();
+        return anchor == null ? super.trackingPosition() : anchor;
+    }
+
     /** On a client: where it is after the next tick of the server. */
     public void place(PlacesPayload.Place p) {
         coming.add(p);
@@ -499,7 +515,7 @@ public class CarriedMob extends PathfinderMob {
         if (coming.isEmpty() || coming.size() == 1 && hangs && !coming.getFirst().last() && silent < 3) {
             hangs = true;
             if (now == null) return;
-            if (silent > 10 && position().distanceToSqr(now.at()) > 0.0025) {     // something else moves it now
+            if (silent > 10 && !definition().hangs() && position().distanceToSqr(now.at()) > 0.0025) {     // something else moves it now
                 before = now = null;
                 return;
             }
@@ -617,6 +633,10 @@ public class CarriedMob extends PathfinderMob {
         return definition().life().voice();
     }
 
+    private boolean silent(String what) {
+        return voice() != null && voice().silent().contains(what);
+    }
+
     @Override
     protected SoundEvent getAmbientSound() {
         return voice() == null ? super.getAmbientSound() : voice().ambient();
@@ -624,18 +644,19 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected SoundEvent getHurtSound(DamageSource source) {
-        return voice() == null || voice().hurt() == null ? thing() ? null : super.getHurtSound(source) : voice().hurt();
+        return voice() == null || voice().hurt() == null ? thing() || silent("hurt") ? null : super.getHurtSound(source) : voice().hurt();
     }
 
     @Override
     protected SoundEvent getDeathSound() {
-        return voice() == null || voice().death() == null ? thing() ? null : super.getDeathSound() : voice().death();
+        return voice() == null || voice().death() == null ? thing() || silent("death") ? null : super.getDeathSound() : voice().death();
     }
 
     @Override
     protected void playStepSound(BlockPos pos, BlockState state) {
-        if (voice() == null || !voice().quiet() && voice().step() == null) super.playStepSound(pos, state);
-        else if (!voice().quiet()) playSound(voice().step(), voice().volume(), getVoicePitch());
+        if (silent("step")) return;
+        if (voice() == null || voice().step() == null) super.playStepSound(pos, state);
+        else playSound(voice().step(), voice().volume(), getVoicePitch());
     }
 
     @Override
@@ -1033,8 +1054,33 @@ public class CarriedMob extends PathfinderMob {
         } else {
             actionTicks = 0;
             set(s.act(i, -1f));
+            striking = behaviors == null ? null : Attack.of(this, behaviors, clip);
+            if (stays != null) stay(null);
         }
         return true;
+    }
+
+    /** Whether this attack is the one that goes on: two of them can have the same clip, such as one for when it is angry. */
+    public boolean mine(Attack attack) {
+        return striking == null || striking == attack;
+    }
+
+    public void striking(Attack attack) {
+        striking = attack;
+    }
+
+    /** Stay where it is for as long as this clip plays. */
+    public void stay(String clip) {
+        stays = clip;
+        updateControlFlags();
+    }
+
+    @Override
+    protected void updateControlFlags() {
+        super.updateControlFlags();
+        if (stays == null) return;
+        goalSelector.setControlFlag(Goal.Flag.MOVE, false);
+        goalSelector.setControlFlag(Goal.Flag.JUMP, false);
     }
 
     /** End the action that is playing. */
@@ -1102,6 +1148,7 @@ public class CarriedMob extends PathfinderMob {
         } else {
             sent = getAttached(McForAll.TURN);
             chooseClips();
+            if (stays != null && !stays.equals(action())) stay(null);
         }
         if (worn > 0) {
             setHealth(getHealth() - worn);
@@ -1187,7 +1234,7 @@ public class CarriedMob extends PathfinderMob {
 
             @Override
             public void mark(Rig.Clip clip, String name, int run) {
-                if (behaviors != null) for (Behavior b : behaviors) b.mark(CarriedMob.this, clip, name);
+                if (behaviors != null) for (Behavior b : behaviors) if (!(b instanceof Attack a) || mine(a)) b.mark(CarriedMob.this, clip, name);
                 Mcfa.MARK.invoker().reached(CarriedMob.this, clip.name(), name);
             }
         });

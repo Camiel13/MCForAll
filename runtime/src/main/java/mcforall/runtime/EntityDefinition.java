@@ -148,6 +148,11 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         return leans() || behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:body") && b.has("shape") && !b.get("shape").isJsonNull());
     }
 
+    /** Whether it hangs on something, and swings: the behavior body with a hook. */
+    public boolean hangs() {
+        return behavior.stream().anyMatch(b -> b.has("hook") && !b.get("hook").isJsonNull());
+    }
+
     /** Whether its body leans up and down in the water: the behavior swim with a tilt. */
     public boolean leans() {
         return behavior.stream().anyMatch(b -> b.has("tilt") && !b.get("tilt").isJsonNull() && b.get("tilt").getAsDouble() > 0);

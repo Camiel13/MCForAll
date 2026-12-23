@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import paths
 from ..errors import McfaError
-from ..fx.parts import Part
+from ..fx.parts import Part, Rubble
 from . import lab, trial
 
 
@@ -37,21 +37,23 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
+        "rubble": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(isinstance(p, Rubble) for p in x.parts)][:2],
         "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() for e in x.emitters)],
-        "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys(p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
+        "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
     }
 
 
 def _entity(m, e) -> dict:
-    """What it should look like, its sound when it is hurt when that is one of the mod, whether it is a thing, and the flag for its bar."""
+    """What it should look like, its sound when it is hurt when that is one of the mod, whether it is a thing, the flag for its bar, and whether it hangs and swings every way."""
     aim = not e.scenery or any(b.params.get("event") == "used" or b.type in ("mcforall:talk", "mcforall:trade") for b in e.behavior)          # nobody can aim at other scenery
     more = 0.1 if e.solid else 0
     bar = next((b for b in e.behavior if b.type == "mcforall:boss"), None)
     return {"id": f"{m.id}:{e.name}", "title": e.title["en_us"], "width": aim and e.width + more, "height": aim and e.height, "clip": next(iter(e.model.clips), None),
             "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "thing": not e.alive and not e.scenery, "bar": bar is not None, "when": trial.meet("@e[tag=bot]", bar and bar.params["when"]),
-            "talk": _talk(e), "shop": any(b.type == "mcforall:trade" for b in e.behavior)}
+            "talk": _talk(e), "shop": any(b.type == "mcforall:trade" for b in e.behavior),
+            "swings": any(b.type == "mcforall:body" and b.params["hang"] and b.params["axis"] is None and b.params["shape"] for b in e.behavior)}
 
 
 def _talk(e) -> "dict | None":

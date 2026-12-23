@@ -212,12 +212,12 @@ def states(entity: Entity) -> list[str]:
 
 @dataclass
 class Voice:
-    """Names of its sounds, or None for what vanilla does. quiet: no steps. every: seconds between two calls, about."""
+    """Names of its sounds, or None for what vanilla does. silent: which of "hurt", "death" and "step" make no sound at all. every: seconds between two calls, about."""
     ambient: "str | None" = None
     hurt: "str | None" = None
     death: "str | None" = None
     step: "str | None" = None
-    quiet: bool = False
+    silent: tuple = ()
     every: float = 8.0
     volume: float = 1.0
     pitch: float = 1.0

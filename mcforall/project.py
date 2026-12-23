@@ -4,8 +4,11 @@ import sys
 import tomllib
 import types
 from contextlib import contextmanager
+from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+import numpy as np
 
 from . import paths
 from .describe import advice, near
@@ -200,8 +203,7 @@ class Mod:
             if isinstance(a, Around):
                 fogs.append(a)
             elif isinstance(a, Attached):
-                inline = a.effect is not None and not isinstance(a.effect, str)
-                attached.append(replace(a, effect=self._inner_effect(f"{name}_{a.at}_{i}", a.effect)) if inline else a)
+                attached.append((i, a))
             else:
                 raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...) or fx.fog_around(...)")
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
@@ -215,7 +217,9 @@ class Mod:
         sees = [b.params["within"] for b in behavior if getattr(b, "type", None) == "mcforall:hunt" and b.params["within"]]
         attributes = {**({"follow_range": max(sees)} if sees else {}), **(attributes or {})}
         seats = [getattr(s, "name", s) for s in ([seats] if isinstance(seats, str) or hasattr(seats, "pivot") else seats)]
-        _points(baked, seats, [*(a.at for a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
+        _shining(baked, [a.at for _, a in attached if a.level or any(map(_halo, getattr(a.effect, "emitters", ())))])
+        _points(baked, seats, [*(a.at for _, a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
+        attached = [a if a.effect is None or isinstance(a.effect, str) else replace(a, effect=self._inner_effect(f"{name}_{a.at}_{i}", _around(baked, a))) for i, a in attached]
         self.entities[name] = Entity(name, baked, float(width), float(height), None if health is None else float(health), float(speed), default_clip,
                                      seats, moves, _look(where, baked, look), list(behavior),
                                      _parts(where, baked, hitboxes), on_death,
@@ -536,6 +540,43 @@ def _takes(where, takes: dict) -> dict:
             raise McfaError(where, f"takes: {name!r}: {value!r} is not possible", f'use {", ".join(DAMAGE)}, or an id such as "minecraft:cactus", with a number from 0 to 100')
         out[f"#minecraft:is_{name}" if name in DAMAGE else name] = float(value)
     return out
+
+
+def _shining(model, names) -> None:
+    """Where a light is asked and a bone is named, that bone gets a locator in the middle of what gives light there, or else in the middle of its boxes by their size: in a lamp on a chain, the lamp."""
+    from .model.solid import Solids
+    bones, there = {b.name: b for b in model.bones}, {n for b in model.bones for n in b.locators}
+    for name in dict.fromkeys(names):
+        if name in there or name not in bones or not bones[name].cubes:
+            continue
+        boxes = Solids([bones[name]])
+        size = boxes.half.prod(1) + 1e-6
+        bright = np.array([model.glows(c) for c in bones[name].cubes])
+        size = size * bright if bright.any() else size
+        bones[name].locators[name] = tuple(round(float(v), 4) for v in size @ boxes.center / size.sum())
+
+
+def _halo(e) -> bool:
+    """Is it the soft glow around a light that something carries?"""
+    return e.attach and e.sprite == "glow" and e.facing == "camera"
+
+
+def _around(model, attached):
+    """A light with a glow around it: how much of that glow is before the box that it comes out of."""
+    from .model.solid import Solids
+    at = next((b.locators[attached.at] for b in model.bones if attached.at in b.locators), None)
+    boxes = Solids(model.bones)
+    if at is None or not len(boxes) or not any(map(_halo, attached.effect.emitters)):
+        return attached.effect
+    bright = np.array([model.glows(c) for b in model.bones for c in b.cubes])
+    inside = boxes.depth([at])[0] > -1
+    of = inside & bright if (inside & bright).any() else inside
+    if not of.any():
+        return attached.effect
+    wide = float(np.sort(boxes.half[of].max(0))[1]) / 16                # half of it, in blocks
+    effect = copy(attached.effect)
+    effect.emitters = [replace(e, hollow=min(0.6, 2 * wide / max(v for _, v in e.size))) if _halo(e) else e for e in effect.emitters]
+    return effect
 
 
 def _points(model, seats, others) -> None:

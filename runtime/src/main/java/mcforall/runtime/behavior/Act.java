@@ -26,6 +26,7 @@ final class Act {
     private static final int AROUND = 32;
 
     private final String clip, at, flag, toggle, run, variant;
+    private final boolean stay;
     private final Identifier effect, summon, become;
     private final SoundEvent sound;
     private final Life.Drop drop;
@@ -37,6 +38,7 @@ final class Act {
     Act(Behaviors.Params p) {
         JsonObject json = p.json();
         clip = p.text("clip", null);
+        stay = p.json().has("stay") && p.json().get("stay").getAsBoolean();
         at = p.text("at", null);
         flag = p.text("flag", null);
         toggle = p.text("toggle", null);
@@ -75,7 +77,7 @@ final class Act {
         java.util.UUID known = who == null ? null : who.getUUID();
         set.forEach((name, n) -> mob.memory().set(name, n, known));
         add.forEach((name, n) -> mob.memory().add(name, n, known));
-        if (clip != null) mob.play(clip);
+        if (clip != null && mob.play(clip) && stay) mob.stay(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);
         Vec3 from = at == null ? null : mob.locator(at);

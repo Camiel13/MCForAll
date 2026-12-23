@@ -63,6 +63,13 @@ client.once('start_game', () => client.queue('request_chunk_radius', { chunk_rad
 client.once('connect_allowed', () => client.connect())
 client.init()
 
+// The turn of a bone of Bedrock, as in export/turning.py, and how many degrees there are between two of them
+function lies (...degrees) {
+  const [x, y, z] = degrees.map((d, i) => d * Math.PI / 360 * (i === 1 ? 1 : -1)), [a, b, c] = [x, y, z].map(Math.cos), [d, e, f] = [x, y, z].map(Math.sin)
+  return [d * b * c - a * e * f, a * e * c + d * b * f, a * b * f - d * e * c, a * b * c + d * e * f]
+}
+const apart = (p, q) => 2 * Math.acos(Math.min(1, Math.abs(p.reduce((sum, v, i) => sum + v * q[i], 0)))) * 180 / Math.PI
+
 async function main () {
   const ids = until('available_entity_identifiers', 'entity list')
   const registry = until('item_registry', 'list of items').catch(() => null)
@@ -80,7 +87,10 @@ async function main () {
     came = []
     show(`${e.id} is on the list of entities`, list.includes(e.id))
     const arrives = until('add_entity', 'entity', p => p.entity_type === e.id, 8000)
-    cmd(`summon ${e.id} 0.5 ${G} 0.5 {NoAI:1b,Tags:["bot"]}`)
+    let early = null                                         // a bar without a condition is there before anything else is looked at
+    const barred = p => { if (p.type === 'show_bar') early = p }
+    client.on('boss_event', barred)
+    cmd(`summon ${e.id} 0.5 ${e.swings ? G + 1 : G} 0.5 {${e.swings ? 'Rotation:[90f,0f]' : 'NoAI:1b'},Tags:["bot"]}`)
     const here = await comes(`${e.id} arrives as itself`, arrives)
     if (!here) {
       console.log(`     what came instead: ${came.join(', ') || 'nothing'}; on the server: ${cmd('execute if entity @e[tag=bot]')}`)
@@ -109,8 +119,27 @@ async function main () {
       client.removeListener('entity_event', seen)
       show('  and does not turn red', red === 0, red)
     }
+    if (e.swings) {
+      // It hangs in one place and only turns, also a quarter to the side, where three angles say little
+      const places = [], angles = {}, ways = []
+      const move = p => { if ((p.runtime_entity_id ?? p.runtime_id) === here.runtime_id && p.position) places.push(p.position) }
+      const turn = p => {
+        if (p.runtime_entity_id !== here.runtime_id) return
+        for (const { index, value } of p.properties?.floats || []) angles[index] = value
+        ways.push(lies(...Object.keys(angles).sort((a, b) => a - b).slice(-3).map(k => angles[k])))
+      }
+      client.on('move_entity', move).on('set_entity_data', turn)
+      cmd('execute as @e[tag=bot] at @s run mcfa push @s 4 0 0')
+      await wait(1500)
+      client.off('move_entity', move).off('set_entity_data', turn)
+      const strays = Math.max(0, ...places.map(p => Math.hypot(p.x - here.position.x, p.y - here.position.y, p.z - here.position.z)))
+      show('  and stays on its hook when it swings', strays < 0.01, strays.toFixed(3))
+      const steps = ways.slice(1).map((w, i) => apart(w, ways[i])), far = Math.max(0, ...ways.map(w => apart(w, ways[0])))
+      show('  and turns with it, without a jump', far > 3 && Math.max(...steps) < 30, `${far.toFixed(1)} degrees, at most ${Math.max(0, ...steps).toFixed(1)} at once`)
+    }
+    client.removeListener('boss_event', barred)
     if (e.bar) {
-      const bar = until('boss_event', 'bar', p => p.type === 'show_bar', 6000)
+      const bar = early ? Promise.resolve(early) : until('boss_event', 'bar', p => p.type === 'show_bar', 6000)
       for (const c of e.when || []) cmd(c)
       const p = await comes('  and has a bar', bar, p => p.title)
       if (p) show('  with its name', plain(p.title).includes(e.title), p.title)
@@ -183,6 +212,25 @@ async function main () {
     cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
     await comes(`effect ${id}`, particle, p => p.particle_name)
   }
+  // A piece of a block is a cube of our own pack: with a size, and it turns
+  for (const id of spec.rubble) {
+    const pieces = new Map(), moved = new Set(), places = new Map()
+    let blocks = 0
+    const add = p => { if (p.entity_type === 'mcforall:rubble') pieces.set(p.runtime_id, p); else if (/falling_block/.test(p.entity_type)) blocks++ }
+    const turn = p => { if (pieces.has(p.runtime_entity_id) && p.properties?.floats?.length > 0) moved.add(p.runtime_entity_id) }
+    const move = p => { const id = p.runtime_entity_id ?? p.runtime_id; if (pieces.has(id)) places.set(id, (places.get(id) || 0) + 1) }
+    client.on('add_entity', add).on('set_entity_data', turn).on('move_entity', move).on('move_entity_delta', move)
+    cmd(`mcfa effect ${id} 0.5 ${G + 0.5} 0.5`)
+    for (let i = 0; i < 40 && !moved.size; i++) await wait(100)
+    await wait(700)
+    client.off('add_entity', add).off('set_entity_data', turn).off('move_entity', move).off('move_entity_delta', move)
+    const first = [...pieces.values()][0]
+    show(`  ${id} throws pieces`, pieces.size > 0 && blocks === 0, `${pieces.size} cubes, ${blocks} falling blocks`)
+    show('  with a block, a size and a turn', first?.properties?.ints?.length === 1 && first?.properties?.floats?.length === 6, plain(first?.properties || null))
+    show('  that turn on their way', moved.size > 0, moved.size)
+    const most = Math.max(0, ...places.values())             // by itself the game tells the place of a falling block once per second
+    show('  and move without jumps', most >= 8, `${most} places in 0.7 seconds`)
+  }
   // A picture on the ground is cut to the blocks there: a piece for each top and side
   if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:stone`)
   for (const id of spec.marks) {
@@ -196,6 +244,7 @@ async function main () {
   if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:air`)
   // What belongs to the screen: the packet with which it begins, and the one with which it is over
   // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"
+  const cold = p => p.metadata.find(m => m.key === 'freezing_effect_strength')?.value          // frost is no effect like the others, but a number of the player
   const said = p => plain(p), SCREEN = {
     shake: ['camera_shake', p => p.action === 'add'],
     flash: ['spawn_particle_effect', p => p.particle_name.endsWith(':screen_flash')],
@@ -206,6 +255,7 @@ async function main () {
     hide: ['set_hud', p => p.visibility === 'hide', 'set_hud', p => p.visibility !== 'hide'],
     haze: ['player_fog', p => p.stack.length > 0, 'player_fog', p => p.stack.length === 0],
     sense: ['mob_effect', p => p.event_id === 'add', 'mob_effect', p => p.event_id === 'remove'],
+    frost: ['set_entity_data', p => cold(p) > 0.5, 'set_entity_data', p => cold(p) === 0],
     title: ['set_title', p => /title|bar/.test(p.type)],
     toast: ['toast_request', () => true]
   }

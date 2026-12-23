@@ -218,7 +218,7 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
        item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
-       add=None, set=None, variant: "str | None" = None, when: "str | None" = None) -> Behavior:
+       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything), "hurt", "kill",
@@ -229,7 +229,8 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade,
     and `cost=("shard", 4)` says the same in short.
 
-    What it does, all that you give: clip: play it. effect: a name or `fx...`, and sound: a name or `sound...`, at the locator `at` or its middle.
+    What it does, all that you give: clip: play it; it does not attack until that ends. stay=True: it stands still for that long, for a clip that stays
+    in its place, such as waking up or a roar; without it, it can walk meanwhile and its feet slide. effect: a name or `fx...`, and sound: a name or `sound...`, at the locator `at` or its middle.
     flag: turn one on ("angry") or off ("!angry"); toggle: the other way around. Bones, lights and other behaviors can depend on it. drop: `drop(...)`.
     add, set: whole numbers that it remembers, which all start at 0: `add="fed"` is one more, `add=("fed", -2)`, `set=("phase", 2)`, or `{"fed": 1, "phase": 2}`. A name that begins with
     "player." belongs to the player who uses, hurts, meets or fights it: `on("used", add="player.gifts")`, and `on("near", when="player.gifts>=5", flag="glad")`. Bones only know flags.
@@ -244,7 +245,9 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
         raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, drop, heal, summon, become, gone or run")
     if event == "when" and not when:
         raise McfaError(where, "it does not say when", 'give what has to become true: on("when", when="fed>=3", ...)')
-    return _reaction(where, "mcforall:on", {"within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
+    if stay and not clip:
+        raise McfaError(where, "it stays, but there is no clip to stay for", 'give the clip as well: on("spawn", clip="wake", stay=True)')
+    return _reaction(where, "mcforall:on", {"stay": bool(stay), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
                      most, become, run, item, use, cost, gone, add, set, variant, when)
 
 
@@ -385,7 +388,7 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
     """An attack that you put together yourself: at the marks of its clip it does what the steps say, each made with `behavior.at(mark, ...)`.
 
     range: how far away its enemy may be when it begins, in blocks from the locator `at`: the most, or (least, most). Default: what the steps can reach.
-    cooldown: seconds after the clip before it does this again. at: the locator that things leave from, and the middle of what happens around it (default: its own middle).
+    cooldown: seconds after the clip before it does this again. While the clip plays it stands still and keeps looking at its enemy, and its body slowly turns along. at: the locator that things leave from, and the middle of what happens around it (default: its own middle).
     A jump that shakes the ground: `attack("slam", at("up", leap=True, until="down"), at("down", radius=4, damage=8, push=12, lift=8, effect=fx.wave(4)))`.
     A strike that can be seen coming: `attack("call", at("aim", to="spot", effect=fx.circle(2)), at("hit", to="spot", radius=2, damage=9, effect=fx.lightning()))`.
     """
@@ -587,11 +590,13 @@ def voice(ambient=None, hurt=None, death=None, step=None, every: float = 8, volu
     """The sounds of a creature, for `mod.entity(voice=...)`: what it says now and then, when it is hurt, when it dies and at every step.
 
     Each one is a name of `mod.sound`, a sound of the game such as "entity.wolf.growl", a sound from `mcforall.sound`, or a list of
-    those to pick from. None: as in vanilla. step=False: no steps, for something that flies, rolls or has steps in its clip.
+    those to pick from. None: as in vanilla. False: silence, such as step=False for something that flies, rolls or has steps in its clip,
+    and death=False when the clip `death` has the sound.
     every: seconds between two calls, about. pitch: 0.5 is twice as low; every call differs a little by itself."""
     if not 0.5 <= pitch <= 2 or not 0 < volume <= 4 or every <= 0:
         raise McfaError("behavior.voice", f"every={every}, volume={volume}, pitch={pitch} is not possible", "pitch 0.5 to 2, volume up to 4")
-    return Voice(ambient, hurt, death, step or None, step is False, float(every), float(volume), float(pitch))
+    said = {"ambient": ambient, "hurt": hurt, "death": death, "step": step}
+    return Voice(*(None if s is False else s for s in said.values()), tuple(k for k, s in said.items() if s is False and k != "ambient"), float(every), float(volume), float(pitch))
 
 
 def drop(item: str, count=1, chance: float = 1.0, looting: int = 0) -> Drop:

@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 //~ import net.minecraft.client.renderer.MultiBufferSource;
 //? end
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 

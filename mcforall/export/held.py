@@ -10,6 +10,7 @@ from .geometry import number, numbers
 
 FLIP = np.diag([-1.0, 1.0, 1.0])           # our files are mirrored in X compared to the world
 ROOM = 23.5                                # a box of an item may lie this far from the middle
+SHINES = 64          # a texel that gives this much light, of 255, is as bright at night as by day
 JAVA = {"north": "north", "south": "south", "east": "east", "west": "west", "up": "up", "down": "down"}
 # How the game itself holds a flat item: turned, moved, and how large. A tool, then something else
 TOOL = {"thirdperson": ((0, -90, 55), (0, 4, 0.5), 0.85), "firstperson": ((0, -90, 25), (1.13, 3.2, 1.13), 0.68)}
@@ -80,10 +81,23 @@ def ends(model: ir.Model) -> tuple[np.ndarray, np.ndarray]:
 
 
 def sheet(model: ir.Model) -> np.ndarray:
-    """The texture with its light in it: an item has no light of its own per texel."""
+    """The texture with its light in it, for items and blocks."""
     out = model.texture.copy()
     if model.glow is not None:
-        out[..., :3] = np.clip(out[..., :3].astype(int) + model.glow, 0, 255)
+        out[..., :3] = np.round(in_hue(out[..., :3].astype(float) + model.glow))
+    return out
+
+
+def in_hue(color: np.ndarray) -> np.ndarray:
+    """Colors that may be brighter than a screen can show: a little whiter in the same hue. Cut off per channel, orange would jump to yellow."""
+    over = 255 / np.maximum(color.max(-1, keepdims=True), 255)
+    return color * over + (255 - color * over) * (1 - over) / 2
+
+
+def shining(model: ir.Model) -> np.ndarray:
+    """Only the texels of `sheet` that give light, for a second layer that is as bright at night as by day."""
+    out = sheet(model)
+    out[..., 3] = np.where(model.glow.max(-1) >= SHINES, out[..., 3], 0)
     return out
 
 
@@ -96,12 +110,18 @@ def shape(model: ir.Model, texture: str, tool: bool, held: float, on_head: bool,
     far = max(float(np.abs(np.abs(at - middle) + np.array(c.size) / 2 + c.inflate).max()) for c, at, _ in boxes)
     fit = min(ROOM / far, 32 / long)
     elements = _elements(model, middle, fit, (8, 8, 8), since)
-    return elements and {"textures": {"all": texture, "particle": texture}, "elements": elements, "display": _display(tool, held / long / fit, (low, middle, high), fit, on_head)}
+    return elements and {"textures": _textures(texture, elements), "elements": elements, "display": _display(tool, held / long / fit, (low, middle, high), fit, on_head)}
 
 
 def block(model: ir.Model, texture: str, since) -> dict:
     """The model as a block of Java, where it stands. A box that this version of the game cannot turn stays straight."""
-    return {"parent": "minecraft:block/block", "textures": {"all": texture, "particle": texture}, "elements": _elements(model, np.zeros(3), 1.0, (8, 0, 8), since, True)}
+    elements = _elements(model, np.zeros(3), 1.0, (8, 0, 8), since, True)
+    return {"parent": "minecraft:block/block", "textures": _textures(texture, elements), "elements": elements}
+
+
+def _textures(texture: str, elements) -> dict:
+    two = any(f["texture"] == "#glow" for e in elements for f in e["faces"].values())
+    return {"all": texture, "particle": texture, **({"glow": f"{texture}_glow"} if two else {})}
 
 
 def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = False) -> "list | None":
@@ -114,7 +134,7 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
             if not as_block:
                 return None
             rotation = None
-        faces, light = {}, []
+        faces, light = {}, {}
         for face in FACES:
             if face not in cube.uv:
                 continue
@@ -123,7 +143,7 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
             faces[JAVA[face]] = {"uv": [number(n * 16 / side) for n, side in zip(uv, (width, height) * 2)], "texture": "#all"}
             if model.glow is not None:
                 x0, x1, y0, y1 = min(u, u + w), max(u, u + w), min(v, v + h), max(v, v + h)
-                light.append(float((model.glow[y0:y1, x0:x1].max(-1) > 24).mean()))
+                light[JAVA[face]] = float((model.glow[y0:y1, x0:x1].max(-1) >= SHINES).mean())
         if as_block and not rotation:                      # a side that lies against the next block is not drawn when that hides it
             for face, side in {"west": at[0] - half[0], "down": at[1] - half[1], "north": at[2] - half[2], "east": 16 - at[0] - half[0], "up": 16 - at[1] - half[1], "south": 16 - at[2] - half[2]}.items():
                 if face in faces and abs(side) < 0.01:
@@ -133,9 +153,13 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
             element["rotation"] = rotation
         if as_block and min(cube.size) < 0.05:             # a leaf has no dark side
             element["shade"] = False
-        if light and max(light) > 0.3:
-            element["light_emission"] = round(15 * min(1.0, 1.3 * float(np.mean(light))))
         elements.append(element)
+        if not since("1.21.2") or not any(light.values()):  # an older game cannot do this
+            continue
+        if min(light.values()) > 0.9:
+            element["light_emission"] = 15
+        else:                                              # the parts that shine once more, over the rest, as the grass on the side of a block of grass
+            elements.append(element | {"faces": {f: faces[f] | {"texture": "#glow"} for f, much in light.items() if much}, "light_emission": 15, "shade": False})
     return elements
 
 

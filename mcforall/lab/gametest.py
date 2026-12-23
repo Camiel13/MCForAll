@@ -17,8 +17,6 @@ from . import lab, trial
 
 G, ME = lab.GROUND, "@e[tag=mcfa_test,limit=1]"
 NEAR = f"x=0,y={G},z=0,distance=..40"                         # not what stands further away in the world by itself
-# What Geyser says about `mcfa lab start --raknet`, which leaves out the login
-HARMLESS = ("XBOX AUTHENTICATION IS DISABLED", "using Bedrock edition proxies", "disable-xbox-auth")
 STATUS = {"lights": r"lights (\d+)", "bodies": r"bodies (\d+)", "rubble": r"rubble (\d+)", "fog": r"fog zones (\d+)", "ambient": r"ambient effects (\d+)"}
 
 
@@ -263,10 +261,15 @@ def _attacks(t, mod: Mod, kind: str, e):
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
                 said[f"{s['marks'][0]}: flag {s['flag']}"] = lambda s=s: ("true" in trial.cmd(f"mcfa flag {ME} {s['flag'].lstrip('!')}")[0].lower()) != s["flag"].startswith("!")
+        throws = [s.params for s in p["steps"] if s.params["throw"]]
+        thrown = 0
         end, late = time.time() + e.model.clips[clip].length + 3, dict(said)
         while late and time.time() < end:
             late = {what: test for what, test in late.items() if not test()}
+            thrown = max([thrown, *(trial.count_entities(kind_of(mod, s["throw"])) for s in throws)])
         t.check(f"attack {clip}: {', '.join(said) or 'begins'}", not late, f"not: {', '.join(late)}" if late else "")
+        if throws:
+            t.check(f"attack {clip}: throws no more than it should", thrown <= (most := sum(s["count"] for s in throws)), f"{thrown} of {most}")
     trial.clear()
 
 
@@ -1304,6 +1307,6 @@ def run(mods: list[Mod], only: "list[str] | None" = None) -> trial.Trial:
     t.check("nothing stays behind", trial.until(lambda: not any(_status().values()), 15, 0.3), _status())
     ms = float(re.search(r"per tick: ([\d.]+)ms", trial.cmd("tick query")[0])[1])
     t.check("the server keeps up", ms < 25, f"{ms} ms per tick")
-    errors = [x for w in ("server", "client") for x in lab.log(w, errors=True) if not any(h in x for h in HARMLESS)]
+    errors = [x for w in ("server", "client") for x in lab.log(w, errors=True)]
     t.check("no errors in the logs", not errors, errors[:3])
     return t

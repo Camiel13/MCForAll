@@ -357,6 +357,10 @@ def _attached(mod: Mod, e: ir.Entity):
     lamps, most, level = sum(1 for a in e.attached if a.level or a.effect in mod.effects and mod.effects[a.effect].of(Glow)), e.model.detail.pick(1, 3, 6), e.model.detail.name.lower()
     if lamps > most:
         yield Issue("warn", where, f"it carries {lamps} lights; {level} does well with up to {most}", "leave some out on this level, or use level=0 for only the glow")
+    burns = any(not a.level and a.effect in mod.effects and any(x.light for x in mod.effects[a.effect].emitters) for a in e.attached)          # a fire is bright by itself
+    if any(a.level for a in e.attached) and not burns and not any(w.model.glows(c) for w in e.ways() for b in w.model.bones for c in b.cubes):
+        yield Issue("warn", where, "it lights up what is around it, but nothing of the model itself gives light: at night the lamp is dark",
+                    "paint the part that shines with mat.glow(...), such as mat.glow(\"#ffcf7a\")")
     for flag in ir.flags(e):
         if flag in RESERVED_FLAGS:
             yield Issue("error", where, f"the flag name {flag!r} is taken: Bedrock gets the clips under it", f'use another name, such as "is_{flag}"')

@@ -3,7 +3,6 @@ import gzip
 import struct
 import zlib
 
-from ..model import ir
 from ..project import Mod
 from ..structure import state
 from .files import json_bytes

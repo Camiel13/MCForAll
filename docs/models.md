@@ -33,6 +33,7 @@ mod.entity("golem", golem, width=0.8, height=1.5)
 - **Coordinates** are always model coordinates, also pivots of child bones.
 - **Rotation** in degrees, applied X, then Y, then Z. Seen along the positive axis X and Z turn clockwise, Y the other way.
   `rotate x +` leans forward, `y +` turns to its right hand, `z +` drops its left side.
+  A limb that hangs down goes the other way at its end: `x +` swings an arm or leg back, and `z +` swings it to its right, so a left arm goes in and a right arm goes out.
 - **Faces** left out of a material dict stay open. Faces that sit inside another box of the same bone are left out
   by themselves, and equal faces share one piece of texture.
 - **A box along a line:** `bone.beam(start, end, (width, height), material, axis)` for legs, horns and fingers. One number is enough for a square one, and for a cube in `bone.box`.
@@ -40,7 +41,7 @@ mod.entity("golem", golem, width=0.8, height=1.5)
 - **Skin without thickness:** a box with one size 0 and one face, such as `box((20, 0, 12), {"up": skin})`. It shows from
   both sides. Cut its outline with `mat.cut(material, shape)`.
 - **Two boxes in one plane flicker** in the game. The tool lets the smaller one grow by 0.03 pixels, also between bones and inside clips, so you can put boxes on each other as they come.
-- **A bone where a locator is asked** stands for the middle of its boxes, or the top of them for a seat: `fx.light("lamp")`, `seats="back"`.
+- **A bone where a locator is asked** stands for the middle of its boxes, for a light the middle of what glows there, and for a seat the top: `fx.light("lamp")`, `seats="back"`.
 - **Flag-driven bone visibility:** pass `visible_when="flag"` (or `"!flag"` to hide when set) to `bone(...)`, for example
   `body.bone("saddle", pivot=..., visible_when="saddled")`. Child bones inherit the condition and `model.mirror(...)` preserves it.
   Java hides matching bones via the synced `mcforall:flags` attachment; Bedrock exports a `part_visibility` render controller driven

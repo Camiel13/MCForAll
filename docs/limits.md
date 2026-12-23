@@ -34,7 +34,7 @@
 - A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.
 - A block cannot be larger than one block, or move. Bedrock shows no block model that sticks out more than 7 pixels, so `mcfa check` refuses it.
 - Veins, patches and structures only come in land that is made after the mod was installed. `behavior.scatter(old=True)` is the only one that also goes to old land.
-- Rubble does not turn on Bedrock, and mist does not fade near the ground there.
+- Rubble on Bedrock has the texture of about 200 common blocks; another block looks like one with the same color on a map. Mist does not fade near the ground there.
 - A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. On a wall that was hit it lies with `facing="surface"`; on Bedrock without the
   edges of what stands out of that wall, and nobody checked there that the picture is not mirrored. It does not lie on a creature or a body: a picture cannot follow a skin that moves on Bedrock. A spot
   on a creature is a part of its model that `visible_when` shows. On Bedrock it keeps the place where it began: it does not follow blocks that change under it.
@@ -43,7 +43,8 @@
   still goes through the pieces.
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
   checked.
-- Bedrock players hit the main box; the server works out which part they aimed at.
+- Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
+- Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
 - With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
   a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.

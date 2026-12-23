@@ -37,6 +37,7 @@ SIZE = (960, 720)
 WATCHED = 8                                            # seconds that the client keeps drawing at full speed after the last look
 # The lab shares one computer with everything else: small heaps that shrink again, and few threads
 JAVA = ["-Xmn48M", "-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:TieredStopAtLevel=1", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25",
+        "-XX:SweeperThreshold=100",                    # or cleaning compiled code can stop the whole game for a third of a second while it warms up
         "-Xss512k", "-XX:MaxMetaspaceSize=320M", "--enable-native-access=ALL-UNNAMED", "--sun-misc-unsafe-memory-access=allow"]
 NEWER = {"-XX:+UseCompactObjectHeaders": 25, "--sun-misc-unsafe-memory-access=allow": 23}   # the first Java that knows them
 NEED = {"server": 900, "client": 1100, "bedrock": 1800}  # MB that must be free before a start
@@ -726,7 +727,8 @@ def still_frame(seconds: float = 15):
     return last
 
 
-OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair|Services public key|java\.net\.\w*Timeout")   # the viewer has no account, and may have no network
+OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair|Services public key|java\.net\.\w*Timeout|UnknownHostException: \S*(mojang|minecraftservices)\.com"
+                     r"|XBOX AUTHENTICATION IS DISABLED|using Bedrock edition proxies|disable-xbox-auth")      # the viewer and the bot have no account, and there may be no network
 ERRORS = re.compile(r"/(ERROR|FATAL)\]|^(?!\s+at ).*Exception|^\s+at (knot//)?mcforall\.|Caused by")     # Java's own steps can have Exception in their name
 
 

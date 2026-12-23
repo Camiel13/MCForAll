@@ -100,17 +100,19 @@ public final class Pose {
         return new Vec3(d.x, d.y, -d.z);
     }
 
+    /** Above this a turn is a quarter to the side, where the first and the last angle turn around the same line: only both together mean something. */
+    private static final double SIDEWAYS = 0.999999;
+
     /**
      * A turn in the world, for an entity that looks at yaw 0, as the three angles that a bone around all others would have in
      * a clip file. For Bedrock, where only bones can turn.
      */
     public static float[] angles(Quaternionfc turn) {
         // Not getEulerAnglesZYX: JOML 1.10.5, which Minecraft 1.21.1 has, gives other angles
-        float x = -turn.x(), y = -turn.y(), z = turn.z(), w = turn.w();
-        Vector3f a = new Vector3f((float) Math.atan2(y * z + w * x, 0.5f - x * x - y * y), (float) Math.asin(Math.clamp(-2 * (x * z - w * y), -1f, 1f)),
-                (float) Math.atan2(x * y + w * z, 0.5f - y * y - z * z));
-        float deg = (float) (180.0 / Math.PI);
-        return new float[]{-a.x * deg, a.y * deg, -a.z * deg};
+        double x = -turn.x(), y = -turn.y(), z = turn.z(), w = turn.w(), side = Math.clamp(-2 * (x * z - w * y), -1.0, 1.0);
+        if (Math.abs(side) > SIDEWAYS) return new float[]{(float) -Math.toDegrees(2 * Math.atan2(x, w)), side > 0 ? 90 : -90, 0};
+        return new float[]{(float) -Math.toDegrees(Math.atan2(y * z + w * x, 0.5 - x * x - y * y)), (float) Math.toDegrees(Math.asin(side)),
+                (float) -Math.toDegrees(Math.atan2(x * y + w * z, 0.5 - y * y - z * z))};
     }
 
     /** From entity space to the world, for an entity whose body looks at {@code yaw} degrees. */

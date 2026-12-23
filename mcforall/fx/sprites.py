@@ -374,7 +374,8 @@ def check_name(where: str, name):
 
 class Sheet:
     """All sprites of a mod in one texture. `java` adds and mixes in one go: its color is multiplied by its opacity, and a
-    sprite that gives light has little opacity. `bedrock` has ordinary transparency."""
+    sprite that gives light has little opacity. `bedrock` has ordinary transparency, and below the same pictures those of `own`: a quarter turned
+    for what looks along its way (that game puts the width of a picture along it, and Java the height), or with a hole for a glow around something (`Emitter.hollow`)."""
 
     def __init__(self, emitters):
         """emitters: all of the mod, with what they leave behind. The Java game draws only squares, so a long, thin particle is a square with empty space beside its
@@ -406,3 +407,29 @@ class Sheet:
                 self.bedrock[at] = np.round(np.clip(picture, 0, 1) * 255)
                 flat = picture[..., :3] * picture[..., 3:]
                 self.java[at] = np.round(np.clip(np.dstack([flat, picture[..., 3] * (cover(name) if light else 1)]), 0, 1) * 255)
+        self.own: dict[tuple, tuple[int, int, int, int, int]] = {}                    # by sprite, light and how
+        x, y, row = 0, height, 0
+        for key in sorted({(e.sprite, e.light, how) for e in emitters if (how := self.how(e))}, key=lambda k: (list(self.place).index(k[:2]), str(k[2]))):
+            _, _, size, _, frames = self.place[key[:2]]
+            if x + (size + 2) * frames > width:
+                x, y, row = 0, y + row, 0
+            self.own[key] = (x + 1, y + 1, size, size + 2, frames)
+            x, row = x + (size + 2) * frames, max(row, size + 2)
+        if self.own:
+            while height < y + row:
+                height *= 2
+            self.bedrock = np.vstack([self.bedrock, np.zeros((height - len(self.bedrock), width, 4), np.uint8)])
+        for (name, _, how), (x, y, size, step, frames) in self.own.items():
+            for k in range(frames):
+                picture = np.round(np.clip(art(name)[0](size, k), 0, 1) * 255)
+                if how == "along":
+                    picture = np.rot90(picture, -1)                                   # its top to the right
+                else:
+                    far = np.hypot(*(np.mgrid[:size, :size] + 0.5 - size / 2)) / (size / 2)
+                    picture[..., 3] *= np.clip((far / how - 0.7) / 0.7, 0, 1)         # nothing in the middle, and all of it from a little outside the edge
+                self.bedrock[y:y + size, x + k * step:x + k * step + size] = np.round(picture)
+
+    @staticmethod
+    def how(e) -> "str | float | None":
+        """Which picture of its own Bedrock needs for these particles, if any."""
+        return "along" if e.facing == "speed" else round(e.hollow * 16) / 16 or None
