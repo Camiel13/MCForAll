@@ -129,8 +129,9 @@ def _shaded(arts, groups, fields) -> list[np.ndarray]:
     return [done[group] for group, _ in groups]
 
 
-def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0) -> ir.Model:
-    """bones: builder bones (see builder.py), parents first. strength: of the light and shadow painted over it, see shade.py."""
+def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0, moments=()) -> ir.Model:
+    """bones: builder bones (see builder.py), parents first. strength: of the light and shadow painted over it, see shade.py. moments: (clip or None for rest, seconds) to work that
+    out at, and take the average of; without them it is that of rest."""
     parts = shade.ranges(bones, turned=False)
     painted: dict[tuple[int, str], np.ndarray] = {}    # (box, face) -> texels
     shared: dict[tuple, np.ndarray] = {}
@@ -181,8 +182,9 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
     areas, spots = _unique(arts, [flip for *_, flip in uses])
     places, width, height = _pack([(a.shape[1], a.shape[0]) for a in areas])
     if strength:
-        fields = shade.light(bones, [(b, box, face, *art.shape[:2], b.density or density) for b, (box, face, art, _) in zip(owners, uses)],
-                             blocks, strength)
+        lights = [(b, box, face, *art.shape[:2], b.density or density) for b, (box, face, art, _) in zip(owners, uses)]
+        every = [shade.light(bones, lights, blocks, strength, clip and shade.moment(bones, clips[clip], t)) for clip, t in moments or [(None, 0.0)]]
+        fields = [sum(f) / len(every) for f in zip(*every)]
         # Faces that are only equal by chance get light of their own, when the texture stays as large as it is
         groups: dict = {}
         own = [(groups.setdefault(id(art), len(groups)), flip) for _, _, art, flip in uses]

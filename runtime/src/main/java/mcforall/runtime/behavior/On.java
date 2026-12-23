@@ -14,7 +14,7 @@ import net.minecraft.world.level.storage.ValueOutput;
  * When something happens it does an {@link Act}. {@code event}: "used" (a player uses {@code item} on it), "hurt", "kill",
  * "target" and "calm" (it gets an enemy, and has none any more), "low" (less than the share {@code below} of its health),
  * "near" and "away" (a player comes within {@code within} blocks, and the last one leaves), "spawn" (once in its life),
- * "every" ({@code every} seconds), "day", "night", and "hit" (a body hits something faster than {@code over} blocks per second).
+ * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), and "hit" (a body hits something faster than {@code over} blocks per second).
  */
 final class On implements Behavior {
     private final String event, when, use, key;
@@ -24,6 +24,7 @@ final class On implements Behavior {
     private final Act act;
     private int left, ready;
     private Boolean was;
+    private Player last;                                   // who was near
 
     On(CarriedMob mob, Behaviors.Params p) {
         event = p.text("event", "");
@@ -42,39 +43,39 @@ final class On implements Behavior {
         left = every;
     }
 
-    private boolean may(CarriedMob mob) {
-        return !mob.isDeadOrDying() && mob.tickCount >= ready && mob.holds(when);
+    private boolean may(CarriedMob mob, Player who) {
+        return !mob.isDeadOrDying() && mob.tickCount >= ready && mob.holds(when, who);
     }
 
-    private void go(CarriedMob mob) {
-        if (!may(mob)) return;
+    private void go(CarriedMob mob, Player who) {
+        if (!may(mob, who)) return;
         ready = mob.tickCount + cooldown;
-        if (chance >= 1 || mob.getRandom().nextDouble() < chance) act.run(mob);
+        if (chance >= 1 || mob.getRandom().nextDouble() < chance) act.run(mob, who);
     }
 
     @Override
     public boolean used(CarriedMob mob, Player player, InteractionHand hand, ItemStack stack) {
-        if (!event.equals("used") || !may(mob) || !item.none() && !item.has(stack)
+        if (!event.equals("used") || !may(mob, player) || !item.none() && !item.has(stack)
                 || "consume".equals(use) && stack.getCount() < cost && !player.hasInfiniteMaterials()) return false;
         if ("consume".equals(use)) stack.consume(cost, player);
         else if ("wear".equals(use)) stack.hurtAndBreak(cost, player, hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
-        go(mob);
+        go(mob, player);
         return true;
     }
 
     @Override
     public void hurt(CarriedMob mob, DamageSource source, float amount) {
-        if (event.equals("hurt")) go(mob);
+        if (event.equals("hurt")) go(mob, source.getEntity() instanceof Player p ? p : null);
     }
 
     @Override
     public void hit(CarriedMob mob, double speed) {
-        if (event.equals("hit") && speed >= over) go(mob);
+        if (event.equals("hit") && speed >= over) go(mob, null);
     }
 
     @Override
     public void killed(CarriedMob mob, LivingEntity victim) {
-        if (event.equals("kill")) go(mob);
+        if (event.equals("kill")) go(mob, victim instanceof Player p ? p : null);
     }
 
     @Override
@@ -83,32 +84,36 @@ final class On implements Behavior {
             case "every" -> {
                 if (--left > 0) return;
                 left = every;
-                go(mob);
+                go(mob, null);
             }
             case "spawn" -> {
-                if (was == null) go(mob);
+                if (was == null) go(mob, null);
                 was = true;
             }
-            case "target" -> turns(mob, mob.getTarget() != null, false, true);
-            case "calm" -> turns(mob, mob.getTarget() == null, true, true);
-            case "low" -> turns(mob, mob.getHealth() < below * mob.getMaxHealth(), false, true);
-            case "day" -> turns(mob, day(mob), day(mob), true);
-            case "night" -> turns(mob, !day(mob), !day(mob), true);
+            case "target" -> turns(mob, mob.getTarget() != null, false, mob.getTarget() instanceof Player p ? p : null);
+            case "calm" -> turns(mob, mob.getTarget() == null, true, null);
+            case "low" -> turns(mob, mob.getHealth() < below * mob.getMaxHealth(), false, null);
+            case "day" -> turns(mob, day(mob), day(mob), null);
+            case "night" -> turns(mob, !day(mob), !day(mob), null);
             case "near", "away" -> {
                 if ((mob.tickCount + mob.getId()) % 5 != 0) return;
-                boolean here = false;
-                for (Player p : mob.level().players()) here |= !p.isSpectator() && p.isAlive() && p.distanceToSqr(mob) < within * within;
-                turns(mob, event.equals("near") == here, event.equals("away"), true);
+                Player here = null;
+                for (Player p : mob.level().players()) {
+                    if (!p.isSpectator() && p.isAlive() && p.distanceToSqr(mob) < within * within && (here == null || p.distanceToSqr(mob) < here.distanceToSqr(mob))) here = p;
+                }
+                if (here != null) last = here;
+                turns(mob, event.equals("near") == (here != null), event.equals("away"), last);
             }
+            case "when" -> turns(mob, mob.holds(when), false, null);
             default -> {}
         }
     }
 
     /** Do it when something becomes true. {@code first}: how it counts before the first look. */
-    private void turns(CarriedMob mob, boolean now, boolean first, boolean wanted) {
+    private void turns(CarriedMob mob, boolean now, boolean first, Player who) {
         boolean before = was == null ? first : was;
         was = now;
-        if (now == wanted && before != wanted) go(mob);
+        if (now && !before) go(mob, who);
     }
 
     private static boolean day(CarriedMob mob) {

@@ -1,5 +1,6 @@
 package mcforall.runtime.client;
 
+import mcforall.runtime.Carried;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.EntityDefinition;
@@ -37,6 +38,17 @@ public final class McForAllClient implements ClientModInitializer {
             EntityRendererRegistry.register(type, context -> new CarriedRenderer(context, e.getValue()));
             //? end
         }
+        // newer versions see by themselves that a texture has holes
+        //? if <1.21.6
+        //~ for (var b : mcforall.runtime.OwnBlocks.all().values()) {
+        //~     if (!b.kind.layer().equals("solid")) net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap.INSTANCE.putBlock(b, b.kind.layer().equals("cutout") ? net.minecraft.client.renderer.RenderType.cutout() : net.minecraft.client.renderer.RenderType.translucent());
+        //~ }
+        //? end
+        //? if >=1.21.6 <26.1
+        //~ for (var b : mcforall.runtime.OwnBlocks.all().values()) {
+        //~     if (!b.kind.layer().equals("solid")) net.fabricmc.fabric.api.client.rendering.v1.BlockRenderLayerMap.putBlock(b, net.minecraft.client.renderer.chunk.ChunkSectionLayer.valueOf(b.kind.layer().toUpperCase(java.util.Locale.ROOT)));
+        //~ }
+        //? end
         ClientPlayNetworking.registerGlobalReceiver(EffectPayload.TYPE, (payload, context) -> EffectPlayer.receive(payload));
         ClientPlayNetworking.registerGlobalReceiver(PlacesPayload.TYPE, (payload, context) -> {
             for (PlacesPayload.Place p : payload.places()) if (context.player().level().getEntity(p.id()) instanceof CarriedMob m) m.place(p);
@@ -48,6 +60,10 @@ public final class McForAllClient implements ClientModInitializer {
             Director.clear();
         }));
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
+        ClientTickEvents.END_LEVEL_TICK.register(level -> {
+            var player = net.minecraft.client.Minecraft.getInstance().player;
+            if (player != null) for (var e : level.entitiesForRendering()) if (e instanceof CarriedMob m && m.carries()) Carried.take(m, m.went(), player);
+        });
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.all().keySet().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
         Cover.register();

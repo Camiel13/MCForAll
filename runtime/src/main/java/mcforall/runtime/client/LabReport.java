@@ -6,8 +6,16 @@ import mcforall.runtime.CarriedMob;
 import mcforall.runtime.McForAll;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.MerchantScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.Slot;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -63,14 +71,52 @@ final class LabReport {
         root.addProperty("effects", EffectPlayer.running());
         root.addProperty("effects_started", EffectPlayer.started());
         root.add("screen", Director.report());
+        root.add("open", open(client));
         root.addProperty("fps", client.getFps());
         root.addProperty("aims_at", client.crosshairPickEntity == null ? null : client.crosshairPickEntity.getId() + "");
+        root.addProperty("block", client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                ? client.level.getBlockState(hit.getBlockPos()).toString() : null);
         JsonArray entities = new JsonArray();
         for (Entity e : client.level.entitiesForRendering()) {
             if (e != client.player) entities.add(describe(e));
         }
         root.add("entities", entities);
         return root;
+    }
+
+    /** The screen that is open, with the middle of each button and slot in pixels of the window. */
+    private static JsonObject open(Minecraft client) {
+        Screen screen = client.gui.screen();
+        if (screen == null) return null;
+        double scale = client.getWindow().getGuiScale();
+        JsonObject o = new JsonObject();
+        JsonArray buttons = new JsonArray(), slots = new JsonArray();
+        String kind = screen instanceof MerchantScreen ? "Merchant" : screen instanceof AbstractContainerScreen<?> ? "Container" : "Screen";
+        o.addProperty("kind", kind);
+        o.addProperty("title", screen.getTitle().getString());
+        buttons(screen, scale, buttons);
+        if (screen instanceof AbstractContainerScreen<?> chest) {
+            int wide = screen instanceof MerchantScreen ? 276 : 176, high = chest.getMenu() instanceof ChestMenu m ? 114 + m.getRowCount() * 18 : 166;
+            for (Slot s : chest.getMenu().slots) slots.add(place(s.hasItem() ? s.getItem().getHoverName().getString() : "", (screen.width - wide) / 2 + s.x + 8, (screen.height - high) / 2 + s.y + 8, scale));
+        }
+        o.add("buttons", buttons);
+        o.add("slots", slots);
+        return o;
+    }
+
+    private static void buttons(ContainerEventHandler in, double scale, JsonArray out) {
+        for (GuiEventListener c : in.children()) {
+            if (c instanceof AbstractButton b && b.visible) out.add(place(b.getMessage().getString(), b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0, scale));
+            else if (c instanceof ContainerEventHandler more) buttons(more, scale, out);
+        }
+    }
+
+    private static JsonArray place(String text, double x, double y, double scale) {
+        JsonArray out = new JsonArray();
+        out.add(text);
+        out.add(x * scale);
+        out.add(y * scale);
+        return out;
     }
 
     private static JsonObject describe(Entity e) {
@@ -89,6 +135,7 @@ final class LabReport {
             o.addProperty("base", m.clipState().base());
             o.addProperty("action", m.clipState().action());
             o.addProperty("sequence", m.clipState().sequence());
+            o.addProperty("variant", m.variant());
             o.addProperty("pose", m.clipState().pose());
             o.addProperty("hurt", m.hurtTime);
             o.addProperty("health", m.getHealth());

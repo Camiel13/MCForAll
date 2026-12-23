@@ -42,7 +42,7 @@ import java.util.stream.Stream;
  */
 public final class FogZones {
     /** Fogs between clear air and the whole fog in a Bedrock pack; the same number as in export/effects.py. */
-    public static final int STEPS = 4;
+    public static final int STEPS = 12;
     private static final int EVERY = 5, MIST_EVERY = 40, CELL = 14;
     private static final double MIST_SEEN = 26;
 

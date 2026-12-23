@@ -44,15 +44,20 @@ final class Faces extends ModelPart.Cube {
         this.light = light;
     }
 
+    /** One for each variant. Null where nothing glows, when that is what was asked for. */
+    static Faces[] all(EntityDefinition d, boolean light) {
+        return d.variants().stream().map(v -> light && v.glowing().isEmpty() ? null : read(d, v, light)).toArray(Faces[]::new);
+    }
+
     /** {@code light}: only the glowing bones, each as strong as its light is in the pose. */
-    static Faces read(EntityDefinition d, boolean light) {
-        String name = "mcforall/models/" + d.id().getPath() + ".json";
+    static Faces read(EntityDefinition d, EntityDefinition.Variant variant, boolean light) {
+        String name = "mcforall/models/" + variant.file(d.id()) + ".json";
         Path file = FabricLoader.getInstance().getModContainer(d.id().getNamespace()).flatMap(m -> m.findPath(name))
                 .orElseThrow(() -> new IllegalStateException("[MCForAll] " + d.id() + ": " + name + " is missing, build the mod again"));
         try (Reader in = Files.newBufferedReader(file)) {
             List<JsonArray> faces = JsonParser.parseReader(in).getAsJsonObject().getAsJsonArray("faces").asList().stream()
                     .map(JsonElement::getAsJsonArray)
-                    .filter(f -> !light || d.glowing().contains(d.rig().bones.get(f.get(0).getAsInt()).name())).toList();
+                    .filter(f -> !light || variant.glowing().contains(d.rig().bones.get(f.get(0).getAsInt()).name())).toList();
             int[] bone = new int[faces.size()];
             boolean[] flat = new boolean[faces.size()];
             float[] numbers = new float[faces.size() * SIZE];
@@ -68,8 +73,9 @@ final class Faces extends ModelPart.Cube {
         }
     }
 
-    ModelPart part() {
-        return new ModelPart(List.of(this), Map.of());
+    /** All of them as one part. Only the one that has a pose is drawn. */
+    static ModelPart part(Faces[] all) {
+        return new ModelPart(java.util.Arrays.stream(all).filter(java.util.Objects::nonNull).map(f -> (ModelPart.Cube) f).toList(), Map.of());
     }
 
     @Override

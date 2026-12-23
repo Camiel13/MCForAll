@@ -32,7 +32,7 @@ mod.entity(
 
 ## Building blocks
 
-Most of them take `when="angry"` or `when="!angry"`: they only choose something while that flag is on or off. See [world.md](world.md) for what turns flags on.
+Most of them take `when="angry"` or `when="!angry"`: they only choose something while that flag is on or off. `when="fed>=3"` asks for a number that it remembers. See [world.md](world.md) for what changes them.
 
 - `b.wander(speed=1, fly=0)` strolls and looks around. With `fly` (0 to 1) and `b.fly(...)` it sometimes takes off and flies a round.
 - `b.hunt(players="hurt", also=[])` chooses targets: `"hurt"` only who hurt it, `"always"` every player nearby, `"never"` nobody; `also` names other kinds.
@@ -46,8 +46,9 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
   physics instead of a will: see [physics](physics.md).
 - `b.attack(clip, b.at(mark, ...), ...)`: an attack of your own, made of steps: [below](#an-attack-of-your-own).
 - `inflict=("poison", 5, 2)` on `b.melee` and `b.breath`: an effect of the game for who it hits, with seconds and level.
-- `b.on(event, ...)`: when something happens, do that. `b.flee`, `b.lure`, `b.tame` and `b.boss`: see [world.md](world.md).
-- Clips named `hurt` and `death` play by themselves. `on_death="blast"` plays an effect when the body is gone.
+- `b.on(event, ...)`: when something happens, do that. `b.flee`, `b.lure`, `b.tame`, `b.breed`, `b.talk`, `b.trade` and `b.boss`: see [world.md](world.md).
+- `b.home`, `b.herd` and `b.guard`: a place or a round of its own, a group with a leader, and others that it protects: see [world.md](world.md#a-home-a-herd-and-a-guard).
+- Clips named `hurt` and `death` play by themselves; with `death_2`, `death_3` and so on it is one of them, see [baked physics](physics.md#baked-physics). `on_death="blast"` plays an effect when the body is gone.
 
 With attacks, the creature picks the first one that is ready and fits the distance: close ones when close, a breath from further away.
 It never hurts its own rider, or a player it trusts (the one who saddled it).

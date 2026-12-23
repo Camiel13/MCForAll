@@ -37,6 +37,12 @@ final class Wander implements Behavior {
         if (mob.swim() != null) mob.goal(4, new Paddle(mob));
     }
 
+    /** Around which place it goes: its home, or where it is. */
+    private static Vec3 middle(CarriedMob mob) {
+        if (mob.home() != null && mob.home().place() != null) return mob.home().place();
+        return Behaviors.finite(mob.position()) ? mob.position() : Vec3.ZERO;
+    }
+
     /** Swims from place to place, now and then lying still. What can walk also goes ashore, and back into the water. */
     private final class Paddle extends Goal {
         private final CarriedMob mob;
@@ -69,7 +75,7 @@ final class Wander implements Behavior {
         public void start() {
             left = (int) ((200 + mob.getRandom().nextInt(600)) * swim * 2);
             next = 0;
-            home = mob.position();
+            home = middle(mob);
             if (!mob.swimming()) mob.getNavigation().moveTo(water.x, water.y, water.z, speed);
         }
 
@@ -88,7 +94,7 @@ final class Wander implements Behavior {
             }
             boolean ashore = s.walks() && swim < 1 && --left <= 0;
             if (--next > 0 && !(s.arrived() && next > 40 && !ashore)) return;
-            Vec3 to = ashore ? s.nearLand(16) : mob.getRandom().nextInt(4) == 0 ? null : s.somewhere(home, 12);
+            Vec3 to = ashore ? s.nearLand(16) : mob.getRandom().nextInt(4) == 0 ? null : s.somewhere(home, 12, mob.home() == null || mob.home().place() == null ? 48 : mob.home().within());
             if (to == null) s.rest();
             else s.goTo(to, ashore ? 0.8 : 0.4 + mob.getRandom().nextDouble() * 0.4);
             next = to == null && !ashore ? 30 + mob.getRandom().nextInt(50) : ashore ? 100 : 60 + mob.getRandom().nextInt(100);
@@ -123,7 +129,7 @@ final class Wander implements Behavior {
         public void start() {
             left = 240 + mob.getRandom().nextInt(360);
             next = 0;
-            home = Behaviors.finite(mob.position()) ? mob.position() : Vec3.ZERO;
+            home = middle(mob);
             Flight f = mob.flight();
             if (f != null && f.state() == Flight.State.GROUND) f.takeOff();
         }
@@ -141,7 +147,8 @@ final class Wander implements Behavior {
                 if (!Behaviors.finite(home) || (Behaviors.finite(pos) && pos.distanceToSqr(home) > 64 * 64)) {
                     home = Behaviors.finite(pos) ? pos : Vec3.ZERO;
                 }
-                double a = mob.getRandom().nextDouble() * Math.PI * 2, r = 8 + mob.getRandom().nextDouble() * 16;
+                double far = mob.home() == null || mob.home().place() == null ? 24 : Math.min(24, mob.home().within());
+                double a = mob.getRandom().nextDouble() * Math.PI * 2, r = far / 3 + mob.getRandom().nextDouble() * far * 2 / 3;
                 f.goTo(home.add(Math.cos(a) * r, 0, Math.sin(a) * r), 0.7, f.low() + mob.getRandom().nextDouble() * (f.high() - f.low()));
                 next = 60 + mob.getRandom().nextInt(80);
             }

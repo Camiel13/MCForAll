@@ -1,5 +1,6 @@
 package mcforall.runtime.client;
 
+import mcforall.runtime.fx.Frame;
 import mcforall.runtime.fx.Surface;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.phys.AABB;
@@ -12,9 +13,14 @@ final class Mark {
     private static final double ROUND = Math.sqrt(2);
     private static final int AGAIN = 10, FEW = 6;         // ticks, and the blocks around it up to where it looks again that often
 
+    private final boolean any;                           // on whatever is nearest, not only the ground
     private Surface ground;
     private Vec3 looked;
     private int age;
+
+    Mark(boolean any) {
+        this.any = any;
+    }
 
     interface Out {
         /** {@code corners}: x, y, z, u, v and how much is left, of four corners one after the other. */
@@ -26,12 +32,24 @@ final class Mark {
         int wait = half <= FEW ? AGAIN : AGAIN * 5;
         if (looked != null && age++ % wait != 0 && looked.distanceToSqr(at) < 1e-6) return;
         looked = at;
-        ground = Surface.under(level, at, half * ROUND, water);
+        ground = any ? Surface.near(level, at, half * ROUND, water) : Surface.under(level, at, half * ROUND, water);
     }
 
-    /** Draws it as seen from {@code eye}. {@code half}: half as wide as it is now. {@code roll}: how far it is turned, against the clock as seen from above. */
-    void draw(Vec3 eye, double x, double z, double half, double roll, Out out) {
+    /** Draws it around {@code at} as seen from the eye. {@code half}: half as wide as it is now. {@code roll}: how far it is turned, against the clock as seen from above. */
+    void draw(Vec3 from, Vec3 at, double half, double roll, Out to) {
         if (ground == null || half < 1e-3) return;
+        Frame frame = ground.frame();
+        Vec3 eye = frame.in(from), middle = frame.in(at);
+        double x = middle.x, z = middle.z;
+        Out out = frame.floor() ? to : corners -> {
+            for (int i = 0; i < corners.length; i += PART) {
+                Vec3 v = frame.out(corners[i], corners[i + 1], corners[i + 2]);
+                corners[i] = (float) v.x;
+                corners[i + 1] = (float) v.y;
+                corners[i + 2] = (float) v.z;
+            }
+            to.quad(corners);
+        };
         double cos = Math.cos(roll), sin = Math.sin(roll);
         if (ground.level()) {
             float[] all = new float[4 * PART];

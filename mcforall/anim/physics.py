@@ -1,7 +1,7 @@
 """Physics that is worked out while building and saved as keyframes: falling apart, going limp, hanging and flapping.
 
 It costs nothing in the game and looks the same on Java and Bedrock. The other side of it: a clip always falls the same way,
-over flat ground. For things that react to the world, see `behavior.body`; what those are made of is here too.
+over the ground that it was made for, so make a few of them and let the game choose. For things that react to the world, see `behavior.body`; what those are made of is here too.
 """
 import math
 
@@ -15,30 +15,35 @@ from .solve import _corners, euler, nearest
 __all__ = ["MATERIALS", "Material", "collapse", "hang", "material", "ragdoll"]
 PIXELS = 16.0
 STEPS = 12          # small steps per sample of the clip
+SIDES, EDGE = ("front", "back", "left", "right"), 8.0           # where the ground may differ, and how far from the middle that begins
 MOST_TURN = 55.0    # degrees per sample; `mcfa check` calls more a jump
 
 
 def collapse(clip, bones, start: float = 0.0, push=(0.0, 0.0, 0.0), burst: float = 1.5, spin: float = 90.0, bounce: float = 0.25,
-             friction: float = 0.6, gravity: float = 20.0, seed: int = 1):
+             friction: float = 0.6, gravity: float = 20.0, seed: int = 1, ground: "dict[str, float] | None" = None):
     """Let a model fall apart: from `start` every bone in the list comes loose, with the smaller bones below it, and falls.
 
     bones: loose pieces; leave out what should stay with its parent. push: blocks per second that all pieces get. burst:
     how hard they fly away from the middle. spin: most degrees per second. bounce, friction: 0 to 1. gravity: blocks per
     second per second. The movement of the clip up to `start` goes on in the pieces. Call it last. For "once" or "hold" clips.
+    seed: another number is another fall. ground: how high it is beside the middle block, in pixels, on the sides "front", "back", "left" and "right": {"front": -16} falls over the edge of a
+    block. For dying, the game chooses between the clips death, death_2, death_3 and so on: those whose ground looks most like what is there, and one of them at random.
     """
     clip._loose += _names(clip, bones, "collapse")
-    return clip.solve(_fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, None))
+    clip._ground = _sides(clip, ground, "collapse")
+    return clip.solve(_fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, None, clip._ground))
 
 
 def ragdoll(clip, bones, start: float = 0.0, push=(0.0, 0.0, 0.0), bend: float = 70.0, spin: float = 20.0, bounce: float = 0.1,
-            friction: float = 0.8, gravity: float = 20.0, seed: int = 1):
+            friction: float = 0.8, gravity: float = 20.0, seed: int = 1, ground: "dict[str, float] | None" = None):
     """Let a creature go limp and fall: like collapse, but the bones stay joined.
 
     bones: the ones that move by themselves, such as the body, the neck, the head and the parts of the legs. bend: degrees
-    that a joint can turn away from how it was at `start`.
+    that a joint can turn away from how it was at `start`. ground: as in collapse.
     """
     clip._loose += _names(clip, bones, "ragdoll")
-    return clip.solve(_fall(clip, bones, start, push, 0.0, spin, bounce, friction, gravity, seed, bend))
+    clip._ground = _sides(clip, ground, "ragdoll")
+    return clip.solve(_fall(clip, bones, start, push, 0.0, spin, bounce, friction, gravity, seed, bend, clip._ground))
 
 
 def hang(clip, chain, stiffness: float = 0.0, damping: float = 0.12, wind=(0.0, 0.0, 0.0), gusts: float = 0.5, gravity: float = 20.0,
@@ -93,6 +98,38 @@ def _rigid(m) -> np.ndarray:
     return u @ np.diag([1, 1, np.sign(np.linalg.det(u @ v))]) @ v
 
 
+def _sides(clip, ground, what):
+    if not ground:
+        return None
+    if not isinstance(ground, dict) or set(ground) - set(SIDES) or not all(isinstance(v, (int, float)) and -32 <= v <= 32 for v in ground.values()):
+        raise McfaError(f"clip {clip.name!r}, physics.{what}", f"ground={ground!r} is not possible", 'give pixels, -32 to 32, for "front", "back", "left" or "right": {"front": -16}')
+    return tuple(float(ground.get(k, 0)) for k in SIDES)
+
+
+def _high(at, ground) -> float:
+    """How high the ground is here: 0 on the block in the middle, and beside it what was said of that side."""
+    x, z = at[0], at[2]
+    if max(abs(x), abs(z)) <= EDGE:
+        return 0.0
+    return ground[(0 if z < 0 else 1) if abs(z) >= abs(x) else 2 if x > 0 else 3]           # the model looks to -Z, and its left is +X
+
+
+def _out(at, ground):
+    """How deep a point is in the ground, and the shortest way out: up, or through the side of a step."""
+    depth, up = _high(at, ground) - at[1], np.array([0.0, 1.0, 0.0])
+    if depth <= 0:
+        return 0.0, up
+    x, z = at[0], at[2]
+    if max(abs(x), abs(z)) > EDGE:                                             # beside the middle block, in a step up
+        far = max(abs(x), abs(z)) - EDGE
+        way = np.array([0.0, 0.0, -np.sign(z)]) if abs(z) >= abs(x) else np.array([-np.sign(x), 0.0, 0.0])
+        return (far, way) if far < depth and at[1] >= 0 else (depth, up)
+    for high, far, way in ((ground[0], EDGE + z, (0.0, 0.0, -1.0)), (ground[1], EDGE - z, (0.0, 0.0, 1.0)), (ground[2], EDGE - x, (1.0, 0.0, 0.0)), (ground[3], EDGE + x, (-1.0, 0.0, 0.0))):
+        if high < at[1] and far < depth:
+            depth, up = far, np.array(way)
+    return depth, up
+
+
 class _Piece:
     """A box that falls. at: its middle in the world. turn: its rotation. points: its corners from the middle, untwisted."""
 
@@ -125,7 +162,7 @@ class _Piece:
         self.turn = _turn(turn) @ self.turn
 
 
-def _fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, bend):
+def _fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, bend, ground):
     what = "collapse" if bend is None else "ragdoll"
     names = _names(clip, bones, what)
     if clip.loop == "loop":
@@ -175,17 +212,17 @@ def _fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed
         h = dt / STEPS
         for _ in range(first + 1, len(scene.times)):
             for _ in range(STEPS):
-                _advance(pieces, joints, gaps, h, gravity * PIXELS, bounce, friction, bend)
+                _advance(pieces, joints, gaps, h, gravity * PIXELS, bounce, friction, bend, ground)
             for p in pieces:
                 m = np.eye(4)
                 m[:3, :3] = p.turn @ p.start.T @ now[p.name][:3, :3]          # keeps a scale that the clip had
                 m[:3, 3] = p.at - m[:3, :3] @ p.center
                 world[p.name].append(m)
-        return _tracks(scene, clip.model._bones, order, first, world, boxes)
+        return _tracks(scene, clip.model._bones, order, first, world, boxes, ground)
     return solver
 
 
-def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend):
+def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend, ground):
     old = [(p.at, p.turn, p.v.copy()) for p in pieces]
     for p in pieces:
         p.v[1] -= gravity * h
@@ -219,20 +256,19 @@ def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend):
     for i, p in enumerate(pieces):
         arms = p.points @ p.turn.T
         for arm in arms:
-            depth = -(p.at[1] + arm[1])
+            depth, up = (-(p.at[1] + arm[1]), np.array([0.0, 1.0, 0.0])) if ground is None else _out(p.at + arm, ground)
             if depth <= 0:
                 continue
-            up = np.array([0.0, 1.0, 0.0])
             weight = p.moment(up, arm)
             p.nudge(up * depth / weight, arm)
             # Friction: what touches the ground goes back where it was, as far as the pressure allows
             was = old[i][0] + old[i][1] @ (p.turn.T @ arm)
-            slide = (p.at + arm - was) * (1, 0, 1)
+            slide = (p.at + arm - was) * (1 - np.abs(up))
             size = np.linalg.norm(slide)
             if size > 1e-9:
                 n = slide / size
                 p.nudge(-n * min(size, friction * depth * 1.5) / p.moment(n, arm), arm)
-        if (p.points @ p.turn.T)[:, 1].min() + p.at[1] < 0.02:
+        if ((p.points @ p.turn.T)[:, 1].min() + p.at[1] if ground is None else min(c[1] - _high(c, ground) for c in p.points @ p.turn.T + p.at)) < 0.02:
             touching.append(i)
     for i, p in enumerate(pieces):
         at, turn, v = old[i]
@@ -248,7 +284,7 @@ def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend):
                 p.w *= 0.9
 
 
-def _tracks(scene, bones, order, first, world, boxes):
+def _tracks(scene, bones, order, first, world, boxes, ground):
     """What to add to the tracks of these bones so that they are where `world` says, from sample `first`."""
     out = {}
     done = [dict(m) for m in scene.matrices]
@@ -279,7 +315,8 @@ def _tracks(scene, bones, order, first, world, boxes):
             own = nearest(np.array(euler(_rigid(here))), zero)
             pivot = np.append(np.asarray(b.pivot, float), 1)
             placed = base @ _placed(b, angles, local)
-            low = (boxes[b.name] @ placed[:3, :3].T + placed[:3, 3])[:, 1].min()
+            corners = boxes[b.name] @ placed[:3, :3].T + placed[:3, 3]
+            low = corners[:, 1].min() if ground is None else -max((d for d, way in (_out(c, ground) for c in corners) if way[1]), default=0.0)
             if low < 0:
                 placed[1, 3] -= low
             done[i][b.name] = placed

@@ -119,7 +119,7 @@ public final class CarriedTypes {
 
     /**
      * Fabric refuses clients without Fabric API (so also Geyser) when a mod adds entity types. Ours never reach such a
-     * client, so they may join. When another mod adds entity types too, we leave its protection in place.
+     * client, so they may join. When another mod adds entity types too, we leave its protection in place, but for Bedrock players: see {@link Guests}.
      */
     static void allowClientsWithoutFabric() {
         if (DEFINITIONS.isEmpty()) return;
@@ -131,7 +131,7 @@ public final class CarriedTypes {
         if (others.isEmpty()) RegistryAttributeHolder.get(Registries.ENTITY_TYPE).addAttribute(RegistryAttribute.OPTIONAL);
         //? end
         if (!others.isEmpty()) {
-            McForAll.LOGGER.warn("[MCForAll] Other mods add entity types too ({}), so Fabric may refuse Bedrock players.", others);
+            Guests.strange(others.stream().map(id -> BuiltInRegistries.ENTITY_TYPE.getValue(id)).collect(java.util.stream.Collectors.toSet()));
         }
     }
 }

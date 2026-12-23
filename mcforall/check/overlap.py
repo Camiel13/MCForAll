@@ -2,19 +2,22 @@
 
 It looks at points on every visible face, about one per pixel. A point counts when it is inside a solid box of another bone, was
 not inside one of that bone at rest, and does not lie around the joint of the two. What is fixed to each other never counts:
-only movement can be wrong here. An author can state that two parts belong in each other with `bone.touches(...)`.
+only movement can be wrong here. An author can state that two parts belong in each other with `bone.touches(...)`. What is in each other at rest as well is told
+by `mcfa review`, and thin plates that cross are found by plates.py.
 """
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from ..model import ir
-from ..model.clash import Clash
+from ..model.clash import DEEP, Clash
 from ..model.parts import branches
 from ..model.pose import bone_poses, looking, on_base, sample
+from .plates import LEAST, Plates
 
 AREA, SHOWS = 4.0, 1.0     # square pixels, and depth of the deepest point, that make a finding
 RATE, FINE = 10, 20    # moments per second: to find something, and then to find its worst moment
+FAR = 3.0              # pixels that a part may move between two of those moments; else the one in between is looked at too: clips and chains.keep_clear work in steps of 1/20 s as well
 COARSE = 4         # the first look takes one of so many points
 SHOWN = 5          # findings per entity that `mcfa check` prints
 
@@ -32,27 +35,48 @@ class Hit:
     also: list = field(default_factory=list)
     clips: list = field(default_factory=list)
     both: bool = False                                 # the other side of the body does the same
+    plates: bool = False                               # two thin plates that cross: depth is 0 and area the length of the line, in pixels
 
     @property
     def size(self) -> float:
-        return self.area * self.depth
+        return self.area * (2 if self.plates else self.depth)
 
 
 def moments(e: ir.Entity):
-    """(clip as the game shows it, its name, head or None): every clip, and the default clip with the head turned as far as it goes."""
+    """(clip as the game shows it, its name, head or None): every clip, and each one that leaves the head free with that turned as far as it goes."""
     m, base = e.model, e.model.clips.get(e.default_clip)
     known = {b.name for b in m.bones}
-    for c in m.clips.values():
-        if set(c.tracks) <= known:
-            yield on_base(c, base), c.name, None
-    if e.look and e.look.bones and (base is None or base.look > 0):
-        for yaw in (e.look.yaw, -e.look.yaw):
-            for pitch in (e.look.pitch, -e.look.pitch):
-                yield looking(base, e.look, yaw, pitch), base.name if base else "rest", (yaw, pitch)
+    shown = [(on_base(c, base), c.name) for c in m.clips.values() if set(c.tracks) <= known]
+    for c, name in shown:
+        yield c, name, None
+    if e.look and e.look.bones:
+        for c, name in shown or [(None, "rest")]:
+            if c is None or c.look > 0:
+                for yaw in (e.look.yaw, -e.look.yaw):
+                    for pitch in (e.look.pitch, -e.look.pitch):
+                        yield looking(c, e.look, yaw, pitch), name, (yaw, pitch)
 
 
-def _times(clip: ir.Clip, rate: float) -> np.ndarray:
-    return np.linspace(0, clip.length, max(2, int(np.ceil(clip.length * rate)) + 1))
+def _between(o: Clash, clip: ir.Clip, times: np.ndarray) -> np.ndarray:
+    """More moments where a part moves far from one to the next: a blow takes a tenth of a second."""
+    poses = bone_poses(o.model, clip, times)
+    ends = o.ball[:, :3] + np.eye(3)[:, None] * o.ball[:, 3, None]           # three places on the outside of every part
+    at = np.einsum("tbij,abj->tabi", poses[:, :, :3, :3], ends) + poses[:, None, :, :3, 3]
+    far = np.linalg.norm(np.diff(at, axis=0), axis=-1).max((1, 2), initial=0)
+    return np.sort(np.concatenate([times, ((times[:-1] + times[1:]) / 2)[far > FAR]]))
+
+
+def _times(clip: ir.Clip, rate: float, own: "ir.Clip | None" = None) -> np.ndarray:
+    """So many per second, and every moment at which a part of `own` turns back: there it is as far as it goes."""
+    even = np.linspace(0, clip.length, max(2, int(np.ceil(clip.length * rate)) + 1))
+    turns = set()
+    for keys in (k for channels in own.tracks.values() for k in channels.values()) if own else ():
+        if len(keys) > 2:
+            way = np.diff(np.array([v for _, v in keys], float), axis=0)
+            back = (way[:-1] * way[1:] < 0).any(1) | ((way[:-1] == 0).all(1) != (way[1:] == 0).all(1))
+            turns |= {round(keys[i + 1][0], 2) for i in np.nonzero(back)[0]}
+    more = [t for t in sorted(turns) if 0 < t < clip.length and np.abs(even - t).min() > 0.02]
+    return np.sort(np.concatenate([even, more]))
 
 
 def find(e: ir.Entity) -> list[Hit]:
@@ -62,14 +86,14 @@ def find(e: ir.Entity) -> list[Hit]:
         return cached
     o = Clash(e.model)
     shown = list(moments(e))
-    if not len(o.pairs) or not shown:
+    if not shown:
         return []
-    times = [_times(c, RATE) for c, _, _ in shown]
+    times = [_between(o, c, _times(c, RATE, e.model.clips.get(name))) for c, name, _ in shown]
     owner = np.concatenate([np.full(len(t), k) for k, t in enumerate(times)])
     when = np.concatenate(times)
     poses = np.concatenate([bone_poses(e.model, c, t) for (c, _, _), t in zip(shown, times)])
     names, hits = [b.name for b in e.model.bones], []
-    for (a, b), (kinds, like, at) in o.near(poses).items():
+    for (a, b), (kinds, like, at) in (o.near(poses) if len(o.pairs) else {}).items():
         meets = np.nonzero((o.depth(a, b, poses[kinds], COARSE) > 0).any(1))[0]
         if not len(meets):
             continue
@@ -91,9 +115,36 @@ def find(e: ir.Entity) -> list[Hit]:
             best = int((size * d.max(1)).argmax())
             if size[best] >= AREA and d[best].max() >= SHOWS:
                 hits.append(Hit(names[a], names[b], name, round(float(finer[best]), 2), round(float(d[best].max()), 1), round(float(size[best])), head))
-    hits = _joined(e.model, hits)
+    hits = _joined(e.model, hits + _crossing(o, shown, owner, when, poses))
     e.model._overlap = hits
     return hits
+
+
+def _crossing(o: Clash, shown, owner, when, poses) -> list[Hit]:
+    """The thin plates that cross, one finding for two bones in a clip."""
+    plates, names, best = Plates(o), [b.name for b in o.model.bones], {}
+    for p, q in plates.pairs():
+        a, b = plates.found[p][0], plates.found[q][0]
+        at = plates.near(p, q, poses)
+        long = plates.line(p, q, poses[at]) if len(at) else np.zeros(0)
+        for t in np.nonzero(long >= LEAST)[0]:
+            k = int(owner[at[t]])
+            if not {names[a], names[b]} & set(shown[k][0].loose) and long[t] > best.get((a, b, k), (0, 0))[0]:
+                best[a, b, k] = float(long[t]), float(when[at[t]])
+    return [Hit(names[a], names[b], shown[k][1], round(t, 2), 0.0, round(size), shown[k][2], plates=True) for (a, b, k), (size, t) in best.items()]
+
+
+def at_rest(e: ir.Entity) -> list[Hit]:
+    """What lies in each other without any movement and is not a joint: often meant so, and sometimes a box that sits in the wrong place."""
+    o, names, out = Clash(e.model), [b.name for b in e.model.bones], []
+    for a, b in o.pairs:
+        if o.joints(a, b):
+            continue
+        deep = o.rest(a, b)
+        size = float(o.points[a][1][deep > DEEP].sum())
+        if size >= 4 * AREA and deep.max() >= 2 * SHOWS:
+            out.append(Hit(names[a], names[b], "rest", 0.0, round(float(deep.max()), 1), round(size)))
+    return _joined(e.model, out)
 
 
 def buried(e: ir.Entity, clip: "ir.Clip | None", times, only=None) -> list[np.ndarray]:

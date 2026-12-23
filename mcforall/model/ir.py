@@ -3,6 +3,7 @@
 Space: model pixels (16 = one block), as in Bedrock geometry files. +Y is up and the model looks
 towards -Z. The model's own right hand is at -X. Rotations are degrees in file convention, see pose.py.
 """
+import re
 from dataclasses import dataclass, field
 from enum import IntEnum
 
@@ -99,6 +100,7 @@ class Clip:
     loose: list[str] = field(default_factory=list)     # bones that physics lets fall, so they may end up in each other
     short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
     fits: dict[str, float] = field(default_factory=dict)                         # foot that cannot take such long steps -> length of the clip that it can do
+    ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
 
 
 @dataclass
@@ -133,6 +135,18 @@ class Model:
 
 
 @dataclass
+class Variant:
+    """The same skeleton with other boxes or other colors. weight: how often it comes; its own model has 1."""
+    name: str
+    model: Model
+    weight: float = 1.0
+
+    def file(self, entity: str) -> str:
+        """The name of a file of this variant, without what comes behind it."""
+        return f"{entity}.{self.name}" if self.name else entity
+
+
+@dataclass
 class Entity:
     name: str
     model: Model
@@ -161,10 +175,20 @@ class Entity:
     wild: "Wild | None" = None
     attributes: dict = field(default_factory=dict)     # such as armor -> 4
     takes: dict = field(default_factory=dict)          # kind of damage -> what it counts for
+    variants: list = field(default_factory=list)       # Variant: other ways that it can look, besides its own model
+    sizes: "tuple[float, float]" = (1.0, 1.0)          # one is made between these, 1 as the model is
+
+    def ways(self) -> list:
+        """Every way that it can look: first its own model, without a name."""
+        return [Variant("", self.model, 1.0), *self.variants]
+
+    def sized(self) -> bool:
+        """Not all of them are equally large, or not all their lives."""
+        return self.sizes != (1.0, 1.0) or any(getattr(b, "type", None) == "mcforall:breed" for b in self.behavior)
 
     def turns_freely(self) -> bool:
-        """Physics turn the whole of it, whatever its clips do."""
-        return any(getattr(b, "type", None) == "mcforall:body" and b.params.get("shape") for b in self.behavior)
+        """Physics turn the whole of it, whatever its clips do, or it leans when it dives."""
+        return any(getattr(b, "params", {}).get("shape" if b.type == "mcforall:body" else "tilt") for b in self.behavior if getattr(b, "type", None) in ("mcforall:body", "mcforall:swim"))
 
 
 def flags(entity: Entity) -> list[str]:
@@ -173,9 +197,16 @@ def flags(entity: Entity) -> list[str]:
     return list(dict.fromkeys([*entity.model.flags, *more]))
 
 
+def asked(when: "str | None") -> tuple[list[str], list[str]]:
+    """The flags and the numbers in a condition such as "tame & fed>=3"."""
+    parts = [p.strip() for p in when.split("&")] if when else []
+    compared = {p: re.match(r"[a-z0-9_.]+(?=\s*[<>=!])", p) for p in parts}
+    return [p.lstrip("!") for p in parts if not compared[p]], [m[0] for m in compared.values() if m]
+
+
 def states(entity: Entity) -> list[str]:
     """Flags that only its behavior uses. Nothing in the picture depends on them, so clients do not hear of them."""
-    used = [n.lstrip("!") for b in entity.behavior for n in (getattr(b, "params", {}).get("when"), *getattr(b, "sets", ())) if n]
+    used = [n for one in entity.behavior for b in (one.parts() if hasattr(one, "parts") else [one]) for n in (*asked(getattr(b, "params", {}).get("when"))[0], *getattr(b, "sets", ()))]
     return [n for n in dict.fromkeys(used) if n not in flags(entity)]
 
 
@@ -216,6 +247,20 @@ class Wild:
     water: bool = False
     chunks: float = 0                                  # scenery: in one of so many new chunks; the weight, monster and light do not count then
     cave: bool = False
+    old: bool = False                                  # scenery: also in land that was there before
+
+
+@dataclass
+class Wear:
+    """How an item is worn. slot: "head", "chest", "legs" or "feet". armor, tough: points as the game counts them. steady: share of a push that it takes away. speed: share
+    faster. health: points more. art: the skin of the game for what is worn, (32 n, 64 n, 4) uint8, or None when the item itself is on the head."""
+    slot: str
+    armor: float = 0
+    tough: float = 0
+    steady: float = 0
+    speed: float = 0
+    health: float = 0
+    art: "np.ndarray | None" = None
 
 
 @dataclass
@@ -235,6 +280,71 @@ class Item:
     food: "tuple[int, float, bool] | None" = None
     recipe: object = None
     does: list = field(default_factory=list)
+    model: "Model | None" = None                       # its real shape, when the picture was made of a model
+    held: float = 0                                    # how long that is in a hand, in pixels; 0: flat, as its picture
+    wear: "Wear | None" = None
+    block: bool = False                                # it puts the block with its name in the world
+
+
+@dataclass
+class Grows:
+    """How a plant grows. minutes: from the first to the last stage. light: how much it needs."""
+    minutes: float
+    light: int
+    bone_meal: bool
+
+
+@dataclass
+class Vein:
+    """Where a block lies in new land. inside: the blocks and tags that it takes the place of, or, when it is a patch, that it stands on."""
+    biomes: list
+    size: int
+    count: float
+    low: int
+    high: int
+    inside: list
+    patch: bool = False
+
+
+@dataclass
+class Block:
+    """looks: a model per stage: of a plant that grows, or of a machine at rest and at work. shapes: per stage the boxes that stop you, in shares of a block. full: per stage whether it fills all of it.
+    tool: what breaks it fast, or None; level: what that has to be made of for it to drop anything, or None. like: the block of the game that it sounds like. drops: None is itself.
+    ground: what it has to stand on. makes: what block.makes made; does: what block.on made. wild: Vein."""
+    name: str
+    title: dict
+    looks: list
+    shapes: list
+    full: list
+    hardness: float
+    tool: "str | None"
+    level: "str | None"
+    like: str
+    drops: "list | None"
+    light: list
+    turns: bool
+    solid: bool
+    slide: float
+    power: int
+    ground: list
+    holds: int
+    makes: list
+    grows: "Grows | None"
+    wild: "Vein | None"
+    does: list
+
+    def file(self, stage: int) -> str:
+        return self.name if len(self.looks) == 1 else f"{self.name}_{stage}"
+
+
+@dataclass
+class Structure:
+    """Blocks that stand in the world by themselves. plans: (structure.Plan, how often against the others). wild: in which land, or None when only a command puts it there.
+    ground: what happens to the land around it, in the words of the game."""
+    name: str
+    plans: list
+    wild: "Wild | None" = None
+    ground: str = "beard_thin"
 
 
 @dataclass

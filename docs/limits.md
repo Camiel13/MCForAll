@@ -6,34 +6,44 @@
 - **`mcfa lab bedrock`**, for a Bedrock client on Linux, was never tried with a real game.
 - **Using something on a touch screen** (`b.on("used")`, `b.tame`): the Bedrock bot does not touch anything.
 - **Sounds** were measured (loudness, clipping), but nobody judged them by ear.
-- **Soft particle edges with Sodium and a real graphics card** were played with and not complained about, but not compared.
+- **A real graphics card.** Photos of the lab are drawn without one. There effects, their soft edges and lights look the same with Sodium as without it.
 
 ## Known
 
-- `mcfa check` finds a thin plate in a thick part, but not two thin ones (under two pixels) that cross, and not what already lies in each other at rest. It looks at 10
-  moments per second, and at the head turned only on top of the default clip.
+- `mcfa check` leaves out thin plates (under two pixels) that cross at a flat angle, as the feathers of a wing do. What lies in each other at rest is no warning but a line of `mcfa review`.
+  It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for less than a twentieth of a second can escape it.
 - `chains.keep_clear` lets go when there is no room: it leaves the part where the clip had it, without a jump, and `mcfa check` still says so.
 - `wings.fold` finds room for a wing that is all the way in. For the way there, give the clip `chains.keep_clear` as well.
-- The shading in the texture belongs to the pose at rest: a mouth that opens or a wing that unfolds keeps the light that it had. Parts of different bones that only touch in a clip do not
-  shade each other. On faces of one or two texels it hardly shows.
+- The shading is in the texture, which cannot change while something moves. It belongs to the pose at rest, or to the moments that `model.light_from` names. Parts that are not joined do not shade
+  each other. On faces of one or two texels it hardly shows.
 - The blinks of `life.blink` come back with the clip. A clip of 6 seconds or more hides that.
 - `arms.reach` has one direction in which the arm has to jump: straight behind the back. A path that passes there needs a detour.
 - Neither game can color the light on blocks: it is always white, and the color is a glow around the source.
-- Scattered scenery (`behavior.scatter`) comes only with new land. Where a player was before the mod was there, it stays away.
-- What swims looks for its way in straight lines, not around a reef. The body stays level when it dives.
+- With `behavior.scatter(old=True)` old land that already had this scenery from an earlier version of the mod, but where a player took it away, gets it once more.
+- A small or large creature (`sizes`) has the hitbox that the server says, on Bedrock too; whether that game makes it as large as the picture was not checked.
+- Before Minecraft 1.21.6 a conversation is a chest with papers to click on, because that game has no dialogs.
 - The item of an entity is not in the creative menu of Bedrock.
 - Riders on Minecraft 1.21.1 cannot sprint on a creature: that version does not tell the server which keys a rider holds.
 - Without our mod, a Java player sees creatures and scenery as an illusioner, and with Fabric API Fabric refuses them: see [in a mod of your own](integrate.md).
 - An item of a mod (`mod.item`) is a poisonous potato to the game, with everything of it replaced. On 1.21.1 all items with a wait show that wait at once.
   Without our mod, a player on 1.21.3 or older sees a potato.
-- A recipe cannot ask for an item of a mod: the game compares only the kind of item.
+- In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
+  armor for the chest, legs and feet does protect.
+- The creative menu of Bedrock does not have the items: what a player takes from it reaches the server as an ordinary poisonous potato, because Geyser passes on only the kind and the number of what is
+  taken there. `/mcfa items` opens a chest with all of them.
+- A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.
+- A block cannot be larger than one block, or move. Bedrock shows no block model that sticks out more than 7 pixels, so `mcfa check` refuses it.
+- Veins, patches and structures only come in land that is made after the mod was installed. `behavior.scatter(old=True)` is the only one that also goes to old land.
 - Rubble does not turn on Bedrock, and mist does not fade near the ground there.
-- A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. It does not go on a wall or creature that was hit from the
-  side, and it does not lie on a creature or a body. On Bedrock it keeps the place where it began: it does not follow blocks that change under it.
-- Fog on Bedrock changes in four steps.
-- Baked physics expects flat ground and goes the same way every time.
-- Nobody can stand on a body of `b.body`: players walk through it, or push it along with `pushed=True`. For something to stand on there is `mod.scenery(solid=...)`.
+- A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. On a wall that was hit it lies with `facing="surface"`; on Bedrock without the
+  edges of what stands out of that wall, and nobody checked there that the picture is not mirrored. It does not lie on a creature or a body: a picture cannot follow a skin that moves on Bedrock. A spot
+  on a creature is a part of its model that `visible_when` shows. On Bedrock it keeps the place where it began: it does not follow blocks that change under it.
+- Fog on Bedrock changes in twelve steps: that game cannot let one fog go over into another.
+- Baked physics knows only the ground that a clip was made for: flat, or a step up or down on some sides. The game chooses between the clips for `death`, but a slope or a wall that none of them has
+  still goes through the pieces.
+- Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
+  checked.
 - Bedrock players hit the main box; the server works out which part they aimed at.
-- When another mod adds entity types, Fabric may refuse Bedrock players: see [install](install.md).
-- Shader packs (Iris) were never tried with the models, effects and lights of the runtime.
-- On 26.1 and 26.2 Geyser 2.12 cannot read the patterns of decorated pots, a name that 26.3 changed. What a Bedrock player sees of such a pot was not tried.
+- Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
+- With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
+  a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.

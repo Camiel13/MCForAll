@@ -14,6 +14,7 @@ import mcforall.runtime.fx.LightSpots;
 import mcforall.runtime.fx.PlacesPayload;
 import mcforall.runtime.fx.Stage;
 import mcforall.runtime.rig.Animator;
+import mcforall.runtime.fx.Surface;
 import mcforall.runtime.rig.Pose;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.core.BlockPos;
@@ -93,6 +94,9 @@ public class CarriedMob extends PathfinderMob {
     private Swim swim;
     private mcforall.runtime.behavior.Ride ride;
     private mcforall.runtime.behavior.Body body;
+    private mcforall.runtime.behavior.Home home;
+    private mcforall.runtime.behavior.Herd herd;
+    private mcforall.runtime.behavior.Memory memory;       // made when it is asked for
     private BodyPart[] parts;
     private boolean hitPart;
     private Scenery scenery;
@@ -106,6 +110,7 @@ public class CarriedMob extends PathfinderMob {
     private PlacesPayload.Place before, now;
     private int silent;                                    // ticks since a place came
     private boolean hangs = true;                          // it waits for a place to spare, so that one that comes late does not stop it
+    private float lean, leanO;                             // degrees that it leans up now, and a tick ago
     private Quaternionfc sent;                             // how it lay when the game last told where it was
 
     private static Consumer<CarriedMob> beforeSent = m -> {};
@@ -117,6 +122,51 @@ public class CarriedMob extends PathfinderMob {
 
     public CarriedMob(EntityType<? extends CarriedMob> type, Level level) {
         super(type, level);
+        carries = definition().carries();
+        if (level.isClientSide()) return;
+        EntityDefinition d = definition();                 // what it was before comes over this when it is loaded
+        if (d.variants().size() > 1) setAttached(McForAll.VARIANT, pick(d.variants()));
+        if (d.smallest() != 1 || d.largest() != 1) size(d.smallest() + getRandom().nextFloat() * (d.largest() - d.smallest()));
+    }
+
+    private int pick(List<EntityDefinition.Variant> all) {
+        double at = getRandom().nextDouble() * all.stream().mapToDouble(EntityDefinition.Variant::weight).sum();
+        for (int i = 0; i < all.size(); i++) if ((at -= all.get(i).weight()) < 0) return i;
+        return 0;
+    }
+
+    /** Which of its variants it is. */
+    public int variant() {
+        Integer v = getAttached(McForAll.VARIANT);
+        return v == null || v < 0 || v >= definition().variants().size() ? 0 : v;
+    }
+
+    public void variant(int v) {
+        if (v != variant() && v >= 0 && v < definition().variants().size()) setAttached(McForAll.VARIANT, v);
+    }
+
+    private float size = 1, grown = 1;
+
+    /** How large this one is when it is grown up, against its model. */
+    public float size() {
+        return size;
+    }
+
+    public void size(float s) {
+        size = Math.clamp(s, 0.1f, 10f);
+        resize();
+    }
+
+    /** How large it is now against that: below 1 while it is young. */
+    public void grown(float share) {
+        if (Math.abs(share - grown) < 0.01f && share != 1 || share == grown) return;
+        grown = share;
+        resize();
+    }
+
+    private void resize() {
+        var scale = getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE);
+        if (scale != null) scale.setBaseValue(size * grown);
     }
 
     public EntityDefinition definition() {
@@ -137,6 +187,16 @@ public class CarriedMob extends PathfinderMob {
         if (!attacks.isEmpty()) goalSelector.addGoal(2, new Fight(this, attacks));
     }
 
+    /** The first of its behaviors of this kind, or null. Only on the server. */
+    public <T extends Behavior> T behavior(Class<T> kind) {
+        return behaviors == null ? null : behaviors.stream().filter(kind::isInstance).map(kind::cast).findFirst().orElse(null);
+    }
+
+    /** All of its behaviors of this kind. */
+    public <T extends Behavior> List<T> behaviors(Class<T> kind) {
+        return behaviors == null ? List.of() : behaviors.stream().filter(kind::isInstance).map(kind::cast).toList();
+    }
+
     /** For behaviors: add a goal. Lower numbers go first. */
     public void goal(int priority, Goal goal) {
         goalSelector.addGoal(priority, goal);
@@ -154,6 +214,36 @@ public class CarriedMob extends PathfinderMob {
 
     public void flight(Flight f) {
         flight = f;
+    }
+
+    /** Where it belongs, when it has the behavior home. Only on the server. */
+    public mcforall.runtime.behavior.Home home() {
+        return home;
+    }
+
+    public void home(mcforall.runtime.behavior.Home h) {
+        home = h;
+    }
+
+    /** Who it lives with, when it has the behavior herd. Only on the server. */
+    public mcforall.runtime.behavior.Herd herd() {
+        return herd;
+    }
+
+    public void herd(mcforall.runtime.behavior.Herd h) {
+        herd = h;
+    }
+
+    /** The numbers that it remembers. Only on the server. */
+    public mcforall.runtime.behavior.Memory memory() {
+        if (memory == null) memory = new mcforall.runtime.behavior.Memory();
+        return memory;
+    }
+
+    /** Not too far from its home, and not one of its own herd. */
+    @Override
+    public boolean canAttack(LivingEntity e) {
+        return (home == null || home.minds(e)) && (herd == null || !herd.mate(e)) && super.canAttack(e);
     }
 
     /** Its swimming, when it has the behavior swim. Only on the server. */
@@ -218,6 +308,36 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public float getPickRadius() {
         return still() && definition().solid() != null ? 0.05f : super.getPickRadius();
+    }
+
+    /** Something to stand on, as a boat is. */
+    //? if >=1.21.6
+    @Override
+    public boolean canBeCollidedWith(Entity other) {
+        return carries && isAlive();
+    }
+    //? else
+    //~ @Override
+    //~ public boolean canBeCollidedWith() {
+    //~     return carries && isAlive();
+    //~ }
+    //? end
+
+    public boolean carries() {
+        return carries;
+    }
+
+    /** On the server, after it moved: whoever stands on it goes along. */
+    public void takeAlong(ServerLevel level) {
+        Vec3 way = went();
+        if (carries) Carried.take(level, this, way);
+    }
+
+    /** How far it went since the last time that somebody asked. */
+    public Vec3 went() {
+        Vec3 before = asked;
+        asked = position();
+        return before == null ? Vec3.ZERO : asked.subtract(before);
     }
 
     @Override
@@ -330,8 +450,22 @@ public class CarriedMob extends PathfinderMob {
         if (old == null || last || Math.abs(old.x() * turn.x + old.y() * turn.y + old.z() * turn.z + old.w() * turn.w) < 0.999999f) setAttached(McForAll.TURN, turn);
     }
 
+    /** Lean this many degrees up, or down below 0, whichever way it looks. It travels as the turn of one that looks at yaw 0, which is what Bedrock needs. */
+    public void lean(float degrees) {
+        Quaternionfc old = getAttached(McForAll.TURN);
+        if (Math.abs(leanOf(old) - degrees) > 0.4f || degrees == 0 && old != null && leanOf(old) != 0) setAttached(McForAll.TURN, new Quaternionf().rotateX(-degrees * Mth.DEG_TO_RAD));
+    }
+
+    private static float leanOf(Quaternionfc turn) {
+        return turn == null ? 0 : (float) Math.toDegrees(2 * Math.atan2(-turn.x(), turn.w()));
+    }
+
     /** How it lies at this moment, or null for upright. */
     public Quaternionf turn(float partialTick) {
+        if (definition().leans()) {
+            float up = Mth.lerp(partialTick, leanO, lean), yaw = Mth.rotLerp(partialTick, yBodyRotO, yBodyRot) * Mth.DEG_TO_RAD;
+            return Math.abs(up) < 0.05f ? null : new Quaternionf().rotateAxis(up * Mth.DEG_TO_RAD, -Mth.cos(yaw), 0, -Mth.sin(yaw));
+        }
         if (now != null) return new Quaternionf(before.turn()).slerp(now.turn(), partialTick);
         Quaternionfc t = getAttached(McForAll.TURN);
         return t == null ? null : new Quaternionf(t);
@@ -381,13 +515,17 @@ public class CarriedMob extends PathfinderMob {
     private Vec3 toWorld(Vec3 local) {
         Vec3 p = Pose.toWorld(local, yBodyRot);
         Quaternionf t = definition().turnsFreely() ? turn(1f) : null;
-        if (t == null) return p;
-        float half = getBbHeight() / 2;
+        float half = definition().height() / 2, scale = getScale();
+        if (t == null) return scale == 1 ? p : p.scale(scale);
         Vector3f v = t.transform(new Vector3f((float) p.x, (float) p.y - half, (float) p.z));
-        return new Vec3(v.x, v.y + half, v.z);
+        return new Vec3(v.x, v.y + half, v.z).scale(scale);
     }
 
+    private static final double DEEP = 2;                // blocks: further up or down makes no difference to who falls there
+    private Rig.Clip dies;                               // how it dies, once that is so
     private Vec3 order;
+    private boolean carries;                             // others can stand on it; no initial value, for the game asks before the constructor is done
+    private Vec3 asked;                                  // where it was when went() was called
 
     /** Ridden, fighting, sent somewhere or dying: wandering waits. */
     public boolean busy() {
@@ -445,9 +583,14 @@ public class CarriedMob extends PathfinderMob {
         return attacks != null && !attacks.isEmpty();
     }
 
-    /** Whether a condition on its flags holds: "flag", "!flag", or null for always. */
+    /** Whether a condition holds, on its flags and on what it remembers: "flag", "!flag", "fed>=3", some of those with "&", or null for always. */
     public boolean holds(String when) {
-        return when == null || (when.startsWith("!") ? !flag(when.substring(1)) : flag(when));
+        return holds(when, null);
+    }
+
+    /** The same while a player does something, for what it remembers of them ("player.visits>=3"). */
+    public boolean holds(String when, Player player) {
+        return when == null || memory().holds(when, this::flag, player == null ? null : player.getUUID());
     }
 
     /** Stay where it is with this looping clip, until this is called with null. */
@@ -564,6 +707,9 @@ public class CarriedMob extends PathfinderMob {
         m.owner = owner;
         m.wild = wild;
         if (owner != null) m.setFlag("tame", true);
+        m.memory().read(memory().write());
+        m.variant(m.definition().variant(definition().variants().get(variant()).name()));
+        if (home != null && m.home != null && home.place() != null) m.home.place(home.place());
         m.setCustomName(getCustomName());
         m.setTarget(getTarget());
         discard();
@@ -666,7 +812,7 @@ public class CarriedMob extends PathfinderMob {
         }
         boolean hurt = thing() ? struck(level, source, amount) : super.hurtServer(level, source, amount);
         EntityDefinition d = definition();
-        if (hurt && isAlive() && d.hurtClip() >= 0 && action() == null) play(d.clips().get(d.hurtClip()).name());
+        if (hurt && isAlive() && !d.hurts().isEmpty() && action() == null) play(d.clips().get(d.hurts().get(getRandom().nextInt(d.hurts().size())).clip()).name());
         if (hurt && isAlive() && behaviors != null) for (Behavior b : behaviors) b.hurt(this, source, amount);
         return hurt;
     }
@@ -745,20 +891,34 @@ public class CarriedMob extends PathfinderMob {
     public void die(DamageSource source) {
         super.die(source);
         EntityDefinition d = definition();
-        if (d.deathClip() >= 0) play(d.clips().get(d.deathClip()).name());
+        if (d.deaths().isEmpty()) return;
+        List<EntityDefinition.Take> fit = EntityDefinition.fitting(d.deaths(), d.deaths().size() > 1 ? sides() : new double[4]);
+        dies = d.clips().get(fit.get(getRandom().nextInt(fit.size())).clip());
+        play(dies.name());
+    }
+
+    /** How much higher or lower the ground is in front of it, behind it, left and right. */
+    private double[] sides() {
+        double[] out = new double[4];
+        Vec3[] ways = {new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(1, 0, 0), new Vec3(-1, 0, 0)};
+        for (int i = 0; i < 4; i++) {
+            Surface ground = Surface.under(level(), position().add(Pose.toWorld(ways[i], yBodyRot)).add(0, 1.45, 0), 2, true);
+            out[i] = ground == null ? -DEEP : Math.clamp(ground.floor() - getY(), -DEEP, DEEP);
+        }
+        return out;
     }
 
     /** With a death clip it lies there until the clip ends, then plays its on_death effect. A thing without one is gone at once. */
     @Override
     protected void tickDeath() {
         EntityDefinition d = definition();
-        if (d.deathClip() < 0 && !thing()) {
+        if (d.deaths().isEmpty() && !thing()) {
             super.tickDeath();
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
         if (++deathTime == 1) ejectPassengers();
-        if (deathTime >= (d.deathClip() < 0 ? 0 : d.clips().get(d.deathClip()).length() * 20 + 6) && level() instanceof ServerLevel level && !isRemoved()) {
+        if (deathTime >= (d.deaths().isEmpty() ? 0 : (dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies).length() * 20 + 6) && level() instanceof ServerLevel level && !isRemoved()) {
             if (d.onDeath() != null) Effects.play(level, d.onDeath(), getBoundingBox().getCenter().subtract(0, getBbHeight() * 0.3, 0), new Vec3(0, 1, 0), 1f, this);
             else level.broadcastEntityEvent(this, (byte) 60);
             remove(RemovalReason.KILLED);
@@ -772,6 +932,9 @@ public class CarriedMob extends PathfinderMob {
         if (scenery != null) scenery.save(out);
         if (owner != null) out.putString("mcforall_owner", owner.toString());
         if (wild) out.putBoolean("mcforall_wild", true);
+        String known = memory().write();
+        if (!known.isEmpty()) out.putString("mcforall_memory", known);
+        if (definition().sized()) out.putFloat("mcforall_size", size);
     }
 
     @Override
@@ -780,6 +943,8 @@ public class CarriedMob extends PathfinderMob {
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
         wild = in.getBooleanOr("mcforall_wild", false);
+        memory().read(in.getStringOr("mcforall_memory", ""));
+        if (definition().sized()) size(in.getFloatOr("mcforall_size", size));
         owner = in.getString("mcforall_owner").map(raw -> {
             try {
                 return UUID.fromString(raw);
@@ -805,7 +970,8 @@ public class CarriedMob extends PathfinderMob {
         for (BodyPart p : parts) {
             Vec3 at = toWorld(pose.point(p.shape.bone(), p.shape.x(), p.shape.y(), p.shape.z())).add(position());
             p.setOldPosAndRot();
-            p.setPos(at.x, at.y - p.shape.height() / 2, at.z);
+            p.fit(getScale());
+            p.setPos(at.x, at.y - p.getBbHeight() / 2, at.z);
         }
     }
 
@@ -925,7 +1091,7 @@ public class CarriedMob extends PathfinderMob {
         super.tick();
         if (passing() && definition().life().wild().monster() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
         if (level().isClientSide()) {
-            if (definition().turnsFreely()) followPlaces();
+            if (definition().turnsFreely() && !definition().leans()) followPlaces();
         } else {
             sent = getAttached(McForAll.TURN);
             chooseClips();
@@ -940,6 +1106,8 @@ public class CarriedMob extends PathfinderMob {
             if (scenery == null) scenery = new Scenery();
             scenery.tick(this, level);
         }
+        leanO = lean;
+        if (definition().leans()) lean = leanOf(getAttached(McForAll.TURN));
         animate(1f);
         moveParts();
         if (level() instanceof ServerLevel level) {
@@ -1068,7 +1236,7 @@ public class CarriedMob extends PathfinderMob {
         if (animator == null) animator = new Animator(d.rig(), d.look());
         float body = Mth.rotLerp(partialTick, yBodyRotO, yBodyRot);
         float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, yHeadRotO, yHeadRot) - body);
-        return animator.update(clipState(), (tickCount - 1 + partialTick) / 20.0, walkingSpeed(), head, getXRot(partialTick));
+        return animator.update(clipState(), (tickCount - 1 + partialTick) / 20.0, walkingSpeed() / getScale(), head, getXRot(partialTick));
     }
 
     /** Where a locator of the model is in the world right now, or null when the model does not have it. */

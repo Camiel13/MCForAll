@@ -10,9 +10,11 @@
 >=26.4 | \b(String|Float)ArgumentType\b | $1Argument
 >=26.4 | \bBoolArgumentType\b | BooleanArgument
 >=26.4 | \bgetFluidInCamera\(\) | getFogType()
+>=26.4 | \bb\.visible\b | b.isVisible()
 >=26.3 | \bgetVisibilityPercent\(mob\) | getVisibilityPercent((net.minecraft.server.level.ServerLevel) mob.level(), mob)
 >=26.3 | (submitModel\(.*, -1), null, 0, null\) | $1)
 >=26.3 | \bPushReaction\.IGNORE\b | PushReaction.IGNORE_ENTITY
+>=26.3 | \bPushReaction\.DESTROY\b | PushReaction.POPPED
 >=26.3 | #moj_import | #include
 >=26.3 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withBindGroupLayout(SoftDepth.LAYOUT)
 >=26.3 | \bhurtMarked\b | syncVelocity
@@ -71,6 +73,7 @@
 <=1.21.4 | \bin\.getIntOr\(("?\w+"?), (-?\w+)\) | (in.contains($1) ? in.getInt($1) : $2)
 <=1.21.4 | \bin\.get(Double|Float)Or\(("\w+"), ([\w.]+)\) | (in.contains($2) ? in.get$1($2) : $3)
 <=1.21.4 | \bin\.getString\(("\w+")\)\. | java.util.Optional.of(in.getString($1)).filter(t -> !t.isEmpty()).
+<=1.21.4 | \bin\.getStringOr\(("\w+"), ""\) | in.getString($1)
 <=1.21.4 | \bout\.store\( | mcforall.runtime.fx.SavedDataType.store(out,
 <=1.21.4 | \bin\.read\( | mcforall.runtime.fx.SavedDataType.read(in,
 <=1.21.4 | ^import .*\.SavedDataType;$ |
@@ -119,3 +122,9 @@
 <=1.21.1 | \bgetToastManager\(\) | getToasts()
 <=1.21.1 | \bgetDeltaTracker\(\) | getTimer()
 <=1.21.1 | \bsound\.location\(\) | sound.getLocation()
+<=1.21.5 | \bsetHomeTo\( | restrictTo(
+<=1.21.4 | \bDataComponentExactPredicate\b | DataComponentPredicate
+<=26.1.2 | \bclient\.gui\.screen\(\) | client.screen
+<=1.21.11 | \bChunkPos\.pack\( | ChunkPos.asLong(
+<=1.21.11 | CHUNK_LOAD\.register\(\(level, chunk, isNew\) | CHUNK_LOAD.register((level, chunk)
+<=1.21.8 | \.noCollision\(\) | .noCollission()

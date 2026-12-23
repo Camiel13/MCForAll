@@ -52,9 +52,14 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
             return light || lifeHigh < 3;
         }
 
+        /** Whether it lies on the blocks. */
+        public boolean marks() {
+            return facing.equals("ground") || facing.equals("surface");
+        }
+
         /** Whether it is one picture on the ground that stays where it is, so that it can be cut to the blocks there also for who only knows whole pictures. */
         public boolean lies() {
-            return facing.equals("ground") && burst > 0 && burst <= 2 && area == 0 && height < 0 && speedHigh == 0 && orbit == null;
+            return marks() && burst > 0 && burst <= 2 && area == 0 && height < 0 && speedHigh == 0 && orbit == null;
         }
 
         /** Value {@code k} of a curve with {@code width} values per key, at part {@code u} of a life. */

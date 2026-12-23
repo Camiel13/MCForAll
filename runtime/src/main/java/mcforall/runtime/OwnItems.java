@@ -17,12 +17,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.phys.Vec3;
@@ -44,7 +48,7 @@ import java.util.stream.Stream;
  * ours and a note that says which one. What they do happens on the server, so it is the same for every client and for Bedrock players.
  */
 public final class OwnItems {
-    public static final int FORMAT = 1;
+    public static final int FORMAT = 2;
     private static final String NOTE = "mcforall_item";
     private static final Map<Identifier, Kind> ALL = new LinkedHashMap<>();
     /** When something of a player's item can happen again, in ticks of the game. */
@@ -53,8 +57,10 @@ public final class OwnItems {
 
     private OwnItems() {}
 
-    /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation. */
-    public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, List<Act> does) {}
+    /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation.
+     * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there. */
+    public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, EquipmentSlot wear, float armor,
+                       List<Act> does) {}
 
     /** When it happens, what it is for and what it costs. {@code reach}: how far away what it aims at may be. See item.on in Python for the words. */
     public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed) {}
@@ -82,6 +88,18 @@ public final class OwnItems {
         return out;
     }
 
+    /** A chest with one of everything that our mods have, to take from. Bedrock players have none of it in their creative menu. */
+    static int show(ServerPlayer p, int page) {
+        List<ItemStack> all = new ArrayList<>();
+        ALL.values().forEach(k -> all.add(stack(k.id(), k.most(), p.registryAccess())));
+        CarriedTypes.all().values().forEach(d -> all.add(PlacingItem.of(d)));
+        int pages = Math.max(1, (all.size() + 53) / 54), at = Math.min(page, pages);
+        SimpleContainer chest = new SimpleContainer(54);
+        for (int i = 0; i < 54 && (at - 1) * 54 + i < all.size(); i++) chest.setItem(i, all.get((at - 1) * 54 + i));
+        p.openMenu(new SimpleMenuProvider((id, inventory, who) -> ChestMenu.sixRows(id, inventory, chest), Component.literal("MCForAll" + (pages > 1 ? " " + at + "/" + pages : ""))));
+        return all.size();
+    }
+
     static void load() {
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
             Path dir = mod.findPath("mcforall/items").orElse(null);
@@ -106,9 +124,11 @@ public final class OwnItems {
         if (format != FORMAT) throw new IllegalArgumentException("format " + format + ", but this runtime reads " + FORMAT + ": build the mod and the runtime with the same version of MCForAll");
         List<Act> does = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("does")) does.add(act(does.size(), e.getAsJsonObject()));
+        JsonObject wear = o.get("wear").isJsonNull() ? null : o.getAsJsonObject("wear");
         JsonArray food = o.get("food").isJsonNull() ? null : o.getAsJsonArray("food");
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("title").getAsString(), o.getAsJsonObject("stack"), o.get("tool").getAsBoolean(), o.get("lasts").getAsInt(),
-                o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(), List.copyOf(does));
+                o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(),
+                wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does));
     }
 
     private static Act act(int index, JsonObject o) {
@@ -130,10 +150,13 @@ public final class OwnItems {
         //~         ? net.minecraft.world.InteractionResultHolder.success(player.getItemInHand(hand)) : net.minecraft.world.InteractionResultHolder.pass(player.getItemInHand(hand)));
         //? end
         ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, before, taken, blocked) -> {
-            if (!blocked) hit(victim, source);
+            if (blocked) return;
+            hit(victim, source);
+            if (victim instanceof ServerPlayer p) struck(p, source);
         });
         ServerLivingEntityEvents.AFTER_DEATH.register(OwnItems::hit);
-        if (ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held")))) ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(OwnItems::held));
+        if (ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held") || a.event().equals("worn"))))
+            ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(OwnItems::carried));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> READY.clear());
     }
 
@@ -141,9 +164,34 @@ public final class OwnItems {
     private static boolean used(Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         Kind k = kind(stack);
-        if (k == null || player.isSpectator() || k.does().stream().noneMatch(a -> a.event().equals("used"))) return false;
-        if (player instanceof ServerPlayer p) all(p, stack, k, "used", null, hand);
+        if (k == null || player.isSpectator()) return false;
+        if (k.does().stream().noneMatch(a -> a.event().equals("used"))) {
+            //? if <1.21.3
+            //~ if (k.wear() != null) {                    // later versions of the game put it on by themselves
+            //~     ItemStack before = player.getItemBySlot(k.wear()).copy();
+            //~     player.setItemSlot(k.wear(), stack.copy());
+            //~     player.setItemInHand(hand, before);
+            //~     return true;
+            //~ }
+            //? end
+            return false;
+        }
+        if (player instanceof ServerPlayer p) all(p, stack, k, "used", null, slot(hand));
         return k.food() == 0;
+    }
+
+    private static EquipmentSlot slot(InteractionHand hand) {
+        return hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+    }
+
+    /** Somebody hurts a player: what they wear may answer. */
+    private static void struck(ServerPlayer p, DamageSource source) {
+        if (busy || !(source.getEntity() instanceof LivingEntity who) || who == p) return;
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            ItemStack stack = slot.isArmor() ? p.getItemBySlot(slot) : ItemStack.EMPTY;
+            Kind k = kind(stack);
+            if (k != null && k.wear() == slot) all(p, stack, k, "struck", who, slot);
+        }
     }
 
     private static void hit(LivingEntity victim, DamageSource source) {
@@ -151,32 +199,35 @@ public final class OwnItems {
         ItemStack stack = p.getMainHandItem();
         Kind k = kind(stack);
         if (k == null) return;
-        boolean acts = all(p, stack, k, "hit", victim, InteractionHand.MAIN_HAND);
+        boolean acts = all(p, stack, k, "hit", victim, EquipmentSlot.MAINHAND);
         if (!acts && k.lasts() > 0) stack.hurtAndBreak(1, p, EquipmentSlot.MAINHAND);        // a blow wears it down as well
     }
 
     /** The game calls this when somebody has eaten it. */
     public static void eaten(ItemStack stack, LivingEntity who) {
         Kind k = who instanceof ServerPlayer ? kind(stack) : null;
-        if (k != null) all((ServerPlayer) who, stack, k, "eaten", null, who.getUsedItemHand());
+        if (k != null) all((ServerPlayer) who, stack, k, "eaten", null, slot(who.getUsedItemHand()));
     }
 
-    private static void held(ServerPlayer p) {
-        for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack stack = p.getItemInHand(hand);
-            Kind k = p.isSpectator() || !p.isAlive() ? null : kind(stack);
-            if (k == null) continue;
-            for (Act a : k.does()) if (a.event().equals("held") && p.tickCount % a.every() == 0) go(p, stack, k, a, null, hand);
+    /** What a player has in both hands and on the body. */
+    private static void carried(ServerPlayer p) {
+        if (p.isSpectator() || !p.isAlive()) return;
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            ItemStack stack = p.getItemBySlot(slot);
+            Kind k = stack.isEmpty() ? null : kind(stack);
+            String event = slot.isArmor() ? "worn" : "held";
+            if (k == null || slot.isArmor() && k.wear() != slot) continue;
+            for (Act a : k.does()) if (a.event().equals(event) && p.tickCount % a.every() == 0) go(p, stack, k, a, null, slot);
         }
     }
 
-    private static boolean all(ServerPlayer p, ItemStack stack, Kind k, String event, LivingEntity victim, InteractionHand hand) {
+    private static boolean all(ServerPlayer p, ItemStack stack, Kind k, String event, LivingEntity victim, EquipmentSlot slot) {
         boolean any = false;
-        for (Act a : k.does()) if (a.event().equals(event) && !stack.isEmpty()) any |= go(p, stack, k, a, victim, hand);
+        for (Act a : k.does()) if (a.event().equals(event) && !stack.isEmpty()) any |= go(p, stack, k, a, victim, slot);
         return any;
     }
 
-    private static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, InteractionHand hand) {
+    private static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, EquipmentSlot slot) {
         ServerLevel level = (ServerLevel) p.level();
         String key = p.getUUID() + " " + k.id() + " " + a.index();
         long now = level.getGameTime();
@@ -192,21 +243,21 @@ public final class OwnItems {
         boolean was = busy;
         busy = true;
         try {
-            a.deed().run(p, level, aim, hand(p, hand), null);
+            a.deed().run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
         } finally {
             busy = was;
         }
         int cost = a.cost() >= 0 ? a.cost() : k.lasts() > 0 ? 1 : 0;
-        if (cost > 0 && k.lasts() > 0) stack.hurtAndBreak(cost, p, hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
+        if (cost > 0 && k.lasts() > 0) stack.hurtAndBreak(cost, p, slot);
         else if (cost > 0) stack.consume(cost, p);
         return true;
     }
 
     /** The hand that holds it, and where the player looks. */
-    private static Deed.Aim hand(Player p, InteractionHand hand) {
+    private static Deed.Aim hand(Player p, EquipmentSlot slot) {
         Vec3 look = p.getLookAngle();
         double yaw = Math.toRadians(p.getYRot());
-        boolean right = (hand == InteractionHand.MAIN_HAND) == (p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT);
+        boolean right = (slot == EquipmentSlot.MAINHAND) == (p.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT);
         double side = right ? -0.35 : 0.35;
         return new Deed.Aim(p.getEyePosition().add(look.scale(1.1)).add(Math.cos(yaw) * side, -0.35, Math.sin(yaw) * side), look, p);
     }

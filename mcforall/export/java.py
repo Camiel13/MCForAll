@@ -1,4 +1,6 @@
 """Java side: the models and definitions that the runtime mod reads."""
+import re
+
 import numpy as np
 
 from ..fx.parts import Glow
@@ -8,10 +10,12 @@ from ..model.pose import Surface
 from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
 from .effects import cues, java_effects, sound_id
-from .files import json_bytes, png_bytes
+from .files import covering, json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
+from .blocks import block_files
 from .items import item_files, item_id, picture_files
+from .structures import structure_files
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 
@@ -20,19 +24,21 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     files = java_effects(mod)
     assets = f"assets/{mod.id}"
     for e in mod.entities.values():
-        files[f"{assets}/textures/entity/{e.name}.png"] = png_bytes(e.model.texture)
-        if e.model.glow is not None:
-            files[f"{assets}/textures/entity/{e.name}_glow.png"] = png_bytes(e.model.glow)
-        files[f"mcforall/models/{e.name}.json"] = json_bytes({"faces": faces(e.model)}, compact=True)
+        for v in e.ways():
+            files[f"{assets}/textures/entity/{v.file(e.name)}.png"] = png_bytes(v.model.texture)
+            if v.model.glow is not None:
+                files[f"{assets}/textures/entity/{v.file(e.name)}_glow.png"] = png_bytes(v.model.glow)
+                files[f"{assets}/textures/entity/{v.file(e.name)}_glow_plain.png"] = png_bytes(covering(v.model.glow, opacity=False))
+            files[f"mcforall/models/{v.file(e.name)}.json"] = json_bytes({"faces": faces(v.model)}, compact=True)
         files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
         files |= picture_files(mod, e.name, picture(e))
-    files |= item_files(mod)
+    files |= item_files(mod) | structure_files(mod) | block_files(mod)
     if icon := mod_icon(mod):
         files[f"{assets}/icon.png"] = icon
     words = {language: {f"entity.{mod.id}.{name}": text for name, text in names.items()} for language, names in titles(mod).items()}
     for name, it in mod.items.items():
         for language, text in it.title.items():
-            words.setdefault(language, {})[f"item.{mod.id}.{name}"] = text
+            words.setdefault(language, {})[f"{'block' if it.block else 'item'}.{mod.id}.{name}"] = text
     for name, s in mod.sounds.items():
         for language, text in s.subtitle.items():
             words.setdefault(language, {})[f"subtitles.{mod.id}.{name}"] = text
@@ -62,11 +68,14 @@ def mod_json(mod: Mod, side: str, nested) -> dict:
             "depends": depends, "jars": [{"file": n} for n in sorted(nested)]}
 
 
+LAST = ("mcforall:talk", "mcforall:trade")               # they take every click, so what asks for an item comes before them
+
+
 def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 11,
+        "format": 12,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -79,17 +88,18 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
         "rig": rig(mod, e.model),
-        "behavior": [{"type": b.type, **params(mod, b), **(body(e, b) if b.type == "mcforall:body" else {})} for b in e.behavior],
+        "behavior": [{"type": b.type, **params(mod, b), **(body(e, b) if b.type == "mcforall:body" else {})} for b in sorted(e.behavior, key=lambda b: b.type in LAST)],
         "parts": [{"name": p.name, "bone": p.bone, "center": numbers(p.center), "width": number(p.width), "height": number(p.height),
                    "damage": number(p.damage)} for p in e.parts],
         "on_death": f"{mod.id}:{e.on_death}" if e.on_death else None,
-        "hurt_clip": e.hurt_clip, "death_clip": e.death_clip,
+        "hurt_clips": _takes(e, e.hurt_clip), "death_clips": _takes(e, e.death_clip),
         "attached": [{"at": a.at, "effect": f"{mod.id}:{a.effect}" if a.effect else None, "when": a.when, "flicker": number(a.flicker),
                       "level": a.level or max([g.level for g in mod.effects[a.effect].of(Glow)], default=0) if a.effect else a.level} for a in e.attached],
         "light_every": e.model.detail.pick(6, 3, 2),
         "fogs": [{"fog": a.fog if ":" in a.fog else f"{mod.id}:{a.fog}", "radius": number(a.radius), "when": a.when} for a in e.fogs],
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
         "life": _life(mod, e),
+        "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else []} for v in e.ways()], "sizes": numbers(e.sizes),
     }
 
 
@@ -130,7 +140,7 @@ def _life(mod: Mod, e: ir.Entity) -> dict:
         "voice": {**{k: _sound(mod, getattr(v, k)) for k in ("ambient", "hurt", "death", "step")}, "quiet": v.quiet, "every": round(v.every * 20),
                   "volume": number(v.volume), "pitch": number(v.pitch)} if v else None,
         "wild": {"biomes": w.biomes, "weight": w.weight, "least": w.least, "most": w.most, "monster": w.monster, "light": w.light, "water": w.water, "low": w.low,
-                 "high": w.high, "chunks": number(w.chunks), "cave": w.cave} if w else None,
+                 "high": w.high, "chunks": number(w.chunks), "cave": w.cave, "old": w.old} if w else None,
     }
 
 
@@ -173,3 +183,9 @@ def rig(mod: Mod, m: ir.Model) -> dict:
             "effects": [[number(a), number(b), f"{mod.id}:{name}", locator] for a, b, name, locator in c.effects],
         } for c in m.clips.values()],
     }
+
+
+def _takes(e, name: "str | None") -> list:
+    """The clips that the game chooses from for one event, such as death, death_2 and death_3, and the ground that each was made for, in blocks."""
+    names = [n for n in e.model.clips if n == name or re.fullmatch(rf"{name}_\d+", n)] if name else []
+    return [{"clip": n, "ground": numbers(v / 16 for v in e.model.clips[n].ground or (0, 0, 0, 0))} for n in names]

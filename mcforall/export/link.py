@@ -135,7 +135,7 @@ def _groups(mod: Mod) -> dict[str, tuple[str, dict[str, str]]]:
     """Per kind: what it says in Java, and the names. What only belongs to a creature, such as an effect without a name of its own, stays out."""
     models, creatures = [e.model for e in mod.entities.values()], list(mod.entities.values())
     whole = {kind: {n: f"{mod.id}:{n}" for n in all if n not in inner} for kind, all, inner in
-             (("Effect", mod.effects, mod.inner), ("Entity", mod.entities, ()), ("Item", mod.items, ()), ("Sound", mod.sounds, mod.inner_sounds), ("Fog", mod.fogs, ()))}
+             (("Effect", mod.effects, mod.inner), ("Entity", mod.entities, ()), ("Item", mod.items, ()), ("Block", mod.blocks, ()), ("Sound", mod.sounds, mod.inner_sounds), ("Fog", mod.fogs, ()))}
     from ..model import ir
     parts = {"Clip": {c for m in models for c in m.clips}, "Mark": {n for m in models for c in m.clips.values() for n in c.marks},
              "Flag": {f for e in creatures for f in (*ir.flags(e), *ir.states(e))}, "Locator": {n for m in models for b in m.bones for n in b.locators}}
@@ -161,5 +161,6 @@ def example(mod: Mod) -> str:
     """One line for each kind of thing that this project really has."""
     java, groups = class_name(mod.id), _groups(mod)
     say = {"Effect": "Mcfa.effect({}).by(killer).play(victim);", "Entity": "Mob it = Mcfa.spawn({}, level, place, 0);", "Item": "player.getInventory().add(Mcfa.item({}, 1, level));",
+           "Block": "level.setBlockAndUpdate(place, Mcfa.block({}).defaultBlockState());",
            "Fog": 'Mcfa.fog({}, level, "zone", from, to);', "Sound": "Mcfa.sound({}, level, place, 1, 1);"}
     return "\n".join(text.format(f"{java}.{kind}.{constant(next(iter(groups[kind])))}") for kind, text in say.items() if groups[kind])

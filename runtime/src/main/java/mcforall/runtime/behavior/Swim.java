@@ -12,7 +12,11 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Swimming: in water that is deep enough the server moves the creature in every direction, or over the surface. In
@@ -20,12 +24,18 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Swim implements Behavior {
     private static final int GASPS = 20 * 15, STALLED = 40, DEEP = 48;
+    private static final int LOOK = 20, MOST = 500;      // ticks between two searches for a way, and how many places one looks at
+    private static final float LEANS = 4;                // degrees per tick
 
     private final CarriedMob mob;
     private final double speed, sink;                    // blocks per tick; how much of its height lies under water at the surface
     private final float turn;                            // degrees per tick
     private final boolean surface, gasps, walks;
-    private Vec3 goal, last;
+    private final float tilt;                            // degrees that its body leans up or down at most
+    private Vec3 goal, last, planned;                    // planned: the goal that the way is for
+    private List<Vec3> way = List.of();                  // places on the way there, empty when it can go straight
+    private int looked = -LOOK;
+    private float lean;
     private double pace;
     private int dry, hop, stalled;
     private boolean in;
@@ -36,6 +46,7 @@ public final class Swim implements Behavior {
         turn = (float) Behaviors.clampFinite(p.number("turn", 180), 180, 10, 1080) / 20;
         sink = Behaviors.clampFinite(p.number("sink", 0.4), 0.4, 0.05, 0.95);
         surface = p.flag("surface", false);
+        tilt = (float) Behaviors.clampFinite(p.number("tilt", 0), 0, 0, 85);
         String land = p.text("land", "walk");
         gasps = land.equals("gasp");
         walks = land.equals("walk");
@@ -68,7 +79,8 @@ public final class Swim implements Behavior {
 
     /** Lie still in the water. */
     public void rest() {
-        goal = null;
+        goal = planned = null;
+        way = List.of();
     }
 
     /** It is there, or it gets no further. */
@@ -99,7 +111,7 @@ public final class Swim implements Behavior {
         boolean was = in;
         in = !Double.isNaN(top) && top - at.y > need * (in ? 0.3 : 0.8);
         if (in != was) {
-            goal = null;
+            rest();
             mob.getNavigation().stop();
             mob.resetFallDistance();
             mob.goOn();                                    // somebody sent it somewhere: the other half goes another way
@@ -111,6 +123,70 @@ public final class Swim implements Behavior {
             gasp();
         }
         last = at;
+        if (tilt > 0) lean(mob);
+    }
+
+    /** Its body follows the way that it goes: down when it dives. */
+    private void lean(CarriedMob mob) {
+        Vec3 v = mob.getDeltaMovement();
+        double flat = v.horizontalDistance();
+        float want = !swimming() || v.length() < 0.03 ? 0 : (float) Math.clamp(Math.toDegrees(Math.atan2(v.y, Math.max(flat, 0.02))), -tilt, tilt);
+        lean = Mth.approach(lean, want, LEANS);
+        mob.lean(lean);
+    }
+
+    /** Whether its body has room here, all of it in water. {@code at}: the middle of its feet. */
+    private boolean fits(Vec3 at) {
+        double half = mob.getBbHeight() / 2;
+        return water(BlockPos.containing(at.x, at.y + (surface ? 0.05 : Math.min(half, 0.5)), at.z)) && mob.level().noCollision(mob, body(at));
+    }
+
+    private AABB body(Vec3 at) {
+        double r = mob.getBbWidth() / 2 - 0.05;
+        return new AABB(at.x - r, at.y + 0.05, at.z - r, at.x + r, at.y + mob.getBbHeight() - 0.05, at.z + r);
+    }
+
+    /** Whether it can go from one place to the other in a straight line. */
+    private boolean straight(Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        int steps = Mth.ceil(way.length() / Math.max(0.5, mob.getBbWidth() / 2));
+        for (int i = 1; i <= steps; i++) if (!mob.level().noCollision(mob, body(from.add(way.scale((double) i / steps))))) return false;
+        return true;
+    }
+
+    /** Where to go now to come to the goal, around what is in between. */
+    private Vec3 next() {
+        Vec3 at = mob.position();
+        boolean moved = planned == null || planned.distanceToSqr(goal) > 1;
+        if (mob.tickCount - looked >= LOOK && (moved || !way.isEmpty() || stalled > 5) || moved && way.isEmpty() && planned == null) {
+            looked = mob.tickCount;
+            planned = goal;
+            Vec3 to = surface ? new Vec3(goal.x, at.y, goal.z) : goal;
+            way = at.distanceToSqr(to) > 64 * 64 || straight(at, to) ? List.of() : search(at, to);
+        }
+        double near = 0.4 + mob.getBbWidth() / 4;
+        while (!way.isEmpty() && (surface ? way.getFirst().subtract(at).horizontalDistance() : way.getFirst().distanceTo(at)) < near) way = way.subList(1, way.size());
+        return way.isEmpty() ? goal : way.getFirst();
+    }
+
+    private List<Vec3> search(Vec3 at, Vec3 to) {
+        Way.Cell from = cell(at), end = cell(to);
+        double up = at.y - Math.floor(at.y);
+        List<Vec3> all = new ArrayList<>(Way.find(from, end, (x, y, z) -> fits(new Vec3(x + 0.5, y + (surface ? up : 0.1), z + 0.5)), surface, MOST).stream()
+                .map(c -> new Vec3(c.x() + 0.5, c.y() + (surface ? up : 0.1), c.z() + 0.5)).toList());
+        List<Vec3> out = new ArrayList<>();               // only the corners
+        Vec3 here = at;
+        while (!all.isEmpty()) {
+            int far = all.size() - 1;
+            while (far > 0 && !straight(here, all.get(far))) far--;
+            out.add(here = all.get(far));
+            all = all.subList(far + 1, all.size());
+        }
+        return out;
+    }
+
+    private static Way.Cell cell(Vec3 at) {
+        return new Way.Cell(Mth.floor(at.x), Mth.floor(at.y + 0.05), Mth.floor(at.z));
     }
 
     /** A fish on land jumps about, towards water when that is near, and dries out. */
@@ -130,10 +206,10 @@ public final class Swim implements Behavior {
     public void travel() {
         Vec3 want = Vec3.ZERO;
         if (goal != null) {
-            Vec3 to = goal.subtract(mob.position());
+            Vec3 to = next().subtract(mob.position());
             if (surface) to = to.multiply(1, 0, 1);
             double d = to.length();
-            if (Behaviors.finite(d) && d > 0.05) want = to.scale(Math.min(pace, d * 0.12) / d);
+            if (Behaviors.finite(d) && d > 0.05) want = to.scale(Math.min(pace, way.size() > 1 ? pace : d * 0.12) / d);
         }
         move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)));
         face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
@@ -173,14 +249,14 @@ public final class Swim implements Behavior {
     }
 
     /** Somewhere in this water that it can swim to in a straight line, not too far from {@code home}, or null. */
-    Vec3 somewhere(Vec3 home, double far) {
+    Vec3 somewhere(Vec3 home, double far, double within) {
         RandomSource r = mob.getRandom();
         Vec3 at = mob.position();
         double middle = mob.getBbHeight() / 2;
         for (int i = 0; i < 12; i++) {
             double a = r.nextDouble() * Math.PI * 2, d = 3 + r.nextDouble() * far;
             Vec3 to = at.add(Math.cos(a) * d, surface ? 0 : (r.nextDouble() - 0.5) * 8, Math.sin(a) * d);
-            if (home != null && to.distanceToSqr(home) > 48 * 48 || !water(BlockPos.containing(to)) || !water(BlockPos.containing(to.add(0, surface ? 0 : middle, 0)))) continue;
+            if (home != null && to.distanceToSqr(home) > within * within || !water(BlockPos.containing(to)) || !water(BlockPos.containing(to.add(0, surface ? 0 : middle, 0)))) continue;
             if (mob.level().clip(new ClipContext(at.add(0, middle, 0), to.add(0, middle, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS) return to;
         }
         return null;
@@ -190,7 +266,7 @@ public final class Swim implements Behavior {
     Vec3 away(Vec3 from) {
         Vec3 best = null;
         for (int i = 0; i < 6; i++) {
-            Vec3 to = somewhere(null, 14);
+            Vec3 to = somewhere(null, 14, 0);
             if (to != null && (best == null || to.distanceToSqr(from) > best.distanceToSqr(from))) best = to;
         }
         return best;

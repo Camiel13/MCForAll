@@ -27,6 +27,7 @@ import java.util.TreeSet;
 public final class Surface {
     private static final double CLIMBS = 1.5, EDGE = 1e-4, FAR = 24, DEEPEST = 4;
     private static final int CUTS = 6;
+    private static final double TOUCHES = 1, SOONER = 0.1;                 // blocks to a wall that is hit, and how much further the floor may be and still be chosen
 
     /** What a block looks like, for a picture that lies on it. */
     public interface World {
@@ -71,6 +72,7 @@ public final class Surface {
     private final double reach, deep;
     private final Map<Long, List<Cell>> columns = new HashMap<>();
     private final List<Face> faces = new ArrayList<>();
+    private Frame frame = Frame.FLOOR;
     private double floor, over, lowest, highest;
     private boolean level = true;
 
@@ -108,6 +110,56 @@ public final class Surface {
         }, middle, reach);
         if (water || !wet[0] || ground == null) return ground;
         return level.getFluidState(at.set(middle.x, ground.floor - 0.05, middle.z)).isEmpty() ? ground : null;
+    }
+
+    /** As {@link #under}, but on what is nearest: the floor, a wall or a ceiling. All places of what comes out are in its {@link #frame}. */
+    public static Surface near(BlockGetter level, Vec3 middle, double reach, boolean water) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        World solid = (x, y, z, into) -> level.getBlockState(at.set(x, y, z)).getCollisionShape(level, at)
+                .forAllBoxes((x0, y0, z0, x1, y1, z1) -> into.add(new AABB(x + x0, y + y0, z + z0, x + x1, y + y1, z + z1)));
+        Frame side = nearest(solid, middle);
+        return side.floor() ? under(level, middle, reach, water) : on(solid, side, middle, reach);
+    }
+
+    /** What lies nearest to this place. */
+    public static Frame nearest(World world, Vec3 middle) {
+        List<AABB> around = new ArrayList<>();
+        int bx = (int) Math.floor(middle.x), by = (int) Math.floor(middle.y), bz = (int) Math.floor(middle.z);
+        for (int x = bx - 1; x <= bx + 1; x++) for (int y = by - 2; y <= by + 1; y++) for (int z = bz - 1; z <= bz + 1; z++) world.blocks(x, y, z, around);
+        Frame best = Frame.FLOOR;
+        double least = Double.POSITIVE_INFINITY;
+        for (Frame f : Frame.ALL) {
+            Vec3 here = f.in(middle);
+            for (AABB box : around) {
+                AABB b = f.in(box);
+                double far = here.y - b.maxY;
+                if (here.x < b.minX || here.x > b.maxX || here.z < b.minZ || here.z > b.maxZ || far < -0.05 || far > (f.floor() ? CLIMBS : TOUCHES)) continue;
+                double counts = f.floor() ? far - SOONER : far;
+                if (counts < least) {
+                    least = counts;
+                    best = f;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** On this side of the blocks. {@code middle} is in the world. */
+    public static Surface on(World world, Frame side, Vec3 middle, double reach) {
+        List<AABB> one = new ArrayList<>();
+        Surface s = new Surface((x, y, z, into) -> {
+            Vec3 c = side.out(x + 0.5, y + 0.5, z + 0.5);
+            one.clear();
+            world.blocks((int) Math.floor(c.x), (int) Math.floor(c.y), (int) Math.floor(c.z), one);
+            for (AABB b : one) into.add(side.in(b));
+        }, side.in(middle), reach);
+        s.frame = side;
+        return s.found() ? s : null;
+    }
+
+    /** The space that its faces are in. */
+    public Frame frame() {
+        return frame;
     }
 
     /** How high the ground in the middle is. */

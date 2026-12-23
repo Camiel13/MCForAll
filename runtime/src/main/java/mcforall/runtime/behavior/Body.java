@@ -243,6 +243,7 @@ public final class Body implements Behavior, Bodies.Mover {
         if (mob.isRemoved()) return;
         Vector3d middle = rigid.place(rigid.origin);
         mob.setPos(middle.x, middle.y - mob.getBbHeight() / 2, middle.z);
+        mob.takeAlong(level);
         mob.setOnGround(rigid.touching());
         mob.setYRot(0);
         mob.setYBodyRot(0);

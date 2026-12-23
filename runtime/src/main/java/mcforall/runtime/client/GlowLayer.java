@@ -10,30 +10,32 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
 
 /** Draws the glowing bones once more as light on top. */
 final class GlowLayer extends RenderLayer<CarriedState, CarriedModel> {
     private final CarriedModel model;
-    private final RenderType type;
+    private final Identifier[] pictures;                  // one for each variant, or null
 
     GlowLayer(CarriedRenderer renderer, EntityDefinition definition) {
         super(renderer);
-        this.model = new CarriedModel(Faces.read(definition, true));
-        this.type = Light.of(definition.id().withPath(p -> "textures/entity/" + p + "_glow.png"));
+        this.model = new CarriedModel(Faces.all(definition, true));
+        this.pictures = definition.variants().stream().map(v -> v.glowing().isEmpty() ? null
+                : definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + "_glow.png")).toArray(Identifier[]::new);
     }
 
     //? if >=1.21.9
     @Override
     public void submit(PoseStack stack, SubmitNodeCollector collector, int light, CarriedState state, float yaw, float pitch) {
-        if (state.isInvisible) return;
-        collector.order(1).submitModel(model, state, stack, type, light, OverlayTexture.NO_OVERLAY, -1, null, 0, null);
+        if (state.isInvisible || pictures[state.variant] == null) return;
+        collector.order(1).submitModel(model, state, stack, Light.of(pictures[state.variant]), light, OverlayTexture.NO_OVERLAY, -1, null, 0, null);
     }
     //? else
     //~ @Override
     //~ public void render(PoseStack stack, MultiBufferSource buffers, int light, CarriedState state, float yaw, float pitch) {
-        //~ if (state.isInvisible) return;
+        //~ if (state.isInvisible || pictures[state.variant] == null) return;
         //~ model.setupAnim(state);
-        //~ model.renderToBuffer(stack, buffers.getBuffer(type), light, OverlayTexture.NO_OVERLAY);
+        //~ model.renderToBuffer(stack, buffers.getBuffer(Light.of(pictures[state.variant])), light, OverlayTexture.NO_OVERLAY);
     //~ }
     //? end
 }

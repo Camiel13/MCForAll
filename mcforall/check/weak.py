@@ -37,6 +37,8 @@ def _used(mod: Mod) -> dict[str, set[str]]:
             out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}
             if b.params.get("drop"):
                 out["item"].add(b.params["drop"][0])
+            if b.type == "mcforall:offer":
+                out["item"].add(b.params["gives"])
     for e in mod.entities.values():
         deeds(e.behavior)
         out["effect"] |= {a.effect for a in e.attached if a.effect} | {e.on_death}
@@ -50,10 +52,48 @@ def _used(mod: Mod) -> dict[str, set[str]]:
             out["often"] |= {s[1] for s in c.sounds if c.loop == "loop" or any(b.type in ATTACKS and c.name in b.clips for b in e.behavior if hasattr(b, "type"))}
     for it in mod.items.values():
         deeds(it.does)
+    for b in mod.blocks.values():
+        deeds(b.does)
+        out["item"] |= {d.item for d in b.drops or ()} | {m.params["gives"] for m in b.makes} | ({b.name} if b.wild else set())
+        out["item"] |= {d.params["become"].split(":")[-1] for d in b.does if d.params["become"]}
+    for s in mod.structures.values():
+        out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
+        out["item"] |= {d.item for p, _ in s.plans for c in p.chests.values() for d in c.loot}
     for f in mod.fogs.values():
         out["effect"].add(f.mist)
     for x in mod.effects.values():
         out["sound"] |= {s[1] for s in x.sounds}
+    return out
+
+
+def structure(mod: Mod, s: ir.Structure) -> list[str]:
+    out, plans = [], [p for p, _ in s.plans]
+    if not s.wild:
+        out.append("it never stands in the world by itself: wild=behavior.scatter([...], chunks=400) says where")
+    if not any(p.chests or p.entities for p in plans):
+        out.append("there is nothing to find in it: plan.chest(...) and plan.entity(...)")
+    if max(len(set(p.blocks.values())) for p in plans) < 4:
+        out.append("it is made of hardly any different blocks: worn(...) mixes in others, and stairs and slabs give a wall relief")
+    return out
+
+
+def block(mod: Mod, b: ir.Block) -> list[str]:
+    out, m = [], b.looks[-1]
+    if mod.items[b.name].recipe is None and b.name not in _used(mod)["item"]:
+        out.append("nobody can get it in a normal game: it has no recipe, no place in new land, and nothing gives it")
+    if all(b.full) and m.texture[m.texture[..., 3] > 0][:, :3].astype(float).std(0).max() < 3:
+        out.append("it is one flat color, which looks unfinished between blocks of the game: a material such as mat.stone() or mat.spots(...) gives it grain")
+    if b.hardness == 0 and all(b.full):
+        out.append("a whole block that breaks at one touch is easy to lose: stone has a hardness of 1.5")
+    if b.level and b.drops == []:
+        out.append("it asks for a good tool and then gives nothing")
+    for p in (d.params for d in b.does):
+        if not (p["effect"] or p["sound"] or p["become"] or p["drop"] or p["summon"] or p["run"]):
+            out.append(f"on({p['event']!r}): nobody sees or hears that it does something; an effect and a sound tell")
+        if p["event"] == "used" and p["drop"] and not (p["cooldown"] or p["use"] or p["become"]):
+            out.append("on('used'): it gives things without end; cooldown=, use=\"consume\" or become= limits it")
+    if b.makes and len(b.looks) == 1:
+        out.append("nobody sees that it works: look=[at rest, at work], and light=[0, 12] for a fire")
     return out
 
 
@@ -229,7 +269,7 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
             out.append("without behavior.hunt() it only fights who its owner fights" if "mcforall:tame" in types else "it has attacks but never chooses an enemy: add behavior.hunt()")
     elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
         out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
-    if not e.wild and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
+    if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for p, _ in s.plans for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
                               for o in mod.entities.values() for x in o.behavior if hasattr(x, "parts") for b in x.parts()):
         out.append("it never appears by itself: wild=behavior.wild([...]) says where it lives")
     return out

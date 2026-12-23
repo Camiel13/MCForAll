@@ -87,7 +87,7 @@ public final class EffectParticle extends SingleQuadParticle {
                     //~ .withBindGroupLayout(SoftDepth.LAYOUT).withCull(false)).build();
     //? end
     //? if >=1.21.9
-    private static final Map<Identifier, Layer> LAYERS = new ConcurrentHashMap<>();
+    private static final Map<Identifier, Layer> LAYERS = new ConcurrentHashMap<>(), PLAIN = new ConcurrentHashMap<>();
 
     /** The game loads a picture when it first draws it, but in some versions that is halfway a render pass, where it cannot. */
     private static Identifier loaded(Identifier sheet) {
@@ -96,7 +96,22 @@ public final class EffectParticle extends SingleQuadParticle {
     }
 
     //? else
-    //~ private static final Map<Identifier, RenderType> LAYERS = new ConcurrentHashMap<>();
+    //~ private static final Map<Identifier, RenderType> LAYERS = new ConcurrentHashMap<>(), PLAIN = new ConcurrentHashMap<>();
+    //? end
+
+    // plain: as the game draws its own see-through particles, for a shader pack
+    //? if >=26.4
+    //~ private static Layer plain(Identifier sheet) {
+    //~     return new Layer(true, loaded(ShaderPack.plain(sheet)), Layer.TRANSLUCENT.pipelineProvider());
+    //~ }
+    //? else if >=26.3
+    //~ private static Layer plain(Identifier sheet) {
+    //~     return new Layer(true, loaded(ShaderPack.plain(sheet)), Layer.TRANSLUCENT.pipeline(), Layer.TRANSLUCENT.oitPipelineSet());
+    //~ }
+    //? else if >=1.21.9
+    private static Layer plain(Identifier sheet) {
+        return new Layer(true, loaded(ShaderPack.plain(sheet)), Layer.TRANSLUCENT.pipeline());
+    }
     //? end
 
     private final EffectDefinition effect;
@@ -187,7 +202,7 @@ public final class EffectParticle extends SingleQuadParticle {
         this.line = piece == null ? 0 : piece.length();
         this.source = source;
         this.anchor = source == null ? null : source.at();
-        this.mark = e.facing().equals("ground") ? new Mark() : null;
+        this.mark = e.marks() ? new Mark(e.facing().equals("surface")) : null;
         if (mark != null) mark.look(level, at, e.widest() * scale / 2, e.swims());
     }
 
@@ -301,7 +316,7 @@ public final class EffectParticle extends SingleQuadParticle {
     //? if >=1.21.9
     @Override
     protected Layer getLayer() {
-        return layer;
+        return ShaderPack.used() ? PLAIN.computeIfAbsent(effect.sheet(), EffectParticle::plain) : layer;
     }
 
     @Override
@@ -328,6 +343,12 @@ public final class EffectParticle extends SingleQuadParticle {
     //~ @Override
     //~ public void renderCustom(PoseStack stack, MultiBufferSource buffers, Camera camera, float partialTick) {
     //? end
+        boolean pack = ShaderPack.used();
+        //? if >=1.21.9
+        Layer layer = getLayer();
+        //? else
+        //~ RenderType layer = pack ? PLAIN.computeIfAbsent(effect.sheet(), SoftDepth::plain) : this.layer;
+        //? end
         float u = Math.clamp((seconds + partialTick * TICK) / life, 0f, 1f);
         // The game draws only squares: one that is long and thin is a square whose picture takes a part of the width. The sheet is empty beside it
         float wide = Emitter.at(emitter.size(), 1, 0, u) * scale / 2;
@@ -346,7 +367,7 @@ public final class EffectParticle extends SingleQuadParticle {
             default -> new Quaternionf(camera.rotation()).rotateZ(Mth.lerp(partialTick, oRoll, roll));
         };
         int color = ARGB.colorFromFloat(alpha, Emitter.at(emitter.color(), 4, 0, u), Emitter.at(emitter.color(), 4, 1, u), Emitter.at(emitter.color(), 4, 2, u));
-        int soft = Math.min(127, Math.round(emitter.soft() * wide * 2 * 16)) << 8; // unused bits of the light, see effect.vsh
+        int soft = pack ? 0 : Math.min(127, Math.round(emitter.soft() * wide * 2 * 16)) << 8; // unused bits of the light, see effect.vsh
         if (soft > 0) SoftDepth.want();
         int light = (emitter.light() ? LightCoordsUtil.FULL_BRIGHT : lit(partialTick)) | soft;
         int[] s = emitter.sprite();
@@ -354,7 +375,7 @@ public final class EffectParticle extends SingleQuadParticle {
         int picture = film == 0 ? first : film < 0 ? Math.min(s[4] - 1, (int) (u * s[4])) : (first + (int) ((seconds + partialTick * TICK) * film)) % s[4];
         float left = s[0] + picture * s[3], u0 = (left - beside) / effect.sheetWidth(), u1 = (left + s[2] + beside) / effect.sheetWidth();
         if (mark != null) {
-            mark.draw(eye, px + eye.x, pz + eye.z, wide, Mth.lerp(partialTick, oRoll, roll), corners -> {
+            mark.draw(eye, new Vec3(px + eye.x, py + eye.y, pz + eye.z), wide, Mth.lerp(partialTick, oRoll, roll), corners -> {
                 int[] colors = new int[4];
                 float[] places = new float[20];
                 for (int i = 0; i < 4; i++) {
@@ -365,10 +386,15 @@ public final class EffectParticle extends SingleQuadParticle {
                 }
                 //? if >=1.21.9
                 ((FreeQuads) state).mcforall$quad(layer, places, colors, light);
+                if (pack) ((FreeQuads) state).mcforall$quad(layer, turned(places), new int[]{colors[3], colors[2], colors[1], colors[0]}, light);
                 //? else
                 //~ VertexConsumer to = buffers.getBuffer(layer);
                 //~ for (int i = 0; i < 4; i++) {
                     //~ to.addVertex(places[5 * i], places[5 * i + 1], places[5 * i + 2]).setUv(places[5 * i + 3], places[5 * i + 4]).setColor(colors[i]).setLight(light);
+                //~ }
+                //~ float[] back = turned(places);
+                //~ for (int i = 0; pack && i < 4; i++) {
+                    //~ to.addVertex(back[5 * i], back[5 * i + 1], back[5 * i + 2]).setUv(back[5 * i + 3], back[5 * i + 4]).setColor(colors[3 - i]).setLight(light);
                 //~ }
                 //? end
             });
@@ -376,14 +402,26 @@ public final class EffectParticle extends SingleQuadParticle {
         }
         //? if >=1.21.9
         state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u0, u1, v0, v1, color, light);
+        if (pack) {                                      // the game leaves out what is seen from behind
+            q.rotateY(Mth.PI);
+            state.add(layer, px, py, pz, q.x, q.y, q.z, q.w, half, u1, u0, v0, v1, color, light);
+        }
         //? else
         //~ VertexConsumer out = buffers.getBuffer(layer);
-        //~ for (int i = 0; i < 4; i++) {
+        //~ for (int n = 0; n < (pack ? 8 : 4); n++) {
+            //~ int i = n < 4 ? n : 7 - n;                   // then its back
             //~ boolean right = i < 2, top = i == 1 || i == 2;
             //~ Vector3f at = new Vector3f(right ? half : -half, top ? half : -half, 0).rotate(q).add(px, py, pz);
             //~ out.addVertex(at.x, at.y, at.z).setUv(right ? u1 : u0, top ? v0 : v1).setColor(color).setLight(light);
         //~ }
         //? end
+    }
+
+    /** The same four corners the other way round: its back. */
+    private static float[] turned(float[] corners) {
+        float[] out = new float[20];
+        for (int i = 0; i < 4; i++) System.arraycopy(corners, i * 5, out, (3 - i) * 5, 5);
+        return out;
     }
 
     /** Square to the way that the effect goes. */

@@ -6,9 +6,10 @@ from ..paths import VERSIONS
 from ..project import Mod
 from .files import json_bytes, png_bytes
 from .geometry import number
+from .held import shape, sheet
 
 BASE = "minecraft:poisonous_potato"      # nothing is made of it and no creature wants it; without its food components it does nothing
-FORMAT = 1
+FORMAT = 2
 
 
 def _since(version: str) -> bool:
@@ -21,7 +22,10 @@ def _since(version: str) -> bool:
 def item_files(mod: Mod) -> dict[str, bytes]:
     files = {}
     for it in mod.items.values():
-        files |= picture_files(mod, it.name, it.picture, it.tool)
+        files |= picture_files(mod, it.name, it.picture, it.tool) | shape_files(mod, it) | worn_files(mod, it)
+        if it.block and mod.blocks[it.name].solid:         # in a hand and in a chest it is the block itself
+            files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes({"parent": f"{mod.id}:block/{mod.blocks[it.name].file(0)}"})
+            del files[f"assets/{mod.id}/textures/item/{it.name}.png"]
         files[f"mcforall/items/{it.name}.json"] = json_bytes(definition(mod, it), compact=True)
         if it.recipe:
             files[f"data/{mod.id}/recipe/{it.name}.json"] = json_bytes(recipe(mod, it))
@@ -36,6 +40,35 @@ def picture_files(mod: Mod, name: str, art, tool: bool = False) -> dict[str, byt
             f"{assets}/items/{name}.json": json_bytes({"model": {"type": "minecraft:model", "model": f"{mod.id}:item/{name}"}})}
 
 
+def shape_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
+    """In a hand and on a head an item that was made of a model has its real shape; in a chest and on a wall it stays a picture, as the trident of the game."""
+    on_head = it.wear is not None and it.wear.art is None
+    if it.model is None or not it.held or not _since("1.21.4") and not on_head:
+        return {}
+    assets, real = f"assets/{mod.id}", f"{mod.id}:item/{it.name}_shape"
+    made = shape(it.model, real, it.tool, it.held, on_head, _since)
+    if made is None:
+        return {}
+    out = {f"{assets}/textures/item/{it.name}_shape.png": png_bytes(sheet(it.model))}
+    if not _since("1.21.4"):                           # there an item has one model for everything
+        return out | {f"{assets}/models/item/{it.name}.json": json_bytes(made, compact=True)}
+    return out | {f"{assets}/models/item/{it.name}_shape.json": json_bytes(made, compact=True),
+                  f"{assets}/items/{it.name}.json": json_bytes({"model": {
+                      "type": "minecraft:select", "property": "minecraft:display_context",
+                      "cases": [{"when": ["gui", "fixed"], "model": {"type": "minecraft:model", "model": f"{mod.id}:item/{it.name}"}}],
+                      "fallback": {"type": "minecraft:model", "model": real}}})}
+
+
+def worn_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
+    """The skin of what goes around a body."""
+    if it.wear is None or it.wear.art is None or not _since("1.21.3"):
+        return {}
+    layer = "humanoid_leggings" if it.wear.slot == "legs" else "humanoid"
+    layers = {layer: [{"texture": f"{mod.id}:{it.name}"}]}
+    return {f"assets/{mod.id}/textures/entity/equipment/{layer}/{it.name}.png": png_bytes(it.wear.art),
+            f"assets/{mod.id}/{'equipment' if _since('1.21.4') else 'models/equipment'}/{it.name}.json": json_bytes({"layers": layers})}
+
+
 def item_id(mod: Mod, name: str) -> str:
     """An item of this mod or of the game. Tags and words such as "empty" stay as they are."""
     return name if ":" in name or name == "empty" else f"{mod.id}:{name}" if name in mod.items else f"minecraft:{name}"
@@ -44,7 +77,8 @@ def item_id(mod: Mod, name: str) -> str:
 def definition(mod: Mod, it: ir.Item) -> dict:
     from .java import params
     return {"format": FORMAT, "id": f"{mod.id}:{it.name}", "title": it.title["en_us"], "tool": it.tool, "stack": stack(mod, it), "lasts": it.lasts, "most": it.stack,
-            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does]}
+            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does],
+            "wear": {"slot": it.wear.slot, "armor": number(it.wear.armor)} if it.wear else None}
 
 
 def stack(mod: Mod, it: ir.Item) -> dict:
@@ -52,7 +86,7 @@ def stack(mod: Mod, it: ir.Item) -> dict:
     def text(**what):
         return what if _since("1.21.5") else json.dumps(what)
     own = f"{mod.id}:{it.name}"
-    out = {"minecraft:custom_data": {"mcforall_item": own}, "minecraft:item_name": text(translate=f"item.{mod.id}.{it.name}", fallback=it.title["en_us"]),
+    out = {"minecraft:custom_data": {"mcforall_item": own}, "minecraft:item_name": text(translate=f"{'block' if it.block else 'item'}.{mod.id}.{it.name}", fallback=it.title["en_us"]),
            "minecraft:max_stack_size": it.stack}
     if _since("1.21.3"):
         out["minecraft:item_model"] = own
@@ -69,6 +103,17 @@ def stack(mod: Mod, it: ir.Item) -> dict:
         blows = [{"type": f"minecraft:{before}{kind}", "id": f"minecraft:base_{kind}", "amount": number(amount), "operation": "add_value", "slot": "mainhand"}
                  for kind, amount in (("attack_damage", None if it.damage is None else it.damage - 1), ("attack_speed", None if it.swings is None else it.swings - 4))
                  if amount is not None]
+    else:
+        blows = []
+    if it.wear:
+        before = "" if _since("1.21.3") else "generic."
+        blows += [{"type": f"minecraft:{before}{kind}", "id": f"{own}_{kind}", "amount": number(amount), "operation": how, "slot": it.wear.slot}
+                  for kind, amount, how in (("armor", it.wear.armor, "add_value"), ("armor_toughness", it.wear.tough, "add_value"), ("knockback_resistance", it.wear.steady, "add_value"),
+                                            ("movement_speed", it.wear.speed, "add_multiplied_base"), ("max_health", it.wear.health, "add_value")) if amount]
+        if _since("1.21.3"):
+            out["minecraft:equippable"] = {"slot": it.wear.slot, "damage_on_hurt": bool(it.lasts)} \
+                | ({} if it.wear.art is None else {"asset_id" if _since("1.21.4") else "model": own})
+    if blows:
         out["minecraft:attribute_modifiers"] = blows if _since("1.21.5") else {"modifiers": blows}
     if it.food:
         out["minecraft:food"] = {"nutrition": it.food[0], "saturation": number(it.food[1]), "can_always_eat": it.food[2]}
@@ -83,6 +128,9 @@ def stack(mod: Mod, it: ir.Item) -> dict:
 
 def recipe(mod: Mod, it: ir.Item) -> dict:
     def thing(name):
+        name = item_id(mod, name)
+        if name.partition(":")[0] == mod.id:           # to the game all of ours are the same item, so Fabric looks at the note in it
+            return {"fabric:type": "fabric:custom_data", "base": thing(BASE), "nbt": {"mcforall_item": name}}
         return name if _since("1.21.3") else {"tag": name[1:]} if name[0] == "#" else {"item": name}
     r, out = it.recipe, {**stack(mod, it), "count": it.recipe.count}
     if not r.rows:

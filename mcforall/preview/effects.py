@@ -4,7 +4,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from ..fx.effect import TALLEST, Effect, at
+from ..fx.effect import MARKS, TALLEST, Effect, at
 from ..fx.sprites import Sheet
 from .render import BACKGROUND, Camera, _ground
 
@@ -174,11 +174,11 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
         u = p["age"] / p["life"]
         half, color = at(e.size, u) * swarm.scale / 2, at(e.color, u)
         center = p["at"] + np.array(origin) - eye
-        if e.facing == "ground":                       # it lies on the floor of the picture, and high above that there is less of it, as in Surface.java
+        if e.facing in MARKS:                          # it lies on the floor of the picture, and high above that there is less of it, as in Surface.java
             over = max(0.0, center[1] + eye[1] - CLIMBS)
             center[1], color = LIES - eye[1], (*color[:3], color[3] * max(0.0, 1 - over / max(half, 1e-3)))
         c, s = math.cos(math.radians(p["roll"])), math.sin(math.radians(p["roll"]))
-        if e.facing in ("ground", "level", "forward"):
+        if e.facing in (*MARKS, "level", "forward"):
             left, top = swarm._sides() if e.facing == "forward" else (np.array([-1.0, 0, 0]), np.array([0, 0, -1.0]))
             a, b = -left * c + top * s, top * c + left * s
         elif e.facing == "speed":

@@ -24,12 +24,14 @@ import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.entity.type.GeyserEntity;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomBlocksEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomItemsEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemBedrockOptions;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemDefinition;
+import org.geysermc.geyser.api.item.custom.v2.component.java.JavaEquippable;
 import org.geysermc.geyser.api.item.custom.v2.component.java.JavaFoodProperties;
 import org.geysermc.geyser.api.item.custom.v2.component.java.JavaItemDataComponents;
 import org.geysermc.geyser.api.pack.PackCodec;
@@ -53,20 +55,20 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class GeyserBridge implements EventRegistrar {
     /** What a Geyser thread may know about a living entity; the entity itself belongs to the server thread. */
-    private record Live(UUID uuid, EntityDefinition definition, ClipState state, Set<String> flags, Quaternionfc turn) {
+    private record Live(UUID uuid, EntityDefinition definition, ClipState state, Set<String> flags, Quaternionfc turn, int variant, float size) {
         static Live of(CarriedMob m) {
-            return new Live(m.getUUID(), m.definition(), m.clipState(), m.flags(), m.definition().turnsFreely() ? m.sentTurn() : null);
+            return new Live(m.getUUID(), m.definition(), m.clipState(), m.flags(), m.definition().turnsFreely() ? m.sentTurn() : null, m.variant(), m.getScale());
         }
 
         boolean same(CarriedMob m) {
-            return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.sentTurn(), turn));
+            return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.sentTurn(), turn)) && m.variant() == variant && m.getScale() == size;
         }
     }
 
     private record Kind(CustomEntityDefinition definition, GeyserIntEntityProperty base, GeyserIntEntityProperty action,
                         GeyserIntEntityProperty seq,
                         GeyserFloatEntityProperty pose, GeyserFloatEntityProperty[] turn,
-                        Map<String, GeyserBooleanEntityProperty> flags) {}
+                        Map<String, GeyserBooleanEntityProperty> flags, GeyserIntEntityProperty variant, GeyserFloatEntityProperty size) {}
 
     private final Map<Integer, Live> live = new ConcurrentHashMap<>();
     private final Map<net.minecraft.resources.Identifier, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
@@ -82,6 +84,7 @@ public final class GeyserBridge implements EventRegistrar {
         GeyserBridge bridge = new GeyserBridge();
         api.eventBus().subscribe(bridge, GeyserDefineEntitiesEvent.class, bridge::defineEntities);
         api.eventBus().subscribe(bridge, GeyserDefineEntityPropertiesEvent.class, bridge::defineProperties);
+        api.eventBus().subscribe(bridge, GeyserDefineCustomBlocksEvent.class, BlockBridge::define);
         api.eventBus().subscribe(bridge, GeyserDefineCustomItemsEvent.class, bridge::defineItems);
         api.eventBus().subscribe(bridge, GeyserDefineResourcePacksEvent.class, bridge::definePacks);
         api.eventBus().subscribe(bridge, ServerSpawnEntityEvent.class, bridge::spawn);
@@ -100,6 +103,12 @@ public final class GeyserBridge implements EventRegistrar {
                 }
             }
         });
+    }
+
+    /** Whether a player came in through Geyser. */
+    public static boolean joined(UUID player) {
+        GeyserApi api = GeyserApi.api();
+        return api != null && api.isBedrockPlayer(player);
     }
 
     private static org.geysermc.geyser.api.util.Identifier id(net.minecraft.resources.Identifier entity, String path) {
@@ -129,7 +138,9 @@ public final class GeyserBridge implements EventRegistrar {
                     event.registerIntegerProperty(entity, id(d.id(), "seq"), 0, ClipState.MAX_SEQUENCE, 0),
                     event.registerFloatProperty(entity, id(d.id(), "pose"), -1f, longest, -1f),
                     d.turnsFreely() ? new GeyserFloatEntityProperty[]{turn(event, entity, d, "turn_x"), turn(event, entity, d, "turn_y"), turn(event, entity, d, "turn_z")} : null,
-                    Map.copyOf(flags)));
+                    Map.copyOf(flags),
+                    d.variants().size() > 1 ? event.registerIntegerProperty(entity, id(d.id(), "variant"), 0, d.variants().size() - 1, 0) : null,
+                    d.sized() ? event.registerFloatProperty(entity, id(d.id(), "size"), 0.01f, 16f, 1f) : null));
         }
     }
 
@@ -152,8 +163,10 @@ public final class GeyserBridge implements EventRegistrar {
         for (OwnItems.Kind k : OwnItems.all().values()) {
             try {
                 CustomItemDefinition.Builder b = CustomItemDefinition.builder(id(k.id(), k.id().getPath() + "_item"), id(k.id(), k.id().getPath())).displayName(k.title())
-                        .bedrockOptions(CustomItemBedrockOptions.builder().icon(k.id().getNamespace() + "." + k.id().getPath()).displayHandheld(k.tool()).allowOffhand(true))
+                        .bedrockOptions(CustomItemBedrockOptions.builder().icon(k.id().getNamespace() + "." + k.id().getPath()).displayHandheld(k.tool()).allowOffhand(true)
+                                .protectionValue(Math.round(k.armor())))
                         .component(JavaItemDataComponents.MAX_STACK_SIZE, k.most());
+                if (k.wear() != null) b.component(JavaItemDataComponents.EQUIPPABLE, JavaEquippable.builder().slot(JavaEquippable.EquipmentSlot.valueOf(k.wear().name())));
                 if (k.lasts() > 0) b.component(JavaItemDataComponents.MAX_DAMAGE, k.lasts());
                 if (k.food() > 0) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()));
                 else b.removeComponent(JavaItemDataComponents.FOOD).removeComponent(JavaItemDataComponents.CONSUMABLE);
@@ -211,8 +224,24 @@ public final class GeyserBridge implements EventRegistrar {
             entity.override(GeyserEntityDataTypes.WIDTH, aim ? e.definition().width() + more : 0f);
             entity.override(GeyserEntityDataTypes.HEIGHT, aim ? e.definition().height() : 0f);
             if (!e.definition().parts().isEmpty()) entity.override(GeyserEntityDataTypes.HITBOXES, hitboxes(e.definition()));
+            if (e.definition().carries()) collidable(entity);
             apply(entity, kind, e);
         });
+    }
+
+    /** Bedrock players can stand on it, as on a boat. Geyser has that flag, but not in its API. */
+    private static void collidable(GeyserEntity entity) {
+        try {
+            for (java.lang.reflect.Method m : entity.getClass().getMethods()) {
+                if (!m.getName().equals("setFlag") || m.getParameterCount() != 2) continue;
+                Class<?> flag = m.getParameterTypes()[0];
+                m.invoke(entity, flag.getField("COLLIDABLE").get(null), true);
+                return;
+            }
+            throw new NoSuchMethodException("setFlag");
+        } catch (ReflectiveOperationException | RuntimeException x) {
+            McForAll.LOGGER.warn("[MCForAll] this Geyser cannot make things solid: Bedrock players fall through what carries Java players", x);
+        }
     }
 
     private void push(int entityId, Live e) {
@@ -254,6 +283,8 @@ public final class GeyserBridge implements EventRegistrar {
             b.update(kind.action(), s.action());
             b.update(kind.seq(), s.sequence());
             b.update(kind.pose(), s.pose());
+            if (kind.variant() != null) b.update(kind.variant(), e.variant());
+            if (kind.size() != null) b.update(kind.size(), Math.clamp(e.size(), 0.01f, 16f));
             if (turn != null) for (int i = 0; i < 3; i++) b.update(kind.turn()[i], Math.clamp(turn[i], -180f, 180f));
             for (Map.Entry<String, GeyserBooleanEntityProperty> entry : kind.flags().entrySet()) {
                 b.update(entry.getValue(), e.flags().contains(entry.getKey()));

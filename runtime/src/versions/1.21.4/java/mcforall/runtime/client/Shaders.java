@@ -11,6 +11,9 @@ import net.minecraft.resources.Identifier;
 final class Shaders {
     static final RenderStateShard.ShaderStateShard EFFECT = shader("effect", DefaultVertexFormat.PARTICLE), LIGHT = shader("light", DefaultVertexFormat.ENTITY);
 
+    /** That of the game itself. */
+    static final RenderStateShard.ShaderStateShard PARTICLE = new RenderStateShard.ShaderStateShard(net.minecraft.client.renderer.CoreShaders.PARTICLE);
+
     private Shaders() {}
 
     private static RenderStateShard.ShaderStateShard shader(String name, VertexFormat format) {

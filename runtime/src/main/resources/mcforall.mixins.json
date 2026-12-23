@@ -6,11 +6,20 @@
     //? if <1.21.3
     //~ "EntityMixin",
     //~ "LivingEntityAccessor",
+    //~ "WornMixin",
     //? end
     "FallingBlockAccessor",
+    "FlyingAccessor",
+    //? if >=1.21.6
+    "TalkMixin",
+    //? end
+    "ChannelAccessor",
+    "ConnectionAccessor",
     "ItemStackMixin",
     "LevelMixin",
-    "ServerLevelMixin"
+    "RegistrySyncMixin",
+    "ServerLevelMixin",
+    "TrackedEntityMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

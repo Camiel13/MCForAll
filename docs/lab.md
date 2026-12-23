@@ -35,10 +35,13 @@ mcfa lab stop
 - Minecraft's EULA: add `--accept-eula` once, if you accept it.
 - It runs small files from `.mcfa/lab/`, and adds Fabric API and, with `--bedrock`, Geyser itself. `mcfa lab start --shipped` runs the files of
   `mcfa build` on their own instead, always with Geyser where it exists. Do that once before you give a mod to others.
+- `mcfa lab start --with sodium.jar iris.jar pack.zip` puts other mods beside yours, on the server, the client or both, as each of them says, and switches the shader pack on. So you see whether
+  they go together before a player does.
 - Ports 25610 (Java, only this computer), 25611 (console), 19142 (Bedrock); display `:88`; player `Viewer`, offline.
 - It stops only processes it started, and refuses to start without enough free memory or while Gradle runs.
 - It is small: the server takes about 430 MB and the client 900 MB. Geyser only starts with `--bedrock`, which needs 1.8 GB in all.
 - The client draws 3 frames per second until a command needs a picture. For your own scripts: `lab.wake(seconds)` wakes it.
+- `MCFA_LAB=2` in the environment is a second lab next to the first, with its own world, ports (10 higher) and display. Give it to every command. Two of them with a client need about 4 GB.
 - `MCFA_LAB_JAVA` points to another Java than the one the lab finds.
 - Another version of the game gets a new world. Write commands as in the newest version: the lab translates names of game rules.
 - `compare` also measures the overlap of the two shapes. Expect 95% or more. Much less means the pose, size or camera is wrong.

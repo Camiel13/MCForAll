@@ -1,7 +1,7 @@
 // A program that joins the lab as a Bedrock player and checks what it receives. It cannot show how it looks.
 // Started by bot.py with one argument, a JSON file:
 //   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60, "viewer": name,
-//    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when"}], "effects": [ids],
+//    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when", "talk", "shop"}], "effects": [ids],
 //    "screens": [{"id", "kinds", "lasts"}], "fogs": [ids]}
 const { createHash } = require('crypto')
 const { execFileSync } = require('child_process')
@@ -66,7 +66,7 @@ client.init()
 async function main () {
   const ids = until('available_entity_identifiers', 'entity list')
   const registry = until('item_registry', 'list of items').catch(() => null)
-  await until('start_game', 'world')
+  const world = await until('start_game', 'world')
   show('a Bedrock player gets into the world', true, `protocol ${client.options.version}`)
   const list = plain((await ids).nbt)
   const got = [...packs.values()].map(p => sha(p.data))
@@ -111,10 +111,36 @@ async function main () {
     }
     if (e.bar) {
       const bar = until('boss_event', 'bar', p => p.type === 'show_bar', 6000)
-      if (e.when) cmd(`mcfa flag @e[tag=bot] ${e.when.replace('!', '')} ${!e.when.startsWith('!')}`)
+      for (const c of e.when || []) cmd(c)
       const p = await comes('  and has a bar', bar, p => p.title)
       if (p) show('  with its name', plain(p.title).includes(e.title), p.title)
     }
+    if (e.talk || e.shop) {
+      cmd(`gamemode creative ${ME}`, `tag ${ME} add bot_player`, `tp ${ME} 0.5 ${G} -4`)
+      await wait(300)
+    }
+    if (e.talk) {
+      const has = text => p => plain(p).replace(/\\+n/g, ' ').includes(text.replace(/\n/g, ' '))
+      for (const c of [...e.talk.when, ...(e.talk.ready || [])]) cmd(c)
+      const form = until('modal_form_request', 'form', has(e.talk.text), 6000)
+      cmd(`execute as ${ME} run mcfa talk @e[tag=bot,limit=1]`)
+      const p = await comes('  and its conversation is a form', form)
+      if (p) {
+        show('  with its choices', e.talk.choices.every(c => p.data.includes(c)), p.data)
+        if (e.talk.press) {
+          const next = until('modal_form_request', 'next page', has(e.talk.then), 6000)
+          const buttons = JSON.parse(p.data).buttons.map(b => b.text || '')
+          client.queue('modal_form_response', { form_id: p.form_id, has_response_data: true, data: String(buttons.findIndex(b => b.includes(e.talk.press))), has_cancel_reason: false })
+          await comes(`  and "${e.talk.press}" goes on`, next)
+        }
+      }
+    }
+    if (e.shop) {
+      const trade = until('update_trade', 'shop', () => true, 6000)
+      cmd(`execute as ${ME} run mcfa talk @e[tag=bot,limit=1] shop`)
+      await comes('  and its shop opens', trade, p => plain(p.offers).slice(0, 200))
+    }
+    if (e.talk || e.shop) cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
     const gone = until('remove_entity', 'removal', () => true, 8000)
     cmd('mcfa remove @e[tag=bot]')
     await comes('  and goes away', gone)
@@ -128,6 +154,29 @@ async function main () {
     await comes('  and arrives', slot, p => `number ${p.item.network_id}`)
     cmd(`clear ${ME}`)
   }
+  // Bedrock knows a block by a number, so it has to be another one than that of air, of stone and of every other look
+  const numbers = new Map()
+  const number = async (block, name) => {
+    await new Promise(r => setTimeout(r, 200))                     // a machine that goes out tells so a moment later
+    const change = until('update_block', 'block', p => p.position.x === 0 && p.position.y === G && p.position.z === 2, 6000)
+    cmd(`setblock 0 ${G} 2 ${block}`)
+    const p = await change.catch(() => null)
+    const same = p && [...numbers].find(([, n]) => n === p.block_runtime_id)
+    if (p) numbers.set(name, p.block_runtime_id)
+    return p ? (same ? `it looks like ${same[0]}` : '') : 'nothing arrives'
+  }
+  if (spec.blocks.length) for (const b of ['minecraft:stone', 'minecraft:air']) await number(b, b)
+  for (const b of spec.blocks) {
+    const known = plain(world.block_properties || []), missing = b.looks.filter(n => !known.includes(`"${n}"`))
+    show(`the block ${b.id} is known`, missing.length === 0, missing.join(', '))
+    const wrong = []
+    for (let i = 0; i < b.looks.length; i++) {
+      const said = await number(b.looks.length > 1 ? `${b.id}[stage=${i}]` : b.id, b.looks[i])
+      if (said) wrong.push(`${b.looks[i]}: ${said}`)
+    }
+    show(`  and arrives as itself${b.looks.length > 1 ? `, in ${b.looks.length} looks` : ''}`, wrong.length === 0, wrong.join('; '))
+  }
+  if (spec.blocks.length) cmd(`setblock 0 ${G} 2 minecraft:air`)
   for (const id of spec.effects) {
     const space = id.split(':')[0] + ':'
     const particle = until('spawn_particle_effect', 'particles', p => p.particle_name.startsWith(space), 6000)

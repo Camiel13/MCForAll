@@ -26,7 +26,7 @@ for end, z in (("front", -3.5), ("back", 3.5)):
 
 gait.walk(m.clip("walk", 0.5, loop=True, speed=1, look=0.7), legs, lift=1.2)
 life.idle(m.clip("idle", 5, loop=True, look=0.7), body, legs, neck=head, eyes=eyes)
-sit = m.clip("sit", 4, loop=True)
+sit = m.clip("sit", 4, loop=True, look=0.6)
 sit.move("body", {0: (0, -2, 0)}).rotate("head", {0: (-4, 0, 0), 2: (6, 0, 0), 4: (-4, 0, 0)}, ease="smooth")
 gait.stand(sit, legs)
 
@@ -70,10 +70,10 @@ mod.entity(
 
 - **Events**: `used` (a player uses `item` on it; `"empty"` is a bare hand), `hurt`, `kill`, `target` and `calm` (it gets an enemy, it has none any
   more), `low` (health below the share `below`), `near` and `away` (a player comes `within` so many blocks, the last one leaves), `spawn`, `every`
-  so many seconds, `day` and `night`, and `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second.
-- **What it does**: `clip`, `effect`, `sound`, `flag` or `toggle`, `drop`, `heal`, `summon` with `count` and `most`, `become` another entity of the mod (a chest that bites, a troll that turns to stone), `gone=True` to
+  so many seconds, `day` and `night`, `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, and `when`: what `when=` says becomes true.
+- **What it does**: `clip`, `effect`, `sound`, `flag` or `toggle`, `add` or `set` a [number](#what-it-remembers), `drop`, `heal`, `summon` with `count` and `most`, `variant` to look like another of its [variants](#not-all-the-same-and-young-ones), `become` another entity of the mod (a chest that bites, a troll that turns to stone), `gone=True` to
   disappear, or `run` a command such as `"effect give @p speed 10"`. For `used`, `use="consume"` takes the item and `"wear"` wears it down, by `cost`.
-- **Whether**: `chance`, `cooldown` in seconds, and `when` a flag is on (`"angry"`) or off (`"!angry"`).
+- **Whether**: `chance`, `cooldown` in seconds, and `when` a flag is on (`"angry"`) or off (`"!angry"`), or a number is right (`"fed>=3"`); `"tame & fed<3"` asks for both.
 
 Flags hold it together. A bone can show with one (`visible_when="angry"`), a light or effect can wait for one (`fx.light("eyes", when="angry")`), and
 every behavior that chooses something takes `when`. So moods and phases are a few lines:
@@ -169,7 +169,151 @@ mod.scenery("altar", altar, width=1.0, height=1.5, solid=(1, 1, 1),
             behavior=[b.on("used", cost=("shard", 4), drop="diamond", effect=fx.aura("star", "#9ff0e8"), sound="block.beacon.activate", at="gem")])
 ```
 
-`/mcfa wild crystal` says in which land it stands, and whether it could stand where you are. Land where players were before stays as it is.
+`/mcfa wild crystal` says in which land it stands, and whether it could stand where you are. Land where players were before stays as it is, unless you ask for it with `b.scatter(..., old=True)`: then every piece of old land
+gets it once, when somebody comes there again. Places where players spent more than 20 minutes stay empty, so nothing appears in a house.
+
+## What it remembers
+
+A flag is on or off. For everything that has more than two states a creature remembers whole numbers, by names that you choose. They all start at 0, and stay when the world is closed.
+
+- `add="fed"` is one more, `add=("fed", -2)` two less, and `set=("phase", 2)` makes it 2; `{"fed": 1, "phase": 2}` does several.
+- `when` compares them: `>=`, `<=`, `==`, `!=`, `>` or `<`. `b.on("when", when="fed>=3", ...)` happens once, at the moment that it becomes true.
+- A name that begins with `player.` belongs to one player: who uses it, hurts it, is killed by it, becomes its enemy, or comes near. So `"player.gifts>=3"` is only true for who gave three.
+- A bone, a light and an effect only know flags: let `b.on("when", ..., flag="full")` turn one on.
+- `become` takes all of it along. `/mcfa number <who> fed` shows a number, and with a value behind it changes it.
+
+## A home, a herd and a guard
+
+- `b.home(within, chase, patrol, pause)`: it belongs where it appeared. `b.wander()` stays within so many blocks, and it comes back when it was led away. It leaves enemies alone that are more
+  than `chase` blocks from its home. `patrol` is a round, in places seen from its home. `/mcfa home <who> [place]` gives it another home.
+- `b.herd(leader, within, near, help)`: it lives with its own kind, and with everyone who has the same `leader`, another entity of the mod. They stay near who leads, never fight each other, and a blow
+  on one is a blow on all: those with `b.hunt()` fight back together, those with `b.flee()` run together.
+- `b.guard(of, within, follow)`: it stays with others, such as `"villager"`, `"players"` or something of the mod, and fights who hurts them or is after them.
+
+Here a ram that leads its sheep around a stone, and a shrine keeper that knows who brought it something:
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod, shape
+
+
+def beast(name, wool, size, horns=False):
+    m = Model(name)
+    body = m.bone("body", pivot=(0, 7, 0))
+    shape.round(body, (9 * size, 8 * size, 13 * size), mat.fur(wool, length=2), center=(0, 7 + 3 * size, 0))
+    head = body.bone("head", pivot=(0, 11 * size, -6 * size))
+    shape.round(head, (5, 5, 6), mat.skin("#4a4038"), center=(0, 11.5 * size, -9 * size))
+    shape.eyes(head, (1, 1), mat.eye("#2a2018", slit=False), mat.skin("#4a4038"))
+    for x in (2.5, -2.5):
+        if horns:
+            head.beam((x, 13 * size, -8 * size), (x * 2.4, 11 * size, -6 * size), (2, 2), mat.stone("#d8ccb0"))
+        for z in (-4 * size, 4 * size):
+            leg = m.bone(f"leg_{'l' if x > 0 else 'r'}{'f' if z < 0 else 'b'}", pivot=(x, 7, z))
+            leg.box((2.5, 7, 2.5), mat.skin("#4a4038"), center=(x, 3.5, z))
+    m.clip("butt", 0.9).rotate("head", {0: (0, 0, 0), 0.3: (-25, 0, 0), 0.5: (35, 0, 0), 0.9: (0, 0, 0)}, ease="smooth").mark("hit", at=0.5)
+    return m
+
+
+mod.entity("ram", beast("ram", "#cfc4ae", 1.2, horns=True), width=1.0, height=1.3, health=24, speed=0.22, behavior=[
+    b.wander(), b.home(12, chase=20, patrol=[(8, 0), (8, 8), (0, 8), (0, 0)], pause=2), b.herd("ram"), b.hunt(), b.melee("butt", damage=4, reach=1.8, knockback=1.5)])
+mod.entity("ewe", beast("ewe", "#efe8da", 1.0), width=0.9, height=1.1, health=10, speed=0.22, behavior=[b.wander(), b.herd("ram", near=6), b.flee()])
+
+keeper = Model("keeper")
+robe = keeper.bone("robe", pivot=(0, 0, 0))
+robe.box((9, 18, 7), mat.cloth("#4d5a78"), center=(0, 9, 0))
+robe.bone("sash", pivot=(0, 12, 0), visible_when="pleased").box((9.6, 2, 7.6), mat.glow("#ffd27a"), center=(0, 12, 0))
+face = robe.bone("face", pivot=(0, 18, 0))
+face.box((7, 7, 7), mat.skin("#c9a184"), center=(0, 21.5, 0))
+shape.eyes(face, (1.5, 1), mat.eye("#3a5a78", slit=False), mat.skin("#c9a184"))
+keeper.clip("bow", 1.2).rotate("robe", {0: (0, 0, 0), 0.5: (18, 0, 0), 1.2: (0, 0, 0)}, ease="smooth")
+keeper.clip("strike", 0.8).rotate("robe", {0: (0, 0, 0), 0.4: (25, 0, 0), 0.8: (0, 0, 0)}, ease="smooth").mark("hit", at=0.4)
+mod.entity("keeper", keeper, width=0.7, height=1.6, health=30, speed=0.24, behavior=[
+    b.home(4), b.wander(), b.guard("ewe"), b.hunt(players="hurt"), b.melee("strike", damage=5),
+    b.on("used", item="wheat", use="consume", add={"gifts": 1, "player.gifts": 1}, clip="bow"),
+    b.on("used", item="empty", when="player.gifts>=3", set=("player.gifts", 0), drop="emerald", clip="bow"),
+    b.on("when", when="gifts>=5", flag="pleased", effect=fx.burst("spark", "#ffd27a", 16))])
+```
+
+## Not all the same, and young ones
+
+`variants` gives a creature other looks, made with the same function: the bones stay the same, and boxes and materials differ. `sizes` says between which sizes one is made. Each one that comes into the world gets its own,
+and keeps it. `b.breed(item)` lets two of them have a young one, small at first, that looks as one of its parents.
+
+```python
+from mcforall import Model, behavior as b, gait, life, mat, mod, rig, shape
+
+
+def hen(name, color, tail):
+    feathers, legs = mat.feathers(color, size=2), []
+    m = Model(name)
+    body = m.bone("body", pivot=(0, 5, 0))
+    shape.round(body, (6, 6, 8), feathers, center=(0, 7, 0))
+    body.bone("tail", pivot=(0, 9, 3.5), rotation=(-30, 0, 0)).box((3, 5, 1.5), mat.feathers(tail, size=2), center=(0, 11, 4))
+    head = body.bone("head", pivot=(0, 9, -3))
+    shape.round(head, (3.6, 5, 3.6), feathers, center=(0, 12, -4))
+    shape.eyes(head, (1, 1), mat.eye("#20160c", slit=False), feathers, side="left", u=0.2, v=0.35)
+    head.box((1.6, 1.2, 2), mat.color("#e0a13a"), center=(0, 12, -6.6))
+    head.bone("comb", pivot=(0, 14, -4), visible_when="!young").box((0.8, 2, 3), mat.color("#c8322a"), center=(0, 15.2, -4))
+    leg = rig.leg(body, "left", [(1.6, 5, 0), (1.6, 0.8, 0)])
+    leg.dress(0.9, mat.color("#e0a13a"))
+    leg.foot.box((2, 0.6, 2.6), mat.color("#e0a13a"), center=(1.6, 0.3, -0.6))
+    legs += [leg, leg.mirrored()]
+    gait.walk(m.clip("walk", 0.4, loop=True, speed=1.2), legs, lift=1)
+    life.idle(m.clip("idle", 4, loop=True), body, legs, neck=head)
+    return m
+
+
+mod.entity(
+    "hen", hen("hen", "#c98a4a", "#5a3420"), width=0.5, height=0.9, health=6, speed=0.2, drops=["feather"],
+    variants={"white": hen("white", "#ece6d8", "#d8cfba"), "black": (hen("black", "#34303a", "#1f2c30"), 0.3)}, sizes=(0.85, 1.1),
+    behavior=[b.wander(), b.flee(), b.lure("wheat_seeds"), b.breed("wheat_seeds", grow=900, young=0.45), b.on("used", item="black_dye", use="consume", variant="black")])
+```
+
+- A variant has the weight 1, as the model itself has; `(model, 0.3)` comes less often. `/mcfa variant <who> black` changes one, and `own` is the model itself. `mcfa look` draws them all.
+- The hitbox, its parts, seats and effects follow the size. The clips belong to all variants; a small one makes quicker steps.
+- The flag `young` is on until it is grown: for what only a grown one has, or does (`when="!young"`). Food makes it grow faster.
+- `variants` and `sizes` work for [scenery](#things-to-find-pick-and-trade) too, so that no two rocks are the same.
+
+## Talking and trading
+
+`b.talk` is a conversation: pages with a text, and choices that go to another page or do what `b.on` can do. `b.trade` is a shop, with items of the game and your own.
+
+```python
+from mcforall import Model, behavior as b, item, life, mat, mod, shape
+
+mod.item("lens", item.draw("..GGGG..", ".GWLLLG.", "GWLLLLLG", "GLLLLLLG", "GLLLLLLG", "GLLLLDLG", ".GLLDLG.", "..GGGG..", G="#c99a3a", L="#8fd0e8", W="#eefaff", D="#5fa0c4"),
+         title={"en_us": "Lens", "nl_nl": "Lens"}, lore="Ground by the peddler")
+
+m = Model("peddler")
+coat = m.bone("coat", pivot=(0, 0, 0))
+coat.box((9, 16, 7), mat.cloth("#6a4a2e"), center=(0, 8, 0))
+coat.box((10, 9, 5), mat.wood("#8a6238", plank=3), center=(0, 11, 6))
+face = coat.bone("face", pivot=(0, 16, 0))
+face.box((7, 7, 7), mat.skin("#c9a184"), center=(0, 19.5, 0))
+shape.eyes(face, (1.5, 1), mat.eye("#4a3a20", slit=False), mat.skin("#c9a184"))
+face.box((12, 1.5, 12), mat.cloth("#3f5a3a"), center=(0, 23.5, 0))
+face.box((7.4, 4, 7.4), mat.cloth("#3f5a3a"), center=(0, 26, 0))
+life.idle(m.clip("idle", 4, loop=True), coat, neck=face)
+m.clip("bow", 1.2).rotate("coat", {0: (0, 0, 0), 0.5: (16, 0, 0), 1.2: (0, 0, 0)}, ease="smooth")
+
+mod.entity("peddler", m, width=0.7, height=1.7, health=20, speed=0.2, look="face", behavior=[
+    b.wander(), b.home(6),
+    b.talk({
+        "hello": ({"en_us": "Good day! What brings you here?", "nl_nl": "Goedendag! Wat brengt je hier?"}, [
+            b.choice({"en_us": "What do you sell?", "nl_nl": "Wat verkoop je?"}, shop=True),
+            b.choice("Do you need help?", to="work", when="player.errand==0"),
+            b.choice("Here is your bread", cost=("bread", 3), set=("player.errand", 2), drop="lens", clip="bow", to="thanks", when="player.errand==1"),
+            b.choice("Goodbye")]),
+        "work": ("I have not eaten since the river.\nThree loaves of bread, and a lens is yours.", [
+            b.choice("I will bring them", set=("player.errand", 1)), b.choice("Maybe later", to="hello")]),
+        "thanks": ("You are too kind. Look at the stars with it!", [])}),
+    b.trade(b.offer(("emerald", 6), "lens", most=3), b.offer("lens", ("emerald", 4)), b.offer(("glass", 4), "lens", also="gold_ingot"), again=600)])
+```
+
+- A choice can have a price (`cost`), a condition (`when`) and everything that `b.on` does. With `player.errand` it knows how far each player is; the server decides, so nobody can choose what is not there.
+- Without choices a page has only a button to close it. `talk("Beware of the dog", title="Sign")` on [scenery](#things-to-find-pick-and-trade) makes something to read.
+- More than one `talk`, each with a `when`, gives a friend another conversation than a stranger. What asks for an item, such as `b.lure` or `b.on("used", item=...)`, goes before a conversation.
+- Everybody buys from the same stock, which is full again `again` seconds after the first sale. An item of yours is only paid with that item, not with what it looks like.
+- Players get a dialog of the game, and on Bedrock a form. Before Minecraft 1.21.6 there are no dialogs: there it is a chest with a book to read and papers to click on. `/mcfa choose 1` picks the first choice too.
 
 ## Friends and enemies
 
@@ -235,6 +379,7 @@ mod.entity("raft", raft, width=1.4, height=0.5, alive=False, health=10, drops=["
            behavior=[b.swim(speed=6, turn=90, surface=True, sink=0.5, land="stay"), b.ride(item=None)])
 ```
 
-- `surface=True` stays on top, with `sink` of its height below the water. Without it a creature dives.
+- `surface=True` stays on top, with `sink` of its height below the water. Without it a creature dives, and leans up to `tilt` degrees (45) up or down while it does.
+- It goes around what is in its way: a reef, a wall with a gap, a pillar. What cannot be reached it comes as near to as it can.
 - `land`: `"walk"` also climbs ashore (`wander(swim=0.8)`: how much of its time it is in the water), `"gasp"` jumps about and dries out, `"stay"` lies there.
 - Its clips are `swim` and `float`; without them it plays `walk` and `idle`. Bedrock players see the same, since the server moves it.

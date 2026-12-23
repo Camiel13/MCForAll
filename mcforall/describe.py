@@ -79,6 +79,8 @@ def describe(name: str) -> str:
     items = catalog()
     if name.startswith("mod."):
         name = "Mod." + name[4:]
+    if name.startswith("b."):                                        # as the docs import it
+        name = "behavior." + name[2:]
     owner, _, part = name.rpartition(".")
     if name not in items and inspect.isclass(items.get(owner)):      # rig.Leg.dress is that of rig.Limb
         above = (f"{owner.rpartition('.')[0]}.{c.__name__}.{part}".lstrip(".") for c in items[owner].__mro__)

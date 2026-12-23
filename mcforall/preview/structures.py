@@ -1,0 +1,110 @@
+"""A structure from two sides, with every block in the color that it has, about. The real blocks are only in the game: `mcfa lab`."""
+from pathlib import Path
+
+from ..model import ir, mat
+from ..model.builder import Model
+from ..structure import state
+from .make import CORNERS, Shot, _save
+from .render import sheet
+
+BLOCK = 4                                                                # pixels of the model for one block
+COLORS = [("deepslate", "#4a4a4f"), ("blackstone", "#2c2730"), ("nether_brick", "#2f181c"), ("mossy", "#707766"), ("sandstone", "#d9cd9c"), ("sand", "#dbd0a3"), ("terracotta", "#9a5f45"), ("quartz", "#ebe5dd"),
+          ("prismarine", "#639c8f"), ("end_stone", "#dde0a5"), ("purpur", "#a97ba9"), ("obsidian", "#150f22"), ("copper", "#c06c50"), ("gold", "#f6d03c"), ("iron", "#d8d8d8"), ("diamond", "#62ebe3"),
+          ("emerald", "#2bcb58"), ("amethyst", "#8662bf"), ("glowstone", "#f3c971"), ("lantern", "#f0b050"), ("torch", "#ffd070"), ("campfire", "#e08830"), ("lava", "#e0621a"), ("magma", "#a04516"),
+          ("water", "#3f63d8"), ("ice", "#9cbffb"), ("snow", "#f4fafa"), ("glass", "#c3dce4"), ("grass", "#6f9a4a"), ("moss", "#5a6f2d"), ("leaves", "#4d7a2c"), ("vine", "#4d7a2c"), ("dirt", "#866043"),
+          ("path", "#94793f"), ("mud", "#6a5a4d"), ("gravel", "#837f7e"), ("andesite", "#888989"), ("diorite", "#bdbdbf"), ("granite", "#956756"), ("tuff", "#6d6e67"), ("calcite", "#dfe0dc"), ("bricks", "#7a7a7a"),
+          ("stone", "#7f7f7f"), ("dark_oak", "#43301a"), ("spruce", "#735531"), ("birch", "#c1af79"), ("jungle", "#a07351"), ("acacia", "#a85a32"), ("mangrove", "#75362f"), ("cherry", "#e2b3ac"),
+          ("bamboo", "#c1ad50"), ("pale_oak", "#e3d9d8"), ("crimson", "#653147"), ("warped", "#2b6963"), ("oak", "#a2834f"), ("hay", "#a68b0d"), ("bookshelf", "#a2834f"), ("chest", "#a4702c"), ("barrel", "#87643a"),
+          ("cobweb", "#e4e9ea"), ("bone", "#e2dec6"), ("wool", "#e9ecec")]
+DYES = {"white": "#e9ecec", "orange": "#e07818", "magenta": "#bd44b3", "light_blue": "#3aafd9", "yellow": "#f8c527", "lime": "#70b919", "pink": "#ed8dac", "gray": "#3e4447", "light_gray": "#8e8e86",
+        "cyan": "#158991", "purple": "#792aac", "blue": "#35399d", "brown": "#724728", "green": "#546d1b", "red": "#a12722", "black": "#141519"}
+
+
+def color(name: str) -> str:
+    short = name.partition(":")[2]
+    for dye in sorted(DYES, key=len, reverse=True):
+        if short.startswith(dye + "_") and short[len(dye) + 1:].split("_")[0] in ("wool", "carpet", "concrete", "terracotta", "stained", "glazed", "banner", "bed", "shulker", "candle"):
+            return DYES[dye]
+    if short == "bricks" or short.startswith("brick_"):
+        return "#96614f"
+    return next((c for word, c in COLORS if word in short), "#9a8f86")
+
+
+def _shape(name: str, own: dict) -> "list | None":
+    """The boxes of a block that is not a whole one, as (from, to) in shares of a block; None for a whole one."""
+    end = name.partition(":")[2]
+    if end.endswith("_slab"):
+        return None if own.get("type") == "double" else [((0, 0.5, 0), (1, 1, 1)) if own.get("type") == "top" else ((0, 0, 0), (1, 0.5, 1))]
+    if end.endswith("_stairs"):
+        low, high = ((0, 0, 0), (1, 0.5, 1)), {"north": ((0, 0.5, 0), (1, 1, 0.5)), "south": ((0, 0.5, 0.5), (1, 1, 1)), "west": ((0, 0.5, 0), (0.5, 1, 1)), "east": ((0.5, 0.5, 0), (1, 1, 1))}[own.get("facing", "north")]
+        return [low, high] if own.get("half") != "top" else \
+            [((0, 0.5, 0), (1, 1, 1)), tuple((x, y - 0.5, z) for x, y, z in high)]
+    if end.endswith(("carpet", "pressure_plate", "rail")) or end == "snow":
+        return [((0, 0, 0), (1, 0.25, 1))]
+    if end.endswith(("fence", "_wall", "iron_bars", "chain", "pane")):
+        return [((0.25, 0, 0.25), (0.75, 1, 0.75))]
+    if any(w in end for w in ("torch", "lantern", "candle", "flower", "sapling", "button", "lever", "pot", "rod")):
+        return [((0.25, 0, 0.25), (0.75, 0.5, 0.75))]
+    if end.endswith(("_door", "ladder", "trapdoor", "vine", "banner", "sign")):
+        return [{"north": ((0, 0, 0.75), (1, 1, 1)), "south": ((0, 0, 0), (1, 1, 0.25)), "west": ((0.75, 0, 0), (1, 1, 1)), "east": ((0, 0, 0), (0.25, 1, 1))}[own.get("facing", "north")]]
+    return None
+
+
+def _boxes(plan, own: dict) -> dict[str, list]:
+    """Color -> boxes in blocks. What nobody can see is left out, and equal blocks in a row become one box."""
+    out, whole = {}, {}
+    for p, block in plan.blocks.items():
+        name, given = state(block)
+        short = name.partition(":")[2]
+        if name in ("minecraft:air", "minecraft:cave_air", "minecraft:structure_void"):
+            continue
+        c = own.get(short) or color(name)
+        parts = _shape(name, given) if short not in own else None
+        if parts is None:
+            whole[p] = c
+        else:
+            out.setdefault(c, []).extend((tuple(a + v for a, v in zip(p, lo)), tuple(a + v for a, v in zip(p, hi))) for lo, hi in parts)
+    seen = {p: c for p, c in whole.items() if any((p[0] + x, p[1] + y, p[2] + z) not in whole for x, y, z in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)))}
+    for start in sorted(seen, key=lambda p: (p[1], p[2], p[0])):
+        if start not in seen:
+            continue
+        c, end = seen[start], list(start)
+        for axis in (0, 2, 1):                                           # grow to the east, then to the south, then up, as long as all of it is the same
+            while True:
+                more = [(x, y, z) for x in range(start[0], end[0] + 1) for y in range(start[1], end[1] + 1) for z in range(start[2], end[2] + 1)]
+                side = [tuple(end[axis] + 1 if i == axis else v for i, v in enumerate(p)) for p in more if p[axis] == end[axis]]
+                if not all(seen.get(p) == c for p in side):
+                    break
+                end[axis] += 1
+        for p in [(x, y, z) for x in range(start[0], end[0] + 1) for y in range(start[1], end[1] + 1) for z in range(start[2], end[2] + 1)]:
+            del seen[p]
+        out.setdefault(c, []).append((start, tuple(v + 1 for v in end)))
+    return out
+
+
+def _middle(texture) -> str:
+    """The color of a block of the mod itself, from a distance."""
+    return "#" + "".join(f"{round(v):02x}" for v in texture[texture[..., 3] > 0][:, :3].mean(0))
+
+
+def preview_structure(mod, name: str, root: Path) -> Path:
+    images, labels = [], []
+    own = {n: _middle(b.looks[0].texture) for n, b in mod.blocks.items()}
+    for i, (plan, _) in enumerate(mod.structures[name].plans[:4]):
+        low, high = plan._bounds()
+        m = Model(f"plan_{i}")
+        bone = m.bone("blocks")
+        middle = ((low[0] + high[0] + 1) / 2, 1, (low[2] + high[2] + 1) / 2)       # y=0 is in the ground
+        for c, boxes in sorted(_boxes(plan, own).items()):
+            made = mat.color(c)
+            for a, b in boxes:
+                size = tuple((q - p) * BLOCK for p, q in zip(a, b))
+                bone.box(size, made, center=tuple(((p + q) / 2 - m0) * BLOCK for p, q, m0 in zip(a, b, middle)))
+        w, h, d = plan.size()
+        e = ir.Entity(name, m.bake(), max(w, d) * BLOCK / 16, h * BLOCK / 16, None, 0, None, [])
+        for k in (0, 1):
+            images.append(Shot().draw(e, *CORNERS[k], 480))
+            labels.append(f"{name}{f' {i + 1}' if len(mod.structures[name].plans) > 1 else ''}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks")
+    out = root / ".mcfa" / "preview"
+    out.mkdir(parents=True, exist_ok=True)
+    return _save(sheet(images, labels, 2), out / f"structure_{name}.png")

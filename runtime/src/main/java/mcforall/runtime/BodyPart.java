@@ -21,7 +21,8 @@ public final class BodyPart extends Entity {
     public final String name;
     public final float damage;
     final EntityDefinition.Part shape;
-    private final EntityDimensions size;
+    private EntityDimensions size;
+    private float scale = 1;
 
     BodyPart(CarriedMob parent, EntityDefinition.Part shape, int index) {
         super(parent.getType(), parent.level());
@@ -31,6 +32,14 @@ public final class BodyPart extends Entity {
         this.damage = shape.damage();
         this.size = EntityDimensions.scalable(shape.width(), shape.height());
         setId(id(parent.getId(), index));
+        refreshDimensions();
+    }
+
+    /** As large as the creature is. */
+    void fit(float scale) {
+        if (scale == this.scale) return;
+        this.scale = scale;
+        size = EntityDimensions.scalable(shape.width() * scale, shape.height() * scale);
         refreshDimensions();
     }
 

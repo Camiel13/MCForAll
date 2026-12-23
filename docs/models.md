@@ -96,7 +96,8 @@ More in `mcfa describe Patch`.
 
 **Light and shadow come by themselves.** While building, every model gets darker corners and joints, lighter upper edges, and a slow change from the top of each
 part to its bottom. So do not paint shadow into a material. `Model("x", shade=0)` leaves it out, `shade=1.5` makes it stronger. It never makes the texture larger. What gives
-light stays as bright as it is. Compare `mcfa preview --plain` with the painted model: the texture should make the same shape clearer.
+light stays as bright as it is. It is worked out for the pose at rest. When something is mostly seen another way, a mouth that stays open or somebody who sits, take the light of that moment:
+`m.light_from("roar", 0.5)`, or with `rest=True` the average of both. Compare `mcfa preview --plain` with the painted model: the texture should make the same shape clearer.
 
 ## Light
 
@@ -303,8 +304,8 @@ mcfa preview wolf --overlap                     # red where parts go through eac
 ```
 
 `mcfa check` reports parts that go through each other in a clip and do not at rest, at the worst moment, with how deep and over how many square pixels; also with
-the head turned as far as `look` allows. It says how much of the turn stays free. A bend at a joint does not count, nor does a box with an open face (a bowl)
+the head turned as far as `look` allows, in every clip that leaves it free, and with thin plates that cross. It says how much of the turn stays free. A bend at a joint does not count, nor does a box with an open face (a bowl)
 or physics that falls apart. What is meant to be so: `sword.touches("sheath")`, which goes for everything that hangs on that bone too.
 
 `mcfa review` tells what deserves a look and never fails: boxes used and the budget, boxes per part, the largest faces with next to nothing on them, and
-boxes that touch nothing. A part is a limb of the body, or what hangs on a limb with a name of its own and three boxes or more, such as a head.
+boxes that touch nothing, and parts that lie in each other before anything moves. A part is a limb of the body, or what hangs on a limb with a name of its own and three boxes or more, such as a head.

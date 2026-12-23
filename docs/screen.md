@@ -72,7 +72,7 @@ Everything is given back by itself: at the end, when the player dies, and in ano
 |---|---|---|---|
 | Shake, fade, camera, view, lock, hide | the client does it | Geyser's camera API | nothing |
 | Flash | over the view; not for who hides lightning flashes | the same strength and time, as a sheet of light before the eyes | nothing |
-| Fog | fades in | comes in four steps | nothing |
+| Fog | fades in | comes in twelve steps | nothing |
 | Senses, titles | the game itself | the same | the same |
 | Toast | a message at the top | the same | above the hotbar |
 

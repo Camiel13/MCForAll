@@ -1,7 +1,7 @@
 # Items
 
-`mod.item` makes something to carry: a wand, a weapon, a horn, a bomb, a snack, a key. You give it a picture and a list of what it does. Bedrock players get the same, with the same
-picture. `/mcfa give my_mod:ember_staff` gives one, and Java has them in the creative menu under Tools & Utilities.
+`mod.item` makes something to carry or to wear: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. You give it a picture and a list of what it does. Bedrock players get the same, with the same
+picture. `/mcfa give my_mod:ember_staff` gives one, and Java has them in the creative menu under Tools & Utilities. `/mcfa items` opens a chest with one of everything that your mods have, also for Bedrock players, who have none of it in their creative menu.
 
 ```python
 from mcforall import Model, behavior as b, fx, item, mat, mod, shape, sound
@@ -42,11 +42,16 @@ A **picture** is one of three things:
   is what the wizard has in its hand, for `drops=["wand"]`.
 - the path of a square .png of 16, 32 or 64 pixels in the project.
 
+In a slot every item is a picture. In the hand, on the ground and on a head, one made of a `Model` has its real shape: 22 pixels long for a tool and 9 for the rest, or `held=30` for more and `held=0`
+for flat. A hand holds a tool a little above its lower end, with the front of the model (-Z) forward, so build an axe with its blade towards -Z. Before Minecraft 1.21.11 the game cannot turn the
+boxes of an item freely: one with a box that turns around two axes, or by more than 45 degrees, stays flat there.
+
 `mcfa preview ember_staff` shows it large and in a slot. What is less than three texels wide disappears at the size of a slot.
 
 ## What it does
 
-`does` is a list of `item.on(event, ...)`. The **event** is `"used"` (right click), `"hit"` (a blow with it), `"eaten"` or `"held"` (every so many seconds in a hand). **to** says who it is for; without it, `"aim"` for a
+`does` is a list of `item.on(event, ...)`. The **event** is `"used"` (right click), `"hit"` (a blow with it), `"eaten"` or `"held"` (every so many seconds in a hand), and for what is worn `"worn"` (every so many
+seconds) and `"struck"` (somebody hurts the player). **to** says who it is for; without it, `"aim"` for a
 blow and for what needs a target (`ray`, `teleport`, `at="spot"`, `damage` or `burn` without `radius`), and `"self"` for the rest:
 
 - `"self"`: the player. An effect comes out of the hand and goes where the player looks; when it is held or eaten, or has a radius, it comes from the ground at the player's feet.
@@ -94,12 +99,53 @@ mod.item("old_bone", item.draw(".....WW.", "....WWWW", ".....WWW", "....WW..", "
 mod.item("treat", item.draw("..RRRR..", ".RROORR.", "RROOOORR", "ROOWOOOR", "ROOOOWOR", "RROOOORR", ".RROORR.", "..RRRR..", R="#8a4a24", O="#c88848", W="#f0dcb0"),
          food=(3, 2, True), recipe=item.recipe("wheat", "honey_bottle", count=3), does=[item.on("eaten", inflict=("speed", 6), sound="entity.fox.eat")])
 mod.item("whistle", item.draw("..WW....", ".WWWW...", "WWWWWWWW", "WWWWWWWW", "WWW.WWWW", ".WWWW...", "..WW....", W="#c9ccd6"), title="Hound whistle",
+         recipe=item.recipe("I ", "BI", B="old_bone", I="iron_ingot"),
          does=[item.on("used", summon="hound", most=1, sound=sound.tone(1800, 0.35, "flute"), cooldown=2)])
 ```
 
-`b.on("used", item="whistle", toggle="open")` on scenery makes a door with a key. A recipe takes items of the game and tags, not items of your own; for those, let
-players trade with a creature or a thing: `b.on("used", cost=("shard", 4), drop="ember_staff")`, as the altar in [living in the world](world.md).
+`b.on("used", item="whistle", toggle="open")` on scenery makes a door with a key. A recipe takes items of the game, tags, and items of your own by their name,
+as the whistle here does with the bone that the hound leaves behind. Trading goes with a creature or a thing: `b.on("used", cost=("shard", 4), drop="ember_staff")`, as the altar in [living in the world](world.md).
+
+## Something to wear
+
+```python
+from mcforall import Model, behavior as b, fx, item, mat, mod, shape
+
+GOLD, HIDE = mat.metal("#d8a838"), mat.fur("#a08058")
+crown = Model("crown")                      # around a head: (0, 0, 0) is the middle of the neck, and the head is 8 pixels wide, high and deep
+ring = crown.bone("ring", pivot=(0, 7, 0))
+for x, z, size in ((0, -4.6, (10, 2, 1)), (0, 4.6, (10, 2, 1)), (-4.6, 0, (1, 2, 8.2)), (4.6, 0, (1, 2, 8.2))):
+    ring.box(size, GOLD, center=(x, 7, z))
+for x, z in ((-4.4, -4.6), (0, -4.7), (4.4, -4.6), (-4.4, 4.6), (0, 4.7), (4.4, 4.6)):
+    ring.box((1.6, 3, 1.4), GOLD, center=(x, 9, z))
+ring.box((1.8, 1.8, 0.8), mat.crystal("#d02848"), center=(0, 7.2, -5.4))
+mod.item("crown", crown, wear=item.wear("head", armor=2, health=4), recipe=item.recipe("G G", "GGG", G="gold_ingot"))
+
+mod.item("ember_plate", item.draw("SS....SS", "SSS..SSS", "SSSSSSSS", ".SSRRSS.", ".SSRRSS.", ".SSSSSS.", ".SSSSSS.", "..SSSS..", S="#4a4650", R="#ff7a28"), lasts=300,
+         wear=item.wear("chest", {"body": mat.metal("#4a4650"), "arms": mat.skin("#5a3a28")}, armor=6, tough=1, steady=0.2),
+         does=[item.on("struck", burn=3, damage=2, effect=fx.burst("flame", "#ff7a20", 16))])
+mod.item("wind_boots", item.draw(".WW..WW.", ".WW..WW.", ".WW..WW.", ".LL..LL.", "LLL..LLL", "LLL..LLL", W="#dfe8f0", L="#7a94b0"),
+         wear=item.wear("feet", mat.cloth("#7a94b0"), armor=1, speed=0.3, cover=0.4), does=[item.on("worn", every=3, inflict=("jump_boost", 4, 2))])
+
+ram = Model("ram")
+body = ram.bone("body", pivot=(0, 11, 0))
+body.box((9, 9, 15), HIDE, center=(0, 12, 0))
+body.bone("barding", pivot=(0, 12, 0), visible_when="armored").box((10, 6, 12), mat.metal("#8a93a0"), center=(0, 14, 0))
+body.bone("head", pivot=(0, 15, -7)).box((6, 6, 7), HIDE, center=(0, 17, -10))
+for side in (-1, 1):
+    for z in (-5, 5):
+        ram.bone(f"leg_{'l' if side < 0 else 'r'}{'f' if z < 0 else 'b'}", pivot=(side * 2.8, 8, z)).box((3, 8, 3), HIDE, center=(side * 2.8, 4, z))
+ram.clip("idle", 2, loop=True)
+mod.entity("ram", ram, width=0.9, height=1.25, health=30, behavior=[b.wears("barding", flag="armored", armor=8, sound="item.armor.equip_iron"), b.wander()])
+mod.item("barding", item.draw("SS....SS", "SSSSSSSS", "SSSSSSSS", "SS.SS.SS", "SS....SS", S="#8a93a0"))
+```
+
+`item.wear(slot, look, ...)` says where it goes: `"head"`, `"chest"`, `"legs"` or `"feet"`. The `look` is a material, painted around the body as the armor of the game. Without one, and only on the head, the
+item itself is there: a crown, horns, a mask, a pot. `armor`, `tough`, `steady`, `speed` and `health` are what it does by itself, and `lasts` is how many blows it can take. A right click puts it on,
+unless `on("used")` does something else with that click. Creatures of the game that wear things, such as a zombie, can have it too.
+
+A creature of your own wears what `b.wears(item, flag=...)` says: a player puts it on, and the bones with `visible_when` that flag appear. Sneaking with an empty hand takes it off.
 
 ## What Bedrock players get
 
-The picture, the name, how many go together, wear, and eating. The rest happens on the server, so it is the same. The line of text below the name and the shine come from the server as well.
+What is worn is in the pack: a skin on the shapes that Bedrock has for armor, or the model on the head. In the hand every item is its picture there. How worn things look was not checked. The picture, the name, how many go together, wear, and eating. The rest happens on the server, so it is the same. The line of text below the name and the shine come from the server as well.

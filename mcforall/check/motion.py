@@ -43,7 +43,7 @@ def slips(clip: ir.Clip, surface: Surface):
 
 def sinks(clip: ir.Clip, base: "ir.Clip | None", surface: Surface):
     """Per bone that goes into the ground while an action plays on a base that stands on it: (bone, time, lowest point)."""
-    if clip.loop == "loop" or base is None or surface.points(base, 0.0)[..., 1].min() > 1.0:
+    if clip.loop == "loop" or clip.ground or base is None or surface.points(base, 0.0)[..., 1].min() > 1.0:
         return
     shown = on_base(clip, base)
     times = np.arange(0.0, clip.length + 1e-6, STEP)

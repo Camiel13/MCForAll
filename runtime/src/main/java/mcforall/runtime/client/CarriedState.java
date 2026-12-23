@@ -7,6 +7,7 @@ import org.joml.Quaternionf;
 /** What the renderer needs to know of one entity in one frame. */
 final class CarriedState extends LivingEntityRenderState {
     Pose pose;
+    int variant;
     boolean[] hidden;        // per bone, or null
     Quaternionf turn;        // for free physics, or null
 }

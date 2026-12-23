@@ -167,6 +167,9 @@ def review_sheet(entity: ir.Entity, root: Path) -> Path:
     m, plain, painted = entity.model, Shot(plain=True), Shot()
     images = [s.draw(entity, *CORNERS[k], 360) for s in (plain, painted) for k in (0, 1)]
     labels = ["shape, front", "shape, back", "front", "back"]
+    for v in entity.variants:
+        images.append(painted.draw(replace(entity, model=replace(v.model, clips=m.clips)), *CORNERS[0], 360))
+        labels.append(f"variant {v.name}")
     # A corner shows more of a shape than a side; a side only wins when something is in the way of the corners
     views = [(v, w, visible_bones(m, fit(m, *v), (160, 160))) for v, w in [*((c, 1.6) for c in CORNERS), *((s, 1.0) for s in STRAIGHT)]]
     for part in one_side(branches(m)):

@@ -18,6 +18,7 @@ def add_parser(sub, project) -> None:
     s = add("start", _start, "build the project and start the server and the client")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to load with it")
     s.add_argument("--only", choices=["server", "client"])
+    s.add_argument("--with", dest="others", type=Path, nargs="+", action="extend", default=[], metavar="FILE", help="jars of other mods, to see whether they go together, and a shader pack (.zip) for Iris")
     s.add_argument("--fresh", action="store_true", help="begin with a new world")
     s.add_argument("--accept-eula", action="store_true", help="you accept the Minecraft EULA (needed once)")
     s.add_argument("--bedrock", action="store_true", help="with Geyser, so that Bedrock players can join; takes more memory")
@@ -208,16 +209,18 @@ def _bot(args):
 
 def _start(args):
     from . import lab, showcase
+    others = lab.other_mods(args.others)
     mods, built = _build(args)
     if not lab.alive(lab.SERVER):
         showcase.forget(mods)
     lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], "bedrock": args.bedrock,
-                  "phone_host": args.phone_host, "raknet": args.raknet, "audio": args.audio, "shipped": args.shipped})
+                  "phone_host": args.phone_host, "raknet": args.raknet, "audio": args.audio, "shipped": args.shipped,
+                  "others": [str(p.resolve()) for p in args.others]})
     if args.accept_eula:
         lab.accept_eula()
     lines = []
-    for name, run in (("server", lambda: lab.start_server([b["server"] for b in built], args.fresh, args.phone_host, args.raknet, args.bedrock, args.shipped)),
-                      ("client", lambda: lab.start_client([b["client"] for b in built], audio=args.audio, shipped=args.shipped))):
+    for name, run in (("server", lambda: lab.start_server([*[b["server"] for b in built], *others["server"]], args.fresh, args.phone_host, args.raknet, args.bedrock, args.shipped)),
+                      ("client", lambda: lab.start_client([*[b["client"] for b in built], *others["client"]], audio=args.audio, shipped=args.shipped, shaders=others["shaders"]))):
         if args.only in (None, name):
             seconds = run()
             events.emit(args.root, "lab", "ok", started=name, seconds=round(seconds, 1))
@@ -236,6 +239,7 @@ def _restart(args):
     args.project, args.detail, args.also = Path(last["project"]), last["detail"], [Path(p) for p in last["also"]]
     args.minecraft = args.minecraft or last.get("minecraft")
     args.shipped = last.get("shipped", False)
+    args.others = [Path(p) for p in last.get("others", [])]
     _build(args)                                       # a mistake in the project must not stop a lab that works
     lab.stop()
     args.only = running[0] if len(running) == 1 else None

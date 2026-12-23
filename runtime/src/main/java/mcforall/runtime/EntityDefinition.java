@@ -21,15 +21,23 @@ import java.util.Set;
  * its hitbox, in blocks. {@code glowing}: bones with light of their own. {@code flags}: entity flag names that control
  * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
- * {@code life}: how it takes part in the world.
+ * {@code life}: how it takes part in the world. {@code smallest, largest}: between which sizes one is made, 1 as the model is.
  */
 public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
-                               int hurtClip, int deathClip, List<Attached> attached, int lightEvery, List<Fog> fogs,
-                               boolean scenery, int[] solid, Life life) {
-    public static final int FORMAT = 11;
+                               List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
+                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest) {
+    public static final int FORMAT = 12;
+
+    /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
+    public record Variant(String name, float weight, Set<String> glowing) {
+        /** The name of a file of this variant, without what comes behind it. */
+        public String file(Identifier entity) {
+            return name.isEmpty() ? entity.getPath() : entity.getPath() + "." + name;
+        }
+    }
 
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
@@ -64,9 +72,30 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 stringMap(json.getAsJsonObject("visible_when")),
                 rig, behavior(json), parts(json, rig),
                 json.get("on_death").isJsonNull() ? null : Identifier.parse(json.get("on_death").getAsString()),
-                clipOrNone(json, "hurt_clip", rig), clipOrNone(json, "death_clip", rig),
+                takes(json, "hurt_clips", rig), takes(json, "death_clips", rig),
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
-                json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")));
+                json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")),
+                variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat());
+    }
+
+    private static List<Variant> variants(JsonObject json) {
+        List<Variant> out = new ArrayList<>();
+        for (JsonElement e : json.getAsJsonArray("variants")) {
+            JsonObject o = e.getAsJsonObject();
+            out.add(new Variant(o.get("name").getAsString(), o.get("weight").getAsFloat(), Set.copyOf(new HashSet<>(strings(o.getAsJsonArray("glowing"))))));
+        }
+        return List.copyOf(out);
+    }
+
+    /** The number of a variant, or -1. */
+    public int variant(String name) {
+        for (int i = 0; i < variants.size(); i++) if (variants.get(i).name().equals(name)) return i;
+        return -1;
+    }
+
+    /** Whether not all of them are equally large, or not all their lives. */
+    public boolean sized() {
+        return smallest != 1 || largest != 1 || behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:breed"));
     }
 
     /** Whether this bone should be drawn for the given set of active entity flags. */
@@ -114,14 +143,39 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         return new int[]{a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()};
     }
 
-    /** Whether it has physics that turn it freely: the behavior body with a shape. */
+    /** Whether the whole of it turns: the behavior body with a shape, or one that leans. */
     public boolean turnsFreely() {
-        return behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:body") && b.has("shape") && !b.get("shape").isJsonNull());
+        return leans() || behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:body") && b.has("shape") && !b.get("shape").isJsonNull());
     }
 
-    private static int clipOrNone(JsonObject json, String name, Rig rig) {
-        JsonElement e = json.get(name);
-        return e == null || e.isJsonNull() ? -1 : rig.clip(e.getAsString());
+    /** Whether its body leans up and down in the water: the behavior swim with a tilt. */
+    public boolean leans() {
+        return behavior.stream().anyMatch(b -> b.has("tilt") && !b.get("tilt").isJsonNull() && b.get("tilt").getAsDouble() > 0);
+    }
+
+    /** One of the clips for the same event. {@code ground}: how high it is in front, behind, left and right of the block that it was made for. */
+    public record Take(int clip, float[] ground) {
+        /** How little that looks like what is there. */
+        double off(double[] there) {
+            double off = 0;
+            for (int i = 0; i < 4; i++) off += Math.abs(ground[i] - there[i]);
+            return off;
+        }
+    }
+
+    /** The clips that fit best on this ground. */
+    static List<Take> fitting(List<Take> all, double[] there) {
+        double least = all.stream().mapToDouble(t -> t.off(there)).min().orElse(0);
+        return all.stream().filter(t -> t.off(there) < least + 1e-3).toList();
+    }
+
+    private static List<Take> takes(JsonObject json, String name, Rig rig) {
+        List<Take> out = new ArrayList<>();
+        for (JsonElement e : json.getAsJsonArray(name)) {
+            JsonArray g = e.getAsJsonObject().getAsJsonArray("ground");
+            out.add(new Take(rig.clip(e.getAsJsonObject().get("clip").getAsString()), new float[]{g.get(0).getAsFloat(), g.get(1).getAsFloat(), g.get(2).getAsFloat(), g.get(3).getAsFloat()}));
+        }
+        return List.copyOf(out);
     }
 
     private static List<JsonObject> behavior(JsonObject json) {
@@ -160,7 +214,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
 
     /** Whether something happens when a player uses their hand on it. */
     public boolean clickable() {
-        return behavior.stream().anyMatch(b -> b.has("event") && b.get("event").getAsString().equals("used"));
+        return behavior.stream().anyMatch(b -> b.has("event") && b.get("event").getAsString().equals("used") || List.of("mcforall:talk", "mcforall:trade").contains(b.get("type").getAsString()));
     }
 
     /** It swims at the surface, so going up and down with the water is no swimming. */
@@ -171,6 +225,11 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
     /** Whether it has a behavior of this type. */
     public boolean has(String type) {
         return behavior.stream().anyMatch(b -> b.has("type") && type.equals(b.get("type").getAsString()));
+    }
+
+    /** Whether others can stand on it, although it moves. */
+    public boolean carries() {
+        return behavior.stream().anyMatch(b -> b.has("carries") && b.get("carries").getAsBoolean());
     }
 
     public List<Rig.Clip> clips() {

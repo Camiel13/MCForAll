@@ -31,7 +31,7 @@ mod.entity("kettle", kettle, width=0.7, height=0.55, effects=[fx.loop("vapor", "
 
 | | Java with the mod | Bedrock through Geyser |
 |---|---|---|
-| Zone | color, distance and sky change smoothly | fog definitions of the pack, in four steps from thin to full |
+| Zone | color, distance and sky change smoothly | fog definitions of the pack, in twelve steps from thin to full |
 | Mist | particles | the same particles, from the pack |
 
 Java players without the mod see neither. How it looks on a real Bedrock device was not checked.

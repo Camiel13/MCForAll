@@ -6,6 +6,7 @@ import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -57,7 +58,7 @@ import static net.minecraft.commands.Commands.literal;
  * {@code /mcfa list}, {@code /mcfa play <targets> <clip>}, {@code /mcfa pose <targets> <clip> <seconds>} and
  * {@code /mcfa go <targets> <place>}, {@code /mcfa fly <targets> up|down}, {@code /mcfa flag <targets> <name> [<value>]}
  * {@code /mcfa effect <id> [<place>] [<scale>]}, {@code /mcfa fog place|remove|list}, {@code /mcfa ambient place|remove|list},
- * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}, {@code /mcfa give <entity or item> [<players> [<count>]]},
+ * {@code /mcfa physics <targets> [<setting> <value>]}, {@code /mcfa push <targets> <x> <y> <z>}, {@code /mcfa place <entity> [<place>]}, {@code /mcfa remove [<targets>]}, {@code /mcfa give <entity or item> [<players> [<count>]]}, {@code /mcfa items [<page>]},
  * {@code /mcfa wild <entity> [<place>]}
  * and {@code /mcfa status}.
  */
@@ -98,6 +99,26 @@ final class McfaCommand {
                                                 FloatArgumentType.getFloat(c, "seconds"))))))))
                 .then(literal("go").then(argument("targets", EntityArgument.entities())
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> each(c, m -> m.go(Vec3Argument.getVec3(c, "place")))))))
+                .then(literal("talk").then(argument("target", EntityArgument.entity()).executes(c -> talk(c, null))
+                        .then(argument("page", StringArgumentType.word()).executes(c -> talk(c, StringArgumentType.getString(c, "page"))))))
+                .then(literal("choose").then(argument("number", FloatArgumentType.floatArg(1, 99)).executes(c -> {
+                    if (mcforall.runtime.behavior.Talk.chosen(c.getSource().getPlayerOrException(), -1, Math.round(FloatArgumentType.getFloat(c, "number")) - 1)) return 1;
+                    c.getSource().sendFailure(Component.literal("There is nothing to choose, or you cannot pay for that"));
+                    return 0;
+                })))
+                .then(literal("variant").then(argument("targets", EntityArgument.entities())
+                        .then(argument("name", StringArgumentType.word()).executes(c -> each(c, m -> {
+                            String name = StringArgumentType.getString(c, "name");
+                            int v = m.definition().variant(name.equals("own") ? "" : name);
+                            m.variant(v);
+                            return v >= 0;
+                        })))))
+                .then(literal("home").then(argument("targets", EntityArgument.entities())
+                        .executes(c -> each(c, m -> home(m, m.position())))
+                        .then(argument("place", Vec3Argument.vec3()).executes(c -> each(c, m -> home(m, Vec3Argument.getVec3(c, "place")))))))
+                .then(literal("number").then(argument("targets", EntityArgument.entities())
+                        .then(argument("name", StringArgumentType.word()).executes(c -> number(c, null))
+                                .then(argument("value", FloatArgumentType.floatArg(-1e9f, 1e9f)).executes(c -> number(c, Math.round(FloatArgumentType.getFloat(c, "value"))))))))
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
                         .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
                         .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
@@ -141,6 +162,8 @@ final class McfaCommand {
                         .suggests(ids(() -> CarriedTypes.all().values().stream().map(EntityDefinition::id)))
                         .executes(c -> placeEntity(c, c.getSource().getPosition()))
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> placeEntity(c, Vec3Argument.getVec3(c, "place"))))))
+                .then(literal("items").executes(c -> OwnItems.show(c.getSource().getPlayerOrException(), 1))
+                        .then(argument("page", FloatArgumentType.floatArg(1, 99)).executes(c -> OwnItems.show(c.getSource().getPlayerOrException(), (int) FloatArgumentType.getFloat(c, "page")))))
                 .then(literal("give").then(argument("entity", IdentifierArgument.id())
                         .suggests(ids(() -> Stream.concat(CarriedTypes.all().values().stream().map(EntityDefinition::id), OwnItems.all().keySet().stream())))
                         .executes(c -> give(c, List.of(c.getSource().getPlayerOrException()), 1))
@@ -368,6 +391,30 @@ final class McfaCommand {
         return 1;
     }
 
+    private static boolean home(CarriedMob m, Vec3 at) {
+        if (m.home() == null) return false;
+        m.home().place(at);
+        return true;
+    }
+
+    /** What it remembers. "player.visits" is about the player who gives the command. */
+    private static int number(CommandContext<CommandSourceStack> c, Integer value) throws CommandSyntaxException {
+        String name = StringArgumentType.getString(c, "name");
+        java.util.UUID who = c.getSource().getEntity() instanceof Player p ? p.getUUID() : null;
+        if (value != null) return each(c, m -> {
+            m.memory().set(name, value, who);
+            return true;
+        });
+        int count = 0;
+        for (Entity e : EntityArgument.getEntities(c, "targets")) {
+            if (!(e instanceof CarriedMob m)) continue;
+            c.getSource().sendSuccess(() -> Component.literal(m.definition().id() + " " + name + "=" + m.memory().get(name, who)), false);
+            count++;
+        }
+        if (count == 0) c.getSource().sendFailure(Component.literal("No MCForAll entity found"));
+        return count;
+    }
+
     private static int getFlag(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         String name = StringArgumentType.getString(c, "name");
         int count = 0;
@@ -388,6 +435,12 @@ final class McfaCommand {
                     + String.join(", ", d.clips().stream().map(Rig.Clip::name).toList())), false);
         }
         return CarriedTypes.all().size();
+    }
+
+    private static int talk(CommandContext<CommandSourceStack> c, String page) throws CommandSyntaxException {
+        if (EntityArgument.getEntity(c, "target") instanceof CarriedMob m && mcforall.runtime.behavior.Talk.open(m, c.getSource().getPlayerOrException(), page)) return 1;
+        c.getSource().sendFailure(Component.literal("It has no such page, no conversation at all, or none for you now"));
+        return 0;
     }
 
     private static int each(CommandContext<CommandSourceStack> c, Predicate<CarriedMob> action) throws CommandSyntaxException {

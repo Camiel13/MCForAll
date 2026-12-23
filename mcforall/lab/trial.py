@@ -34,6 +34,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable
 
+from ..errors import McfaError
 from . import lab
 
 DIMENSIONS = ("overworld", "the_nether", "the_end")
@@ -116,6 +117,26 @@ def number(selector: str, path: str) -> float:
     answer = cmd(f"data get entity {selector} {path}")[0]
     found = re.search(rf"data: ({NUMBER})", answer)
     return float(found[1]) if found else math.nan
+
+
+def attribute(selector: str, name: str) -> float:
+    """What an attribute of somebody is now, with everything that changes it."""
+    out = cmd(f"attribute {selector} minecraft:{name} get")[0]
+    found = re.findall(r"-?\d+(?:\.\d+)?(?:[eE]-?\d+)?", out)
+    return float(found[-1]) if found else 0.0
+
+
+def meet(who: str, when: "str | None", yes: bool = True) -> list[str]:
+    """The commands that make a condition of a creature true, or untrue. What it remembers of a player is about the one who watches."""
+    out = []
+    for part in when.split("&") if when else ():
+        if m := re.fullmatch(r"([a-z0-9_.]+)(>=|<=|==|!=|>|<)(-?\d+)", part):
+            n = int(m[3])
+            fits, other = {">=": (n, n - 1), "<=": (n, n + 1), "==": (n, n + 1), "!=": (n + 1, n), ">": (n + 1, n), "<": (n - 1, n)}[m[2]]
+            out.append(f"execute as {lab.VIEWER} run mcfa number {who} {m[1]} {fits if yes else other}")
+        else:
+            out.append(f"mcfa flag {who} {part.lstrip('!')} {str(part.startswith('!') != yes).lower()}")
+    return out
 
 
 def place(selector: str) -> list[float]:
@@ -262,6 +283,36 @@ def click(button: int = 1, *, settle_ticks: int = 1) -> None:
     lab.click(button)
     if settle_ticks > 0:
         lab.wait_for_view(lambda v: v["tick"] >= start_tick + settle_ticks, f"click tick +{settle_ticks}", 5)
+
+
+def screen() -> dict:
+    """What is open in the client: its kind and title, its buttons as (text, x, y), and its slots as (name of what is in it, x, y), in pixels of the window."""
+    return lab.client_view().get("open") or {"kind": "", "title": "", "buttons": [], "slots": []}
+
+
+def button(text: str) -> "list | None":
+    """The first button, or thing in a slot, that has this text on it."""
+    s = screen()
+    return next((b for b in (*s["buttons"], *s["slots"]) if text in b[0]), None)
+
+
+def push(text: "str | None" = None, number: int = 0, slot: "int | None" = None, key: "str | None" = None) -> None:
+    """Click with the mouse in what is open: on the button or thing with this text, on the button with this number, or on a slot. key: held down meanwhile."""
+    s = screen()
+    there = button(text) if text is not None else s["slots"][slot] if slot is not None else s["buttons"][number] if number < len(s["buttons"]) else None
+    if there is None:
+        raise McfaError("trial.push", f"{text if text is not None else number!r} is not on the screen", f"there are: {', '.join(b[0] for b in (*s['buttons'], *s['slots']) if b[0]) or 'none'}")
+    lab.wake()
+    held = lambda what: [what, key] if key else []                                  # noqa: E731
+    subprocess.run(["xdotool", "mousemove", str(round(there[1])), str(round(there[2])), "sleep", "0.2", *held("keydown"), "click", "1", *held("keyup")], env={**os.environ, "DISPLAY": lab.DISPLAY}, check=True, capture_output=True)
+    wait_ticks(2, 5)
+
+
+def close() -> None:
+    """Close what is open in the client."""
+    if screen()["kind"]:
+        lab.hold("Escape", 0.05)
+        until(lambda: not screen()["kind"], 3)
 
 
 def press(seconds: float, button: int = 3) -> None:

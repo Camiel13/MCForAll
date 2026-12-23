@@ -98,12 +98,12 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return damage > 0 || heal > 0 || burn > 0 || push != 0 || lift != 0 || !inflict.isEmpty();
     }
 
-    /** All of it. {@code aim}: what it is for, which may be the doer itself. {@code hand}: where things and rays leave from, and which way it looks.
+    /** All of it. {@code doer}: null for a block. {@code aim}: what it is for, which may be the doer itself. {@code hand}: where things and rays leave from, and which way it looks.
      * {@code done}: see touch. */
     public void run(LivingEntity doer, ServerLevel level, Aim aim, Aim hand, Set<LivingEntity> done) {
         Vec3 at = aim.at(), look = hand.way();
         LivingEntity who = aim.who();
-        boolean self = who == doer;
+        boolean self = who != null && who == doer;
         if (effect != null) {
             switch (this.at) {
                 case "feet" -> Effects.play(level, effect, who == null ? at : who.position().add(0, 0.05, 0), UP, 1f, doer);
@@ -113,15 +113,15 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         }
         if (ray != null) ray(doer, level, hand.at(), at);
         if (sound != null) {
-            mcforall.runtime.fx.Sounds.play(level, sound, at, doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f, p -> true);
+            mcforall.runtime.fx.Sounds.play(level, sound, at, doer == null ? SoundSource.BLOCKS : doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f, p -> true);
         }
         if (touches()) touch(doer, level, aim, look, done);
         for (int i = 0; toss != null && i < count; i++) toss(doer, level, hand, self ? null : aim);
         if (summon != null) call(doer, level, self ? doer.position().add(new Vec3(look.x, 0, look.z).normalize().scale(doer.getBbWidth() / 2 + 1.7)) : at);
         if (teleport) go(doer, level, aim, look);
         if (run != null) {
-            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(doer).withLevel(level)
-                    .withPosition(self ? doer.position() : at).withRotation(doer.getRotationVector()).withSuppressedOutput(), run);
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(doer != null ? doer : who).withLevel(level)
+                    .withPosition(self ? doer.position() : at).withRotation(doer == null ? net.minecraft.world.phys.Vec2.ZERO : doer.getRotationVector()).withSuppressedOutput(), run);
         }
     }
 
@@ -137,13 +137,13 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
 
     private void touch(LivingEntity doer, ServerLevel level, LivingEntity e, Vec3 look) {
         boolean self = e == doer;
-        if (heal > 0 && (self || doer instanceof Player || kin(doer, e))) e.heal(heal);
+        if (heal > 0 && (self || doer == null || doer instanceof Player || kin(doer, e))) e.heal(heal);
         if (!self && spares(doer, e)) return;
-        if (damage > 0) e.hurtServer(level, doer instanceof Player ? level.damageSources().indirectMagic(doer, doer) : level.damageSources().mobAttack(doer), damage);
+        if (damage > 0) e.hurtServer(level, doer == null ? level.damageSources().magic() : doer instanceof Player ? level.damageSources().indirectMagic(doer, doer) : level.damageSources().mobAttack(doer), damage);
         if (burn > 0) e.igniteForSeconds(burn);
         for (Inflict i : inflict) if (i.effect() != null) e.addEffect(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(i.effect()), i.ticks(), i.level()), doer);
         if (push == 0 && lift == 0) return;
-        Vec3 flat = look.multiply(1, 0, 1), way = e.position().subtract(doer.position()).multiply(1, 0, 1);
+        Vec3 flat = look.multiply(1, 0, 1), way = doer == null ? flat : e.position().subtract(doer.position()).multiply(1, 0, 1);
         way = self ? doer instanceof Player ? look : flat : way.lengthSqr() < 1e-4 ? flat : way.normalize();
         if (self) e.resetFallDistance();
         e.push(way.x * push, way.y * push + lift, way.z * push);
@@ -217,14 +217,14 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     private void call(LivingEntity doer, ServerLevel level, Vec3 at) {
         EntityType<?> type = Names.value(BuiltInRegistries.ENTITY_TYPE, summon, "entity");
         if (type == null) return;
-        int there = level.getEntities(type, new AABB(doer.position(), doer.position()).inflate(AROUND), Entity::isAlive).size();
+        int there = level.getEntities(type, new AABB(at, at).inflate(AROUND), Entity::isAlive).size();
         for (int i = 0; i < Math.min(count, most - there); i++) {
             Entity e = type.create(level, EntitySpawnReason.MOB_SUMMONED);
             if (e == null) return;
             double turn = i * 2.4, far = i == 0 ? 0 : 0.6 * Math.sqrt(i) + e.getBbWidth() / 2;
-            e.snapTo(at.x + Math.cos(turn) * far, at.y + 0.05, at.z + Math.sin(turn) * far, doer.getYRot() + (doer instanceof Player ? 180 : 0), 0);
-            if (!level.noCollision(e)) e.snapTo(doer.getX(), doer.getY() + 0.1, doer.getZ(), e.getYRot(), 0);
-            if (e instanceof CarriedMob m) {
+            e.snapTo(at.x + Math.cos(turn) * far, at.y + 0.05, at.z + Math.sin(turn) * far, doer == null ? level.getRandom().nextFloat() * 360 : doer.getYRot() + (doer instanceof Player ? 180 : 0), 0);
+            if (doer != null && !level.noCollision(e)) e.snapTo(doer.getX(), doer.getY() + 0.1, doer.getZ(), e.getYRot(), 0);
+            if (doer != null && e instanceof CarriedMob m) {
                 if (doer instanceof CarriedMob by) m.owner(by.owner());
                 else if (m.definition().has("mcforall:tame") || m.definition().has("mcforall:ride")) m.owner(doer.getUUID());
             }

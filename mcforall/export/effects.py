@@ -1,18 +1,18 @@
 """Effects and sounds: the files that the Java runtime reads, and particles and sounds for the Bedrock pack."""
 import numpy as np
 
-from ..fx.effect import TALLEST, Effect, Emitter, _rgba, at
+from ..fx.effect import MARKS, TALLEST, Effect, Emitter, _rgba, at
 from ..fx.parts import Flash
 from ..fx.sprites import Sheet, cover
 from ..project import Mod
-from .files import json_bytes, png_bytes
+from .files import covering, json_bytes, png_bytes
 from .geometry import number, numbers
 
 NODES = 8           # straight pieces in a Bedrock curve
-FOG_STEPS = 4       # the same number as in FogZones.java
+FOG_STEPS = 12      # the same number as in FogZones.java
 TRAIL = 60           # the most that one particle leaves on its way on Bedrock: each is a moment in its file
 LIES = 0.03         # blocks above the ground, or a picture on it would flicker through the block. The same as in Effects.java
-SIDES = ("top", "x", "z")   # what part of the ground a cut picture lies on, see _cut
+SIDES = {"ground": ("top", "x", "z"), "surface": ("top", "x", "z", "wall_x", "wall_z")}   # what a cut picture lies on, see _cut
 CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
 
 
@@ -39,6 +39,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
     files, art = java_fogs(mod), sheet(mod)
     if art:
         files[f"assets/{mod.id}/textures/effect/sheet.png"] = png_bytes(art.java)
+        files[f"assets/{mod.id}/textures/effect/sheet_plain.png"] = png_bytes(covering(art.java, opacity=True))
     for name, effect in mod.effects.items():
         files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art), compact=True)
     if mod.sounds:
@@ -127,7 +128,7 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
             for key, one in e.family():
                 files[f"particles/{name}_{i}{key}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}{key}", one, effect, art, texture, left=key[-1:]))
             if e.lies():
-                for side in SIDES:
+                for side in SIDES[e.facing]:
                     files[f"particles/{name}_{i}_{side}.particle.json"] = json_bytes(_cut(f"{mod.id}:{name}_{i}_{side}", e, art, texture, side))
             if name in looping:
                 files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop="_loop"))
@@ -184,7 +185,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         a = "v.particle_random_2 * 360"
         way = [f"v.f{k} * {cos} + (v.s{k} * math.cos({a}) + v.u{k} * math.sin({a})) * {sin}" for k in "xyz"]
     offset = [f"v.f{k} * {number(e.ahead)} * v.scale" for k in "xyz"] if e.ahead else [0, 0, 0]
-    if e.facing == "ground":
+    if e.facing in MARKS:
         offset = [0, LIES, 0]
     elif e.ahead and e.facing == "level":
         offset = [0, f"{number(e.ahead)} * v.scale", 0]
@@ -213,7 +214,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         "minecraft:particle_motion_dynamic": {"linear_acceleration": _pushed(e), "linear_drag_coefficient": number(e.drag)},
         "minecraft:particle_appearance_billboard": {
             "size": [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)],
-            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "level": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
+            "facing_camera_mode": {"camera": "rotate_xyz", "ground": "emitter_transform_xz", "surface": "emitter_transform_xz", "level": "emitter_transform_xz", "speed": "lookat_direction", "forward": "direction_z", "upright": "lookat_y"}[e.facing],
             "uv": {"texture_width": width, "texture_height": height, "uv": [f"{x} + {step} * {_frame(e, frames)}" if frames > 1 else x, y], "uv_size": [side, side]}},
         "minecraft:particle_appearance_tinting": {"color": {"interpolant": "v.particle_age / v.particle_lifetime",
                                                             "gradient": {f"{t:g}" if t else "0.0": _argb(c) for t, c in e.color}}},
@@ -282,6 +283,11 @@ def _cut(identifier: str, e: Emitter, art: Sheet, texture: str, side: str) -> di
     if side == "top":
         (px, sx, u, w), (pz, sz, v, h) = along("x", "v.a"), along("z", "v.b")
         place, size, camera, turn = [px, 0, pz], [sx, sz], "emitter_transform_xz", 0
+    elif side in ("wall_x", "wall_z"):                 # as a top, but the height of the picture goes up; its first line is at the top, and up is the other way
+        (px, sx, u, w), (py, sz, v, h) = along("x", "v.a"), along("z", "v.b")
+        v = f"(1 - ({v}) - {h})"
+        u = f"(1 - ({u}) - {w})" if side == "wall_x" else u           # a picture that faces x has its right side in the north
+        place, size, camera, turn = ([0, py, px], [sx, sz], "emitter_transform_yz", 0) if side == "wall_x" else ([px, py, 0], [sx, sz], "emitter_transform_xy", 0)
     elif side == "z":
         (px, sx, u, w), (v, sz), h = along("x", "v.a"), edge("z"), 0.01
         place, size, camera, turn = [px, 0, 0], [sx, sz], "emitter_transform_xy", 0

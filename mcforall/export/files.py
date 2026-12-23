@@ -14,6 +14,16 @@ def json_bytes(data, compact: bool = False) -> bytes:
     return (json.dumps(data, ensure_ascii=False, **style) + "\n").encode()
 
 
+def covering(light: np.ndarray, *, opacity: bool) -> np.ndarray:
+    """The same picture for who can only draw with ordinary transparency, such as a shader pack: light that would be added covers as much as it is bright.
+
+    opacity: the picture is already multiplied by its opacity. Without it everything in it is light."""
+    art = light.astype(float)
+    cover = art.max(axis=2) if opacity else art[..., :3].max(axis=2)
+    color = art[..., :3] * 255 / np.maximum(cover, 1)[..., None]
+    return np.round(np.dstack([color, cover])).clip(0, 255).astype(np.uint8)
+
+
 def png_bytes(texture: np.ndarray) -> bytes:
     return _png(texture.tobytes(), texture.shape)
 

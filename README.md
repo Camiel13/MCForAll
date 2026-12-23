@@ -23,6 +23,8 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **Behavior**: hunting, attacks that you put together from leaps, beams, blows and effects, throwing, flying, swimming, taming, riding, and "when this
   happens, do that".
 - **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used.
+- **Blocks**: ore, building blocks, lamps, crops, chests and machines that turn one thing into another. Bedrock players see them too.
+- **Structures**: ruins, camps and dungeons with loot, which the game puts in new land by itself.
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
 - **Effects**: explosions with rubble, lightning, rays, fire, magic, weather and water, light and fog. Put your own together from particles that film, bounce, trail and burst.
   Burnt spots, rings and signs lie on the blocks, over steps and against walls.
@@ -90,7 +92,7 @@ Everything is in `content/*.py`. `mcfa list` shows the names of all functions, `
 - **Start**: [projects](docs/projects.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [versions](docs/versions.md), [limits](docs/limits.md)
 - **Look and movement**: [models and materials](docs/models.md), [animation clips](docs/clips.md), [effects](docs/effects.md), [the camera and the screen](docs/screen.md),
   [light](docs/light.md), [fog](docs/fog.md), [sounds](docs/sounds.md), [physics](docs/physics.md)
-- **What it does**: [behavior](docs/behavior.md), [living in the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [commands](docs/commands.md)
+- **What it does**: [behavior](docs/behavior.md), [living in the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [commands](docs/commands.md)
 - **For developers of mods**: [inside your own mod](docs/integrate.md), [the test lab](docs/lab.md), [files for viewers](docs/formats.md)
 
 | Who | Installs |

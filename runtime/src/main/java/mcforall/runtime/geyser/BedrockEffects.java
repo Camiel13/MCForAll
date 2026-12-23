@@ -164,6 +164,16 @@ final class BedrockEffects implements Effects.Other {
                 variable("x", middle.x - at.x), variable("z", middle.z - at.z), variable("a", along / 2), variable("b", across / 2), variable("part", part));
     }
 
+    @Override
+    public void hang(ServerPlayer player, EffectDefinition effect, int emitter, int axis, net.minecraft.world.phys.AABB box, Vec3 at, Vec3 middle, float part, float scale) {
+        GeyserConnection connection = connection(player);
+        if (connection == null || !finite(at) || !finite(middle)) return;
+        Vec3 way = middle.subtract(at);
+        double along = axis == 0 ? box.getZsize() : box.getXsize(), across = axis == 1 ? box.getZsize() : box.getYsize();
+        send(connection, player, effect.id() + "_" + emitter + "_" + (axis == 1 ? "top" : axis == 0 ? "wall_x" : "wall_z"), at, -1, variable("scale", Math.clamp(scale, 0.05f, 20f)),
+                variable("x", axis == 0 ? way.z : way.x), variable("z", axis == 1 ? way.z : way.y), variable("a", along / 2), variable("b", across / 2), variable("part", part));
+    }
+
     /** Starts a particle of a pack. {@code on}: the id that Bedrock knows an entity by, from which {@code at} is then measured, or -1. Returns whether it went out. */
     private boolean send(GeyserConnection connection, ServerPlayer player, String name, Vec3 at, long on, String... variables) {
         if (!packetReady) return false;

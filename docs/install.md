@@ -22,5 +22,5 @@ What the server needs per version of Minecraft is in the [README](../README.md#b
 ## Other mods that add entity types
 
 Fabric API refuses players without the same entity types, and Geyser has none. MCForAll tells Fabric that its own types are
-optional. It only does so when no other mod adds entity types, because those really are needed on the client. With such a
-mod on the server the log says so at the start, and Fabric may then refuse Bedrock players.
+optional. When other mods add entity types too, Java players still need those mods, and Bedrock players come in without: they do not see the creatures of those mods. When such a mod also adds
+blocks or items, Fabric refuses Bedrock players, because Geyser would show the wrong ones; the log then says which. A mod that brings its own support for Geyser is not in the way.

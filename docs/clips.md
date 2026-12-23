@@ -103,7 +103,7 @@ gait.body(walk, body, bob=0.3, sway=0.4, lower=1)
 chains.follow(walk, tail)
 gait.walk(walk, legs, lift=1.5)
 
-bite = lizard.clip("bite", 0.8)
+bite = lizard.clip("bite", 0.8, look=0.5)
 strike = attack.Strike(bite, windup=0.3, hit=0.4)
 bite.add(head, rotate=strike((-20, 0, 0), (25, 0, 0)), move=strike((0, 0, 1), (0, 0, -3)))
 
@@ -166,11 +166,11 @@ gait.walk(walk, legs, lift=2)
 arms.swing(walk, both)
 chains.keep_clear(walk, both)
 
-salute = guard.clip("salute", 1.6)
+salute = guard.clip("salute", 1.6, look=0.2)
 arms.reach(salute, arm, (5.6, 28, -4), on=head, amount=motion.bump(0, 0.4, 1.6, hold=0.6))
 
 thrust, there = guard.clip("thrust", 1.2), motion.bump(0, 0.3, 1.2, hold=0.4)
-arms.reach(thrust, both[1], {0: (-8, 18, 2), 0.35: (-8, 18, 2), 0.5: (-5, 20, -7), 0.8: (-5, 20, -7), 1.2: (-8, 18, 2)}, amount=there)
+arms.reach(thrust, both[1], {0: (-9, 17, 1), 0.35: (-9, 17, 1), 0.5: (-5, 20, -7), 0.8: (-5, 20, -7), 1.2: (-9, 17, 1)}, amount=there)
 arms.hold(thrust, spear, way=(0, 0, -1), amount=there)
 mod.entity("guard", guard, width=0.7, height=2, speed=0.17, look=head)
 ```

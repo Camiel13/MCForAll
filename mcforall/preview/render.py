@@ -12,6 +12,7 @@ from ..model.pose import Surface, bone_matrices, light_strength
 LIGHTS = [np.array(v) / np.linalg.norm(v) for v in ((0.2, 1.0, -0.7), (-0.2, 1.0, 0.7))]
 BACKGROUND = (120, 144, 176)
 GROUND = ((104, 124, 92), (96, 115, 85))
+STEP = ((84, 74, 60), (84, 74, 60))
 GREY = (205, 205, 205)
 ASIDE = 4 / 16     # blocks in front of the part in focus from where other parts are left out
 MARGIN = 0.93      # part of the picture that a model may fill
@@ -80,7 +81,7 @@ def raster(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, gro
     image[:] = background
     near = np.zeros((h, w))                            # 1 / distance along the view direction; 0 is infinitely far
     if ground:
-        _ground(image, near, eye, right, up, forward, sx, sy)
+        _ground(image, near, eye, right, up, forward, sx, sy, clip.ground if clip else None)
         floor = near.copy()
     texture = model.texture.astype(np.float32)
     if plain:
@@ -142,17 +143,32 @@ def _window(points, right, up, forward, k, w, h):
     return (slice(max(0, int(x.min()) - 1), min(w, int(x.max()) + 2)), slice(max(0, int(y.min()) - 1), min(h, int(y.max()) + 2)))
 
 
-def _ground(image, near, eye, right, up, forward, sx, sy):
+def _ground(image, near, eye, right, up, forward, sx, sy, sides=None):
+    """Tiles of a block. sides: how high they are in front, behind, left and right of the middle one, in pixels, when a clip falls on something else than flat ground."""
     x, y = np.meshgrid(sx, sy)
-    down = right[1] * x + up[1] * y + forward[1]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        depth = -(eye[1] + 1e-4) / down
-        gx, gz = (eye[a] + depth * (right[a] * x + up[a] * y + forward[a]) for a in (0, 2))
-        hit = (depth > 0) & (depth < 60) & (np.abs(gx) < 8) & (np.abs(gz) < 8)
-        tile = (np.floor(gx + 0.5) + np.floor(gz + 0.5)) % 2 > 0
-    for value, shade in ((False, GROUND[0]), (True, GROUND[1])):
-        image[hit & (tile == value)] = shade
-    near[hit] = 1 / depth[hit]
+    way = [right[a] * x + up[a] * y + forward[a] for a in range(3)]
+    front, back, left, beside = (v / 16 for v in sides or (0, 0, 0, 0))
+
+    def draw(axis: int, at: float, inside, shades) -> None:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            depth = (at - eye[axis]) / way[axis]
+            gx, gy, gz = (eye[a] + depth * way[a] for a in range(3))
+            hit = (depth > 0) & (depth < 60) & (np.abs(gx) < 8) & (np.abs(gz) < 8) & inside(gx, gy, gz)
+            hit &= 1 / depth > near
+            tile = (np.floor(gx + 0.5) + np.floor(gz + 0.5)) % 2 > 0
+        for value, shade in zip((False, True), shades):
+            image[hit & (tile == value)] = shade
+        near[hit] = 1 / depth[hit]
+
+    def high(gx, gz):
+        outer = np.where(np.abs(gz) >= np.abs(gx), np.where(gz > 0, front, back), np.where(gx > 0, left, beside))
+        return np.where(np.maximum(np.abs(gx), np.abs(gz)) <= 0.5, 0.0, outer)
+
+    for level in sorted({0.0, front, back, left, beside}):
+        draw(1, level - 1e-4, lambda gx, gy, gz: high(gx, gz) >= level, GROUND)
+    for axis, at, level in ((2, 0.5, front), (2, -0.5, back), (0, 0.5, left), (0, -0.5, beside)):      # the sides of a step
+        if level:
+            draw(axis, at, lambda gx, gy, gz: (np.abs(gx if axis == 2 else gz) <= 0.5) & (gy >= min(level, 0)) & (gy <= max(level, 0)), STEP)
 
 
 def fit(model: ir.Model, yaw: float, pitch: float, moments=((None, 0.0),), fov: float = 30.0, bones=None, aspect: float = 1.0) -> Camera:

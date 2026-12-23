@@ -22,11 +22,13 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -36,6 +38,7 @@ import java.util.Map;
 /** Creatures that appear by themselves, in the biomes and the light of their definition. */
 final class Spawns {
     private static final List<EntityType<?>> SCATTERED = new ArrayList<>();
+    private static final long LIVED = 20 * 60 * 20;         // ticks that players were near a chunk: then somebody may live there
 
     private Spawns() {}
 
@@ -61,14 +64,48 @@ final class Spawns {
         }
         if (SCATTERED.isEmpty()) return;
         // A tick later: the land around it is ready then, and entities may come in
-        ServerChunkEvents.CHUNK_GENERATE.register((level, chunk) -> Effects.later(level, 0.05f, () -> scatter(level, chunk)));
+        ServerChunkEvents.CHUNK_GENERATE.register((level, chunk) -> Effects.later(level, 0.05f, () -> scatter(level, chunk, SCATTERED)));
+        if (SCATTERED.stream().anyMatch(t -> CarriedTypes.definition(t).life().wild().old())) {
+            ServerChunkEvents.CHUNK_LOAD.register((level, chunk, isNew) -> Effects.later(level, 1, () -> fill(level, chunk, 0)));
+        }
+    }
+
+    /** Land that was there before this scenery gets it once: each chunk remembers which it has had. Where players spend their time it stays away. */
+    private static void fill(ServerLevel level, LevelChunk chunk, int waited) {
+        if (level.getChunkSource().getChunkNow(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4) != chunk) return;
+        List<EntityType<?>> missing = SCATTERED.stream().filter(t -> CarriedTypes.definition(t).life().wild().old() && !had(chunk).contains(CarriedTypes.definition(t).id().toString())).toList();
+        if (missing.isEmpty()) return;
+        BlockPos corner = new BlockPos(chunk.getPos().getMinBlockX(), level.getMinY(), chunk.getPos().getMinBlockZ());
+        if (!level.areEntitiesLoaded(ChunkPos.pack(corner))) {      // what stands there already comes in later than the blocks
+            if (waited < 60) Effects.later(level, 1, () -> fill(level, chunk, waited + 1));
+            return;
+        }
+        AABB here = new AABB(corner.getX(), level.getMinY(), corner.getZ(), corner.getX() + 16, level.getMaxY() + 1, corner.getZ() + 16);
+        boolean lived = chunk.getInhabitedTime() > LIVED;
+        scatter(level, chunk, missing.stream().filter(t -> !lived && level.getEntities(t, here, e -> true).isEmpty()).toList());
+        had(level, chunk, missing);
+    }
+
+    private static List<String> had(LevelChunk chunk) {
+        List<String> had = chunk.getAttached(McForAll.SCATTERED);
+        return had == null ? List.of() : had;
+    }
+
+    private static void had(ServerLevel level, LevelChunk chunk, List<EntityType<?>> more) {
+        List<String> all = new ArrayList<>(had(chunk));
+        for (EntityType<?> t : more) {
+            String id = CarriedTypes.definition(t).id().toString();
+            if (CarriedTypes.definition(t).life().wild().old() && !all.contains(id)) all.add(id);
+        }
+        if (all.size() > had(chunk).size()) chunk.setAttached(McForAll.SCATTERED, List.copyOf(all));
     }
 
     /** Scenery on new land, always at the same places for the same seed of the world. */
-    private static void scatter(ServerLevel level, LevelChunk chunk) {
+    private static void scatter(ServerLevel level, LevelChunk chunk, List<EntityType<?>> types) {
         int x = chunk.getPos().getMinBlockX(), z = chunk.getPos().getMinBlockZ();
         if (!level.hasChunk(x >> 4, z >> 4)) return;
-        for (EntityType<?> type : SCATTERED) {
+        had(level, chunk, types);
+        for (EntityType<?> type : types) {
             EntityDefinition d = CarriedTypes.definition(type);
             Life.Wild w = d.life().wild();
             RandomSource random = RandomSource.create(level.getSeed() + x * 341873128712L + z * 132897987541L + d.id().toString().hashCode());
@@ -142,7 +179,7 @@ final class Spawns {
         for (EntityDefinition d : CarriedTypes.all().values()) {
             if (d.life().wild() == null) continue;
             for (String name : d.life().wild().biomes()) {
-                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false, 0, false);
+                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false, 0, false, false);
                 if (biomes(server).stream().noneMatch(b -> lives(one, b))) McForAll.LOGGER.error("[MCForAll] {}: this world has no biome {}", d.id(), name);
             }
         }
@@ -157,7 +194,7 @@ final class Spawns {
         if (w.chunks() > 0) {
             int wide = d.solid() != null ? Math.max(d.solid()[0], d.solid()[2]) : Math.max(1, Mth.ceil(d.width() - 0.25));
             String why = lives(w, here) ? room(level, w, pos, wide, d.height()) : "it does not stand in " + here.unwrapKey().orElseThrow().identifier().getPath();
-            return d.id() + " stands in one of " + w.chunks() + " new chunks, in " + names.size() + " biomes: " + String.join(", ", names) + ". At this place: " + (why == null ? "yes" : "no, " + why);
+            return d.id() + " stands in one of " + w.chunks() + (w.old() ? " chunks, in " : " new chunks, in ") + names.size() + " biomes: " + String.join(", ", names) + ". At this place: " + (why == null ? "yes" : "no, " + why);
         }
         String problem = lives(w, here) ? problem(w, level, pos, level.getRandom()) : "it does not live in " + here.unwrapKey().orElseThrow().identifier().getPath();
         for (int i = 0; i < 50 && problem != null && lives(w, here); i++) problem = problem(w, level, pos, level.getRandom());   // in the open at night it is dark only now and then

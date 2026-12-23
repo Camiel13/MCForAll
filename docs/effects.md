@@ -59,6 +59,7 @@ mod.effect("lava", fx.burst("ember", ["#fff2c0", "#ff8a2a", "#7a1a08"], 9, size=
                             end=fx.particles("spark", burst=4, spread=70, speed=(1, 3), gravity=9, life=0.4, size=0.12, color="#ffb45a", stretch=0.05, facing="speed")))
 mod.effect("torch", fx.fire(0.6))
 mod.effect("won", fx.pillar("#ffe9a0", 6) + fx.confetti(count=24) + fx.fireworks(["#ffd36a", "#ff5a7a"], height=9).after(2))
+mod.effect("spot", fx.Effect([fx.particles("scorch", color="#1a1210", burst=1, life=20, size=1.5, facing="surface", light=False)]))      # on what was hit: the floor, a wall or a ceiling
 
 stone = mat.stone("#5c5a66")
 altar = Model("altar")
@@ -102,6 +103,8 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
   where it hits something: a drop that splashes. On Bedrock the game does not tell these how large the effect was played, so they keep their own size.
 - **How it moves**: `bounce=0.5` with `collide=True` jumps up again, `sway=(0.4, 2)` swings like a leaf, `stretch=0.05` with `facing="speed"` makes a fast spark a streak,
   `tall=3` a particle that is higher than wide, and `facing="upright"` one that stays straight up, as a flame does.
+- **On whatever is hit**: `facing="surface"` is the same mark on what is nearest within a block, the floor, a wall or a ceiling: `b.body(on_hit=...)` with it leaves its spot on the wall that
+  the ball flew against. On a wall the top of the picture is up.
 - **On the ground**: `facing="ground"` is a mark that lies on the blocks, such as a burnt spot, a ring or a sign. It falls on them from straight above: over steps, slabs and stairs, down the sides of a
   hole and up a wall, weaker the further it is from the height of its middle. It looks for the ground up to 1.5 blocks under the effect. Higher in the air there is less of it, and then nothing. Soot does not
   stay on water. `facing="level"` floats flat in the air instead, `ahead` blocks high. On Bedrock a mark on uneven ground does not turn, and what a creature always carries, or

@@ -83,6 +83,7 @@ public final class EventMod implements ModInitializer {
 | `spawn(name, level, place, yaw)` | a creature or scenery; `play(entity, clip)`, `flag(entity, flag, true)`, `locator(entity, name)` and `id(entity)` work on it |
 | `item(name, count, level)` | a stack; `id(stack)` says which one of yours it is |
 | `sound(name, level, place, volume, pitch)` | for everybody nearby |
+| `block(name)` | a block of `mod.block`, to put down with `level.setBlockAndUpdate(place, Mcfa.block(...).defaultBlockState())` or to compare with |
 | `ambient(...)`, `fog(...)` | go on at a place, also after a restart, until `removeAmbient` and `removeFog`. The same name again moves it: a zone that closes in |
 | `MARK` | tells you when a clip comes to a `clip.mark`: the moment that something is open, hits or lands |
 
@@ -105,4 +106,4 @@ Data packs, command blocks and mods with a setting for a command can do the same
 | Java player with Fabric API and without the mod | the same, when there are no creatures or scenery in it. With those Fabric refuses them |
 | Bedrock player | everything, when the server has Geyser: [install](install.md) |
 
-So a mod that is only on the server can use effects, fog, sounds and items. For creatures and scenery, give the players the jar too.
+So a mod that is only on the server can use effects, fog, sounds and items. For creatures and scenery, give the players the jar too. With [blocks](blocks.md) they need it: without it they do not get in.

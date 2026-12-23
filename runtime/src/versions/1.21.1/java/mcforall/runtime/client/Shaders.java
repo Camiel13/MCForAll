@@ -13,7 +13,8 @@ import java.io.IOException;
 final class Shaders {
     private static ShaderInstance effect, light;
     static final RenderStateShard.ShaderStateShard EFFECT = new RenderStateShard.ShaderStateShard(() -> effect),
-            LIGHT = new RenderStateShard.ShaderStateShard(() -> light);
+            LIGHT = new RenderStateShard.ShaderStateShard(() -> light),
+            PARTICLE = new RenderStateShard.ShaderStateShard(net.minecraft.client.renderer.GameRenderer::getParticleShader);   // that of the game itself
 
     private Shaders() {}
 

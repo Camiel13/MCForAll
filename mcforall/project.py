@@ -72,6 +72,8 @@ class Mod:
         self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
         self.items: dict = {}
+        self.structures: dict = {}
+        self.blocks: dict = {}
         self.effects: dict = {}
         self.sounds: dict[str, SoundEntry] = {}
         self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
@@ -153,7 +155,7 @@ class Mod:
 
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None) -> Entity:
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1)) -> Entity:
         """Add an entity that players can summon as `<mod id>:<name>`: a creature, or a thing such as a chair, a cart or a rock.
 
         alive: True is a creature. False is a thing: a blow does not turn it red or make it cry out, it does not push anybody and nobody pushes it, nothing poisons, freezes
@@ -174,7 +176,11 @@ class Mod:
         `behavior.voice(...)`. drops: a list of `behavior.drop(...)` or names of items. xp: experience for who kills it. wild:
         `behavior.wild(...)` to let it appear by itself. attributes: numbers of the game such as `{"armor": 8, "knockback_resistance": 1}`.
         takes: what damage counts for, `{"fire": 0, "projectile": 0.5, "freezing": 2}`; also "explosion", "fall", "drowning", "lightning", or
-        an id such as "minecraft:cactus". Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
+        an id such as "minecraft:cactus".
+
+        variants: other ways that it can look, by name: `{"black": wolf("#222222"), "grey": (wolf("#888888"), 0.3)}`, models with the same bones, and how often one comes against 1 for
+        the model itself. Each one that appears gets one of them and keeps it; `behavior.on(..., variant="black")` and `/mcfa variant` change it. sizes: the smallest and the largest, such
+        as `(0.85, 1.15)` times the model, for one size `1.5`. behavior.breed lets them have young. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached
         from .fx.effect import Effect
@@ -215,11 +221,11 @@ class Mod:
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
-                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive)
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes))
         return self.entities[name]
 
     def scenery(self, name: str, model, width: float = 1.0, height: float = 1.0, solid=False, default_clip: "str | None" = None, effects=(),
-                behavior=(), title=None, wild=None) -> Entity:
+                behavior=(), title=None, wild=None, variants=None, sizes=(1, 1)) -> Entity:
         """Add something that only stands there: a furnace, a lamp, a statue, a floating rune. It has clips, flags, lights,
         effects and fog like an entity, but nobody can hit it, push it, aim at it or set it on fire; it has no health and does
         not move. Put it in the world with `/mcfa place <mod id>:<name>`, and take it away with `/mcfa remove`.
@@ -228,7 +234,7 @@ class Mod:
         with invisible barriers, or (wide, high, deep) in blocks; wide is from left to right as you look at its front.
         default_clip, effects, title: as in mod.entity. behavior: only `behavior.on(...)`, with the events used, near, away, spawn, every,
         day and night: `on("used", toggle="lit")` makes a lamp that players switch. wild: `behavior.scatter(...)` lets it stand in the world by itself.
-        `/mcfa give` gives an item that places it.
+        `/mcfa give` gives an item that places it. variants, sizes: as in mod.entity, so that not every rock is the same; what is solid has one size.
         """
         where = f"scenery {name!r}"
         if solid is True:
@@ -242,23 +248,27 @@ class Mod:
                                 "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
         if wild is not None and not getattr(wild, "chunks", 0):
             raise McfaError(where, f"wild={wild!r} is not for scenery", 'use behavior.scatter(["plains", "#is_forest"], chunks=12)')
-        e = self.entity(name, model, width, height, alive=False, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title)
+        e = self.entity(name, model, width, height, alive=False, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title, variants=variants, sizes=sizes)
+        if solid and e.sizes != (1.0, 1.0):
+            raise McfaError(where, "it is solid, and blocks have one size", "leave out sizes=, or solid=")
         e.wild = wild
         e.scenery, e.solid, e.hurt_clip, e.death_clip = True, tuple(solid) if solid else None, None, None
         return e
 
     def item(self, name: str, picture, title=None, tool: bool = False, lore=(), glint: bool = False, stack: int = 64, lasts: int = 0, damage: "float | None" = None,
-             swings: "float | None" = None, food=None, recipe=None, does=()):
-        """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
+             swings: "float | None" = None, food=None, recipe=None, does=(), wear=None, held: "float | None" = None):
+        """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
         picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
         handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
         together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
         blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`.
+        wear: `item.wear("chest", mat.metal("#8a93a0"), armor=6)` to put it on. held: how long an item that is a model is in a hand, in pixels (16 for a block);
+        default 22 for a tool and 9 for the rest, 0 for flat. It has its real shape there from 1.21.11 on, and before that when its boxes turn around one axis at most by 45 degrees.
         does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
         """
         from .item import Recipe, _picture
-        from .model.ir import Item
+        from .model.ir import Item, Wear
         where = f"item {name!r}"
         self._name(where, name, {**self.items, **self.entities})
         food = tuple(food) if food else None
@@ -268,15 +278,117 @@ class Mod:
             raise McfaError(where, f"stack={stack}, lasts={lasts}, damage={damage}, swings={swings} is not possible", "use a stack of 1 to 99, and 0.1 to 20 swings per second")
         if recipe is not None and not isinstance(recipe, Recipe):
             raise McfaError(where, f"recipe={recipe!r} is not a recipe", 'use item.recipe(" E", "S ", E="ender_pearl", S="stick")')
+        if wear is not None and not isinstance(wear, Wear):
+            raise McfaError(where, f"wear={wear!r} is not possible", 'use item.wear("head", armor=2)')
+        if held is not None and not (held == 0 or isinstance(held, (int, float)) and 2 <= held <= 64):
+            raise McfaError(where, f"held={held!r} is not possible", "use 2 to 64 pixels, or 0 for flat")
         lore = [lore] if isinstance(lore, str) else list(lore)
         for b in (does := [does] if hasattr(does, "params") else list(does)):
             if getattr(b, "type", None) != "mcforall:item":
                 raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for an item", 'use item.on("used", ...)')
             if b.params["event"] == "eaten" and not food:
                 raise McfaError(where, 'on("eaten") never happens: it is no food', "add food=(points, saturation)")
-        self.items[name] = Item(name, _title(where, name, title), _picture(where, picture, tool, self.root), bool(tool), lore, bool(glint), 1 if lasts else int(stack), int(lasts),
+            if b.params["event"] in ("worn", "struck") and not wear:
+                raise McfaError(where, f"on({b.params['event']!r}) never happens: nobody can wear it", 'add wear=item.wear("head")')
+        art, model = _picture(where, picture, tool, self.root)
+        self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear else int(stack), int(lasts),
                                 damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
-                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)])
+                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear)
+        return name
+
+    def block(self, name: str, look, title=None, hardness: "float | None" = 1.5, tool=None, like: str = "stone", drops=None, light=0, turns: bool = False, solid: "bool | None" = None, slide: float = 0,
+              power: int = 0, ground=(), holds: int = 0, makes=(), grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64):
+        """Add a block: ore, a wall, a lamp, a flower, a crop, a crate, a machine. It is an item too, `/mcfa give <mod id>:<name>`, that players put down and mine as any other.
+
+        look: a color or a material, `{"up": GRASS, "*": DIRT}` per side, `block.plant(item.draw(...))`, or a Model of one block (parts may stick out 7 pixels) with its front to the north. A list for a plant that grows, one per
+        stage, and `[at rest, at work]` for a machine. title: its name, or one per language. hardness: 0 breaks at once, stone is 1.5, iron 5; None: nobody breaks it. tool: what breaks it faster: "pickaxe",
+        "axe", "shovel" or "hoe"; `("pickaxe", "iron")`: and nothing falls out of it without one of "wood", "stone", "iron" or "diamond" at least. like: the block of the game that it sounds like. drops: a list
+        of names and `behavior.drop(...)`; without it itself, and [] for nothing. light: 0 to 15, or a list with one for each look. turns: its front looks at who puts it down. solid: False lets everybody walk
+        through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
+        holds: 9 to 54 places for items, in a screen as that of a chest. makes: a list of `block.makes(...)`. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
+        does: a list of `block.on(...)`. recipe: `item.recipe(...)`. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
+        from .block import plant, shapes
+        from .export.icon import still
+        from .item import Picture, Recipe
+        from .model.builder import Model
+        from .model.ir import Block, Drop, Grows, Item, Vein
+        from .behavior import _names, drop
+        where = f"block {name!r}"
+        self._name(where, name, {**self.items, **self.entities})
+        given, models = list(look) if isinstance(look, (list, tuple)) else [look], []
+        for one in given:
+            if isinstance(one, Picture):
+                one = plant(one)
+            if not isinstance(one, Model):
+                m = Model(name, shade=0)
+                m.bone("block").box((16, 16, 16), one, center=(0, 8, 0))
+                one = m
+            models.append(one)
+        baked = [m.bake() for m in models]
+        flat = [getattr(m, "plant", None) for m in models]
+        makes, does = ([x] if hasattr(x, "params") else list(x) for x in (makes, does))
+        for what, all_, type_, word in (("makes", makes, "mcforall:makes", 'block.makes("iron_ingot", "raw_iron")'), ("does", does, "mcforall:block", 'block.on("used", ...)')):
+            for b in all_:
+                if getattr(b, "type", None) != type_:
+                    raise McfaError(where, f"{what}: {getattr(b, 'type', b)!r} is not possible there", f"use {word}")
+        stages = 0 if grows is None else len(baked)
+        if not baked or grows is not None and not (isinstance(grows, Grows) and 2 <= stages <= 16) or grows is None and len(baked) > (2 if makes else 1):
+            raise McfaError(where, f"{len(baked)} looks do not fit", "give one look; 2 to 16 with grows=block.grows(), or two with makes=[...]: at rest and at work")
+        if grows is not None and (makes or holds):
+            raise McfaError(where, "a plant that grows cannot hold things", "make two blocks")
+        for m in baked:
+            low, high = _reach(m)
+            if min(low[0], low[2]) < -15.01 or max(high[0], high[2]) > 15.01 or low[1] < -7.01 or high[1] > 23.01 or not m.cube_count:
+                raise McfaError(where, "its model is larger than a block" if m.cube_count else "there is nothing to see", "keep x and z from -8 to 8 and y from 0 to 16; parts may stick out 7 pixels. mod.scenery takes larger things")
+        tool, level = tool if isinstance(tool, (tuple, list)) and len(tool) == 2 else (tool, None)
+        if tool not in (None, "pickaxe", "axe", "shovel", "hoe") or level not in (None, "wood", "stone", "iron", "diamond"):
+            raise McfaError(where, f"tool={tool!r}, level={level!r} is not known", 'use "pickaxe", "axe", "shovel" or "hoe", or with what it is made of: ("pickaxe", "iron")')
+        lights = [light] * len(baked) if isinstance(light, int) else list(light)
+        if len(lights) != len(baked) or not all(isinstance(n, int) and 0 <= n <= 15 for n in lights) or not isinstance(power, int) or not 0 <= power <= 15:
+            raise McfaError(where, f"light={light!r}, power={power!r} is not possible", "use 0 to 15, and for light a number or one for each look")
+        if hardness is not None and not 0 <= hardness <= 10000 or not 0 <= slide <= 1 or not 1 <= stack <= 99:
+            raise McfaError(where, f"hardness={hardness!r}, slide={slide!r}, stack={stack!r} is not possible", "use a hardness from 0, a slide of 0 to 1 and a stack of 1 to 99")
+        if holds not in (0, 9, 18, 27, 36, 45, 54) or makes and not holds:
+            raise McfaError(where, "a machine needs a place for its things" if makes and not holds else f"holds={holds!r} is not possible", "use holds=9, 18, 27, 36, 45 or 54")
+        if recipe is not None and not isinstance(recipe, Recipe):
+            raise McfaError(where, f"recipe={recipe!r} is not a recipe", 'use item.recipe("SS", "SS", S="stone")')
+        if wild is not None and not isinstance(wild, Vein):
+            raise McfaError(where, f"wild={wild!r} is not possible", "use block.vein(...) or block.patch(...)")
+        if drops is not None:
+            drops = [drop(d) if isinstance(d, str) else d for d in ([drops] if isinstance(drops, (str, Drop)) else drops)]
+            if not all(isinstance(d, Drop) for d in drops):
+                raise McfaError(where, f"drops={drops!r} is not possible", 'use names, or behavior.drop("gem", (1, 3))')
+        made = [shapes(m) for m in baked]
+        title = _title(where, name, title)
+        self.blocks[name] = Block(name, title, baked, [s for s, _ in made], [f for _, f in made], -1.0 if hardness is None else float(hardness), tool, level, _names(where, like)[0], drops, lights,
+                                  bool(turns), not any(flat) if solid is None else bool(solid), float(slide), power, _names(where, ground, own=True), holds,
+                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)])
+        self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0]), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
+        return name
+
+    def structure(self, name: str, plan, wild=None, ground: "str | None" = None):
+        """Add something made of blocks that stands in new land by itself: a ruin, a camp, a shrine, a dungeon with loot. `/place structure <mod id>:<name>` puts one where you are, and
+        `/locate structure <mod id>:<name>` finds the nearest. Everybody sees it, with or without the mod.
+
+        plan: a `structure.Plan()`, or a list of them to choose from, each alone or with how often it comes: `[hut, (ruined_hut, 3)]`. The game turns it to one of four sides. At most 48 blocks in each direction.
+        wild: `behavior.scatter(["plains"], chunks=400)`: about one in so many chunks; with place="cave" somewhere between the heights, with place="water" on the bottom. ground: "smooth" brings the land
+        to its feet, "bury" fills what is around it, "leave" changes nothing (default: smooth, and leave in a cave or water)."""
+        from .model.ir import Structure, Wild
+        from .structure import MOST, Plan
+        where = f"structure {name!r}"
+        self._name(where, name, self.structures)
+        plans = [p if isinstance(p, (tuple, list)) else (p, 1) for p in (plan if isinstance(plan, list) else [plan])]
+        if not plans or not all(len(p) == 2 and isinstance(p[0], Plan) and isinstance(p[1], (int, float)) and 0 < p[1] <= 100 for p in plans):
+            raise McfaError(where, f"plan={plan!r} is not possible", "use a structure.Plan(), or a list of them such as [hut, (ruin, 3)]")
+        for p, _ in plans:
+            if not p.blocks or max(p.size()) > MOST:
+                raise McfaError(where, "a plan has no blocks" if not p.blocks else f"a plan is {' x '.join(map(str, p.size()))} blocks", f"fill it, up to {MOST} blocks in each direction")
+        if wild is not None and (not isinstance(wild, Wild) or not wild.chunks or (wild.least, wild.most) != (1, 1) or wild.old):
+            raise McfaError(where, f"wild={wild!r} is not possible", 'use behavior.scatter(["plains", "#is_forest"], chunks=400), without group= and old=: it comes with new land, one at a time')
+        kinds = {"smooth": "beard_thin", "bury": "bury", "leave": "none"}
+        if ground is not None and ground not in kinds:
+            raise McfaError(where, f"ground={ground!r} is not known", 'use "smooth", "bury" or "leave"')
+        self.structures[name] = Structure(name, [(p, float(w)) for p, w in plans], wild, kinds[ground or ("leave" if wild and (wild.cave or wild.water) else "smooth")])
         return name
 
     def _inner_effect(self, name: str, effect) -> str:
@@ -338,12 +450,44 @@ class Mod:
         return out
 
 
+def _reach(model):
+    from .export.held import ends
+    return ends(model) if model.cube_count else ((0, 0, 0), (0, 0, 0))
+
+
+def _variants(where, model, variants) -> list:
+    """Other models on the same bones."""
+    from .model.ir import Variant
+    out = []
+    for name, given in (variants or {}).items() if isinstance(variants or {}, dict) else [(repr(variants), None)]:
+        other, weight = given if isinstance(given, (tuple, list)) and len(given) == 2 else (given, 1.0)
+        if not hasattr(other, "bake") or not isinstance(weight, (int, float)) or not 0 <= weight <= 1000:
+            raise McfaError(where, f"variants: {name} is not possible", 'use {"black": wolf("#222222")}, or with how often it comes: {"black": (wolf("#222222"), 0.3)}')
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name == "own":
+            raise McfaError(where, f"variants: {name!r} is not possible as a name", 'use small letters, digits and _, and not "own", which is the model itself')
+        baked = other.bake()
+        mine, its = ({b.name: (b.parent, tuple(map(float, b.pivot)), tuple(map(float, b.rotation)), b.visible_when) for b in m.bones} for m in (model, baked))
+        if list(mine) != list(its) or mine != its:
+            wrong = next((n for n in [*mine, *its] if mine.get(n) != its.get(n)), None)
+            raise McfaError(where, f"variant {name!r} has another skeleton" + (f": bone {wrong!r}" if wrong else ", in another order"),
+                            "make both with one function that only changes boxes and materials: the bones, their places and visible_when stay the same")
+        out.append(Variant(name, baked, float(weight)))
+    return out
+
+
+def _sizes(where, sizes) -> "tuple[float, float]":
+    both = (sizes, sizes) if isinstance(sizes, (int, float)) else tuple(sizes)
+    if len(both) != 2 or not all(isinstance(v, (int, float)) for v in both) or not 0.1 <= both[0] <= both[1] <= 10:
+        raise McfaError(where, f"sizes={sizes!r} is not possible", "use the smallest and the largest, from 0.1 to 10 times the model: (0.85, 1.15)")
+    return float(both[0]), float(both[1])
+
+
 LANGUAGE = r"[a-z]{2,3}_[a-z]{2,4}"
 ATTRIBUTES = ("armor", "armor_toughness", "knockback_resistance", "explosion_knockback_resistance", "follow_range", "step_height", "gravity",
               "jump_strength", "burning_time", "movement_efficiency", "water_movement_efficiency", "oxygen_bonus", "safe_fall_distance",
               "fall_damage_multiplier")
 # Behaviors that make it want something
-WILL = {f"mcforall:{n}" for n in ("wander", "hunt", "flee", "lure", "tame", "boss", "melee", "breath", "throw", "attack")}
+WILL = {f"mcforall:{n}" for n in ("wander", "hunt", "flee", "lure", "tame", "boss", "breed", "home", "guard", "herd", "melee", "breath", "throw", "attack")}
 LIVES = {*WILL, "mcforall:fly", "mcforall:swim"}
 DAMAGE = ("fire", "projectile", "explosion", "fall", "drowning", "freezing", "lightning")
 

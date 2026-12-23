@@ -83,7 +83,8 @@ def review(e: ir.Entity) -> dict:
              for g in solids.groups()[1:]]
     return {"entity": e.name, "detail": m.detail.name.lower(), "boxes": m.cube_count, "budget": budget(m, surface)[0], "parts": parts,
             "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose, "movement": movement(e),
-            "overlap": [{"bone": h.bone, "into": h.into, "clip": h.clip, "time": h.time, "depth": h.depth, "area": h.area} for h in overlap.find(e)]}
+            "overlap": [{"bone": h.bone, "into": h.into, "clip": h.clip, "time": h.time, "depth": h.depth, "area": h.area} for h in overlap.find(e)],
+            "rest": [{"bone": h.bone, "into": h.into, "depth": h.depth, "area": h.area} for h in overlap.at_rest(e)[:WORST]]}
 
 
 def lines(r: dict) -> list[str]:
@@ -100,4 +101,6 @@ def lines(r: dict) -> list[str]:
     out += [f"  {line}" for line in r["movement"]]
     if r["overlap"]:
         out.append(f"  parts that go through each other: {len(r['overlap'])}, the worst in red at the end of the sheet; `mcfa check` says what to do")
+    if r["rest"]:
+        out.append("  lies in another part before anything moves, which is fine when it is meant so: " + ", ".join(f"{h['bone']} in {h['into']} ({h['depth']:g} pixels deep)" for h in r["rest"]))
     return out

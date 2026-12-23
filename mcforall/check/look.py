@@ -11,11 +11,12 @@ from .. import __version__
 from ..model import ir
 from ..project import Mod
 from ..sound import Sound
+from ..structure import Plan
 from . import weak
 from .checks import check
 from .review import lines, review
 
-KINDS = ("entity", "item", "effect", "sound")
+KINDS = ("entity", "item", "block", "structure", "effect", "sound")
 STATE = Path(".mcfa") / "look.json"
 
 
@@ -30,6 +31,8 @@ def digest(*things) -> str:
             h.update(repr(x.key).encode() + (x.ogg or b""))
         elif isinstance(x, (ir.Clip, ir.Cube)):        # only numbers and names, and many of them
             h.update(repr(x).encode())
+        elif isinstance(x, Plan):
+            feed([sorted(x.blocks.items()), sorted(x.chests.items()), x.entities])
         elif is_dataclass(x):
             h.update(type(x).__name__.encode())
             for f in fields(x):
@@ -55,14 +58,14 @@ def contents(mod: Mod) -> dict[str, dict]:
         m = e.model
         rest = [getattr(e, f.name) for f in fields(e) if f.name != "model"]
         out[f"entity {e.name}"] = {"model": digest(base, m.bones, m.texture, m.glow), "settings": digest(base, rest)} | {f"clip {c.name}": digest(base, c) for c in m.clips.values()}
-    for kind, all_ in (("item", mod.items), ("effect", mod.effects), ("sound", mod.sounds)):
+    for kind, all_ in (("item", {n: i for n, i in mod.items.items() if not i.block}), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds)):
         for name, thing in all_.items():
-            out[f"{kind} {name}"] = {"": digest(base, thing)}
+            out[f"{kind} {name}"] = {"": digest(base, thing, mod.items[name]) if kind == "block" else digest(base, thing)}
     return out
 
 
 def _owner(where: str) -> str:
-    named = re.match(r"(entity|item|effect|sound) '([^']+)'", where)
+    named = re.match(r"(entity|item|block|structure|effect|sound) '([^']+)'", where)
     return f"{named[1]} {named[2]}" if named else ""
 
 
@@ -72,11 +75,17 @@ def _same(issue) -> str:
 
 
 def pictures(mod: Mod, kind: str, name: str, changed: set, root: Path) -> list[Path]:
+    from ..preview.blocks import preview_blocks
     from ..preview.items import preview_items
     from ..preview.make import preview, preview_effect, review_sheet
     from ..preview.sounds import preview_sound
+    from ..preview.structures import preview_structure
     if kind == "item":
         return [preview_items(mod, [name], root)]
+    if kind == "block":
+        return [preview_blocks(mod, [name], root)]
+    if kind == "structure":
+        return [preview_structure(mod, name, root)]
     if kind == "effect":
         return [p for p in [preview_effect(name, mod.effects[name], root)] if p]
     if kind == "sound":
@@ -96,7 +105,7 @@ def words(mod: Mod, kind: str, name: str) -> list[str]:
     if kind == "entity":
         e = mod.entities[name]
         return [*(x.removeprefix("  ") for x in lines(review(e))[1:]), *weak.behavior(mod, e)]
-    return {"item": lambda: weak.item(mod, mod.items[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name)}[kind]()
+    return {"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name)}[kind]()
 
 
 def look(mod: Mod, root: Path, names=(), everything: bool = False) -> dict:

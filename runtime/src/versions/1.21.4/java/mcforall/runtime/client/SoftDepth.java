@@ -38,6 +38,16 @@ public final class SoftDepth {
                         .setOutputState(RenderStateShard.PARTICLES_TARGET).createCompositeState(false));
     }
 
+    /** As the game draws its own see-through particles, for a shader pack. */
+    static RenderType plain(Identifier sheet) {
+        Identifier t = ShaderPack.plain(sheet);
+        return RenderType.create("mcforall_effect_plain", DefaultVertexFormat.PARTICLE, VertexFormat.Mode.QUADS, 262144, false, false,
+                RenderType.CompositeState.builder().setShaderState(Shaders.PARTICLE)
+                        .setTextureState(new RenderStateShard.TextureStateShard(t, false))
+                        .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY).setWriteMaskState(RenderStateShard.COLOR_WRITE)
+                        .setLightmapState(RenderStateShard.LIGHTMAP).setOutputState(RenderStateShard.PARTICLES_TARGET).createCompositeState(false));
+    }
+
     private static void bind(Identifier sheet) {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (copy == null || copy.width != main.width || copy.height != main.height) {

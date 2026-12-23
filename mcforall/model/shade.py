@@ -21,11 +21,11 @@ TINT = np.array([1.12, 1.0, 0.84], np.float32)      # shadow is a little cooler 
 FINE = 2.0                     # texels per pixel above which it is worked out for every second texel
 
 
-def ranges(bones, turned: bool = True) -> dict:
+def ranges(bones, turned: bool = True, rest: "dict | None" = None) -> dict:
     """Bone -> lowest and highest corner of the part that it belongs to, such as a whole leg or tail. turned: as it stands at rest;
-    otherwise as it was built, which is what a material sees."""
+    otherwise as it was built, which is what a material sees. rest: see light."""
     from .parts import branches
-    rest = _rest(bones) if turned else dict.fromkeys(bones, np.eye(4))
+    rest = rest or _rest(bones) if turned else dict.fromkeys(bones, np.eye(4))
     solids = Solids(bones)
     corners, out = solids.corners(), {}
     placed = np.concatenate([corners, np.ones((len(corners), 8, 1))], -1)
@@ -46,12 +46,22 @@ def _rest(bones) -> dict:
     return out
 
 
-def light(bones, uses, blocks: set, strength: float) -> list:
+def moment(bones, clip, t: float) -> dict:
+    """Bone -> its place at a moment of a clip, as light wants it."""
+    from . import ir
+    from .pose import bone_matrices
+    made = bone_matrices(ir.Model("", None, [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation, []) for b in bones], {}, None), clip, t)
+    return {b: made[b.name] for b in bones}
+
+
+def light(bones, uses, blocks: set, strength: float, rest: "dict | None" = None) -> list:
     """How light every texel becomes, per use: arrays (height, width) around 1.
 
     uses: (bone, box, face, height, width, texels per pixel). blocks: ids of the boxes that take light away.
+    rest: bone -> its place as a matrix, when that is another moment than that of rest.
     """
-    rest, solids, parts = _rest(bones), Solids(bones), ranges(bones)
+    rest = rest or _rest(bones)
+    solids, parts = Solids(bones), ranges(bones, rest=rest)
     of_box = {(id(b), id(c)): k for k, (b, c) in enumerate((bones[i], bones[i].cubes[j]) for i, j in zip(solids.bone, solids.cube))}
     dark = np.array([id(bones[i].cubes[j]) in blocks for i, j in zip(solids.bone, solids.cube)], bool)
     size = np.linalg.norm(solids.half, axis=1)

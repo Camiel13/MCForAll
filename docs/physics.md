@@ -4,7 +4,7 @@ Two kinds, for two purposes.
 
 - **Bodies** react to the world: a rock that you throw bounces off that wall. The server works them out.
 - **Baked physics** is worked out while building and becomes keyframes: a golem falls apart, a chain swings. It costs nothing in the game and looks
-  the same on Java and Bedrock, but it always goes the same way, over flat ground.
+  the same on Java and Bedrock, but it goes the way that it was made, over the ground that it was made for.
 
 ```python
 import math
@@ -24,6 +24,11 @@ crate = Model("crate")
 crate.bone("crate", pivot=(0, 5, 0)).box((10, 10, 10), mat.color("#8a6a3c", grain=0.2), center=(0, 5, 0))
 mod.entity("crate", crate, width=0.62, height=0.62, behavior=[b.body(material=physics.material("wood", density=0.4), life=0)])
 
+# A raft goes along with a stream, and with whoever stands on it
+raft = Model("raft")
+raft.bone("raft", pivot=(0, 3, 0)).box((30, 6, 30), mat.color("#7a5c36", grain=0.25), center=(0, 3, 0))
+mod.entity("raft", raft, width=1.9, height=0.4, behavior=[b.body(shape="model", material=physics.material("wood", density=0.3), life=0, carries=True)])
+
 # A post with a chain that throws stones, and falls over when it dies
 post = Model("post")
 low = post.bone("low", pivot=(0, 8, 0))
@@ -42,6 +47,8 @@ idle = post.clip("idle", 3, loop=True).rotate("top", lambda t: (0, 0, 3 * math.s
 physics.hang(idle, links, wind=(1.5, 0, 0))
 death = post.clip("death", 2.5)
 physics.collapse(death, [low, top], start=0.2, burst=1)
+physics.collapse(post.clip("death_2", 2.5), [low, top], start=0.2, burst=1, seed=4)                              # sometimes this way
+physics.collapse(post.clip("death_3", 2.5), [low, top], start=0.2, push=(0, 0, -2), ground={"front": -16})         # over an edge
 mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always"), b.throw("toss", "stone", at="arm", speed=15, range=18)])
 ```
 
@@ -51,6 +58,8 @@ mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always
   bodies over. They stack: a wall of crates stands until something hits it. It is a [thing](projects.md#creatures-and-things), so it does not turn red or cry out.
 - `knockback`: a blow moves it by its weight, from the place where it is hit. A fist makes a small stone jump and a crate tip or slide, and a rock stays where it is. 0 is never,
   3 is three times as hard. `pushed=True` lets whoever walks into it push it along, as a football.
+- `carries=True` lets players and creatures stand on it and go along: a raft on a stream, a lift, a crate that slides. They stand on its hitbox, so make that as large as the thing. The
+  hitbox stays level when the thing tilts. Against a wall it slips away from under them.
 - `shape`: `"box"` tumbles over its corners and comes to rest on a side, `"ball"` rolls. Both are as large as the hitbox and turn around the middle of it, so
   build the model around that point (`mcfa check` says when it is off). `(width, height, depth)` in blocks is a box of another size: a trunk, a plank. `"model"` takes the
   shape of the model, in at most eight boxes: a table stands on its legs, and a hammer falls on its head. `None` stays upright: then clips have to show the
@@ -143,5 +152,7 @@ Call these last: they go on from what the clip already does.
 - `physics.ragdoll(clip, bones, start, bend, ...)`: the same, but joints hold. `bend` is how far one can turn.
 - `physics.hang(clip, chain, stiffness, damping, wind, gusts, floor)`: a chain, a tail or a strip of cloth that follows its first bone. In a loop it ends as it
   starts. For a flag or a cape, hang a few chains next to each other with `stiffness=0.2`.
-- `seed` gives another fall. Look at the sheet of the clip and pick one that you like.
-- Pieces have flat ground at height 0 and roughly keep out of each other. On a slope they float or sink; keep a death clip short.
+- `seed` gives another fall. Look at the sheet of the clip and pick one that you like. To die in more than one way, make clips named `death`, `death_2`, `death_3`: the game takes one at random. The
+  same goes for `hurt`.
+- Pieces have flat ground at height 0 and roughly keep out of each other. `ground={"front": -16}` makes one side lower or higher, in pixels (`mcfa preview` draws that ground), and the game chooses the clip whose ground looks most
+  like the blocks around who dies. So one more clip that falls over an edge is enough for stairs, a ledge and a cliff.

@@ -8,9 +8,11 @@ import numpy as np
 
 from ..model import ir
 from ..project import Mod
+from .blocks import bedrock_blocks
 from .effects import bedrock_effects
 from .files import json_bytes, png_bytes
 from .geometry import animation_file, geometry_file, glowing_bones, number
+from .held import sheet
 from .icon import mod_icon, picture
 from .java import titles
 
@@ -33,6 +35,10 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
     for name, art in [(e.name, picture(e)) for e in mod.entities.values()] + [(it.name, it.picture) for it in mod.items.values()]:
         files[f"textures/items/{mod.id}/{name}.png"] = png_bytes(art)
         icons[f"{mod.id}.{name}"] = {"textures": f"textures/items/{mod.id}/{name}"}
+    for it in mod.items.values():
+        if it.wear is not None and (it.wear.art is not None or it.model is not None):
+            files.update(_worn(mod, it))
+    files.update(bedrock_blocks(mod))
     if icons:
         files["textures/item_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.items", "texture_data": icons})
     if icon := mod_icon(mod):
@@ -44,49 +50,62 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
     return files
 
 
+ARMOR = {"head": ("helmet", "helmet"), "chest": ("chestplate", "chest"), "legs": ("leggings", "leg"), "feet": ("boots", "boot")}     # shapes and layers of the game itself
+
+
+def _worn(mod: Mod, it: ir.Item) -> dict[str, bytes]:
+    """What it looks like on a body. The skin of Java fits on the shapes that Bedrock has for armor; a model hangs on the head."""
+    art, files = it.wear.art, {}
+    texture = f"textures/models/armor/{mod.id}/{it.name}"
+    description = {"identifier": f"{mod.id}:{it.name}_item", "textures": {"default": texture}}
+    if art is not None:
+        shape, layer = ARMOR[it.wear.slot]
+        description |= {"materials": {"default": "armor", "enchanted": "armor_enchanted"}, "geometry": {"default": f"geometry.humanoid.armor.{shape}"},
+                        "scripts": {"parent_setup": f"variable.{layer}_layer_visible = 0.0;"}, "render_controllers": ["controller.render.armor"]}
+        description["textures"]["enchanted"] = "textures/misc/enchanted_actor_glint"
+    else:
+        art, geometry = sheet(it.model), f"geometry.{mod.id}.{it.name}_worn"
+        shape = geometry_file(it.model, geometry)
+        for bone in shape["minecraft:geometry"][0]["bones"]:      # the head of a player begins at 24
+            _raise(bone, 24)
+            bone.setdefault("parent", "worn")
+        shape["minecraft:geometry"][0]["bones"].insert(0, {"name": "worn", "pivot": [0, 24, 0], "binding": "c.item_slot == 'head' ? 'head' : q.item_slot_to_bone_name(c.item_slot)"})
+        shape["format_version"] = "1.16.0"
+        files[f"models/entity/{it.name}_worn.geo.json"] = json_bytes(shape)
+        description |= {"materials": {"default": "entity_alphatest", "enchanted": "entity_alphatest_glint"}, "geometry": {"default": geometry},
+                        "render_controllers": ["controller.render.item_default"]}
+        description["textures"]["enchanted"] = "textures/misc/enchanted_item_glint"
+    files[f"{texture}.png"] = png_bytes(art)
+    files[f"attachables/{it.name}.json"] = json_bytes({"format_version": "1.10.0", "minecraft:attachable": {"description": description}})
+    return files
+
+
+def _raise(bone: dict, by: float) -> None:
+    bone["pivot"][1] = number(bone["pivot"][1] + by)
+    for cube in bone.get("cubes", ()):
+        for key in ("origin", "pivot"):
+            if key in cube:
+                cube[key][1] = number(cube[key][1] + by)
+    for at in bone.get("locators", {}).values():
+        at[1] = number(at[1] + by)
+
+
 def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     files = {}
-    m = e.model
-    prefix, geometry = animation_prefix(mod.id, e.name), f"geometry.{mod.id}.{e.name}"
-    render = f"controller.render.{mod.id}.{e.name}"
-    textures = f"textures/entity/{mod.id}/{e.name}"
-    shape = geometry_file(m, geometry)
-    if e.turns_freely():
-        _around_all(shape, e)
-    files[f"models/entity/{e.name}.geo.json"] = json_bytes(shape)
-    files[f"{textures}.png"] = png_bytes(m.texture)
-    description = {
-        "identifier": f"{mod.id}:{e.name}",
-        "materials": {"default": "entity_alphatest"},
-        "textures": {"default": textures},
-        "geometry": {"default": geometry},
-        "render_controllers": [render],
-    }
-    main_controller = {"geometry": "Geometry.default", "materials": [{"*": "Material.default"}], "textures": ["Texture.default"]}
-    if m.flags:
-        main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
-    controllers = {render: main_controller}
-    bone_map = {b.name: b for b in m.bones}
-    strongest = _lights(m)
-    for light, (bones, top) in strongest.items():
-        # One more pass per light with only its own bones, drawn as added light
-        name, key = f"{render}_glow_{light or 'steady'}", f"glow_{light or 'steady'}"
-        description["materials"]["glow"] = "entity_beam_additive"
-        shows = [{"*": False}, *({b: _vis_expr(mod.id, bone_map[b].visible_when)} for b in bones)]
-        controller = {"geometry": "Geometry.default", "materials": [{"*": "Material.glow"}], "part_visibility": shows, "ignore_lighting": True}
-        if top is None:
-            steps = [1.0]
-            controller["textures"] = ["Texture.glow0"]
-        else:
-            steps = [top * i / (STEPS - 1) for i in range(STEPS)]
-            controller["arrays"] = {"textures": {f"Array.{key}": [f"Texture.{key}_{i}" for i in range(STEPS)]}}
-            controller["textures"] = [f"Array.{key}[math.clamp(math.round(v.light_{light} * {number((STEPS - 1) / top)}), 0, {STEPS - 1})]"]
-        for i, strength in enumerate(steps):
-            short = "glow0" if top is None else f"{key}_{i}"
-            description["textures"][short] = f"{textures}_{short}"
-            files[f"{textures}_{short}.png"] = png_bytes(np.clip(np.round(m.glow * strength), 0, 255).astype(np.uint8))
-        controllers[name] = controller
-        description["render_controllers"].append(name)
+    m, ways = e.model, e.ways()
+    prefix = animation_prefix(mod.id, e.name)
+    description = {"identifier": f"{mod.id}:{e.name}", "materials": {"default": "entity_alphatest"}, "textures": {}, "geometry": {}, "render_controllers": []}
+    controllers, lights = {}, {}
+    for i, v in enumerate(ways):
+        drawn, more, shape, strongest = _drawn(mod, e, v)
+        files |= more
+        files[f"models/entity/{v.file(e.name)}.geo.json"] = json_bytes(shape)
+        controllers |= drawn["controllers"]
+        lights |= {light: top for light, (_, top) in strongest.items() if top is not None}
+        for key in ("materials", "textures", "geometry"):
+            description[key] |= drawn[key]
+        only = f"q.property('{mod.id}:variant') == {i}"      # of several, only that of its own variant draws
+        description["render_controllers"] += [{name: only} for name in drawn["controllers"]] if len(ways) > 1 else list(drawn["controllers"])
     files[f"render_controllers/{e.name}.render_controllers.json"] = json_bytes({"format_version": "1.8.0", "render_controllers": controllers})
 
     used = {name for c in m.clips.values() for *_, name, _ in c.effects}
@@ -95,7 +114,7 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
         description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
             | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
     if m.clips or e.look or carried or e.turns_freely():
-        animations, scripts, machines = _animations(mod, e, prefix, [n for n, (_, top) in strongest.items() if top is not None])
+        animations, scripts, machines = _animations(mod, e, prefix, list(lights))
         description["animations"], description["scripts"] = animations, scripts
         extra = {}
         if e.turns_freely():
@@ -105,7 +124,7 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
                 bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
                                     f"math.clamp(q.target_y_rotation, {-e.look.yaw:g}, {e.look.yaw:g}) * {share:g} * v.look", 0]}
                 for bone, share in e.look.bones}}
-        file = animation_file(m, prefix, _clip_fields(mod, e, [n for n, (_, top) in strongest.items() if top is not None]))
+        file = animation_file(m, prefix, _clip_fields(mod, e, list(lights)))
         file["animations"].update(extra)
         files[f"animations/{e.name}.animation.json"] = json_bytes(file)
         if machines:
@@ -113,6 +132,43 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
                 {"format_version": "1.10.0", "animation_controllers": machines})
     files[f"entity/{e.name}.entity.json"] = json_bytes({"format_version": "1.10.0", "minecraft:client_entity": {"description": description}})
     return files
+
+
+def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
+    """What draws one variant: its part of the description, its textures, its shape, and its lights."""
+    files, m, name = {}, v.model, v.file(e.name)
+    short, geometry, textures = v.name or "default", f"geometry.{mod.id}.{name}", f"textures/entity/{mod.id}/{name}"
+    render = f"controller.render.{mod.id}.{name}"
+    shape = geometry_file(m, geometry)
+    if e.turns_freely():
+        _around_all(shape, e)
+    files[f"{textures}.png"] = png_bytes(m.texture)
+    out = {"materials": {}, "textures": {short: textures}, "geometry": {short: geometry}}
+    main_controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.default"}], "textures": [f"Texture.{short}"]}
+    if m.flags:
+        main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
+    out["controllers"] = {render: main_controller}
+    bone_map = {b.name: b for b in m.bones}
+    strongest, own = _lights(m, e.model.clips), f"{v.name}_" if v.name else ""
+    for light, (bones, top) in strongest.items():
+        # One more pass per light with only its own bones, drawn as added light
+        key = f"glow_{light or 'steady'}"
+        out["materials"]["glow"] = "entity_beam_additive"
+        shows = [{"*": False}, *({b: _vis_expr(mod.id, bone_map[b].visible_when)} for b in bones)]
+        controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.glow"}], "part_visibility": shows, "ignore_lighting": True}
+        if top is None:
+            steps = [1.0]
+            controller["textures"] = [f"Texture.{own}glow0"]
+        else:
+            steps = [top * i / (STEPS - 1) for i in range(STEPS)]
+            controller["arrays"] = {"textures": {f"Array.{key}": [f"Texture.{own}{key}_{i}" for i in range(STEPS)]}}
+            controller["textures"] = [f"Array.{key}[math.clamp(math.round(v.light_{light} * {number((STEPS - 1) / top)}), 0, {STEPS - 1})]"]
+        for i, strength in enumerate(steps):
+            step = "glow0" if top is None else f"{key}_{i}"
+            out["textures"][own + step] = f"{textures}_{step}"
+            files[f"{textures}_{step}.png"] = png_bytes(np.clip(np.round(m.glow * strength), 0, 255).astype(np.uint8))
+        out["controllers"][f"{render}_glow_{light or 'steady'}"] = controller
+    return out, files, shape, strongest
 
 
 def _around_all(shape: dict, e: ir.Entity) -> None:
@@ -133,13 +189,13 @@ def _vis_expr(mod_id: str, condition: str | None):
     return f"q.property('{mod_id}:{condition}')"
 
 
-def _lights(m: ir.Model) -> dict:
-    """Per light: its glowing bones and how strong it gets, or None when no clip changes it."""
+def _lights(m: ir.Model, clips: dict) -> dict:
+    """Per light, with the clips of the creature: its glowing bones and how strong it gets, or None when no clip changes it."""
     out = {}
     glowing = set(glowing_bones(m))
     for b in m.bones:
         if b.name in glowing:
-            keys = [v for c in m.clips.values() for _, v in c.lights.get(b.light, [])]
+            keys = [v for c in clips.values() for _, v in c.lights.get(b.light, [])]
             light = b.light if keys else None
             out.setdefault(light, ([], max([1.0, *keys]) if keys else None))[0].append(b.name)
     return out
@@ -147,10 +203,10 @@ def _lights(m: ir.Model) -> dict:
 
 def _clip_fields(mod: Mod, e: ir.Entity, lights):
     """Extra fields per clip: its clock, and the strength of every light that changes somewhere."""
-    pose = f"q.property('{mod.id}:pose')"
+    pose, size = f"q.property('{mod.id}:pose')", f" / q.property('{mod.id}:size')" if e.sized() else ""
 
     def fields(clip: ir.Clip) -> dict:
-        rate = f" * math.clamp(q.ground_speed / {clip.speed:g}, 0, 3)" if clip.speed else ""
+        rate = f" * math.clamp(q.ground_speed / {clip.speed:g}{size}, 0, 3)" if clip.speed else ""
         out = {"anim_time_update": f"({pose} < 0) ? (q.anim_time + q.delta_time{rate}) : {pose}"}
         if clip.loop != "loop":
             out["override_previous_animation"] = True

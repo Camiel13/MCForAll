@@ -51,7 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("names", nargs="*", metavar="name", help="only these entities, items, effects or sounds, changed or not")
     s.add_argument("--all", action="store_true", help="everything, changed or not")
     s = add("preview", _preview, "draw models, clips, items, effects and sounds as PNG, without Minecraft", project)
-    s.add_argument("entity", nargs="?", help="or the name of an item")
+    s.add_argument("entity", nargs="?", help="or the name of an item, a block or a structure")
     s.add_argument("--clip")
     s.add_argument("--effect", help="draw an effect, by day and by night")
     s.add_argument("--moving", type=float, default=0.0, metavar="SPEED", help="with --effect: it goes along at so many blocks per second, to see what it leaves behind")
@@ -171,14 +171,17 @@ def _preview(args):
         written = [trail_sheet(e, args.clip, args.trail, args.root, shot)]
         events.emit(args.root, "preview", "ok", images=written)
         return {"images": written}, str(written[0]), True
-    if args.entity in mod.items or mod.items and not (args.entity or args.clip or args.effect or args.sound or shot.name):
+    everything, items = not (args.entity or args.clip or args.effect or args.sound or shot.name), []
+    if args.entity in mod.items or args.entity in mod.structures or everything:
+        from .preview.blocks import preview_blocks
         from .preview.items import preview_items
-        items = [preview_items(mod, [args.entity] if args.entity else list(mod.items), args.root)]
+        from .preview.structures import preview_structure
+        names = [args.entity] if args.entity else [*mod.items, *mod.structures]
+        blocks, plain = [n for n in names if n in mod.blocks], [n for n in names if n in mod.items and n not in mod.blocks]
+        items = [draw(mod, some, args.root) for draw, some in ((preview_items, plain), (preview_blocks, blocks)) if some] + [preview_structure(mod, n, args.root) for n in names if n in mod.structures]
         if args.entity:
             events.emit(args.root, "preview", "ok", images=items)
-            return {"images": items}, str(items[0]), True
-    else:
-        items = []
+            return {"images": items}, "\n".join(map(str, items)), True
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
     if args.sound and args.sound not in mod.sounds:
@@ -219,7 +222,7 @@ def _look(args):
 
 
 def _known(mod, names) -> None:
-    there = [*mod.entities, *mod.items, *mod.effects, *mod.sounds]
+    there = [*mod.entities, *mod.items, *mod.structures, *mod.effects, *mod.sounds]
     for name in names:
         if name not in there:
             raise McfaError("name", f"there is nothing called {name!r}", f"use one of: {', '.join(there) or 'none yet'}")
@@ -238,11 +241,11 @@ def _review(args):
     entities = [{**review(mod.entities[n]), "sheet": review_sheet(mod.entities[n], args.root), "behavior": weak.behavior(mod, mod.entities[n]), "fight": weak.fight(mod, mod.entities[n])}
                 for n in asked(mod.entities)]
     others = {kind: {n: words(mod, kind, n) for n in asked(all_) if args.name or n not in mod.inner | mod.inner_sounds}
-              for kind, all_ in (("item", mod.items), ("effect", mod.effects), ("sound", mod.sounds))}
+              for kind, all_ in (("item", [n for n in mod.items if n not in mod.blocks]), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds))}
     events.emit(args.root, "review", "ok", images=[r["sheet"] for r in entities])
     out = [x for r in entities for x in (*lines(r), *(f"  {b}" for b in r["behavior"]), f"  open {r['sheet']}")]
     out += [x for kind, found in others.items() for n, said in found.items() for x in (f"{kind} {n}" + ("" if said else ": nothing to say"), *(f"  {line}" for line in said))]
-    return {"entities": entities, "items": others["item"], "effects": others["effect"], "sounds": others["sound"]}, "\n".join(out) or "this project has nothing to look at", True
+    return {"entities": entities, "items": others["item"], "blocks": others["block"], "structures": others["structure"], "effects": others["effect"], "sounds": others["sound"]}, "\n".join(out) or "this project has nothing to look at", True
 
 
 def _build(args):

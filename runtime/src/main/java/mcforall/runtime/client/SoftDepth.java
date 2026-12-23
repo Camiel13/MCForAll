@@ -68,6 +68,11 @@ public final class SoftDepth {
                 //~ }, () -> RenderSystem.setShaderTexture(3, null)))
                 //~ .setOutputState(RenderStateShard.PARTICLES_TARGET).setLightmapState(RenderStateShard.LIGHTMAP).createCompositeState(false));
     //~ }
+
+    //~ /** As the game draws its own see-through particles, for a shader pack. */
+    //~ static RenderType plain(Identifier sheet) {
+        //~ return RenderType.translucentParticle(ShaderPack.plain(sheet));
+    //~ }
     //? end
 
     /** Inside the render pass, before the first layer. */

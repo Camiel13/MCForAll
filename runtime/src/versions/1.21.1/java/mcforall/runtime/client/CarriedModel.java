@@ -8,11 +8,13 @@ import net.minecraft.client.renderer.RenderType;
 
 /** See the newest version of this file. Here the renderer gives the pose to the faces itself. */
 final class CarriedModel extends EntityModel<CarriedMob> {
-    final Faces faces;
+    final Faces[] variants;
+    Faces faces;                                         // of the one that is drawn now
 
-    CarriedModel(Faces faces) {
+    CarriedModel(Faces[] variants) {
         super(RenderType::entityCutoutNoCull);
-        this.faces = faces;
+        this.variants = variants;
+        this.faces = variants[0];
     }
 
     @Override

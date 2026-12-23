@@ -22,7 +22,17 @@ from ..errors import McfaError
 from . import screen
 from .rcon import rcon
 
-JAVA_PORT, RCON_PORT, BEDROCK_PORT, DISPLAY, VIEWER = 25610, 25611, 19142, ":88", "Viewer"
+def _which() -> int:
+    """More labs can run next to each other on one computer, each with its own number in MCFA_LAB."""
+    n = os.environ.get("MCFA_LAB") or "1"
+    if n not in "123456789":
+        raise McfaError("MCFA_LAB", f"{n!r} is not possible", "use a number from 1 to 9; without it you get lab 1")
+    return int(n)
+
+
+LAB = _which()
+JAVA_PORT, RCON_PORT, BEDROCK_PORT = (port + 10 * (LAB - 1) for port in (25610, 25611, 19142))
+DISPLAY, VIEWER = f":{87 + LAB}", "Viewer"
 SIZE = (960, 720)
 WATCHED = 8                                            # seconds that the client keeps drawing at full speed after the last look
 # The lab shares one computer with everything else: small heaps that shrink again, and few threads
@@ -73,7 +83,11 @@ realmsNotifications:false
 
 
 def home() -> Path:
-    return paths.cache_dir() / "lab"
+    return paths.cache_dir() / ("lab" if LAB == 1 else f"lab-{LAB}")
+
+
+def _eula() -> Path:
+    return paths.cache_dir() / "lab" / "eula-accepted"           # accepted once, for every lab of this computer
 
 
 SERVER, CLIENT, BEDROCK = "server", "client", "bedrock"
@@ -362,8 +376,8 @@ def _failed(name: str, why: str) -> McfaError:
 # ---- start and stop ----
 
 def accept_eula() -> None:
-    home().mkdir(parents=True, exist_ok=True)
-    (home() / "eula-accepted").write_text("https://aka.ms/MinecraftEULA\n")
+    _eula().parent.mkdir(parents=True, exist_ok=True)
+    _eula().write_text("https://aka.ms/MinecraftEULA\n")
 
 
 def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
@@ -391,7 +405,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         bedrock = "geyser" in paths.VERSIONS
     elif bedrock and "geyser" not in paths.VERSIONS:
         raise McfaError("lab server", f"Bedrock players cannot join Minecraft {paths.VERSIONS['minecraft']} here", "see `mcfa versions`, or start without them")
-    if not (home() / "eula-accepted").is_file():
+    if not _eula().is_file():
         raise McfaError("lab server", "the Minecraft EULA is not accepted yet", "read https://aka.ms/MinecraftEULA and, if you agree, add --accept-eula once")
     for kind, port in ((socket.SOCK_STREAM, JAVA_PORT), (socket.SOCK_STREAM, RCON_PORT), (socket.SOCK_DGRAM, BEDROCK_PORT)):
         with socket.socket(socket.AF_INET, kind) as s:
@@ -450,6 +464,27 @@ def _mods(folder: Path, jars: list[Path]) -> None:
         shutil.copy(jar, folder / "mods")
 
 
+def other_mods(files) -> dict:
+    """Which of these files the server and the client need, from what a mod says of itself; a zip is a shader pack."""
+    out: dict = {"server": [], "client": [], "shaders": None}
+    for f in map(Path, files):
+        try:
+            with zipfile.ZipFile(f) as z:
+                if "fabric.mod.json" in z.namelist():
+                    side = json.loads(z.read("fabric.mod.json"), strict=False).get("environment", "*")
+                elif any(n.startswith("shaders/") for n in z.namelist()):
+                    out["shaders"] = f
+                    continue
+                else:
+                    raise McfaError(f"--with {f}", "it is no Fabric mod and no shader pack", "give jars for Fabric, and a zip with a folder `shaders` in it")
+        except (OSError, zipfile.BadZipFile, json.JSONDecodeError):
+            raise McfaError(f"--with {f}", "this file cannot be read", "give the path of a .jar or .zip") from None
+        for k in ("server", "client"):
+            if side in ("*", k):
+                out[k].append(f)
+    return out
+
+
 def offline_id(name: str) -> str:
     h = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
     h[6], h[8] = h[6] & 0x0F | 0x30, h[8] & 0x3F | 0x80
@@ -467,10 +502,10 @@ def _refusals() -> list[str]:
     return re.findall(rf"Disconnecting {VIEWER}\b.*?: (.*)", _log(SERVER))
 
 
-def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False) -> float:
+def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False, shaders: "Path | None" = None) -> float:
     """Start the hidden game client with these client jars and join the lab server; returns the seconds it took.
 
-    It makes no sound at all. With audio=True its sound goes to a virtual output that nobody hears, for films with sound.
+    It makes no sound at all. With audio=True its sound goes to a virtual output that nobody hears, for films with sound. shaders: a pack for Iris, which has to be one of the jars.
     """
     if alive(CLIENT):
         raise McfaError("lab client", "it is already running", "run `mcfa lab stop` first")
@@ -487,6 +522,12 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
     others = [] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"])]
     _room_for(CLIENT)
     _mods(folder, [*others, *jars])
+    shutil.rmtree(folder / "shaderpacks", ignore_errors=True)
+    if shaders:
+        for name in ("shaderpacks", "config"):
+            (folder / name).mkdir(exist_ok=True)
+        shutil.copy(shaders, folder / "shaderpacks")
+        (folder / "config" / "iris.properties").write_text(f"enableShaders=true\nshaderPack={shaders.name}\n")
     (folder / "options.txt").write_text(_options(download.client_jar()))
     _cleanup_state_audio_sink()
     sink = create_audio_sink(f"mcfa_lab_{os.getpid()}") if audio else None

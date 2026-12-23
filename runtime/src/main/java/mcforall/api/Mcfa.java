@@ -3,6 +3,7 @@ package mcforall.api;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.OwnBlocks;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectDefinition;
@@ -22,6 +23,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Collection;
@@ -207,6 +209,13 @@ public final class Mcfa {
         OwnItems.Kind kind = OwnItems.kind(stack);
         Identifier id = kind != null ? kind.id() : PlacingItem.id(stack);
         return id == null ? null : id.toString();
+    }
+
+    // ---- blocks
+
+    /** A block of a mod made with MCForAll, to put down, to compare with or to look for. */
+    public static Block block(String id) {
+        return known(OwnBlocks.all().get(Identifier.parse(id)), "block", id, OwnBlocks.all().keySet());
     }
 
     private static <T> T known(T found, String what, String id, Collection<Identifier> all) {

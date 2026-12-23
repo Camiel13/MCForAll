@@ -15,24 +15,24 @@ import java.util.Set;
 /** See the newest version of this file. Here a renderer still works with the entity itself. */
 final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
     private final EntityDefinition definition;
-    private final Identifier texture;
+    private final Identifier[] textures;                 // one for each variant
 
     @SuppressWarnings("this-escape")
     CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
-        super(context, new CarriedModel(Faces.read(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
+        super(context, new CarriedModel(Faces.all(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
         this.definition = definition;
-        this.texture = definition.id().withPath(p -> "textures/entity/" + p + ".png");
-        if (!definition.glowing().isEmpty()) addLayer(new GlowLayer(this, definition));
+        this.textures = definition.variants().stream().map(v -> definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + ".png")).toArray(Identifier[]::new);
+        if (definition.variants().stream().anyMatch(v -> !v.glowing().isEmpty())) addLayer(new GlowLayer(this, definition));
     }
 
     @Override
     public Identifier getTextureLocation(CarriedMob entity) {
-        return texture;
+        return textures[entity.variant()];
     }
 
     @Override
     public void render(CarriedMob entity, float yaw, float partialTick, PoseStack stack, MultiBufferSource buffers, int light) {
-        Faces faces = model.faces;
+        Faces faces = model.faces = model.variants[entity.variant()];
         faces.pose = entity.animate(partialTick);
         faces.hidden = null;
         if (!definition.visibleWhen().isEmpty()) {
@@ -44,7 +44,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
         }
         // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself. A thing never has either
         int dying = entity.deathTime;
-        if (definition.deathClip() >= 0 || !definition.alive()) entity.deathTime = 0;
+        if (!definition.deaths().isEmpty() || !definition.alive()) entity.deathTime = 0;
         try {
             super.render(entity, yaw, partialTick, stack, buffers, light);
         } finally {
@@ -69,6 +69,6 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
     @Override
     public boolean shouldRender(CarriedMob entity, Frustum view, double x, double y, double z) {
         return super.shouldRender(entity, view, x, y, z)
-                || entity.shouldRender(x, y, z) && view.isVisible(entity.getBoundingBoxForCulling().inflate(definition.reach()));
+                || entity.shouldRender(x, y, z) && view.isVisible(entity.getBoundingBoxForCulling().inflate(definition.reach() * entity.getScale()));
     }
 }

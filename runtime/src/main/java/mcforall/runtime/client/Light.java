@@ -62,6 +62,7 @@ final class Light {
     private Light() {}
 
     static RenderType of(Identifier texture) {
+        if (ShaderPack.used()) return net.minecraft.client.renderer.rendertype.RenderTypes.eyes(ShaderPack.plain(texture));
         return TYPES.computeIfAbsent(texture, t ->
                 //? if >=26.4
                 //~ RenderType.create("mcforall_light", RenderSetup.builder(Light::pipeline).withTexture("Sampler0", t).createRenderSetup()));
@@ -75,9 +76,9 @@ final class Light {
                 //? end
     }
 
-    /** Vertex color for a strength from 0 to 2. */
+    /** Vertex color for a strength from 0 to 2; a shader pack stops at 1. */
     static int color(float strength) {
-        int v = Math.clamp(Math.round(strength * 127.5f), 0, 255);
+        int v = Math.clamp(Math.round(strength * (ShaderPack.used() ? 255 : 127.5f)), 0, 255);
         return 0xFF000000 | v << 16 | v << 8 | v;
     }
 }

@@ -12,22 +12,27 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Something that a creature does at once, made of whatever was asked for: play a clip, an effect and a sound, set or toggle a
- * flag, drop something, heal, run a command, call others, or become something else.
+ * flag, change what it remembers, drop something, heal, run a command, call others, or become something else.
  */
 final class Act {
     private static final int AROUND = 32;
 
-    private final String clip, at, flag, toggle, run;
+    private final String clip, at, flag, toggle, run, variant;
     private final Identifier effect, summon, become;
     private final SoundEvent sound;
     private final Life.Drop drop;
     private final double heal;
     private final int count, most;
     private final boolean gone;
+    private final Map<String, Integer> add, set;
 
     Act(Behaviors.Params p) {
         JsonObject json = p.json();
@@ -36,6 +41,7 @@ final class Act {
         flag = p.text("flag", null);
         toggle = p.text("toggle", null);
         run = p.text("run", null);
+        variant = p.text("variant", null);
         effect = id(p, "effect");
         summon = id(p, "summon");
         become = id(p, "become");
@@ -45,6 +51,14 @@ final class Act {
         count = (int) Behaviors.clampFinite(p.number("count", 1), 1, 1, 32);
         most = (int) Behaviors.clampFinite(p.number("most", 8), 8, 1, 64);
         gone = json.has("gone") && json.get("gone").getAsBoolean();
+        add = numbers(json, "add");
+        set = numbers(json, "set");
+    }
+
+    private static Map<String, Integer> numbers(JsonObject json, String key) {
+        Map<String, Integer> out = new TreeMap<>();
+        if (json.has(key) && json.get(key).isJsonObject()) json.getAsJsonObject(key).entrySet().forEach(e -> out.put(e.getKey(), e.getValue().getAsInt()));
+        return out;
     }
 
     private static Identifier id(Behaviors.Params p, String name) {
@@ -52,10 +66,15 @@ final class Act {
         return s == null ? null : Identifier.parse(s);
     }
 
-    void run(CarriedMob mob) {
+    /** {@code who}: the player that it is about, or null. */
+    void run(CarriedMob mob, Player who) {
         if (!(mob.level() instanceof ServerLevel level) || mob.isRemoved()) return;
         if (flag != null) mob.setFlag(flag.replace("!", ""), !flag.startsWith("!"));
         if (toggle != null) mob.setFlag(toggle, !mob.flag(toggle));
+        if (variant != null) mob.variant(mob.definition().variant(variant));
+        java.util.UUID known = who == null ? null : who.getUUID();
+        set.forEach((name, n) -> mob.memory().set(name, n, known));
+        add.forEach((name, n) -> mob.memory().add(name, n, known));
         if (clip != null) mob.play(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);

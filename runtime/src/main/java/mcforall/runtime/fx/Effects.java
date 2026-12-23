@@ -62,6 +62,9 @@ public final class Effects {
          */
         default void lie(ServerPlayer player, EffectDefinition effect, int emitter, Surface.Face face, Vec3 at, Vec3 middle, float part, float scale) {}
 
+        /** A piece of a picture on a wall or a ceiling, square to an {@code axis} of the world. */
+        default void hang(ServerPlayer player, EffectDefinition effect, int emitter, int axis, AABB box, Vec3 at, Vec3 middle, float part, float scale) {}
+
         /** A part of an effect that begins on the screen of this player now, see {@link PartPayload}. */
         default void screen(ServerPlayer player, EffectDefinition effect, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on) {}
 
@@ -69,7 +72,7 @@ public final class Effects {
         default void fog(ServerPlayer player, FogDefinition from, FogDefinition to) {}
     }
 
-    static Other other() {
+    public static Other other() {
         return other;
     }
 
@@ -244,7 +247,7 @@ public final class Effects {
     /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */
     private static void show(ServerPlayer player, EffectDefinition d, int emitter, Vec3 at, Vec3 way, float scale, float length, float line) {
         EffectDefinition.Emitter e = d.emitters().get(emitter);
-        if (e.facing().equals("ground") && other.knows(player)) lie(player, d, emitter, e, at, way, scale, length);
+        if (e.marks() && other.knows(player)) lie(player, d, emitter, e, at, way, scale, length);
         else if (other.knows(player)) other.show(player, d, emitter, at, way, scale, length, line);
         else PlainParticles.show(player, d, emitter, at, way, scale, length);
     }
@@ -252,17 +255,20 @@ public final class Effects {
     /** A picture on the ground: whole on a floor, and else a piece for every top and side of a block that is under it. */
     private static void lie(ServerPlayer player, EffectDefinition d, int emitter, EffectDefinition.Emitter e, Vec3 at, Vec3 way, float scale, float length) {
         double half = e.widest() * scale / 2;
-        Surface ground = Surface.under(player.level(), at, half, e.swims());
+        Surface ground = e.facing().equals("surface") ? Surface.near(player.level(), at, half, e.swims()) : Surface.under(player.level(), at, half, e.swims());
         if (ground == null) return;
-        if (ground.level() || !e.lies()) {
-            other.show(player, d, emitter, new Vec3(at.x, ground.floor(), at.z), way, scale, length, 0);
+        Frame frame = ground.frame();
+        if (frame.floor() && ground.level() || !e.lies()) {
+            other.show(player, d, emitter, frame.floor() ? new Vec3(at.x, ground.floor(), at.z) : at, way, scale, length, 0);
             return;
         }
         for (Surface.Face f : ground.closed(LIES, MOST_FACES)) {
             Vec3 middle = f.box().getCenter();
             float part = (float) ground.share(middle.y, half);
             if (part < 0.03f) continue;
-            other.lie(player, d, emitter, f, middle.add(f.axis() == 0 ? f.way() * LIES : 0, f.axis() == 1 ? LIES : 0, f.axis() == 2 ? f.way() * LIES : 0), at, part, scale);
+            Vec3 lies = middle.add(f.axis() == 0 ? f.way() * LIES : 0, f.axis() == 1 ? LIES : 0, f.axis() == 2 ? f.way() * LIES : 0);
+            if (frame.floor()) other.lie(player, d, emitter, f, lies, at, part, scale);
+            else if (f.axis() == 1) other.hang(player, d, emitter, frame.axis(1), frame.out(f.box()), frame.out(lies.x, lies.y, lies.z), at, part, scale);
         }
     }
 

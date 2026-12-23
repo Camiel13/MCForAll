@@ -35,6 +35,15 @@ public final class McForAll implements ModInitializer {
             b -> b.persistent(Codec.STRING.listOf())
                     .syncWith(ByteBufCodecs.STRING_UTF8.apply(ByteBufCodecs.list()), AttachmentSyncPredicate.all()));
 
+    /** The scenery that a chunk was looked at for: old land gets it once. */
+    static final AttachmentType<List<String>> SCATTERED = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "scattered"), b -> b.persistent(Codec.STRING.listOf()));
+
+    /** Which of its variants it is. */
+    public static final AttachmentType<Integer> VARIANT = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "variant"),
+            b -> b.persistent(Codec.INT).syncWith(ByteBufCodecs.VAR_INT, AttachmentSyncPredicate.all()));
+
     /** How something with free physics lies: saved with the world. While it moves, Java clients hear it together with its place, see {@link mcforall.runtime.fx.PlacesPayload}. */
     public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "turn"),
@@ -44,6 +53,7 @@ public final class McForAll implements ModInitializer {
     @Override
     public void onInitialize() {
         CarriedTypes.registerAll();
+        OwnBlocks.register();
         Spawns.register();
         PlacingItem.register();
         OwnItems.register();
@@ -54,6 +64,7 @@ public final class McForAll implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             CarriedTypes.allowClientsWithoutFabric();
+            OwnBlocks.allowBedrock();
             Spawns.check(server);
             if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) startGeyser();
         });

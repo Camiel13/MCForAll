@@ -202,7 +202,7 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     return bone
 
 
-RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z")     # Bedrock properties that carry clips and turns
+RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z", "variant", "size")     # Bedrock properties that carry clips and turns
 
 
 class Model:
@@ -227,6 +227,7 @@ class Model:
         self._sides = Sides()
         self._clips: list[ClipBuilder] = []
         self._poses: dict = {}
+        self._light: list = []
 
     def bone(self, name: str, pivot=(0, 0, 0), rotation=(0, 0, 0), parent: "Bone | None" = None, density: "float | None" = None,
              light: "str | None" = None, foot: bool = False, visible_when: "str | None" = None) -> Bone:
@@ -298,9 +299,24 @@ class Model:
         self._clips.append(c)
         return c
 
+    def light_from(self, clip: str, *times: float, rest: bool = False) -> "Model":
+        """Paint light and shadow as it falls at a moment of a clip, and not at rest: for a mouth that is mostly open, wings that are mostly spread, somebody who mostly sits.
+
+        times: seconds in that clip, by default its start. With more of them, more calls, or rest=True it is the average, so that nothing looks wrong in any of these. A texture
+        cannot change while something moves, so one of them has to be chosen. Example: m.light_from("fly", 0, 0.5, rest=True)
+        """
+        where = f"model {self.name!r}"
+        made = next((c for c in self._clips if c.name == clip), None)
+        if made is None:
+            raise McfaError(where, f"light_from: there is no clip {clip!r}", f"make it first; there are: {', '.join(c.name for c in self._clips) or 'none yet'}")
+        if any(not isinstance(t, (int, float)) or not 0 <= t <= made.length for t in times):
+            raise McfaError(where, f"light_from: {clip!r} has no moment {times!r}", f"use seconds from 0 to {made.length:g}")
+        self._light += [(clip, float(t)) for t in times or (0.0,)] + ([(None, 0.0)] if rest else [])
+        return self
+
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
-        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade)
+        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)
         apart(made)
         return made
 

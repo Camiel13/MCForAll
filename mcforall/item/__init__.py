@@ -12,8 +12,10 @@ from PIL import Image
 
 from ..behavior import Behavior, _deed, _names, _something, _within
 from ..errors import McfaError
+from ..model.ir import Wear
 
-EVENTS = ("used", "hit", "eaten", "held")
+EVENTS = ("used", "hit", "eaten", "held", "worn", "struck")
+SLOTS = ("head", "chest", "legs", "feet")
 PLACES = ("hand", "spot", "feet")
 SIZES = (8, 64)
 
@@ -37,14 +39,15 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
        reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None) -> Behavior:
     """When something happens with the item, do something. Put as many of these in `does=[...]` as you like.
 
-    event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand).
+    event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand);
+    and with wear=...: "worn" (every `every` seconds on the body), "struck" (somebody hurts who wears it; "aim" is that one).
     to: who it is for: "self", the player, or "aim": what the player looks at within `reach` blocks, a creature or a place, and after a hit whom it hit; without
-    something there, nothing happens. Default: "aim" for "hit" and for what needs a target (ray, teleport, at="spot", damage or burn without radius), and "self" for the rest; the
+    something there, nothing happens. Default: "aim" for "hit", for "struck" when it does not heal, and for what needs a target (ray, teleport, at="spot", damage or burn without radius), and "self" for the rest; the
     effect may come in its place, `on("used", fx.burst())`. radius: everyone else within so many blocks around that place instead.
 
     What it does, all that you give: effect: a name or `fx...`. at: where that comes out: the "hand", and it goes where the player looks; the "spot" that is
     aimed at, or the middle of whom it is for; or the "feet" of whom it is for, on the ground. Default: the hand when it is used, the spot when it aims, and the feet
-    for "held", "eaten" and everything with a radius around the player or a blow. ray, for "aim": an effect that comes in a row from the hand to that place: a small
+    for "held", "worn", "eaten" and everything with a radius around the player or a blow. ray, for "aim": an effect that comes in a row from the hand to that place: a small
     `fx.burst(...)` becomes a beam. sound: a name or `sound...`.
     damage, heal: points, two for a heart. burn: seconds on fire. inflict: `("slowness", 5, 2)`, as in behavior.melee. push: blocks per second away from the player; for
     "self" where the player looks: a dash, and below 0 a jump back. lift: the same, straight up. throw: `count` of an entity from the hand, at `speed` blocks per
@@ -60,12 +63,12 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
     if effect is None and to is not None and not isinstance(to, str):          # on("used", fx.burst())
         to, effect = None, to
-    to = to or ("aim" if event == "hit" or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
+    to = to or ("aim" if event == "hit" or event == "struck" and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
     _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
-    round_it = radius and (to == "self" or event == "hit")
-    at = at or ("feet" if round_it or event in ("held", "eaten") and to == "self" else "spot" if to == "aim" else "hand")
+    round_it = radius and (to == "self" or event in ("hit", "struck"))
+    at = at or ("feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
         raise McfaError(where, f"at={at!r} is not known", f"use {', '.join(PLACES)}")
     for name, value, low, high in (("reach", reach, 1, 128), ("cooldown", cooldown, 0, 3600), ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cost", cost or 0, 0, 64)):
@@ -78,23 +81,83 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 
 
+def wear(slot: str, look=None, armor: float = 0, tough: float = 0, steady: float = 0, speed: float = 0, health: float = 0, cover: "float | None" = None, face: bool = False) -> Wear:
+    """What somebody puts on, for `mod.item(wear=...)`: armor, a hat, boots, a mask. Players use it, and so do creatures of the game that wear things, such as a zombie.
+
+    slot: "head", "chest", "legs" or "feet". look: a material for what goes around the body, `mat.metal("#8a93a0")`, or {"body": ..., "arms": ...} for the chest and
+    {"belt": ..., "legs": ...} for the legs. Without it, and only for the head, the item itself is on the head, with the shape of the Model that is its picture: a hat, horns, a crown.
+    Build that around the head: (0, 0, 0) is the middle of the neck, the head is 8 pixels wide, high and deep, and looks to -Z.
+    armor: points (iron: head 2, chest 6, legs 5, feet 2), tough: against hard blows (diamond has 2 each). steady: share of a push that it takes away, 0 to 1.
+    speed: how much faster somebody walks, 0.1 is a tenth, and below 0 slower. health: points more. cover: how much of the arms, legs or feet it covers, 0 to 1.
+    face: a helmet of a material also covers the face. With `lasts` blows wear it down. On 1.21.1 only what is on the head is seen; the rest does protect.
+    """
+    where = "item.wear"
+    if slot not in SLOTS:
+        raise McfaError(where, f"there is no place {slot!r} on a body", f"use {', '.join(SLOTS)}")
+    for name, value, low, high in (("armor", armor, 0, 30), ("tough", tough, 0, 20), ("steady", steady, 0, 1), ("speed", speed, -0.9, 5), ("health", health, -19, 1000), ("cover", cover or 0, 0, 1)):
+        _within(where, name, value, low, high)
+    if look is None and slot != "head":
+        raise McfaError(where, f"nobody sees what it is on the {slot}", 'give a material: item.wear("chest", mat.metal("#8a93a0"))')
+    return Wear(slot, armor, tough, steady, speed, health, None if look is None else _skin(where, slot, look, cover, face))
+
+
+# Per slot: name in `look`, part of a body, and how much of its length it takes, from the top or from below
+WORN = {"head": (("head", "head", 8, True),), "chest": (("body", "body", 12, True), ("arms", "arm", 6, True)), "legs": (("belt", "body", 4, False), ("legs", "leg", 9, True)),
+        "feet": (("feet", "leg", 5, False),)}
+
+
+def _skin(where: str, slot: str, look, cover: "float | None", face: bool) -> np.ndarray:
+    """What is worn, painted on the parts of a body, with the same light as on a model."""
+    from ..export.held import PLACES, skin
+    from ..model.builder import Model
+    names = [n for n, *_ in WORN[slot]]
+    if not isinstance(look, dict):
+        look = dict.fromkeys(names, look)
+    if wrong := set(look) - set(names) or not look:
+        raise McfaError(where, f"look={wrong or look!r} does not fit on the {slot}", f"give a material, or one for {' and '.join(names)}")
+    out = {}
+    density = 1
+    for name, part, tall, top in WORN[slot]:
+        if name not in look:
+            continue
+        w, whole, d = PLACES[part][1]
+        if cover is not None and name not in ("body", "belt", "head"):
+            tall = max(1, round(cover * whole))
+        m = Model(f"worn {name}")
+        density = min(4, max(1, round(m.density)))
+        m.density = density
+        m.bone(name, (0, 0, 0)).box((w, tall, d), look[name], center=(0, tall / 2, 0))
+        made = m.bake()
+        arts = {}
+        for side, (u, v, tw, th) in made.bones[0].cubes[0].uv.items():
+            art = made.texture[v:v + th, min(u, u + tw):max(u, u + tw)]
+            arts[side] = (art if tw > 0 else art[:, ::-1]).copy()
+        if part == "head" and not face:                # the face stays free
+            n = density
+            arts["north"][3 * n:, n:-n] = 0
+        if tall < whole:                               # nothing where it is open
+            arts.pop("down" if top else "up", None)
+        out[part] = (0 if top else whole - tall, arts)
+    return skin(out, density)
+
+
 def recipe(*rows, count: int = 1, **what) -> Recipe:
     """How players make it at a crafting table, for `mod.item(recipe=...)`. Rows of letters, a space is empty: `item.recipe(" E", "S ", E="ender_pearl", S="stick")`,
-    or without letters just what goes together: `item.recipe("honey_bottle", "blaze_powder")`. Names of the game, or tags such as "#planks". count: how many come out."""
+    or without letters just what goes together: `item.recipe("honey_bottle", "blaze_powder")`. Names of the game, of other items of this mod (`"gem"`), or tags such as "#planks". count: how many come out."""
     where = "item.recipe"
     if not rows or not all(isinstance(r, str) and r for r in rows) or not 1 <= count <= 64:
         raise McfaError(where, f"{rows!r}, count={count!r} is not a recipe", 'write for example item.recipe(" E", "S ", E="ender_pearl", S="stick")')
     if not what:
         if len(rows) > 9:
             raise McfaError(where, f"{len(rows)} things do not fit on a crafting table", "use 9 at most")
-        return Recipe([], {str(i): _names(where, r)[0] for i, r in enumerate(rows)}, count)
+        return Recipe([], {str(i): _names(where, r, own=True)[0] for i, r in enumerate(rows)}, count)
     width = max(map(len, rows))
     if len(rows) > 3 or width > 3:
         raise McfaError(where, "it is larger than a crafting table", "use 3 rows of 3 letters at most")
     used = {c for r in rows for c in r} - {" "}
     if used != set(what):
         raise McfaError(where, f"the letters in the rows are {', '.join(sorted(used))}, and {', '.join(sorted(what))} have a meaning", "give every letter in the rows a meaning, and no others")
-    return Recipe([r.ljust(width) for r in rows], {k: _names(where, v)[0] for k, v in sorted(what.items())}, count)
+    return Recipe([r.ljust(width) for r in rows], {k: _names(where, v, own=True)[0] for k, v in sorted(what.items())}, count)
 
 
 def draw(*rows, light: float = 0.35, edge: float = 0.4, grain: float = 0.08, **colors) -> Picture:
@@ -143,14 +206,15 @@ def _square(where: str, art: np.ndarray) -> np.ndarray:
     return out
 
 
-def _picture(where: str, picture, tool: bool, root: "Path | None") -> np.ndarray:
-    """(size, size, 4) uint8 of whatever was given as the picture of an item."""
+def _picture(where: str, picture, tool: bool, root: "Path | None") -> tuple:
+    """(size, size, 4) uint8 of whatever was given as the picture of an item, and its model or None."""
     from ..model.builder import Model
     if isinstance(picture, Picture):
-        return picture.art
+        return picture.art, None
     if isinstance(picture, Model):
         from ..export.icon import still
-        return still(picture.bake(), roll=45 if tool else 0)
+        whole = picture.bake()
+        return still(whole, roll=45 if tool else 0), whole
     if hasattr(picture, "pivot"):                      # a bone: that part of its model, with what hangs on it
         from ..export.icon import still
         whole, part = picture.model.bake(), {picture.name}
@@ -158,7 +222,8 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> np.ndarray
             part |= {bone.name} if bone.parent in part else set()
         if not any(bone.cubes for bone in whole.bones if bone.name in part):
             raise McfaError(where, f"bone {picture.name!r} has no boxes, so there is nothing to see", "give a bone with boxes on it or below it")
-        return still(replace(whole, bones=[bone if bone.name in part else replace(bone, cubes=[]) for bone in whole.bones]), roll=45 if tool else 0)
+        whole = replace(whole, bones=[bone if bone.name in part else replace(bone, cubes=[]) for bone in whole.bones])
+        return still(whole, roll=45 if tool else 0), whole
     if isinstance(picture, (str, Path)):
         path = Path(root or ".") / picture
         if not path.is_file():
@@ -166,8 +231,8 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> np.ndarray
         with Image.open(path) as image:
             if image.width != image.height or not SIZES[0] <= image.width <= SIZES[1] or not math.log2(image.width).is_integer():
                 raise McfaError(where, f"picture {str(picture)!r} is {image.width}x{image.height} pixels", "make it square: 16, 32 or 64 pixels")
-            return np.asarray(image.convert("RGBA"))
+            return np.asarray(image.convert("RGBA")), None
     raise McfaError(where, f"{picture!r} is not a picture", "use item.draw(...), a Model, or the path of a .png")
 
 
-__all__ = ["Picture", "Recipe", "draw", "on", "recipe"]
+__all__ = ["Picture", "Recipe", "draw", "on", "recipe", "wear"]

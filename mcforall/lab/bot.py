@@ -33,6 +33,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND, "viewer": lab.VIEWER,
         "mcfa": [sys.executable, "-m", "mcforall"],
         "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
+        "blocks": [{"id": f"{m.id}:{n}", "looks": [f"{m.id}:{b.file(i)}{'_north' if b.turns else ''}" for i in range(len(b.looks))]} for m in mods for n, b in m.blocks.items()],
         "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
@@ -45,11 +46,25 @@ def spec(mods: list, packs: list[Path]) -> dict:
 
 def _entity(m, e) -> dict:
     """What it should look like, its sound when it is hurt when that is one of the mod, whether it is a thing, and the flag for its bar."""
-    aim = not e.scenery or any(b.params.get("event") == "used" for b in e.behavior)          # nobody can aim at other scenery
+    aim = not e.scenery or any(b.params.get("event") == "used" or b.type in ("mcforall:talk", "mcforall:trade") for b in e.behavior)          # nobody can aim at other scenery
     more = 0.1 if e.solid else 0
     bar = next((b for b in e.behavior if b.type == "mcforall:boss"), None)
     return {"id": f"{m.id}:{e.name}", "title": e.title["en_us"], "width": aim and e.width + more, "height": aim and e.height, "clip": next(iter(e.model.clips), None),
-            "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "thing": not e.alive and not e.scenery, "bar": bar is not None, "when": bar and bar.params["when"]}
+            "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "thing": not e.alive and not e.scenery, "bar": bar is not None, "when": trial.meet("@e[tag=bot]", bar and bar.params["when"]),
+            "talk": _talk(e), "shop": any(b.type == "mcforall:trade" for b in e.behavior)}
+
+
+def _talk(e) -> "dict | None":
+    """The first page of its conversation as a new player sees it, and a choice that goes on to another page."""
+    talk = next((b.params for b in e.behavior if b.type == "mcforall:talk"), None)
+    if talk is None:
+        return None
+    pages, text = {p["name"]: p for p in talk["pages"]}, lambda x: x if isinstance(x, str) else x["en_us"]
+    own = [talk["steps"][i].params for i in talk["pages"][0]["choices"]]
+    way = next((c for c in own if c["to"] and not c["item"] and not c["become"] and not c["gone"]), None)
+    return {"text": text(talk["pages"][0]["text"]), "choices": [text(c["label"]) for c in own if not c["when"]], "when": trial.meet("@e[tag=bot]", talk["when"]),
+            "press": way and text(way["label"]), "ready": way and [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in trial.meet("@e[tag=bot]", way["when"])],
+            "then": way and text(pages[way["to"]]["text"])}
 
 
 def run(mods: list, packs: list[Path]) -> tuple[bool, str]:

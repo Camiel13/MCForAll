@@ -13,14 +13,14 @@ import java.util.Set;
 /** Draws an MCForAll entity: the runtime's own skeleton has the pose, vanilla does the shadow, name, fire and the like. */
 final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, CarriedModel> {
     private final EntityDefinition definition;
-    private final Identifier texture;
+    private final Identifier[] textures;                 // one for each variant
 
     @SuppressWarnings("this-escape")
     CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
-        super(context, new CarriedModel(Faces.read(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
+        super(context, new CarriedModel(Faces.all(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
         this.definition = definition;
-        this.texture = definition.id().withPath(p -> "textures/entity/" + p + ".png");
-        if (!definition.glowing().isEmpty()) addLayer(new GlowLayer(this, definition));
+        this.textures = definition.variants().stream().map(v -> definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + ".png")).toArray(Identifier[]::new);
+        if (definition.variants().stream().anyMatch(v -> !v.glowing().isEmpty())) addLayer(new GlowLayer(this, definition));
     }
 
     @Override
@@ -30,13 +30,14 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
 
     @Override
     public Identifier getTextureLocation(CarriedState state) {
-        return texture;
+        return textures[state.variant];
     }
 
     @Override
     public void extractRenderState(CarriedMob entity, CarriedState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
         state.pose = entity.animate(partialTick).copy();
+        state.variant = entity.variant();
         state.turn = definition.turnsFreely() ? entity.turn(partialTick) : null;
         state.hidden = null;
         if (!definition.visibleWhen().isEmpty()) {
@@ -46,7 +47,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
                 state.hidden[i] = !definition.isBoneVisible(definition.rig().bones.get(i).name(), flags);
             }
         }
-        if (definition.deathClip() >= 0 || !definition.alive()) {
+        if (!definition.deaths().isEmpty() || !definition.alive()) {
             // Its own death clip shows dying: no vanilla tipping over, and red only for the blow itself. A thing never has either
             state.deathTime = 0;
             state.hasRedOverlay = definition.alive() && entity.hurtTime > 0;
@@ -69,10 +70,10 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
     @Override
     //? if >=26.3
     //~ protected AABB getBoundingBoxForCulling(CarriedMob entity, float partialTick) {
-        //~ return super.getBoundingBoxForCulling(entity, partialTick).inflate(definition.reach());
+        //~ return super.getBoundingBoxForCulling(entity, partialTick).inflate(definition.reach() * entity.getScale());
     //? else
     protected AABB getBoundingBoxForCulling(CarriedMob entity) {
-        return super.getBoundingBoxForCulling(entity).inflate(definition.reach());
+        return super.getBoundingBoxForCulling(entity).inflate(definition.reach() * entity.getScale());
     //? end
     }
 }

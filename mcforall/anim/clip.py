@@ -42,6 +42,7 @@ class ClipBuilder:
         self._sounds: list = []
         self._effects: list = []
         self._loose: list[str] = []                    # bones that physics lets fall
+        self._ground = None                            # what they fall on, when that is not flat
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
         """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, a function seconds -> (x, y, z), or one (x, y, z) for the whole clip. ease: see poses."""
@@ -180,7 +181,7 @@ class ClipBuilder:
         tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
         short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.1}
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits)
+                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self._ground)
 
 
 def _reduced(keys, tolerance: float):
