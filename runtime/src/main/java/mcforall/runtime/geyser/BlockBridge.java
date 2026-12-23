@@ -59,7 +59,7 @@ final class BlockBridge {
                     }
                     event.registerOverride(state(block, s, stage, side, way), data.defaultBlockState());
                     states++;
-                } catch (RuntimeException | ReflectiveOperationException e) {
+                } catch (RuntimeException | ReflectiveOperationException | LinkageError e) {
                     McForAll.LOGGER.error("[MCForAll] Geyser did not accept the block {}, so Bedrock players do not see it", s, e);
                 }
             }
@@ -72,10 +72,10 @@ final class BlockBridge {
         double[] all = around(k.boxes().get(stage));
         CustomBlockComponents.Builder c = CustomBlockComponents.builder()
                 .geometry(GeometryComponent.builder().identifier("geometry." + mod + ".block." + name).build())
-                .materialInstance("*", MaterialInstance.builder().texture(mod + ".block." + name).renderMethod(switch (k.layer()) { case "cutout" -> "alpha_test"; case "translucent" -> "blend"; default -> "opaque"; }).faceDimming(k.solid()).ambientOcclusion(k.solid()).build())
+                .materialInstance("*", MaterialInstance.builder().texture(mod + ".block." + name).renderMethod(switch (k.layer()) { case "cutout" -> "alpha_test"; case "translucent" -> "blend"; default -> "opaque"; }).faceDimming(k.solid()).ambientOcclusionExponent(k.solid() ? 1 : 0).build())
                 .selectionBox(box(all)).lightEmission(k.light()[stage]).lightDampening(k.full() ? 15 : 0).friction(Math.min(0.9f, 1 - k.friction()));
         if (k.solid()) c.collisionBoxes(Arrays.stream(k.boxes().get(stage)).map(BlockBridge::box).toList());
-        else c.collisionBox(BoxComponent.emptyBox());
+        else c.collisionBoxes(List.of(BoxComponent.emptyBox()));
         if (k.hardness() >= 0) c.destructibleByMining(k.hardness());
         if (!side.isEmpty() && SIDES.get(side)[1] != 0) c.transformation(new TransformationComponent(0, SIDES.get(side)[1], 0));
         return NonVanillaCustomBlockData.builder().namespace(mod).name(file).components(c.build()).build();
@@ -90,7 +90,7 @@ final class BlockBridge {
         values.sort(null);
         return JavaBlockState.builder().identifier(k.id() + (values.isEmpty() ? "" : "[" + String.join(",", values) + "]"))
                 .javaId(through(way, "getNewBlockStateId", Block.getId(s))).stateGroupId(through(way, "getNewBlockId", BuiltInRegistries.BLOCK.getId(block)))
-                .blockHardness(k.hardness()).waterlogged(false).collision(stops).canBreakWithHand(!k.needsTool()).pistonBehavior(k.solid() ? "normal" : "destroy").hasBlockEntity(k.holds() > 0).build();
+                .blockHardness(k.hardness()).waterlogged(false).collision(stops).canBreakWithHand(!k.needsTool()).pistonBehavior(k.solid() ? "normal" : "destroy").build();
     }
 
     private static <T extends Comparable<T>> String value(BlockState s, net.minecraft.world.level.block.state.properties.Property<T> p) {

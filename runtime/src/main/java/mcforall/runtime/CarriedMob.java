@@ -125,8 +125,14 @@ public class CarriedMob extends PathfinderMob {
         carries = definition().carries();
         if (level.isClientSide()) return;
         EntityDefinition d = definition();                 // what it was before comes over this when it is loaded
-        if (d.variants().size() > 1) setAttached(McForAll.VARIANT, pick(d.variants()));
+        look();
         if (d.smallest() != 1 || d.largest() != 1) size(d.smallest() + getRandom().nextFloat() * (d.largest() - d.smallest()));
+    }
+
+    /** Choose a variant when it has none. */
+    private void look() {
+        List<EntityDefinition.Variant> all = definition().variants();
+        if (all.size() > 1 && !hasAttached(McForAll.VARIANT)) setAttached(McForAll.VARIANT, pick(all));
     }
 
     private int pick(List<EntityDefinition.Variant> all) {
@@ -940,6 +946,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(ValueInput in) {
         super.readAdditionalSaveData(in);
+        if (!level().isClientSide()) look();               // an older Fabric API takes away what it had when nothing was saved, as for /summon
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
         wild = in.getBooleanOr("mcforall_wild", false);
