@@ -154,20 +154,26 @@ async function main () {
       const form = until('modal_form_request', 'form', has(e.talk.text), 6000)
       cmd(`execute as ${ME} run mcfa talk @e[tag=bot,limit=1]`)
       const p = await comes('  and its conversation is a form', form)
+      let open = p
       if (p) {
         show('  with its choices', e.talk.choices.every(c => p.data.includes(c)), p.data)
         if (e.talk.press) {
           const next = until('modal_form_request', 'next page', has(e.talk.then), 6000)
           const buttons = JSON.parse(p.data).buttons.map(b => b.text || '')
           client.queue('modal_form_response', { form_id: p.form_id, has_response_data: true, data: String(buttons.findIndex(b => b.includes(e.talk.press))), has_cancel_reason: false })
-          await comes(`  and "${e.talk.press}" goes on`, next)
+          open = await comes(`  and "${e.talk.press}" goes on`, next)
         }
       }
+      // What stays open keeps every later screen and form away, as it does for a real player
+      if (open) client.queue('modal_form_response', { form_id: open.form_id, has_response_data: false, has_cancel_reason: true, cancel_reason: 'closed' })
+      await wait(300)
     }
     if (e.shop) {
       const trade = until('update_trade', 'shop', () => true, 6000)
       cmd(`execute as ${ME} run mcfa talk @e[tag=bot,limit=1] shop`)
-      await comes('  and its shop opens', trade, p => plain(p.offers).slice(0, 200))
+      const p = await comes('  and its shop opens', trade, p => plain(p.offers).slice(0, 200))
+      if (p) client.write('container_close', { window_id: p.window_id, window_type: p.window_type, server: false })
+      await wait(300)
     }
     if (e.talk || e.shop) cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
     const gone = until('remove_entity', 'removal', () => true, 8000)
@@ -282,6 +288,45 @@ async function main () {
     show(`  and arrives as itself${b.looks.length > 1 ? `, in ${b.looks.length} looks` : ''}`, wrong.length === 0, wrong.join('; '))
   }
   if (spec.blocks.length) cmd(`setblock 0 ${G} 2 minecraft:air`)
+  // A building comes as many blocks at once. What is not air has to be there, wherever the player looks
+  if (spec.rooms.length && !numbers.has('minecraft:air')) for (const b of ['minecraft:stone', 'minecraft:air']) await number(b, b)
+  for (const room of spec.rooms) {
+    const there = new Map(), put = (p, id) => there.set(`${p.x} ${p.y} ${p.z}`, id)
+    const one = p => { if (p.layer === 0) put(p.position, p.block_runtime_id) }, many = p => p.blocks.forEach(b => put(b.position, b.runtime_id))
+    client.on('update_block', one).on('update_subchunk_blocks', many)
+    cmd(`place template ${room.id} 0 ${G + 1} 2`)
+    await wait(2500)
+    client.off('update_block', one).off('update_subchunk_blocks', many)
+    const solid = [...there.values()].filter(id => id !== numbers.get('minecraft:air')).length
+    show(`the building ${room.id} arrives`, solid >= room.blocks, `${solid} of ${room.blocks} blocks, ${new Set(there.values()).size} kinds`)
+    cmd(`fill 0 ${G} 2 26 ${G + 27} 28 minecraft:air`, 'kill @e[type=!minecraft:player]')
+    await wait(300)
+  }
+  // A villager of the game shows what the mod lets it sell. Not each of them has it
+  if (spec.stalls.length) cmd(`gamemode survival ${ME}`, `clear ${ME}`, `tp ${ME} 0.5 ${G} 0.5`)
+  for (const s of spec.stalls) {
+    const left = new Set(s.gives)
+    const names = new Set()
+    for (let i = 0; i < s.tries && left.size; i++) {
+      const arrives = until('add_entity', 'villager', p => /villager|wandering_trader/.test(p.entity_type), 6000), shop = until('update_trade', 'shop', () => true, 5000)
+      cmd(`summon ${s.kind} 0.5 ${G} 2.5 {Tags:["bot"],NoAI:1b,Silent:1b${s.data}}`)
+      const who = await arrives.catch(() => null)
+      await wait(400)
+      if (who) {
+        client.write('inventory_transaction', { transaction: { legacy: { legacy_request_id: 0 }, transaction_type: 'item_use_on_entity', actions: [], transaction_data: {
+          entity_runtime_id: who.runtime_id, action_type: 'interact', hotbar_slot: 0, hand: 'main_hand', held_item: { network_id: 0 }, player_pos: { x: 0.5, y: G + 1.62, z: 0.5 }, click_pos: { x: 0, y: 1, z: 0 } } } })
+      }
+      const p = await shop.catch(() => null)
+      if (p) {
+        for (const [, n] of plain(p.offers).matchAll(/"Name":\{"type":"string","value":"([^"]*)"/g)) { names.add(n); left.delete(n.replace(/_item$/, '')) }
+        client.write('container_close', { window_id: p.window_id, window_type: p.window_type, server: false })
+      }
+      cmd('tp @e[tag=bot] 0 -200 0', 'kill @e[tag=bot]')
+      await wait(300)
+    }
+    show(`${s.who} sells ${s.gives.join(', ')}`, left.size === 0, left.size ? (names.size ? `it has ${[...names].join(', ')}` : 'no shop opens') : '')
+  }
+  if (spec.stalls.length) cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
   for (const id of spec.effects) {
     const space = id.split(':')[0] + ':'
     const particle = until('spawn_particle_effect', 'particles', p => p.particle_name.startsWith(space), 6000)

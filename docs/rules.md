@@ -27,7 +27,7 @@ def the_tenth_zombie_gives_a_medal(t):
     t.number("score.zombies", 8)
     for tenth in (False, True):
         t.hurt(t.spawn("zombie", still=True), amount=100)
-        t.expect("a medal" if tenth else "nothing yet", lambda: t.dropped("medal") + t.has("medal") == tenth, within=3)
+        t.expect("a medal" if tenth else "nothing yet", lambda: t.dropped("medal") == tenth, within=3)
 
 
 def a_place_slows_who_comes_in(t):
@@ -39,6 +39,17 @@ def a_place_slows_who_comes_in(t):
 def the_first_diamond_only(t):
     t.give("diamond")
     t.expect("the first", lambda: t.number("score.first_got_diamond") == 1)
+
+
+def a_thunderstorm_is_no_night(t):
+    t.time("noon")
+    t.wait(1)
+    nights = t.number("world.nights")
+    t.run("weather thunder")
+    t.never("counted as a night", lambda: t.number("world.nights") > nights, during=8)
+    t.time("night")
+    t.expect("the night is", lambda: t.number("world.nights") == nights + 1)
+    t.run("weather clear")
 ```
 
 ## When
@@ -52,7 +63,7 @@ def the_first_diamond_only(t):
 | `used` | items | with success, as the game counts it; an item of a mod at every click |
 | `broken`, `placed` | blocks | by a player |
 | `enter`, `leave` | | a place, see below. Who joins inside it was there already |
-| `day`, `night`, `every` | | about nobody: for all players who are there |
+| `day`, `night`, `every` | | about nobody: for all players who are there. Night is by the clock, from 12542 to 23460: a thunderstorm is none |
 | `when` | | the moment that `when=` becomes true, for each player when it is about a `score.` or `team.` |
 
 - **Where**: `dimension`, `biome`, `structure` and `area` work with every event: `rule.on("kill", of="blaze", structure="fortress")`. With `enter` and `leave` they are the place itself. A structure counts where the game built it in new land, not where
@@ -126,7 +137,7 @@ def from_the_miller_to_the_smith(t):
     t.expect("the next step", lambda: t.reads("Go back to the miller"))
     t.use(miller)
     t.choose("I will")
-    t.expect("the letter is there", lambda: t.has("letter") + t.dropped("letter") == 1)
+    t.expect("the letter is there", lambda: t.dropped("letter") == 1)
     smith = t.spawn("smith", x=-3, still=True)
     t.use(smith, "letter")
     t.choose("A letter")

@@ -47,7 +47,7 @@ public final class Music {
     /** {@code tracks}: the names of their sounds, with how many ticks they take. {@code plays}: whether it has a place, a time or a number of its own. */
     private record Piece(Identifier id, List<Track> tracks, float fade, int pause, String time, boolean plays, String when, Rules.Where where) {
         boolean fits(MinecraftServer server, ServerPlayer p) {
-            return plays && (time == null || server.overworld().isBrightOutside() == time.equals("day")) && Scores.holds(server, when, p) && where.has((ServerLevel) p.level(), p.position());
+            return plays && (time == null || Rules.day(server.overworld()) == time.equals("day")) && Scores.holds(server, when, p) && where.has((ServerLevel) p.level(), p.position());
         }
 
         boolean loops() {

@@ -30,6 +30,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -202,6 +203,12 @@ public final class Rules {
                 .forEach(plan -> go(level.getServer(), plan));
     }
 
+    /** By the clock: in a thunderstorm the game itself calls it dark outside. These are the moments at which that changes in clear weather. Without a clock, as in the Nether, it is never day. */
+    public static boolean day(Level level) {
+        long time = Math.floorMod(level.getDefaultClockTime(), 24000L);
+        return !level.dimensionType().hasFixedTime() && (time < 12542 || time >= 23460);
+    }
+
     private static void tick(MinecraftServer server) {
         if (!server.tickRateManager().runsNormally()) return;          // after /tick freeze the clock stands still, and it would be the same moment all the time
         long now = server.overworld().getGameTime();
@@ -213,7 +220,7 @@ public final class Rules {
                     if (now % r.every == 0) all.add(plan(r, server, null, null));
                 }
                 case "day", "night" -> {
-                    if (now % NUMBERS == 0 && turns(r.key, server.overworld().isBrightOutside() == r.event.equals("day"))) all.add(plan(r, server, null, null));
+                    if (now % NUMBERS == 0 && turns(r.key, day(server.overworld()) == r.event.equals("day"))) all.add(plan(r, server, null, null));
                 }
                 case "when" -> {
                     if (now % NUMBERS != 0) break;

@@ -2039,7 +2039,7 @@ def _stalls(t, mod: Mod):
             left = {item_id(mod, o.params["gives"]) for o in s.offers}
             for _ in range(math.ceil(5 / s.chance)):
                 kind = "minecraft:wandering_trader" if who == "wandering_trader" else "minecraft:villager"
-                trial.cmd(f"clear {lab.VIEWER}", f"summon {kind} 0.5 {G} 2.5 {{Tags:[mcfa_stall],NoAI:1b,Silent:1b{data}}}")
+                trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}", f"summon {kind} 0.5 {G} 2.5 {{Tags:[mcfa_stall],NoAI:1b,Silent:1b{data}}}")
                 trial.look(0.5, G + 1.62, 0.5, (0.5, G + 1.2, 2.5), floor=False)
                 time.sleep(0.4)
                 trial.click(3)                                     # the game chooses what they sell when somebody asks for it

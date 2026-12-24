@@ -48,7 +48,9 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
         "music": [{"id": f"{m.id}:{n}", "sound": f"{m.id}:music.{n}.0"} for m in mods for n, x in m.pieces.items() if x.tracks],
         "menus": [x for m in mods for x in _menus(m)],
-        "words": [w for m in mods for w in _words(m)],
+        "stalls": [x for m in mods for x in _stalls(m)],
+        "rooms": [x for m in mods for s in m.structures.values() for x in _rooms(m, s)],
+        "words": [w for m in mods for w in _words(m, mods)],
     }
 
 
@@ -83,8 +85,28 @@ def _menus(m) -> list[dict]:
     return out
 
 
-def _words(m) -> list[dict]:
-    """The lists at the side and the bars, each with what makes it be there for the bot. Of several boards only the first, which nothing can hide."""
+def _stalls(m) -> list[dict]:
+    """Villagers of the game that sell something of the mod: how to get one, and how many to ask before one has to have it."""
+    out = []
+    for s in m.stalls:
+        who, gives = s.who[0], [f"{m.id}:{n}" for n in (o.params["gives"][0] if isinstance(o.params["gives"], (tuple, list)) else o.params["gives"] for o in s.offers) if n in m.items]
+        if gives:
+            data = "" if who.endswith("wandering_trader") else f',VillagerData:{{profession:"{who if ":" in who else "minecraft:" + who}",level:{s.level},type:"minecraft:plains"}}'
+            out.append({"who": who, "kind": "minecraft:wandering_trader" if not data else "minecraft:villager", "data": data, "gives": gives, "tries": math.ceil(5 / s.chance)})
+    return out[:3]
+
+
+def _rooms(m, s) -> list[dict]:
+    """A plan or a room of a structure that is small enough to stand in front of the bot, with how many blocks have to arrive."""
+    from ..export.structures import pools
+    out = [{"id": f"{m.id}:{file}", "blocks": sum(b.split("[")[0].removeprefix("minecraft:") != "air" for p, b in plan.blocks.items() if p not in (plan.doors if s.rooms else ()))}
+           for all_ in pools(s).values() for file, plan, _ in all_ if max(plan.size()) <= 24]
+    return out[:2]
+
+
+def _words(m, mods) -> list[dict]:
+    """The lists at the side and the bars, each with what makes it be there for the bot. Of several boards only the first, which nothing can hide:
+    the numbers of the other mods go back to 0 too, or a list of theirs stays in its place."""
     from ..export.java import params, scores
     from ..export.status import letter
     out, boards = [], [b for b in m.boards if b.type == "mcforall:board"][:1]
@@ -93,7 +115,7 @@ def _words(m) -> list[dict]:
         for text, when in [(x["text"], x["when"]) for x in p["steps"]] if b in boards else [(p["text"], None)]:
             commands = trial.meet(None, "&".join(w for w in (p["when"], when) if w))
             out.append({"kind": "list" if b in boards else "bar", "text": trial.plain(text), "when": [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in commands],
-                        "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for n in scores(m)]})
+                        "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for x in mods for n in scores(x)]})
     for s in [*m.statuses.values()][:3]:                  # a line above the hotbar, with its picture as a letter
         out.append({"kind": "status", "text": f"{letter(m, s.name)} {s.title['en_us']}", "before": [], "when": [f"mcfa inflict @a[tag=bot_player] {m.id}:{s.name} 5"]})
     from ..project import FITS
@@ -135,7 +157,7 @@ def _talk(e) -> "dict | None":
     pages, text = {p["name"]: p for p in talk["pages"]}, lambda x: x if isinstance(x, str) else x["en_us"]
     own = [talk["steps"][i].params for i in talk["pages"][0]["choices"]]
     way = next((c for c in own if c["to"] and not c["item"] and not c["become"] and not c["gone"]), None)
-    return {"text": trial.plain(talk["pages"][0]["text"]), "choices": [text(c["label"]) for c in own if not c["when"]], "when": trial.meet("@e[tag=bot]", talk["when"]),
+    return {"text": trial.plain(talk["pages"][0]["text"]), "choices": [text(c["label"]) for c in own if not c["when"]], "when": [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in trial.meet("@e[tag=bot]", talk["when"])],
             "press": way and text(way["label"]), "ready": way and [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in trial.meet("@e[tag=bot]", way["when"])],
             "then": way and trial.plain(pages[way["to"]]["text"])}
 

@@ -117,7 +117,7 @@ final class On implements Behavior {
     }
 
     private static boolean day(CarriedMob mob) {
-        return mob.level().isBrightOutside();
+        return mcforall.runtime.Rules.day(mob.level());
     }
 
     @Override

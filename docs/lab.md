@@ -32,7 +32,7 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 - `test` also plays the [tests of your own](#tests-of-your-own).
 - `reload` changes the mod while the game goes on: see [below](#a-change-while-the-game-runs).
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
-- `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
+- `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog, screens, buildings, what villagers sell. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.
 - `showcase` makes a path with a stand for every creature, thing, effect, sound and fog of the project (and of `--also ../other`), so that a person can try it all
   by clicking, in [the hall](#the-hall) or with `--world flat` on grass: clips, flags, materials, craters that repair themselves, what a sound is like from far, day and night. It starts the server when it is off; join at
