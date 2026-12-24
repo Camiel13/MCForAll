@@ -16,7 +16,7 @@ from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files
 from .items import BASE, _since as since, item_files, item_id, picture_files, stack
-from .structures import structure_files
+from .structures import loot, structure_files
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 
@@ -42,6 +42,11 @@ def java_files(mod: Mod) -> dict[str, bytes]:
         files[f"data/{mod.id}/advancement/{a.name}.json"] = json_bytes(_advancement(mod, a))
     if counted := [_counted(mod, a) for a in mod.advancements.values() if a.when]:
         files["mcforall/advancements.json"] = json_bytes(counted, compact=True)
+    if mod.found:
+        files["mcforall/loot.json"] = json_bytes([{"in": [_whole(t) for t in f.tables], "instead": number(min(1, sum(d.chance for d in f.drops))) if f.instead else 0, "table": loot(mod, f.drops, _of(f), f.instead)}
+                                                  for f in mod.found], compact=True)
+    if mod.stalls:
+        files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls], compact=True)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -163,6 +168,15 @@ def _filled(mod: Mod, text):
     if isinstance(text, dict):
         return {k: _filled(mod, v) for k, v in text.items()}
     return re.sub(FILLED, lambda m: m[0].replace(m[1], whole(mod, m[1])), text)
+
+
+def _whole(name: str) -> str:
+    return name if ":" in name else f"minecraft:{name}"
+
+
+def _of(f: ir.Found) -> str:
+    """For the game a table is for something, which says what it may ask."""
+    return {"entities": "entity", "blocks": "block"}.get(f.tables[0].rpartition(":")[2].partition("/")[0], "chest")
 
 
 def advancement_id(mod: Mod, name: str) -> str:

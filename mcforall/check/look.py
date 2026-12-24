@@ -64,14 +64,14 @@ def contents(mod: Mod) -> dict[str, dict]:
     for kind, all_ in (("item", {n: i for n, i in mod.items.items() if not i.block}), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds)):
         for name, thing in all_.items():
             out[f"{kind} {name}"] = {"": digest(base, thing, mod.items[name]) if kind == "block" else digest(base, thing)}
-    if mod.all_rules or mod.boards or mod.advancements:
-        out[RULES] = {"": digest(base, mod.all_rules, mod.boards, mod.advancements)}
+    if mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls:
+        out[RULES] = {"": digest(base, mod.all_rules, mod.boards, mod.advancements, mod.found, mod.stalls)}
     return out
 
 
 def _owner(where: str) -> str:
     named = re.match(r"(entity|item|block|structure|effect|sound) '([^']+)'", where)
-    return f"{named[1]} {named[2]}" if named else RULES if re.match(r"rule \d|the rules|advancement", where) else ""
+    return f"{named[1]} {named[2]}" if named else RULES if re.match(r"rule \d|the rules|advancement|loot \d|trades \d", where) else ""
 
 
 def _same(issue) -> str:

@@ -327,6 +327,23 @@ class Advancement:
 
 
 @dataclass
+class Found:
+    """What a mod adds to loot of the game. tables: such as "chests/simple_dungeon". instead: one of drops comes in the place of what is there, and not beside it."""
+    tables: list
+    drops: list
+    instead: bool
+
+
+@dataclass
+class Stall:
+    """What a mod adds to what villagers sell. who: professions, or "wandering_trader". offers: of behavior.offer."""
+    who: list
+    offers: list
+    level: int
+    chance: float
+
+
+@dataclass
 class Vein:
     """Where a block lies in new land. inside: the blocks and tags that it takes the place of, or, when it is a patch, that it stands on."""
     biomes: list

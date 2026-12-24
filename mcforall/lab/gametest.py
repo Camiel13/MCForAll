@@ -1490,6 +1490,65 @@ def _rules(t, mod: Mod):
         trial.cmd(f"kill {OTHER}", f"setblock {x} {y} {z + 1} minecraft:air", "time set noon")
     _boards(t, mod)
     _advancements(t, mod)
+    _found(t, mod)
+    _stalls(t, mod)
+
+
+def _as_item(mod: Mod, whole: str) -> str:
+    return f'*[custom_data~{{mcforall_item:"{whole}"}}]' if whole.partition(":")[0] == mod.id else whole
+
+
+def _found(t, mod: Mod):
+    """Ask the game for each kind of loot until everything of ours was in it."""
+    from ..export.items import item_id
+    v = lab.VIEWER
+    for f in mod.found:
+        for table in f.tables:
+            whole, short = table if ":" in table else f"minecraft:{table}", table.rpartition(":")[2]
+            tries, left = min(400, math.ceil(6 / min(d.chance for d in f.drops))), {item_id(mod, d.item) for d in f.drops}
+            kind, _, what = short.partition("/")               # a creature that dies and a block that breaks, because their tables ask for one
+            owner, way = whole.partition(":")[0], f"loot {whole}"
+            if kind == "entities" and "/" not in what:
+                trial.cmd(f"summon {owner}:{what} 3 {G} 6 {{Tags:[mcfa_dies],NoAI:1b,Silent:1b}}")
+                way = "kill @e[tag=mcfa_dies,limit=1]"
+            elif kind == "blocks":
+                trial.cmd(f"setblock 3 {G} 6 {owner}:{what}")
+                way = f"mine 3 {G} 6 minecraft:diamond_pickaxe"
+            trial.cmd(f"clear {v}")
+            for at in range(0, tries, 40):
+                if not left:
+                    break
+                trial.cmd(*[f"loot give {v} {way}"] * 40)
+                had = {n: trial.cmd(f"execute if items entity {v} container.* {_as_item(mod, n)}")[0] for n in left}
+                left -= {n for n, said in had.items() if "passed" in said.lower()}
+                trial.cmd(f"clear {v}", "kill @e[type=minecraft:item]")
+            trial.cmd(f"setblock 3 {G} 6 air", "tp @e[tag=mcfa_dies] 0 -200 0", "kill @e[tag=mcfa_dies]")
+            t.check(f"loot of {short}: {', '.join(d.item for d in f.drops)}", not left, f"{', '.join(sorted(left))} was not in {tries} of them" if left else "")
+
+
+def _stalls(t, mod: Mod):
+    """A villager of that profession and level, and whether it sells what we gave it."""
+    from ..export.items import item_id
+    for s in mod.stalls:
+        for w in s.who:
+            who, data = w.removeprefix("minecraft:"), ""
+            if who != "wandering_trader":
+                data = f',VillagerData:{{profession:"{w if ":" in w else "minecraft:" + w}",level:{s.level},type:"minecraft:plains"}}'
+            left = {item_id(mod, o.params["gives"]) for o in s.offers}
+            for _ in range(math.ceil(5 / s.chance)):
+                kind = "minecraft:wandering_trader" if who == "wandering_trader" else "minecraft:villager"
+                trial.cmd(f"clear {lab.VIEWER}", f"summon {kind} 0.5 {G} 2.5 {{Tags:[mcfa_stall],NoAI:1b,Silent:1b{data}}}")
+                trial.look(0.5, G + 1.62, 0.5, (0.5, G + 1.2, 2.5), floor=False)
+                time.sleep(0.4)
+                trial.click(3)                                     # the game chooses what they sell when somebody asks for it
+                trial.until(lambda: trial.screen()["kind"], 3)
+                said = trial.cmd("data get entity @e[tag=mcfa_stall,limit=1] Offers")[0]
+                trial.close()
+                trial.cmd("tp @e[tag=mcfa_stall] 0 -200 0", "kill @e[tag=mcfa_stall]")
+                left = {n for n in left if f'"{n}"' not in said}
+                if not left:
+                    break
+            t.check(f"{who}{'' if who == 'wandering_trader' else f' of level {s.level}'}: sells {', '.join(o.params['gives'] for o in s.offers)}", not left, f"it does not sell {', '.join(sorted(left))}" if left else "")
 
 
 def _advancements(t, mod: Mod):
@@ -1570,7 +1629,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
-        if (mod.all_rules or mod.boards or mod.advancements) and (not only or "rules" in only):
+        if (mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:
             _effects(t, mod)

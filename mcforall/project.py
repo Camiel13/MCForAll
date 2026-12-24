@@ -85,6 +85,8 @@ class Mod:
         self.fogs: dict[str, Fog] = {}
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
+        self.found: list = []                          # what loot() and trades() were given
+        self.stalls: list = []
         self.boards: list = []                         # the boards and bars among it
         self.inner: set[str] = set()                   # effects that belong to something else, such as the halo of a light
         self.inner_sounds: set[str] = set()
@@ -175,6 +177,40 @@ class Mod:
             raise McfaError(where, f"icon={icon!r} is not a name", 'use an item, such as "diamond", or an item or creature of this mod')
         self.advancements[name] = Advancement(name, _words(where, "title", title, 60), _words(where, "text", text, 200), icon, _shared(where, when, None, None, True)["when"], parent, frame, bool(hidden), bool(quiet), background)
         return name
+
+    def loot(self, where, *drops, instead: "bool | None" = None) -> None:
+        """Put something in loot that the game already has: `mod.loot("chests/simple_dungeon", behavior.drop("gem", (1, 3), chance=0.4))`. For Bedrock players too.
+
+        where: one table or a list: "chests/...", "entities/zombie", "blocks/short_grass", "gameplay/fishing"; `mcfa names dungeon` finds them. drops: names, or `behavior.drop(...)` with a chance each; `looting` counts for creatures.
+        instead: one of them comes in the place of what the game would give, by its chance, and otherwise what the game has. Default: that is so for "gameplay/...", where somebody gets one thing at a time, and everywhere else it comes beside it.
+        Chests that were opened before stay as they are."""
+        from .behavior import _names, drop
+        from .model.ir import Drop, Found
+        tables = _names("loot", where)
+        what = [drop(d) if isinstance(d, str) else d for d in drops]
+        if not tables or not what or not all(isinstance(d, Drop) for d in what):
+            raise McfaError("loot", f"{where!r} with {drops!r} is not possible", 'use mod.loot("chests/simple_dungeon", behavior.drop("gem", (1, 3), chance=0.4))')
+        if instead is None and len({t.removeprefix("minecraft:").startswith("gameplay/") for t in tables}) > 1:
+            raise McfaError("loot", 'some of these are "gameplay/..." and some are not', "say instead=True or instead=False, or call it twice")
+        instead = tables[0].removeprefix("minecraft:").startswith("gameplay/") if instead is None else bool(instead)
+        if instead and sum(d.chance for d in what) > 1.0001:
+            raise McfaError("loot", f"only one of them comes in the place of what is there, and their chances are {sum(d.chance for d in what):g} together", "stay at 1 or less together")
+        self.found.append(Found(tables, what, instead))
+
+    def trades(self, who, *offers, level: int = 1, chance: float = 1.0) -> None:
+        """Let villagers of the game sell or buy something more: `mod.trades("farmer", behavior.offer(("emerald", 3), "gem"), level=2)`. For Bedrock players too.
+
+        who: a profession or a list, such as "farmer" and "librarian", or "wandering_trader". offers: `behavior.offer(cost, gives, also, most)`; without `most`, 12 times before the villager has to work again.
+        level: 1 (novice) to 5 (master): it is there from the moment that a villager reaches that level, beside what the game chooses, so who has that level already does not get it. The wandering trader has no levels.
+        chance: of each offer, for each villager, 0 to 1. For a creature of your own: `behavior.trade`."""
+        from .behavior import Behavior, _names
+        from .model.ir import Stall
+        whom = _names("trades", who)
+        if not whom or not offers or not all(isinstance(o, Behavior) and o.type == "mcforall:offer" for o in offers):
+            raise McfaError("trades", f"{who!r} with {offers!r} is not possible", 'use mod.trades("farmer", behavior.offer(("emerald", 3), "gem"))')
+        if level not in (1, 2, 3, 4, 5) or not 0 < chance <= 1:
+            raise McfaError("trades", f"level={level!r}, chance={chance!r} is not possible", "use a level of 1 to 5, and a chance above 0 and up to 1")
+        self.stalls.append(Stall(whom, list(offers), int(level), float(chance)))
 
     def rules(self, *rules) -> None:
         """Add what happens without a creature, item or block of the mod: a player joins, kills, gets, breaks or enters something, it becomes night, a number is reached.

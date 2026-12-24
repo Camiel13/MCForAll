@@ -1,6 +1,7 @@
 """What each version of Minecraft knows: items, blocks and their states, creatures, effects, sounds, biomes, tags and commands. names.json holds the names only, as the game itself reports them."""
 import difflib
 import json
+import re
 from functools import lru_cache
 
 from . import paths
@@ -55,7 +56,7 @@ def near(name: str, there, n: int = 1) -> list[str]:
     """The names that somebody probably meant: one with a slip of the pen, or else one of which this is a part."""
     there, short = list(there), name.replace(" ", "_").lower()
     found = difflib.get_close_matches(short, there, n, 0.75)
-    return found or sorted((x for x in there if len(short) > 3 and short in x.replace(".", "_").split("_")), key=len)[:n] or difflib.get_close_matches(short, there, n, 0.6)
+    return found or sorted((x for x in there if len(short) > 3 and short in re.split(r"[._/]", x)), key=len)[:n] or difflib.get_close_matches(short, there, n, 0.6)
 
 
 def find(word: str, version: str) -> dict[str, list[str]]:

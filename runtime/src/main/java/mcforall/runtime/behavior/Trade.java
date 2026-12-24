@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.OwnItems;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponentExactPredicate;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -34,7 +35,18 @@ final class Trade implements Behavior {
     private static final double FAR = 8;                   // blocks
 
     /** {@code most}: how often it can be done before the stock is empty, 0 for always. */
-    private record Offer(String cost, int costs, String also, int alsoCosts, String gives, int count, int most) {}
+    record Offer(String cost, int costs, String also, int alsoCosts, String gives, int count, int most) {
+        static Offer of(JsonObject o) {
+            boolean also = !o.get("also").isJsonNull();
+            return new Offer(o.get("cost").getAsString(), o.get("cost_count").getAsInt(), also ? o.get("also").getAsString() : null, also ? o.get("also_count").getAsInt() : 0,
+                    o.get("gives").getAsString(), o.get("gives_count").getAsInt(), o.get("most").getAsInt());
+        }
+
+        /** As the game has them. {@code xp}: for who sells it. {@code changes}: how much its price goes up and down. */
+        MerchantOffer made(RegistryAccess all, int uses, int most, int xp, float changes) {
+            return new MerchantOffer(Trade.cost(cost, costs, all), also == null ? Optional.empty() : Optional.of(Trade.cost(also, alsoCosts, all)), Talk.stack(gives, count, all), uses, most, xp, changes);
+        }
+    }
 
     private final CarriedMob mob;
     private final List<Offer> offers = new ArrayList<>();
@@ -55,12 +67,7 @@ final class Trade implements Behavior {
         again = (int) Math.round(Behaviors.clampFinite(p.number("again", 1200), 1200, 1, 86400) * 20);
         SoundEvent own = mcforall.runtime.Life.sound(p.json().get("sound"));
         sound = own != null ? own : SoundEvents.VILLAGER_YES;
-        for (JsonElement e : p.json().getAsJsonArray("steps")) {
-            JsonObject o = e.getAsJsonObject();
-            boolean also = !o.get("also").isJsonNull();
-            offers.add(new Offer(o.get("cost").getAsString(), o.get("cost_count").getAsInt(), also ? o.get("also").getAsString() : null, also ? o.get("also_count").getAsInt() : 0,
-                    o.get("gives").getAsString(), o.get("gives_count").getAsInt(), o.get("most").getAsInt()));
-        }
+        for (JsonElement e : p.json().getAsJsonArray("steps")) offers.add(Offer.of(e.getAsJsonObject()));
         sold = new int[offers.size()];
     }
 
@@ -82,8 +89,8 @@ final class Trade implements Behavior {
     }
 
     /** What has to be paid. One of our own items has to be that item, whatever a player called it or wore off it. */
-    private static ItemCost cost(String id, int count, ServerPlayer p) {
-        ItemStack one = Talk.stack(id, count, p);
+    private static ItemCost cost(String id, int count, RegistryAccess all) {
+        ItemStack one = Talk.stack(id, count, all);
         if (OwnItems.kind(one) == null) return new ItemCost(one.getItem(), count);
         DataComponentExactPredicate asks = DataComponentExactPredicate.allOf(one.getComponentsPatch().forget(t -> t == DataComponents.DAMAGE || t == DataComponents.ENCHANTMENTS).split().added());
         return new ItemCost(BuiltInRegistries.ITEM.wrapAsHolder(one.getItem()), count, asks);
@@ -140,8 +147,7 @@ final class Trade implements Behavior {
         Till(ServerPlayer p) {
             for (int i = 0; i < offers.size(); i++) {
                 Offer o = offers.get(i);
-                list.add(new MerchantOffer(cost(o.cost, o.costs, p), o.also == null ? Optional.empty() : Optional.of(cost(o.also, o.alsoCosts, p)), Talk.stack(o.gives, o.count, p),
-                        o.most == 0 ? 0 : sold[i], o.most == 0 ? Integer.MAX_VALUE : o.most, 0, 0f));
+                list.add(o.made(p.registryAccess(), o.most == 0 ? 0 : sold[i], o.most == 0 ? Integer.MAX_VALUE : o.most, 0, 0f));
             }
         }
 

@@ -43,6 +43,12 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
         yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
         yield from ((f"{where}, {said(b)}, of", "advancement", n) for n in (p["of"] if p["event"] == "earned" else ()))
+    for i, f in enumerate(mod.found):
+        yield from ((f"loot {i + 1}, where", "loot", t) for t in f.tables)
+        yield from ((f"loot {i + 1}, drops", "item", d.item) for d in f.drops)
+    for i, s in enumerate(mod.stalls):
+        yield from ((f"trades {i + 1}, who", "profession", w) for w in s.who if w.removeprefix("minecraft:") != "wandering_trader")
+        yield from ((f"trades {i + 1}, {key}", "item", o.params[key]) for o in s.offers for key in ("cost", "also", "gives") if o.params[key])
     for a in mod.advancements.values():
         where = f"advancement {a.name!r}"
         if a.parent:

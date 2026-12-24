@@ -108,6 +108,30 @@ mod.item("whistle", item.draw("..WW....", ".WWWW...", "WWWWWWWW", "WWWWWWWW", "W
 `b.on("used", item="whistle", toggle="open")` on scenery makes a door with a key. A recipe takes items of the game, tags, and items of your own by their name,
 as the whistle here does with the bone that the hound leaves behind. Trading goes with a creature or a thing: `b.on("used", cost=("shard", 4), drop="ember_staff")`, as the altar in [living in the world](world.md).
 
+## Where players find it
+
+Besides a recipe and what your own creatures leave behind, an item can turn up in what the game already has.
+
+```python
+from mcforall import behavior as b, item, mod
+
+mod.item("ruby", item.draw("..RR..", ".RPPR.", "RPPRRR", "RRRRRD", ".RRDD.", "..DD..", R="#d02848", P="#ff8aa0", D="#8a1030"))
+mod.item("ruby_seeds", item.draw("......", ".S..S.", "...S..", ".S..S.", "..S...", R="#d02848", S="#c86a5a"))
+mod.item("old_letter", item.draw("PPPPPPPP", "PDDDDDPP", "PPPPPPPP", "PDDDDPPP", "PPPPPPRR", "PDDDPPRR", P="#e8dcb8", D="#7a6a50", R="#b03030"), stack=1)
+
+mod.loot(["chests/simple_dungeon", "chests/abandoned_mineshaft"], b.drop("ruby", (1, 3), chance=0.4))
+mod.loot("entities/zombie", b.drop("ruby", chance=0.05, looting=1))
+mod.loot("blocks/short_grass", b.drop("ruby_seeds", chance=0.1))
+mod.loot("gameplay/fishing", b.drop("old_letter", chance=0.03), b.drop("ruby", chance=0.02))          # instead of a fish
+
+mod.trades("toolsmith", b.offer("ruby", ("emerald", 4)), level=2)                                       # buys
+mod.trades(["cleric", "wandering_trader"], b.offer(("emerald", 9), "ruby", most=3), chance=0.5)          # sells
+```
+
+`mod.loot` adds to loot of the game, which itself stays as it is, also with a data pack or another mod that changes it. `mcfa names zombie` and `mcfa names dungeon` find the names. In `gameplay/...` one of yours comes in the place of what somebody
+would get, everywhere else beside it; `instead=True` or `False` says so yourself. `mod.trades` gives villagers something more to sell or buy from the moment that they reach that `level`: who has it already keeps what they had.
+On Bedrock all of this is the same.
+
 ## Something to wear
 
 ```python

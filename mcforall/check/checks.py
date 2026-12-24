@@ -43,12 +43,12 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
-    out += list(_rules(mod)) + list(_advancements(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
+    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -180,6 +180,16 @@ def _advancements(mod: Mod):
             seen.append(at.name)
         if at is not None:
             yield Issue("error", where, f"its parents go round in a circle: {' -> '.join([*seen, at.name])}", "let one of them have no parent, or one of the game")
+
+
+def _added(mod: Mod):
+    """What is added to loot and trades of the game."""
+    for i, s in enumerate(mod.stalls):
+        if idle := [w for w in s.who if w.removeprefix("minecraft:") in ("none", "nitwit")]:
+            yield Issue("warn", f"trades {i + 1}", f"a villager with the profession {idle[0]!r} sells nothing", 'use one that works, such as "farmer"', never=len(idle) == len(s.who))
+    for i, f in enumerate(mod.found):
+        if any(d.looting for d in f.drops) and not any(t.removeprefix("minecraft:").startswith("entities/") for t in f.tables):
+            yield Issue("warn", f"loot {i + 1}", "looting counts only for creatures", 'use it for "entities/...", and leave it out here')
 
 
 def _items(mod: Mod):

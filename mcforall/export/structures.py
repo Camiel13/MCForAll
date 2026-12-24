@@ -41,8 +41,8 @@ def structure_files(mod: Mod) -> dict[str, bytes]:
     return files
 
 
-def loot(mod: Mod, drops: list, of: str = "chest") -> dict:
-    """A loot table: each thing by itself, with its own chance and number."""
+def loot(mod: Mod, drops: list, of: str = "chest", one: bool = False) -> dict:
+    """A loot table: each thing by itself, with its own chance and number. one: a single one of them, by their chances."""
     new, pools = _since("26.3"), []
     for d in drops:
         name, own = item_id(mod, d.item), mod.items.get(d.item.removeprefix(f"{mod.id}:"))
@@ -50,10 +50,16 @@ def loot(mod: Mod, drops: list, of: str = "chest") -> dict:
         count = {"count": {"type": "minecraft:uniform", "min": d.least, "max": d.most}}
         changes = [("minecraft:set_components", {"components": what["components"]})] if "components" in what else []
         changes += [("minecraft:set_count", count)] if (d.least, d.most) != (1, 1) else []
+        if d.looting and of == "entity":
+            changes.append(("minecraft:enchanted_count_increase", {"enchantment": "minecraft:looting", "count": {"type": "minecraft:uniform", "min": 0, "max": d.looting}}))
         entry = {"type": "minecraft:item", "name": what["id"]}
         if changes:
             entry |= {"modifier": [{"type": t, **c} for t, c in changes]} if new else {"functions": [{"function": t, **c} for t, c in changes]}
         pool = {"rolls": 1, "entries": [entry]}
+        if one:
+            pools = pools or [{"rolls": 1, "entries": []}]
+            pools[0]["entries"].append({**entry, "weight": max(1, round(d.chance * 10000))})
+            continue
         if d.chance < 1:
             chance = {"chance": round(d.chance, 4)}
             pool |= {"condition": {"type": "minecraft:random_chance", **chance}} if new else {"conditions": [{"condition": "minecraft:random_chance", **chance}]}

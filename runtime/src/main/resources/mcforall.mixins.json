@@ -22,7 +22,9 @@
     "LevelMixin",
     "RegistrySyncMixin",
     "ServerLevelMixin",
-    "TrackedEntityMixin"
+    "TrackedEntityMixin",
+    "VillagerMixin",
+    "WanderingTraderMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

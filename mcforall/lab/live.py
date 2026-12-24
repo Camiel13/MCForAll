@@ -186,6 +186,7 @@ def reload(mods: list) -> dict:
         new.rename(root)
         pictures |= _overlay(_looks(), "assets/", mod.id, started, now, _whole_sounds)
         for where in [f for f in _data() if f.parent.parent.name == lab.world_folder().name]:
+            data |= before.get("mcforall/loot.json") != now.get("mcforall/loot.json")
             data |= _overlay(where, "data/", mod.id, started, {p: d for p, d in now.items() if "/worldgen/" not in p}, None)
     if not out["changed"]:
         return out

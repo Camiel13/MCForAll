@@ -1,6 +1,7 @@
 package mcforall.runtime;
 
 import com.google.gson.JsonObject;
+import mcforall.runtime.behavior.Market;
 import mcforall.runtime.fx.Effects;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -59,7 +60,7 @@ public final class Live {
 
     /** Reads everything again. Returns the types of entities that are not as they were. A mistake in a file leaves all as it is. */
     public static Set<EntityType<?>> read() {
-        Runnable effects = Effects.read(), items = OwnItems.read(), blocks = OwnBlocks.again(), rules = Rules.read(), boards = Boards.read(), advances = Advances.read();
+        Runnable effects = Effects.read(), items = OwnItems.read(), blocks = OwnBlocks.again(), rules = Rules.read(), boards = Boards.read(), advances = Advances.read(), loot = Loot.read(), market = Market.read();
         Set<EntityType<?>> changed = CarriedTypes.again();
         effects.run();
         items.run();
@@ -67,6 +68,8 @@ public final class Live {
         rules.run();
         boards.run();
         advances.run();
+        loot.run();
+        market.run();
         return changed;
     }
 

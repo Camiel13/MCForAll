@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.OwnItems;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -117,8 +118,12 @@ public final class Talk implements Behavior {
     }
 
     public static ItemStack stack(String id, int count, ServerPlayer p) {
+        return stack(id, count, p.registryAccess());
+    }
+
+    static ItemStack stack(String id, int count, RegistryAccess all) {
         Identifier name = Identifier.parse(id);
-        if (OwnItems.all().containsKey(name)) return OwnItems.stack(name, count, p.registryAccess());
+        if (OwnItems.all().containsKey(name)) return OwnItems.stack(name, count, all);
         var item = Names.value(BuiltInRegistries.ITEM, name, "item");
         return item == null ? ItemStack.EMPTY : new ItemStack(item, count);
     }

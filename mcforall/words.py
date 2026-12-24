@@ -29,6 +29,8 @@ WORDS = {
     "rule.on(best=)": "winner highest ranking",
     "rule.on(go=)": "tp warp arena lobby return",
     "rule.on(team=)": "team teams faction squad",
+    "Mod.loot": "loot_table loot_tables chest_loot dungeon_loot mob_drops zombie_drop fishing_loot treasure vanilla_loot add_to_chest",
+    "Mod.trades": "villager villagers profession wandering_trader emerald villager_trade vanilla_trade",
     "Mod.advancement": "advancement advancements achievement achievements goal challenge trophy milestone",
     "Mod.rules": "global_event listener server_event world_event game_rule hook callback event",
     "rule.on": "join login first_join welcome death respawn kill craft mine break place enter_region region zone area day night schedule advancement_trigger on_event",
