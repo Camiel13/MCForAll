@@ -1178,8 +1178,8 @@ def _body(t, mod, kind, e):
 
 def _carries(t, kind, e):
     """behavior.body(carries=True): who stands on it goes along, a creature and a player."""
-    pig, top = "@e[tag=mcfa_rider,limit=1]", G + e.height
-    for who, name in ((pig, "a creature"), (lab.VIEWER, "a player")):
+    pig = "@e[tag=mcfa_rider,limit=1]"
+    for who, name, hitch in ((pig, "a creature", 0), (lab.VIEWER, "a player", 0), (lab.VIEWER, "a player whose computer halts for a moment", 0.6)):
         trial.clear()
         _summon(kind, at=(0.5, G, 0.5))
         _rest(1.5)
@@ -1194,7 +1194,9 @@ def _carries(t, kind, e):
         stands, before = trial.place(who), trial.place(ME)
         t.check(f"{name} stands on it", stands and abs(stands[1] - before[1] - e.height) < 0.1, f"{stands[1] - before[1]:.2f} blocks above its feet, and it is {e.height:g} high" if stands else "gone")
         trial.cmd(f"mcfa push {ME} 3 0 0")
+        lab.hitch(hitch) if hitch else None
         _rest(1.5)
+        trial.until(lambda: abs((trial.place(who)[0] - stands[0]) - (trial.place(ME)[0] - before[0])) < 0.25, 2)       # a busy computer runs behind
         after, there = trial.place(ME), trial.place(who)
         went, along = after[0] - before[0], there[0] - stands[0]
         t.check(f"and {name} goes along", went > 0.3 and abs(along - went) < 0.25, f"it goes {went:.2f} blocks, {name} {along:.2f}")
@@ -1839,11 +1841,11 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
 
 def _structure(t, mod, s):
     """Put every plan down as it is and look whether the game knows its blocks, its loot and who lives there; then let the game place it by itself."""
-    from ..export.structures import own_block, pools
+    from ..export.structures import connectors, own_block, pools
     own = f"{mod.id}:{s.name}"
     t.section(own)
     for file, plan in ((n, p) for all_ in pools(s).values() for n, p, _ in all_):
-        name, low, doors = f"{mod.id}:{file}", plan._bounds()[0], plan.doors if s.rooms else {}
+        name, low, doors = f"{mod.id}:{file}", plan._bounds()[0], {(i, j - down, k) for (i, j, k), (_, up) in connectors(s, plan).items() for down in {0, up}}      # a path under it is no path
         wide, high, deep = plan.size()
         x, y, z = 200, G + 20, 200                                                  # in the air, where nothing is in the way
         trial.cmd(f"forceload add {x} {z} {x + wide} {z + deep}")
@@ -1875,6 +1877,13 @@ def _structure(t, mod, s):
     said = trial.cmd(f"place structure {own} {x} {G} {z}")[0]
     t.check("the game places it by itself", "enerated" in said, said)
     only = sorted({own_block(mod, b) for all_ in s.rooms.values() for p, _ in all_ for b in p.blocks.values()} - {own_block(mod, b) for p, _ in s.plans for b in p.blocks.values()} - {"minecraft:air"})
+    level = {own_block(mod, b): {p[1] for all_ in s.rooms.values() for plan, _ in all_ for p, c in plan.blocks.items() if c == b} for all_ in s.rooms.values() for plan, _ in all_ for b in plan.blocks.values()}
+    if any(p.land for all_ in s.rooms.values() for p, _ in all_) and (one := next((b for b in only if len(level[b]) == 1), None)):
+        fill = lambda y: sum(int(n) for i in range(x - far, x + far, 64) for k in range(z - far, z + far, 64)                                     # noqa: E731
+                             for n in re.findall(r"filled (\d+)", trial.cmd(f"fill {i} {y} {k} {i + 63} {y} {k + 63} minecraft:bedrock replace {one}")[0]))
+        there = {h: fill(G - 1 + h) for h in range(min(level[one]) - 2, min(level[one]) + 3)}
+        t.check("  which stand in the ground as deep as in their plan", {h for h, n in there.items() if n} == level[one], f"{one}: layer {level[one]} of the plan, and in the world {there}")
+        only.remove(one)
     if only:
         low, high = (s.wild.low, s.wild.high) if s.wild and s.wild.cave else (G, G)
         cubes = [(i, j, k) for i in range(x - far, x + far, 32) for j in range(max(-64, low - 32), high + 32, 32) for k in range(z - far, z + far, 32)]

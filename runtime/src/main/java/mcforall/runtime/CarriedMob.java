@@ -348,11 +348,11 @@ public class CarriedMob extends PathfinderMob {
         if (carries) Carried.take(level, this, way);
     }
 
-    /** How far it went since the last time that somebody asked. */
+    /** How far it went since the last time that somebody asked. Nothing when it was put somewhere else. */
     public Vec3 went() {
         Vec3 before = asked;
         asked = position();
-        return before == null ? Vec3.ZERO : asked.subtract(before);
+        return before == null || now == null && before.distanceToSqr(asked) > LEAP ? Vec3.ZERO : asked.subtract(before);
     }
 
     @Override
@@ -528,8 +528,13 @@ public class CarriedMob extends PathfinderMob {
             before = now;
         } else {
             hangs = false;
-            while (coming.size() > AHEAD) coming.removeFirst();
-            PlacesPayload.Place next = coming.removeFirst();
+            Vec3 from = now == null ? null : now.at();
+            PlacesPayload.Place next;
+            do {                                         // after a hitch many at once: only the last ones are shown, but it did go all that way
+                next = coming.removeFirst();
+                if (from != null && from.distanceToSqr(next.at()) > LEAP) asked = null;
+                from = next.at();
+            } while (coming.size() >= AHEAD);
             before = now == null || now.at().distanceToSqr(next.at()) > 64 ? next : now;
             now = next;
         }
@@ -554,6 +559,7 @@ public class CarriedMob extends PathfinderMob {
     private Vec3 order;
     private boolean carries;                             // others can stand on it; no initial value, for the game asks before the constructor is done
     private Vec3 asked;                                  // where it was when went() was called
+    private static final double LEAP = 16;               // blocks in one tick, squared: nothing goes that fast, so it was put there
 
     /** Ridden, fighting, sent somewhere or dying: wandering waits. */
     public boolean busy() {

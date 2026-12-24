@@ -22,6 +22,16 @@ def pools(s) -> dict[str, list]:
     return out | ({f"{s.name}/_ends": [(f"{s.name}/_end_{i + 1}", p, w) for i, (p, w) in enumerate(s.ends)]} if s.ends else {})
 
 
+def connectors(s, plan) -> dict:
+    """Where the game puts two plans together: place -> (the door there, how far below it the door itself is). The game lets a room beside a street begin above the ground, by the height of its door.
+    A street replaces the ground, so there the place is one higher than the door, and in every plan with that kind of door, for those have to fit each other too."""
+    if not s.rooms:
+        return {}
+    all_ = [p for one in pools(s).values() for _, p, _ in one]
+    up = {} if plan.land else {d.kind: max(0, 1 - at[1]) for p in all_ if p.land for at, d in p.doors.items()}
+    return {(x, y + up.get(d.kind, 0), z): (d, up.get(d.kind, 0)) for (x, y, z), d in plan.doors.items()}
+
+
 def structure_files(mod: Mod) -> dict[str, bytes]:
     files = {}
     for s in mod.structures.values():
@@ -114,12 +124,16 @@ def whole(mod: Mod, plan) -> dict:
 
 def nbt(mod: Mod, plan, name: str, s=None) -> bytes:
     """The file of blocks, with its lowest corner at 0."""
-    all_ = whole(mod, plan)
+    all_, doors = whole(mod, plan), connectors(s, plan) if s is not None else {}
+    for (x, y, z), (door, up) in doors.items():
+        if up and ((x, y, z) in plan.chests or (x, y, z) in plan.doors):
+            raise McfaError(f"structure {s.name!r}, the door at {(x, y - up, z)}", "right above a door to a street there cannot be a chest or another door", "move one of them")
+        all_.setdefault((x, y, z), "minecraft:structure_void")                                     # which leaves what is there
     low = [min(p[i] for p in all_) for i in range(3)]
     palette, blocks = {}, []
     chests = {p: i + 1 for i, p in enumerate(sorted(plan.chests))}
     for p in sorted(all_, key=lambda p: (p[1], p[2], p[0])):
-        door = plan.doors.get(p) if s is not None and s.rooms else None
+        door = doors[p][0] if p in doors else None
         is_ = own_block(mod, all_[p]) if door is None else f"minecraft:jigsaw[orientation={door.facing}_{'north' if door.facing in ('up', 'down') else 'up'}]"
         entry = {"state": palette.setdefault(is_, len(palette)), "pos": [a - b for a, b in zip(p, low)]}
         if door:                                       # two of them come together when the target of the one is the name of the other

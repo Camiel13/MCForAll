@@ -80,15 +80,15 @@ def build_ffmpeg_command(
     """Assemble the ffmpeg command line for recording the lab screen with optional audio."""
     width, height = size or lab.SIZE
     disp = display or lab.DISPLAY
+    long = ["-t", f"{seconds * slow:g}"]                # of what comes in: behind the inputs it would be about the film, which is `slow` times shorter
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "x11grab", "-draw_mouse", "0", "-framerate", f"{RATE / slow:g}",
+        *long, "-f", "x11grab", "-draw_mouse", "0", "-framerate", f"{RATE / slow:g}",
         "-video_size", f"{width}x{height}", "-i", disp,
     ]
     if audio_source:
-        cmd += ["-thread_queue_size", "512", "-f", "pulse", "-ac", "2", "-ar", str(AUDIO_RATE), "-i", audio_source]
+        cmd += [*long, "-thread_queue_size", "512", "-f", "pulse", "-ac", "2", "-ar", str(AUDIO_RATE), "-i", audio_source]
     cmd += [
-        "-t", f"{seconds * slow:g}",
         "-vf", f"setpts=PTS/{slow:g}",
         "-r", str(RATE),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",

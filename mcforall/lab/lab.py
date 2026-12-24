@@ -137,6 +137,16 @@ def alive(name: str) -> int | None:
     return p["pid"] if p and _born(p["pid"]) == p["born"] else None
 
 
+def hitch(seconds: float) -> None:
+    """The viewer's computer halts for a moment, and then has everything that happened to catch up with."""
+    if pid := alive(CLIENT):
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            time.sleep(seconds)
+        finally:
+            os.kill(pid, signal.SIGCONT)
+
+
 def _spawn(name: str, command: list[str], cwd: Path, log: Path, env=None) -> subprocess.Popen:
     def first_to_go():  # when memory runs out, Linux stops the lab and nothing else
         Path("/proc/self/oom_score_adj").write_text("1000")
