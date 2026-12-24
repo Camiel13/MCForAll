@@ -208,7 +208,8 @@ public final class GeyserBridge implements EventRegistrar {
                         .component(JavaItemDataComponents.MAX_STACK_SIZE, k.most());
                 if (k.wear() != null) b.component(JavaItemDataComponents.EQUIPPABLE, JavaEquippable.builder().slot(JavaEquippable.EquipmentSlot.valueOf(k.wear().name())));
                 if (k.lasts() > 0) b.component(JavaItemDataComponents.MAX_DAMAGE, k.lasts());
-                if (k.food() > 0) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()));
+                if (k.food() > 0 || k.drink()) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()))
+                        .component(JavaItemDataComponents.CONSUMABLE, JavaConsumable.of(1.6f, k.drink() ? JavaConsumable.Animation.DRINK : JavaConsumable.Animation.EAT));
                 else if (k.press() != null) b.removeComponent(JavaItemDataComponents.FOOD).component(JavaItemDataComponents.CONSUMABLE, JavaConsumable.of(3600, pose(k.press().pose())));
                 else b.removeComponent(JavaItemDataComponents.FOOD).removeComponent(JavaItemDataComponents.CONSUMABLE);
                 event.register(org.geysermc.geyser.api.util.Identifier.of("minecraft", "poisonous_potato"), b.build());

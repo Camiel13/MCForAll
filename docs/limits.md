@@ -54,6 +54,9 @@
   Without our mod, a player on 1.21.3 or older sees a potato.
 - An item whose button is held (`item.press`) shows its `looks` only on Java from 1.21.4. On 1.21.1 a player without our mod cannot hold the button. On Bedrock a bot drew a bow and let go, and the arrow left; how the poses look
   there was not checked. Bedrock has no pose for a horn, or for "none": players there see that of drinking.
+- Geyser knows only the status effects of the game, so one of a mod is not in the list of effects of Bedrock: those players read it above the hotbar. A bot received that line with its picture as a letter; how it looks was not checked,
+  nor whether every one of its `changes` is felt there: walking speed goes through Geyser, jumping and reach may not.
+- Bottles that a player throws (`throw="itself"`) are snowballs to the eye on Bedrock. Arrows of a mod (`arrow=True`) look like ordinary ones in flight, and a Bedrock player draws a bow of the game only with an ordinary arrow in the bag.
 - In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
   armor for the chest, legs and feet does protect.
 - Bedrock players cannot cut an item of a mod in a stonecutter, or use a recipe of a mod in a smithing table. Geyser 2.12.2 tells their game that the first asks for a poisonous potato, which our items are underneath, and does not tell

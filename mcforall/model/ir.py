@@ -306,6 +306,21 @@ class Item:
     wear: "Wear | None" = None
     press: "Press | None" = None
     block: bool = False                                # it puts the block with its name in the world
+    drink: bool = False                                # food that is drunk
+    leaves: "str | None" = None                        # the item that is left when one is used up
+    arrow: bool = False                                # bows of the game shoot it
+
+
+@dataclass
+class Status:
+    """A status effect. title: per language. picture: (size, size, 4) uint8. bad: whether it is a harm. changes: what of who has it is how much more, per level, see status.CHANGES. does: what status.on made. milk: milk takes it away."""
+    name: str
+    title: dict
+    picture: np.ndarray
+    bad: bool = True
+    changes: dict = field(default_factory=dict)
+    does: list = field(default_factory=list)
+    milk: bool = True
 
 
 @dataclass

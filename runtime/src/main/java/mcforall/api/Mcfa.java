@@ -6,6 +6,7 @@ import mcforall.runtime.McForAll;
 import mcforall.runtime.OwnBlocks;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
+import mcforall.runtime.Statuses;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.FogZones;
@@ -22,6 +23,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -222,6 +224,19 @@ public final class Mcfa {
         OwnItems.Kind kind = OwnItems.kind(stack);
         Identifier id = kind != null ? kind.id() : PlacingItem.id(stack);
         return id == null ? null : id.toString();
+    }
+
+    // ---- status effects
+
+    /** Gives somebody a status effect of a mod made with MCForAll, or takes it away with 0 seconds. {@code level}: 1 is the lowest. False when nothing changes, because they have it already for longer or stronger. */
+    public static boolean inflict(LivingEntity entity, String id, double seconds, int level) {
+        Statuses.Kind kind = known(Statuses.kind(Identifier.parse(id)), "status effect", id, Statuses.all());
+        return Statuses.give(entity, kind, (int) Math.round(seconds * 20), Math.max(1, level));
+    }
+
+    /** Whether somebody has it now. */
+    public static boolean suffers(LivingEntity entity, String id) {
+        return Statuses.has(entity, Identifier.parse(id));
     }
 
     // ---- blocks

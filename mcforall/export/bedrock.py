@@ -16,6 +16,7 @@ from .held import in_hue, sheet
 from .icon import mod_icon, picture
 from .java import titles
 from .rubble import bedrock_rubble
+from .status import font_page
 from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
@@ -32,7 +33,7 @@ def animation_prefix(mod_id: str, entity: str) -> str:
 
 def pack_files(mod: Mod) -> dict[str, bytes]:
     """Every file of the pack except the manifest."""
-    files = bedrock_effects(mod) | bedrock_rubble(mod)
+    files = bedrock_effects(mod) | bedrock_rubble(mod) | font_page(mod)
     icons = {}
     for e in mod.entities.values():
         files.update(_entity(mod, e))

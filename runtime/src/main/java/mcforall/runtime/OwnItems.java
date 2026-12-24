@@ -29,6 +29,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrowableItemProjectile;
+import net.minecraft.world.item.ProjectileWeaponItem;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
@@ -48,21 +56,22 @@ import java.util.stream.Stream;
  * ours and a note that says which one. What they do happens on the server, so it is the same for every client and for Bedrock players.
  */
 public final class OwnItems {
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
     private static final String NOTE = "mcforall_item";
     private static final double ARM = 4.5;             // blocks
     private static final Map<Identifier, Kind> ALL = new LinkedHashMap<>();
     /** When something of a player's item can happen again, in ticks of the game. */
     private static final Map<String, Long> READY = new HashMap<>();
     private static boolean guarding;
-    private static boolean busy;                       // what a hit does may hurt again, and that is not another hit
+    static boolean busy;                       // what a hit does may hurt again, and that is not another hit
 
     private OwnItems() {}
 
     /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation.
-     * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there. */
+     * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there.
+     * {@code leaves}: the item that is left when one is used up, or null. {@code arrow}: bows of the game shoot it. */
     public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, EquipmentSlot wear, float armor,
-                       List<Act> does, Press press) {}
+                       List<Act> does, Press press, boolean drink, String leaves, boolean arrow) {}
 
     /** Its button can be held. {@code full}: ticks until it is charged. {@code guard}: share of a blow from the front that it takes away. */
     public record Press(String pose, int full, float guard) {}
@@ -159,7 +168,8 @@ public final class OwnItems {
         JsonArray food = o.get("food").isJsonNull() ? null : o.getAsJsonArray("food");
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("title").getAsString(), o.getAsJsonObject("stack"), o.get("tool").getAsBoolean(), o.get("lasts").getAsInt(),
                 o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(),
-                wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does), press == null ? null : new Press(press.get("pose").getAsString(), Math.max(1, ticks(press, "full")), press.get("guard").getAsFloat()));
+                wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does), press == null ? null : new Press(press.get("pose").getAsString(), Math.max(1, ticks(press, "full")), press.get("guard").getAsFloat()),
+                o.get("drink").getAsBoolean(), Deed.text(o, "leaves"), o.get("arrow").getAsBoolean());
     }
 
     private static Act act(int index, JsonObject o) {
@@ -296,7 +306,63 @@ public final class OwnItems {
     /** The game calls this when somebody has eaten it. */
     public static void eaten(ItemStack stack, LivingEntity who) {
         Kind k = who instanceof ServerPlayer ? kind(stack) : null;
-        if (k != null) all((ServerPlayer) who, stack, k, "eaten", null, slot(who.getUsedItemHand()));
+        if (k == null) return;
+        all((ServerPlayer) who, stack, k, "eaten", null, slot(who.getUsedItemHand()));
+        left((ServerPlayer) who, k, 1);
+    }
+
+    /** What remains of so many that were used up, such as an empty bottle. */
+    private static void left(ServerPlayer p, Kind k, int count) {
+        if (k.leaves() != null && !p.hasInfiniteMaterials()) p.getInventory().placeItemBackInInventory(mcforall.runtime.behavior.Talk.stack(k.leaves(), count, p));
+    }
+
+    /** What an item threw, until it is somewhere. */
+    private static final Map<Entity, Kind> FLYING = new java.util.WeakHashMap<>();
+    static final Identifier ITSELF = Identifier.fromNamespaceAndPath("mcforall", "itself");
+    private static Kind thrower;
+    private static ItemStack thrown;
+
+    /** Something leaves a hand. {@code itself}: it is the item that does it, and has to look like it. */
+    static void flies(Entity e, boolean itself) {
+        if (thrower == null) return;
+        FLYING.put(e, thrower);
+        if (itself && e instanceof ThrowableItemProjectile ball) ball.setItem(thrown.copyWithCount(1));
+    }
+
+    /** The game calls this when anything that flies hits something. */
+    public static void landed(Projectile shot, HitResult on) {
+        if (!(shot.level() instanceof ServerLevel level) || on.getType() == HitResult.Type.MISS) return;
+        Kind k = FLYING.get(shot);
+        if (shot instanceof AbstractArrow arrow && kind(arrow.getPickupItemStackOrigin()) instanceof Kind own && own.arrow()) k = own;
+        if (k == null) return;
+        LivingEntity by = shot.getOwner() instanceof LivingEntity l ? l : null;
+        ServerPlayer p = by instanceof ServerPlayer s ? s : null;
+        LivingEntity who = on instanceof EntityHitResult hit ? hit.getEntity() instanceof LivingEntity l ? l : hit.getEntity() instanceof BodyPart part ? part.parent : null : null;
+        Vec3 flew = shot.getDeltaMovement(), way = on instanceof BlockHitResult wall ? Vec3.atLowerCornerOf(wall.getDirection().getUnitVec3i()) : flew;
+        for (Act a : k.does().stream().filter(a -> a.event().equals("landed") && a.numbers().may(level.getServer(), p)).toList()) {
+            if (a.chance() < 1 && level.getRandom().nextDouble() >= a.chance() || !a.aim() && by == null) continue;
+            boolean was = busy;
+            busy = true;
+            try {
+                a.deed().run(by, level, a.aim() ? new Deed.Aim(on.getLocation(), way, who) : new Deed.Aim(by.getBoundingBox().getCenter(), by.getLookAngle(), by), new Deed.Aim(on.getLocation(), flew.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : flew.normalize(), by), null);
+                a.numbers().run(level.getServer(), p);
+            } finally {
+                busy = was;
+            }
+        }
+    }
+
+    /** The first arrow that somebody has, when that is one of ours, for a weapon that shoots arrows. Null: let the game choose. */
+    public static ItemStack arrow(Player p, ItemStack weapon) {
+        if (ALL.values().stream().noneMatch(Kind::arrow) || !(weapon.getItem() instanceof ProjectileWeaponItem bow) || !bow.getAllSupportedProjectiles().test(new ItemStack(net.minecraft.world.item.Items.ARROW))) return null;
+        List<ItemStack> all = new ArrayList<>(List.of(p.getOffhandItem(), p.getMainHandItem()));
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) all.add(p.getInventory().getItem(i));
+        for (ItemStack s : all) {
+            if (s.isEmpty()) continue;
+            if (kind(s) instanceof Kind k && k.arrow()) return s;
+            if (bow.getAllSupportedProjectiles().test(s)) return null;
+        }
+        return null;
     }
 
     /** What a player has in both hands and on the body. */
@@ -342,16 +408,24 @@ public final class OwnItems {
         if (a.chance() < 1 && p.getRandom().nextDouble() >= a.chance()) return false;
         boolean was = busy;
         busy = true;
+        thrower = k;
+        thrown = stack;
         try {
             if (a.take() != null && !p.hasInfiniteMaterials()) mcforall.runtime.behavior.Talk.take(p, a.take(), a.takes());
             (share < 1 ? a.deed().times(share) : a.deed()).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
             a.numbers().run(level.getServer(), p);
         } finally {
             busy = was;
+            thrower = null;
+            thrown = null;
         }
         int cost = a.cost() >= 0 ? a.cost() : k.lasts() > 0 ? 1 : 0;
         if (cost > 0 && k.lasts() > 0) stack.hurtAndBreak(cost, p, slot);
-        else if (cost > 0) stack.consume(cost, p);
+        else if (cost > 0) {
+            int used = Math.min(cost, stack.getCount());
+            stack.consume(cost, p);
+            left(p, k, used);
+        }
         return true;
     }
 

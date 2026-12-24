@@ -56,6 +56,7 @@ public final class McForAll implements ModInitializer {
         OwnBlocks.register();
         Spawns.register();
         PlacingItem.register();
+        Statuses.register();
         OwnItems.register();
         Rules.register();
         Boards.register();

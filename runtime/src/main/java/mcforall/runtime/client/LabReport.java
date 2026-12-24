@@ -79,6 +79,7 @@ final class LabReport {
         root.addProperty("effects_started", EffectPlayer.started());
         root.add("screen", Director.report());
         root.add("open", open(client));
+        root.add("statuses", StatusHud.report());
         root.add("words", words(client));
         root.addProperty("fps", client.getFps());
         root.addProperty("aims_at", client.crosshairPickEntity == null ? null : client.crosshairPickEntity.getId() + "");

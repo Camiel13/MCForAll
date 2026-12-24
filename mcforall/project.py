@@ -85,6 +85,7 @@ class Mod:
         self.fogs: dict[str, Fog] = {}
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
+        self.statuses: dict = {}
         self.recipes: list = []                        # (what comes out, its recipe), of recipe()
         self.found: list = []                          # what loot() and trades() were given
         self.stalls: list = []
@@ -243,7 +244,7 @@ class Mod:
 
     def _deeds(self) -> list:
         """Everything that something in this mod does: what creatures, items and blocks have and the rules, with the steps of an attack and the answers of a conversation. Not for content files."""
-        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *self.all_rules, *self.boards]
+        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *self.all_rules, *self.boards]
         return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
 
     @staticmethod
@@ -362,7 +363,8 @@ class Mod:
         return e
 
     def item(self, name: str, picture, title=None, tool: bool = False, lore=(), glint: bool = False, stack: int = 64, lasts: int = 0, damage: "float | None" = None,
-             swings: "float | None" = None, food=None, recipe=None, does=(), wear=None, held: "float | None" = None, press=None):
+             swings: "float | None" = None, food=None, recipe=None, does=(), wear=None, held: "float | None" = None, press=None, drink: bool = False,
+             leaves: "str | None" = None, arrow: bool = False):
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
         picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
@@ -371,13 +373,16 @@ class Mod:
         blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`, `item.cooked(...)`, `item.cut(...)` or `item.smithed(...)`, or a list of them.
         wear: `item.wear("chest", mat.metal("#8a93a0"), armor=6)` to put it on. press: `item.press("bow", full=1.2)` when its button is held down: a bow, a staff that charges, a shield. held: how long an item that is a model is in a hand, in pixels (16 for a block);
         default 22 for a tool and 9 for the rest, 0 for flat. It has its real shape there from 1.21.11 on, and before that when its boxes turn around one axis at most by 45 degrees.
+        drink: it is drunk and not eaten; without food= also when somebody is not hungry, and `item.on("eaten", ...)` says what comes of it. leaves: the item that is left when one is used up, such as "glass_bottle".
+        arrow: bows and crossbows of the game shoot it as an arrow, and `item.on("landed", ...)` says what happens where it hits. The game of Bedrock players draws a bow only for who has an ordinary arrow as well.
         does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
         """
+        from .behavior import _names
         from .item import _picture, _recipes
         from .model.ir import Item, Press, Wear
         where = f"item {name!r}"
         self._name(where, name, {**self.items, **self.entities})
-        food = tuple(food) if food else None
+        food = tuple(food) if food else (0, 0, True) if drink else None
         if food and (len(food) not in (2, 3) or not 0 <= food[0] <= 20 or not 0 <= food[1] <= 40):
             raise McfaError(where, f"food={food!r} is not possible", "use (points, saturation), such as (5, 6) for bread, and up to 20 points")
         if not 1 <= stack <= 99 or not 0 <= lasts <= 100000 or damage is not None and not 0 <= damage <= 1000 or swings is not None and not 0.1 <= swings <= 20:
@@ -395,6 +400,8 @@ class Mod:
                 raise McfaError(where, 'on("eaten") never happens: it is no food', "add food=(points, saturation)")
             if b.params["event"] in ("pressed", "charged", "released", "blocked") and not (press and (press.guard or b.params["event"] != "blocked")):
                 raise McfaError(where, f"on({b.params['event']!r}) never happens: {'it holds no blow back' if press else 'its button cannot be held'}", 'add press=item.press("block", guard=1)' if b.params["event"] == "blocked" else 'add press=item.press("bow", full=1)')
+            if b.params["event"] == "landed" and not arrow and not any(getattr(x, "params", {}).get("throw") for x in does):
+                raise McfaError(where, 'on("landed") never happens: it throws nothing', 'add item.on("used", throw="itself", cost=1), or arrow=True')
             if b.params["event"] in ("worn", "struck") and not wear:
                 raise McfaError(where, f"on({b.params['event']!r}) never happens: nobody can wear it", 'add wear=item.wear("head")')
         if press is not None:
@@ -403,10 +410,41 @@ class Mod:
             if food or wear:
                 raise McfaError(where, f"its button cannot do both: press and {'food' if food else 'wear'}", "leave one of them out")
             press = replace(press, looks=[_picture(where, p, tool, self.root)[0] for p in press.looks])
+        if leaves is not None:
+            leaves = _names(where, leaves, own=True)[0]
         art, model = _picture(where, picture, tool, self.root)
         self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear else int(stack), int(lasts),
                                 damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
-                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press)
+                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow))
+        return name
+
+    def status(self, name: str, picture, title=None, bad: bool = True, changes=None, does=(), milk: bool = True) -> str:
+        """Add a status effect: a curse, frostbite, a blessing. `inflict=("frostbite", 8, 2)` gives it for 8 seconds at level 2, in item.on, block.on, rule.on, behavior.melee and everywhere else, to players and creatures;
+        with 0 seconds it takes it away. `/mcfa inflict @s <mod id>:<name> 30` tries it. Java players with the mod see the picture, its time and its level beside those of the game; Bedrock players read it above their hotbar,
+        with the picture in the line, and Java players without the mod without the picture.
+
+        picture: as of an item, `item.draw(...)`, a Model or the path of a square .png. title: its name, or one per language. bad: a harm (in red), or not. changes: what is different of who has it, for each level:
+        `{"speed": -0.2, "health": 4}`. As a part of what it was, 0.5 for half more and -0.5 for half: "speed", "jump", "damage" (of a blow), "swings", "size", "gravity" and "mining". In points or blocks more: "health", "armor",
+        "steady" (1: nothing pushes them away), "falls" (blocks that they can fall unhurt) and "reach". does: a list of `status.on(...)`. milk: False: milk does not take it away, and only `inflict=(name, 0)` does.
+        It goes away when who has it dies, and stays through leaving the server. A higher level takes the place of a lower one, and of the same level the longer time counts."""
+        from .item import _picture
+        from .model.ir import Status
+        from .status import CHANGES
+        where = f"status {name!r}"
+        self._name(where, name, self.statuses)
+        changes = dict(changes or {})
+        for key, value in changes.items():
+            if key not in CHANGES:
+                raise McfaError(where, f"changes={{{key!r}: ...}} is not known", f"use one of {', '.join(CHANGES)}")
+            low, high = CHANGES[key][3:]
+            if not isinstance(value, (int, float)) or not low <= value <= high:
+                raise McfaError(where, f"changes={{{key!r}: {value!r}}} is not possible", f"use a number from {low} to {high}")
+        for b in (does := [does] if hasattr(does, "params") else list(does)):
+            if getattr(b, "type", None) != "mcforall:status":
+                raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for a status effect", 'use status.on("every", ...)')
+        if len(self.statuses) >= 256:
+            raise McfaError(where, "there are 256 already", "make fewer")
+        self.statuses[name] = Status(name, _title(where, name, title), _picture(where, picture, False, self.root)[0], bool(bad), changes, [self._behavior(name, f"status_{i}", b, "status") for i, b in enumerate(does)], bool(milk))
         return name
 
     def block(self, name: str, look, title=None, hardness: "float | None" = 1.5, tool=None, like: str = "stone", drops=None, light=0, turns: bool = False, solid: "bool | None" = None, slide: float = 0,

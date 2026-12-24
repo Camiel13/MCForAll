@@ -114,8 +114,8 @@ def _inflict(where: str, inflict) -> list:
         return []
     out = []
     for one in [inflict] if isinstance(inflict[0], str) else inflict:
-        if len(one) not in (2, 3) or not 0 < one[1] <= 3600 or len(one) == 3 and not 1 <= one[2] <= 10:
-            raise McfaError(where, f"inflict={one!r} is not possible", 'use (effect, seconds) or (effect, seconds, level), for example ("poison", 5)')
+        if len(one) not in (2, 3) or not 0 <= one[1] <= 3600 or len(one) == 3 and not 1 <= one[2] <= 10:
+            raise McfaError(where, f"inflict={one!r} is not possible", 'use (effect, seconds) or (effect, seconds, level), for example ("poison", 5), and 0 seconds to take it away')
         out.append([_names(where, one[0])[0], one[1], one[2] if len(one) == 3 else 1])
     return out
 
@@ -426,7 +426,7 @@ def _words(where: str, what: str, text, most: int, lines: bool = False):
 def melee(clip: str, damage: float = 6, reach: float = 2.0, at: "str | None" = None, cooldown: float = 1.5, knockback: float = 0.5, inflict=(),
           when: "str | None" = None) -> Behavior:
     """A bite or blow with its own clip. At the clip's mark "hit" everything within `reach` blocks of the locator `at`
-    (the mouth, a claw) is hurt. cooldown: seconds after the clip before it bites again. inflict: an effect of the game on whom it
+    (the mouth, a claw) is hurt. cooldown: seconds after the clip before it bites again. inflict: an effect of the game or of `mod.status` on whom it
     hits, `("poison", 5)` for 5 seconds or `("slowness", 3, 2)` for level 2, or a list of those."""
     return Behavior("mcforall:melee", {"clip": clip, "damage": damage, "reach": reach, "at": at, "cooldown": cooldown, "knockback": knockback,
                                        "inflict": _inflict("behavior.melee", inflict), "when": _when("behavior.melee", when)}, (clip,), (at,) if at else ())

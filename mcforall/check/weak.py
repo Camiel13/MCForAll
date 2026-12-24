@@ -30,12 +30,13 @@ def after_armor(damage: float, armor: float, tough: float = 0.0) -> float:
 
 def _used(mod: Mod) -> dict[str, set[str]]:
     """The names of effects, sounds and items that something in the mod uses."""
-    out = {"effect": set(), "sound": set(), "item": set(), "often": set()}
+    out = {"effect": set(), "sound": set(), "item": set(), "often": set(), "status": set()}
 
     def deeds(behaviors):
         for b in (p for one in behaviors if hasattr(one, "params") for p in one.parts()):
             out["effect"] |= {str(b.params[k]).split(":")[-1] for k in b.effects if b.params.get(k)}
             out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}
+            out["status"] |= {x[0].split(":")[-1] for x in b.params.get("inflict") or () if x[1]}
             if b.params.get("drop"):
                 out["item"].add(b.params["drop"][0])
             if b.params.get("take"):
@@ -60,9 +61,12 @@ def _used(mod: Mod) -> dict[str, set[str]]:
         out["item"] |= {d.item for d in b.drops or ()} | {m.params["gives"] for m in b.makes} | ({b.name} if b.wild else set())
         out["item"] |= {d.params["become"].split(":")[-1] for d in b.does if d.params["become"]}
     deeds(mod.all_rules)
+    for s in mod.statuses.values():
+        deeds(s.does)
     for s in mod.structures.values():
         out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
         out["item"] |= {d.item for p, _ in s.plans for c in p.chests.values() for d in c.loot}
+    out["item"] |= {it.leaves for it in mod.items.values() if it.leaves}
     out["item"] |= {d.item for f in mod.found for d in f.drops} | {o.params["gives"] for x in mod.stalls for o in x.offers}
     out["given"] = {n.removeprefix(f"{mod.id}:") for n in out["item"]}        # without a recipe
     out["item"] = out["given"] | out["item"] | {gives.removeprefix(f"{mod.id}:") for gives, _ in mod.recipes}
@@ -111,6 +115,20 @@ def block(mod: Mod, b: ir.Block) -> list[str]:
             out.append("on('used'): it gives things without end; cooldown=, use=\"consume\" or become= limits it")
     if b.makes and len(b.looks) == 1:
         out.append("nobody sees that it works: look=[at rest, at work], and light=[0, 12] for a fire")
+    return out
+
+
+def status(mod: Mod, s: ir.Status) -> list[str]:
+    out = []
+    if s.name not in _used(mod)["status"]:
+        out.append(f"nothing gives it: inflict=({s.name!r}, 10) in item.on, block.on, rule.on, behavior.melee and others does")
+    if not any(s.changes.values()) and not s.does:
+        out.append("it does nothing: give it changes= or does=")
+    if (s.picture[..., 3] > 127).mean() < 0.2:
+        out.append("its picture is mostly empty; it is seen at 18 pixels")
+    for p in (b.params for b in s.does):
+        if p["event"] == "every" and p["damage"] and p["damage"] / p["every"] > 4:
+            out.append(f"on('every'): {p['damage'] / p['every']:g} damage a second at level 1: a player is dead in {20 / (p['damage'] / p['every']):.0f} seconds; poison of the game does 0.8")
     return out
 
 

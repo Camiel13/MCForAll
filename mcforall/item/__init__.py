@@ -14,7 +14,7 @@ from ..behavior import Behavior, _deed, _names, _shared, _something, _within
 from ..errors import McfaError
 from ..model.ir import Press, Wear
 
-EVENTS = ("used", "hit", "eaten", "held", "worn", "struck", "pressed", "charged", "released", "blocked")
+EVENTS = ("used", "hit", "eaten", "held", "worn", "struck", "pressed", "charged", "released", "blocked", "landed")
 POSES = ("bow", "block", "spear", "horn", "spyglass", "brush", "drink", "none")
 SLOTS = ("head", "chest", "legs", "feet")
 PLACES = ("hand", "spot", "feet")
@@ -51,6 +51,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     With press=item.press(...): "pressed" (at once and then every `every` seconds, for as long as the button is held: a beam), "charged" (once, when it is full), "released" (the button is let go) and "blocked" (it held
     a blow back; "aim" is who gave it). after: seconds that the button has to be held before "pressed" or "released" counts. What "released" does is weaker when it was not full yet: damage, heal, burn, push, lift, speed
     and radius go along with how far it was, so an arrow from a bow that is half drawn flies half as fast; with `after` as long as `full` it is all or nothing.
+    With throw=... or arrow=True: "landed" (what it threw, or shot, hits a creature or a block; "aim" is that creature or place, and radius= everyone around it).
     sneak: True only while the player sneaks, False only when not. against, for "used": only on a "block", a "creature" or in the "air", within reach of a hand. So one item can do several things.
     to: who it is for: "self", the player, or "aim": what the player looks at within `reach` blocks, a creature or a place, and after a hit whom it hit; without
     something there, nothing happens. Default: "aim" for "hit", for "struck" when it does not heal, and for what needs a target (ray, teleport, at="spot", damage or burn without radius), and "self" for the rest; the
@@ -62,7 +63,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     `fx.burst(...)` becomes a beam. sound: a name or `sound...`.
     damage, heal: points, two for a heart. burn: seconds on fire. inflict: `("slowness", 5, 2)`, as in behavior.melee. push: blocks per second away from the player; for
     "self" where the player looks: a dash, and below 0 a jump back. lift: the same, straight up. throw: `count` of an entity from the hand, at `speed` blocks per
-    second and up to `spread` degrees aside, and with "aim" in an arc that ends there: one of this mod, such as a bomb with behavior.body(), or "snowball", "arrow", "small_fireball". summon: `count`
+    second and up to `spread` degrees aside, and with "aim" in an arc that ends there: one of this mod, such as a bomb with behavior.body(), or "snowball", "arrow", "small_fireball", or "itself": the item flies away, with cost=1 to have one less (Bedrock players see a snowball). summon: `count`
     creatures at that place, while fewer than `most` are within 32 blocks; one that can be tamed or ridden is the player's. teleport: the player goes there.
     run: a command, as the player at that place, without output.
 
@@ -75,12 +76,12 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
     if effect is None and to is not None and not isinstance(to, str):          # on("used", fx.burst())
         to, effect = None, to
-    to = to or ("aim" if event == "hit" or event in ("struck", "blocked") and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
+    to = to or ("aim" if event in ("hit", "landed") or event in ("struck", "blocked") and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
     _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say, earn, ways="effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say or earn")
     round_it = radius and (to == "self" or event in ("hit", "struck", "blocked"))
-    at = at or ("feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
+    at = at or ("spot" if event == "landed" else "feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
         raise McfaError(where, f"at={at!r} is not known", f"use {', '.join(PLACES)}")
     for name, value, low, high in (("reach", reach, 1, 128), ("cooldown", cooldown, 0, 3600), ("after", after, 0, 60), ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cost", cost or 0, 0, 64)):
@@ -98,6 +99,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
         raise McfaError(where, "damage with to='self' would hurt the player who holds it", 'use to="aim", or a radius for everyone around the player')
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
+    throw = "mcforall:itself" if throw == "itself" else throw
     return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **_shared(where, when, add, set, True, say, earn)},
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 

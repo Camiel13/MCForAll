@@ -162,12 +162,24 @@ def _use_item(t, mod: Mod, it):
             trial.cmd(f"damage {target} 8 minecraft:generic")
             time.sleep(0.6)
         _allow(mod, p)
+        for name, seconds, _ in p["inflict"]:
+            if not seconds:
+                trial.cmd(f"mcfa inflict {target} {mod.id}:{name.split(':')[-1]} 60" if name.split(":")[-1] in mod.statuses else f"effect give {target} {name} 60")
         said = _outcomes(mod, p, target)
         key = "shift" if p["sneak"] else None
         if p["event"] == "used":
             trial.press(0.05, key=key) if key else trial.click(3)
         elif p["event"] in ("pressed", "charged", "released"):
             trial.press(it.press.full + 0.4 if p["event"] != "pressed" else p["after"] + 0.3, key=key)
+        elif p["event"] == "landed":
+            throws = next((x.params for x in it.does if x.params["throw"]), None)
+            if throws is None:                             # an arrow, for a bow of the game
+                _hold(mod, "minecraft:bow", 1)
+                trial.cmd(f"item replace entity {lab.VIEWER} hotbar.7 with {_thing_of(mod, it.name)} 4")
+                _rest(0.5)
+            if throws and throws["take"]:
+                trial.cmd(f"item replace entity {lab.VIEWER} hotbar.7 with {_thing_of(mod, throws['take'][0])} {throws['take'][1]}")
+            trial.press(1.3, key=None) if throws is None or throws["event"] == "released" else trial.click(3)
         elif p["event"] == "blocked":
             lab.wake()
             _strike(it.press.full, key)
@@ -190,7 +202,9 @@ def _use_item(t, mod: Mod, it):
         _hold(mod, me, it.stack)
         time.sleep(0.4)
         trial.press(2.2)
-        t.check("can be eaten", trial.until(lambda: not _hand(f"count={it.stack}"), 2) is not None)
+        t.check("can be drunk" if it.drink else "can be eaten", trial.until(lambda: not _hand(f"count={it.stack}"), 2) is not None)
+        if it.leaves:
+            t.check(f"  leaves {it.leaves}", trial.until(lambda: _has(mod, it.leaves), 2) is not None)
     if it.press and it.press.guard:
         _pressed(t, mod, it, me)
     if it.wear:
@@ -326,6 +340,79 @@ def _earned(mod: Mod, name: str) -> bool:
     return trial.passed(f"execute if entity @a[name={lab.VIEWER},advancements={{{advancement_id(mod, name)}=true}}]")
 
 
+ITSELF = "mcforall:itself"
+
+
+def _suffers(mod: Mod, who: str, name: str) -> bool:
+    """Whether somebody has a status effect, of the mod or of the game."""
+    from ..export.java import status_id
+    name = status_id(mod, name)
+    if name.split(":")[-1] in mod.statuses:
+        return f"{name} " in trial.cmd(f"mcfa inflict {who}")[0]
+    return trial.passed(f'execute if entity {who[:-1] if who[0] == "@" else f"@a[name={who}"},nbt={{active_effects:[{{id:"{name}"}}]}}]')
+
+
+def _own_status(t, mod: Mod, s):
+    """A status effect: a player gets it and sees it, it changes them and does what it says, and it goes away in every way that it should."""
+    from ..export.java import status_id
+    from ..status import CHANGES
+    me = status_id(mod, s.name)
+    give, stop = f"mcfa inflict {lab.VIEWER} {me} 60", f"mcfa inflict {lab.VIEWER} {me} 0"
+    t.section(f"{me} (status effect)")
+    trial.clear()
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", "time set noon", "gamerule natural_health_regeneration false",
+              *(f"mcfa inflict {lab.VIEWER} {status_id(mod, n)} 0" for n in mod.statuses))
+    trial.look(0.5, G + 1.62, -1.0, (0.5, G + 0.7, 3), floor=False)
+    names = {k: CHANGES[k][0][0] for k, v in s.changes.items() if v}
+    before = {k: trial.attribute(lab.VIEWER, a) for k, a in names.items()}
+    trial.cmd(give)
+    t.check("a player gets it", _suffers(mod, lab.VIEWER, me))
+    t.check("  and sees it", trial.until(lambda: f"{me} 1" in lab.client_view()["statuses"], 4) is not None, str(lab.client_view()["statuses"]))
+    for k, a in names.items():
+        now = trial.attribute(lab.VIEWER, a)
+        t.check(f"  {k} changes", (now - before[k]) * s.changes[k] > 0, f"{before[k]:g} became {now:g}")
+    trial.cmd(stop, *(f"mcfa inflict {lab.VIEWER} {status_id(mod, n)} 0" for n in mod.statuses), f"effect clear {lab.VIEWER}")           # its end may give another
+    for k, a in names.items():
+        t.check(f"  and {k} is as it was", abs(trial.attribute(lab.VIEWER, a) - before[k]) < 1e-4)
+    for b in s.does:
+        p = b.params
+        if p["chance"] < 1:
+            continue
+        trial.clear()
+        trial.cmd(stop, "kill @e[type=item]", f"effect clear {lab.VIEWER}", f"summon minecraft:cow 0.5 {G} 2 {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}", f"attribute {OTHER} minecraft:movement_speed base set 0",
+                  f"attribute {OTHER} minecraft:max_health base set 200", f"data merge entity {OTHER} {{Health:100f}}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true")
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G + 0.7, 2), floor=False)
+        _rest(0.6)
+        target = OTHER if p["to"] == "aim" or p["radius"] else lab.VIEWER
+        if p["heal"]:
+            trial.cmd(f"damage {target} 8 minecraft:generic")
+            time.sleep(0.6)
+        for name, seconds, _ in p["inflict"]:
+            if not seconds:
+                trial.cmd(f"mcfa inflict {target} {status_id(mod, name)} 60" if name.split(":")[-1] in mod.statuses else f"effect give {target} {name} 60")
+        _allow(mod, p)
+        if p["event"] not in ("start", "every"):
+            trial.cmd(give)
+        said = _outcomes(mod, p, target)
+        if p["event"] in ("start", "every"):
+            trial.cmd(give)
+        elif p["event"] == "end":
+            trial.cmd(stop)
+        elif p["event"] == "hit":
+            trial.cmd(f"damage {OTHER} 1 minecraft:player_attack by {lab.VIEWER}")
+        else:
+            trial.cmd(f"damage {lab.VIEWER} 1 minecraft:mob_attack by {OTHER}")
+        for what, test in said.items():
+            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "every" else 0), 0.05) is not None)
+    trial.cmd(stop, f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", f"mcfa inflict {lab.VIEWER} {me} 1")
+    t.check("goes away in time", trial.until(lambda: not _suffers(mod, lab.VIEWER, me), 3) is not None)
+    trial.cmd(give, f"effect clear {lab.VIEWER}")
+    t.check("milk takes it away" if s.milk else "milk does not take it away", _suffers(mod, lab.VIEWER, me) != s.milk)
+    trial.cmd(stop)
+    trial.clear()
+    trial.cmd(f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule natural_health_regeneration true")
+
+
 def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
     """What has to be true a moment later, for everything that an item or an attack does and that the server can tell."""
     if p.get("earn"):
@@ -346,10 +433,9 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
         "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
         "heal": p["heal"] and (lambda: trial.number(who, "Health") > health),
         "burn": p["burn"] and (lambda: trial.number(who, "Fire") > 0),
-        **{f"inflict {x[0]}": (lambda x=x: trial.passed(f'execute if entity {who[:-1] if who[0] == "@" else f"@a[name={who}"},nbt={{active_effects:[{{id:"{x[0]}"}}]}}]'))
-           for x in p["inflict"]},
+        **{f"{'inflict' if x[1] else 'take away'} {x[0].removeprefix('minecraft:')}": (lambda x=x: _suffers(mod, who, x[0]) == bool(x[1])) for x in p["inflict"]},
         "push": (abs(p["push"]) >= 4 or abs(p["lift"]) >= 6) and (lambda: math.dist(trial.place(who), at) > 0.3),
-        f"throw {p['throw']}": p["throw"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['throw'])}]")),
+        f"throw {p['throw']}": p["throw"] and (lambda: trial.passed(f"execute if entity @e[type={'snowball' if p['throw'] == ITSELF else kind_of(mod, p['throw'])}]")),
         f"summon {p['summon']}": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_other,tag=!mcfa_test]")),
         "teleport": p["teleport"] and (lambda: math.dist(trial.place(doer), start) > 0.7)}.items() if test}
 
@@ -1725,6 +1811,9 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for it in mod.items.values():
             if not only or it.name in only:
                 _use_item(t, mod, it)
+        for s in mod.statuses.values():
+            if not only or s.name in only:
+                _own_status(t, mod, s)
         for b in mod.blocks.values():
             if not only or b.name in only:
                 _block(t, mod, b)

@@ -41,18 +41,35 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final double RAY = 0.8, RAY_SPEED = 60;          // blocks between its effects, as in the checker, and blocks per second
 
-    public record Inflict(MobEffect effect, int ticks, int level) {}
+    /** A status effect of a mod or of the game. {@code ticks}: 0 takes it away. {@code level}: 1 is the lowest. */
+    public record Inflict(Identifier id, int ticks, int level) {
+        public static List<Inflict> of(JsonObject o) {
+            List<Inflict> all = new ArrayList<>();
+            if (o.has("inflict")) for (JsonElement e : o.getAsJsonArray("inflict")) {
+                JsonArray a = e.getAsJsonArray();
+                all.add(new Inflict(Identifier.parse(a.get(0).getAsString()), Math.round(a.get(1).getAsFloat() * 20), a.get(2).getAsInt()));
+            }
+            return List.copyOf(all);
+        }
+
+        public void on(LivingEntity e, LivingEntity by) {
+            Statuses.Kind own = Statuses.kind(id);
+            if (own != null) {
+                Statuses.give(e, own, ticks, level);
+                return;
+            }
+            MobEffect effect = Names.value(BuiltInRegistries.MOB_EFFECT, id, "effect");
+            if (effect == null) return;
+            if (ticks <= 0) e.removeEffect(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect));
+            else e.addEffect(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect), ticks, level - 1), by);
+        }
+    }
 
     /** What it is about: a place, the way it goes, and who is there, or null. */
     public record Aim(Vec3 at, Vec3 way, LivingEntity who) {}
 
     public static Deed of(JsonObject o) {
-        List<Inflict> inflict = new ArrayList<>();
-        for (JsonElement e : o.getAsJsonArray("inflict")) {
-            JsonArray a = e.getAsJsonArray();
-            inflict.add(new Inflict(Names.value(BuiltInRegistries.MOB_EFFECT, Identifier.parse(a.get(0).getAsString()), "effect"), Math.round(a.get(1).getAsFloat() * 20), a.get(2).getAsInt() - 1));
-        }
-        return new Deed(id(o, "effect"), text(o, "at"), id(o, "ray"), Life.sound(o.get("sound")), (float) number(o, "damage"), (float) number(o, "heal"), (float) number(o, "burn"), List.copyOf(inflict),
+        return new Deed(id(o, "effect"), text(o, "at"), id(o, "ray"), Life.sound(o.get("sound")), (float) number(o, "damage"), (float) number(o, "heal"), (float) number(o, "burn"), Inflict.of(o),
                 number(o, "push") / 20, number(o, "lift") / 20, id(o, "throw"), number(o, "speed") / 20, number(o, "spread"), id(o, "summon"), (int) number(o, "count"), (int) number(o, "most"),
                 o.get("teleport").getAsBoolean(), text(o, "run"), number(o, "radius"));
     }
@@ -60,6 +77,11 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     /** The same, but weaker. */
     Deed times(float share) {
         return new Deed(effect, at, ray, sound, damage * share, heal * share, burn * share, inflict, push * share, lift * share, toss, speed * share, spread, summon, count, most, teleport, run, radius * share);
+    }
+
+    /** What a status effect does at a higher level. */
+    Deed level(int n) {
+        return new Deed(effect, at, ray, sound, damage * n, heal * n, burn, inflict, push, lift, toss, speed, spread, summon, count, most, teleport, run, radius);
     }
 
     public static String text(JsonObject o, String key) {
@@ -146,7 +168,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         if (!self && spares(doer, e)) return;
         if (damage > 0) e.hurtServer(level, doer == null ? level.damageSources().magic() : doer instanceof Player ? level.damageSources().indirectMagic(doer, doer) : level.damageSources().mobAttack(doer), damage);
         if (burn > 0) e.igniteForSeconds(burn);
-        for (Inflict i : inflict) if (i.effect() != null) e.addEffect(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(i.effect()), i.ticks(), i.level()), doer);
+        for (Inflict i : inflict) i.on(e, doer);
         if (push == 0 && lift == 0) return;
         Vec3 flat = look.multiply(1, 0, 1), way = doer == null ? flat : e.position().subtract(doer.position()).multiply(1, 0, 1);
         way = self ? doer instanceof Player ? look : flat : way.lengthSqr() < 1e-4 ? flat : way.normalize();
@@ -184,7 +206,8 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
 
     /** Something flies out of the hand, to a place or, without one, straight ahead. */
     private void toss(LivingEntity doer, ServerLevel level, Aim hand, Aim to) {
-        EntityType<?> type = Names.value(BuiltInRegistries.ENTITY_TYPE, toss, "entity");
+        boolean itself = toss.equals(OwnItems.ITSELF);
+        EntityType<?> type = Names.value(BuiltInRegistries.ENTITY_TYPE, itself ? Identifier.withDefaultNamespace("snowball") : toss, "entity");
         Entity e = type == null ? null : type.create(level, EntitySpawnReason.TRIGGERED);
         if (e == null) return;
         mcforall.runtime.behavior.Body body = e instanceof CarriedMob m ? m.body() : null;
@@ -197,6 +220,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         if (off > 0) v = v.add((doer.getRandom().nextDouble() * 2 - 1) * off, (doer.getRandom().nextDouble() * 2 - 1) * off, (doer.getRandom().nextDouble() * 2 - 1) * off);
         e.snapTo(hand.at().x, hand.at().y - e.getBbHeight() / 2, hand.at().z, doer.getYRot(), doer.getXRot());
         if (e instanceof Projectile shot) shot.setOwner(doer);
+        OwnItems.flies(e, itself);
         if (body != null) body.thrownBy(doer);
         e.setDeltaMovement(v);
         level.addFreshEntity(e);

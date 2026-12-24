@@ -9,7 +9,7 @@ from .geometry import number
 from .held import shape, sheet, shining
 
 BASE = "minecraft:poisonous_potato"      # nothing is made of it and no creature wants it; without its food components it does nothing
-FORMAT = 2
+FORMAT = 3
 
 
 def _since(version: str) -> bool:
@@ -91,7 +91,7 @@ def item_id(mod: Mod, name: str) -> str:
 def definition(mod: Mod, it: ir.Item) -> dict:
     from .java import params
     return {"format": FORMAT, "id": f"{mod.id}:{it.name}", "title": it.title["en_us"], "tool": it.tool, "stack": stack(mod, it), "lasts": it.lasts, "most": it.stack,
-            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does],
+            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does], "drink": it.drink, "leaves": it.leaves and item_id(mod, it.leaves), "arrow": it.arrow,
             "wear": {"slot": it.wear.slot, "armor": number(it.wear.armor)} if it.wear else None,
             **({"press": {"pose": it.press.pose, "full": number(it.press.full), "guard": number(it.press.guard)}} if it.press else {})}
 
@@ -133,7 +133,7 @@ def stack(mod: Mod, it: ir.Item) -> dict:
     if it.food:
         out["minecraft:food"] = {"nutrition": it.food[0], "saturation": number(it.food[1]), "can_always_eat": it.food[2]}
         if _since("1.21.3"):
-            out["minecraft:consumable"] = {}
+            out["minecraft:consumable"] = {"animation": "drink", "sound": "minecraft:entity.generic.drink", "has_consume_particles": False} if it.drink else {}
     else:
         out["!minecraft:food"] = {}
         if _since("1.21.3"):

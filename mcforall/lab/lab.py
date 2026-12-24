@@ -662,7 +662,8 @@ def dialect(command: str, minecraft: str) -> str:
     if game < (1, 21, 11):
         command = re.sub(r"\bgamerule (\w+)", lambda m: f"gamerule {OLD_RULES.get(m[1], m[1])}", command)
     if game < (1, 21, 2):
-        command = re.sub(r"\b(attribute \S+ (?:minecraft:)?)(?=(?:max_health|movement_speed|attack_|armor|gravity|scale|knockback|follow_))", r"\1generic.", command)
+        command = re.sub(r"\b(attribute \S+ (?:minecraft:)?)(?=(?:max_health|movement_speed|attack_|armor|gravity|scale|knockback|follow_|jump_|safe_fall))", r"\1generic.", command)
+        command = re.sub(r"\b(attribute \S+ (?:minecraft:)?)(?=(?:block_|entity_)\w+)", r"\1player.", command)
     return command
 
 

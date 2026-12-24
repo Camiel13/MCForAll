@@ -274,13 +274,13 @@ def _loaded(args) -> list:
 def _test(args):
     from . import gametest, play
     mods = _loaded(args)
-    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *(["rules"] if m.all_rules or m.boards or m.advancements or m.found or m.stalls or m.recipes else []))]
+    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *m.statuses, *(["rules"] if m.all_rules or m.boards or m.advancements or m.found or m.stalls or m.recipes else []))]
     own = [k for m in mods for k in play.tests(m)]
     if args.own and not own:
         raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs lab own`")
     things, tests = [n for n in args.entities if n in names], [n for n in args.entities if any(n in (k, *k.split(".")) for k in own)]
     if unknown := [n for n in args.entities if n not in things and n not in tests]:
-        raise McfaError("lab test", f"there is no entity, item, block, structure or test {unknown[0]!r}", f"use one of: {', '.join([*names, *(k.partition('.')[2] for k in own)])}")
+        raise McfaError("lab test", f"there is no entity, item, block, structure, status effect or test {unknown[0]!r}", f"use one of: {', '.join([*names, *(k.partition('.')[2] for k in own)])}")
 
     def run():
         t = gametest.run(mods, things, args.speed) if not args.own and (things or not tests) else None

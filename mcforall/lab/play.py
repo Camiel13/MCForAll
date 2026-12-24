@@ -311,6 +311,12 @@ class Play:
         from ..export.java import advancement_id
         return trial.passed(f"execute if entity @a[name={lab.VIEWER},advancements={{{advancement_id(self.mod, self._known('advancement', name))}=true}}]")
 
+    def suffers(self, name: str, who: "Creature | None" = None) -> bool:
+        """Whether somebody has a status effect, of `mod.status` or of the game. who: a creature; without it the player."""
+        from .gametest import _suffers
+        self._known("effect", name)
+        return _suffers(self.mod, who.selector if who else lab.VIEWER, name if ":" in name else f"minecraft:{name}")
+
     def reads(self, text: str) -> bool:
         """Whether this text is somewhere on the screen: in a menu or conversation that is open, in a list at the side, above a bar, or among the last twenty lines of the chat."""
         seen = lab.client_view()

@@ -1,21 +1,15 @@
 package mcforall.runtime.behavior;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import mcforall.runtime.CarriedMob;
+import mcforall.runtime.Deed;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.rig.Rig;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -29,7 +23,7 @@ public abstract class Attack implements Behavior {
 
     protected final String clip, at;
     private final String when;
-    private final List<Inflict> inflict = new ArrayList<>();
+    private final List<Deed.Inflict> inflict;
     protected final float damage;
     private final int cooldown;
     private int ready;
@@ -39,17 +33,9 @@ public abstract class Attack implements Behavior {
         clip = p.text("clip", null);
         at = p.text("at", null);
         when = p.text("when", null);
-        if (p.json().has("inflict")) for (JsonElement e : p.json().getAsJsonArray("inflict")) inflict.add(Inflict.of(e.getAsJsonArray()));
+        inflict = Deed.Inflict.of(p.json());
         damage = (float) Behaviors.clampFinite(p.number("damage", 4), 4, 0, 1000);
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 2), 2, 0, MAX_COOLDOWN_TICKS / 20.0) * 20);
-    }
-
-    /** An effect of the game on whom it hits, such as poison. */
-    private record Inflict(MobEffect effect, int ticks, int level) {
-        static Inflict of(JsonArray a) {
-            return new Inflict(Names.value(BuiltInRegistries.MOB_EFFECT, Identifier.parse(a.get(0).getAsString()), "effect"),
-                    Math.round(a.get(1).getAsFloat() * 20), a.get(2).getAsInt() - 1);
-        }
     }
 
     public String clip() {
@@ -177,8 +163,6 @@ public abstract class Attack implements Behavior {
     protected void hurt(CarriedMob mob, LivingEntity victim, float damage) {
         if (!Float.isFinite(damage) || damage <= 0 || victim == null || !victim.isAlive()) return;
         if (!(mob.level() instanceof ServerLevel level) || !victim.hurtServer(level, mob.damageSources().mobAttack(mob), damage)) return;
-        for (Inflict i : inflict) {
-            if (i.effect() != null) victim.addEffect(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(i.effect()), i.ticks(), i.level()), mob);
-        }
+        for (Deed.Inflict i : inflict) i.on(victim, mob);
     }
 }

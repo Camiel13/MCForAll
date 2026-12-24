@@ -7,6 +7,7 @@ import mcforall.runtime.Live;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
+import mcforall.runtime.StatusPayload;
 import mcforall.runtime.fx.FogPayload;
 import mcforall.runtime.fx.PartPayload;
 import mcforall.runtime.fx.PlacesPayload;
@@ -52,9 +53,11 @@ public final class McForAllClient implements ClientModInitializer {
             for (PlacesPayload.Place p : payload.places()) if (context.player().level().getEntity(p.id()) instanceof CarriedMob m) m.place(p);
         });
         ClientPlayNetworking.registerGlobalReceiver(PartPayload.TYPE, (payload, context) -> Director.receive(payload));
+        ClientPlayNetworking.registerGlobalReceiver(StatusPayload.TYPE, (payload, context) -> StatusHud.set(payload.all()));
         ClientPlayNetworking.registerGlobalReceiver(FogPayload.TYPE, (payload, context) -> Haze.set(payload.fog().orElse(null)));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             Haze.clear();
+            StatusHud.set(java.util.List.of());
             Director.clear();
         }));
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
@@ -65,6 +68,7 @@ public final class McForAllClient implements ClientModInitializer {
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.all().keySet().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
         Cover.register();
+        StatusHud.register();
         //? if >=1.21.6
         HudParts.register();
         //? end

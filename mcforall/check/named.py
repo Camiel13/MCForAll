@@ -27,7 +27,10 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
     for it in mod.items.values():
         where = f"{'block' if it.block else 'item'} {it.name!r}"
         yield from ((f"{where}, recipe", "item", n) for r in it.recipe for n in r.what.values())
+        yield from ((f"{where}, leaves", "item", n) for n in [it.leaves] if n)
         yield from _behaviors(where, it.does)
+    for s in mod.statuses.values():
+        yield from _behaviors(f"status {s.name!r}", s.does)
     for b in mod.blocks.values():
         where = f"block {b.name!r}"
         yield f"{where}, like", "block", b.like
@@ -98,7 +101,7 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
 def said(b: Behavior) -> str:
     """A behavior as somebody wrote it down: on('used'), at('hit'), hunt."""
     p, name = b.params, b.type.split(":")[1]
-    if name in ("on", "item", "block", "rule"):
+    if name in ("on", "item", "block", "rule", "status"):
         return f"on({p['event']!r})"
     return f"at({p['marks'][0]!r})" if name == "step" else f"choice({(p['label'] if isinstance(p['label'], str) else p['label']['en_us'])!r})" if name == "choice" else name
 
@@ -123,8 +126,8 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     name, _, state = name.partition("[") if kind == "state" else (name, "", "")
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
-    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements}.get(kind, {})
-    if name in ("empty", "players") or (owner in ("", mod.id) or kind == "block" and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
+    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses}.get(kind, {})
+    if name in ("empty", "players") or (owner in ("", mod.id) or kind in ("block", "effect") and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:
         more = ', or use one of the game such as "entity.wolf.growl"' if kind == "sound" else ""

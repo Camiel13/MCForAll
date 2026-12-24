@@ -38,6 +38,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
@@ -145,6 +146,10 @@ final class McfaCommand {
                                 .then(argument("value", FloatArgumentType.floatArg(-1e9f, 1e9f)).executes(c -> number(c, Math.round(FloatArgumentType.getFloat(c, "value"))))))))
                 .then(literal("score").then(argument("name", StringArgumentType.word()).executes(c -> score(c, null))
                         .then(argument("value", FloatArgumentType.floatArg()).executes(c -> score(c, Math.round(FloatArgumentType.getFloat(c, "value")))))))
+                .then(literal("inflict").then(argument("targets", EntityArgument.entities()).executes(c -> status(c, 30, 1))
+                        .then(argument("status", IdentifierArgument.id()).suggests(names(c -> Statuses.all().stream().map(Identifier::toString))).executes(c -> status(c, 30, 1))
+                                .then(argument("seconds", FloatArgumentType.floatArg(0, 3600)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), 1))
+                                        .then(argument("level", FloatArgumentType.floatArg(1, 10)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), Math.round(FloatArgumentType.getFloat(c, "level")))))))))
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
                         .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
                         .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
@@ -430,6 +435,24 @@ final class McfaCommand {
     }
 
     /** A number of the player who gives the command, of their team or of the world: "score.my_mod.tasks". */
+    /** Gives a status effect of a mod, or without one says which they have. */
+    private static int status(CommandContext<CommandSourceStack> c, float seconds, int level) throws CommandSyntaxException {
+        List<LivingEntity> who = EntityArgument.getEntities(c, "targets").stream().filter(LivingEntity.class::isInstance).map(LivingEntity.class::cast).toList();
+        if (c.getNodes().stream().noneMatch(n -> n.getNode().getName().equals("status") && !(n.getNode() instanceof com.mojang.brigadier.tree.LiteralCommandNode<?>))) {
+            String has = who.stream().flatMap(e -> Statuses.report(e).stream()).collect(java.util.stream.Collectors.joining(", "));
+            c.getSource().sendSuccess(() -> Component.literal(has.isEmpty() ? "none" : has), false);
+            return has.isEmpty() ? 0 : 1;
+        }
+        Statuses.Kind k = Statuses.kind(IdentifierArgument.getId(c, "status"));
+        if (k == null) {
+            c.getSource().sendFailure(Component.literal("There is no such status effect. There are: " + Statuses.all()));
+            return 0;
+        }
+        int n = (int) who.stream().filter(e -> Statuses.give(e, k, Math.round(seconds * 20), level)).count();
+        c.getSource().sendSuccess(() -> Component.literal(k.name() + (seconds > 0 ? " for " : " taken away from ") + n), false);
+        return n;
+    }
+
     private static int score(CommandContext<CommandSourceStack> c, Integer value) {
         String name = StringArgumentType.getString(c, "name");
         if (!Scores.is(name) || name.indexOf('.') == name.lastIndexOf('.')) {

@@ -47,6 +47,7 @@ abstract class ItemStackMixin {
     //~ @Inject(method = "getUseAnimation", at = @At("HEAD"), cancellable = true)
     //~ private void mcforall$pose(CallbackInfoReturnable<net.minecraft.world.item.UseAnim> info) {
     //~     OwnItems.Kind k = OwnItems.kind((ItemStack) (Object) this);
+    //~     if (k != null && k.drink()) info.setReturnValue(net.minecraft.world.item.UseAnim.DRINK);
     //~     if (k != null && k.press() != null) info.setReturnValue(net.minecraft.world.item.UseAnim.valueOf(k.press().pose().equals("horn") ? "TOOT_HORN" : k.press().pose().toUpperCase(java.util.Locale.ROOT)));
     //~ }
     //? end

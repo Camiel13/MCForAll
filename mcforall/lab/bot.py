@@ -62,6 +62,7 @@ def _press(m, it) -> "dict | None":
 def _words(m) -> list[dict]:
     """The lists at the side and the bars, each with what makes it be there for the bot. Of several boards only the first, which nothing can hide."""
     from ..export.java import params, scores
+    from ..export.status import letter
     out, boards = [], [b for b in m.boards if b.type == "mcforall:board"][:1]
     for b in (*boards, *(b for b in m.boards if b.type == "mcforall:bar")):
         p = params(m, b)
@@ -69,6 +70,8 @@ def _words(m) -> list[dict]:
             commands = trial.meet(None, "&".join(w for w in (p["when"], when) if w))
             out.append({"kind": "list" if b in boards else "bar", "text": trial.plain(text), "when": [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in commands],
                         "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for n in scores(m)]})
+    for s in [*m.statuses.values()][:3]:                  # a line above the hotbar, with its picture as a letter
+        out.append({"kind": "status", "text": f"{letter(m, s.name)} {s.title['en_us']}", "before": [], "when": [f"mcfa inflict @a[tag=bot_player] {m.id}:{s.name} 5"]})
     for a in [a for a in m.advancements.values() if not a.quiet and (a.parent or a.when)][:3]:          # each comes as a message at the top of the screen
         who, me = "@a[tag=bot_player]", f"{m.id}:{a.name}"
         out.append({"kind": "toast", "text": a.title if isinstance(a.title, str) else a.title["en_us"], "before": [f"advancement revoke {who} only {me}"], "when": [f"advancement grant {who} only {me}"]})

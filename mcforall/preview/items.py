@@ -8,9 +8,9 @@ LARGE, SLOT = 192, 36
 BACK, DARK, BRIGHT, FLOOR = (198, 198, 198), (55, 55, 55), (255, 255, 255), (139, 139, 139)
 
 
-def preview_items(mod, names: list, root: Path) -> Path:
-    """One sheet with every item: large on the left, and at the size of the game on the right, over a slot and over grass."""
-    rows = [mod.items[n] for n in names]
+def preview_items(mod, names: list, root: Path, of: "dict | None" = None, what: str = "item") -> Path:
+    """One sheet with every item: large on the left, and at the size of the game on the right, over a slot and over grass. of: something else with pictures, such as mod.statuses, and `what` that is."""
+    rows = [(of or mod.items)[n] for n in names]
     sheet = Image.new("RGB", (LARGE + 150, len(rows) * (LARGE + 30)), BACK)
     draw = ImageDraw.Draw(sheet)
     for i, it in enumerate(rows):
@@ -28,6 +28,6 @@ def preview_items(mod, names: list, root: Path) -> Path:
             sheet.paste(small, (x + 2, y + 2), small)
     folder = root / ".mcfa" / "preview"
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / (f"item_{names[0]}.png" if len(names) == 1 else "items.png")
+    out = folder / (f"{what}_{names[0]}.png" if len(names) == 1 else f"{what.removesuffix('s')}es.png" if of else "items.png")
     sheet.save(out)
     return out

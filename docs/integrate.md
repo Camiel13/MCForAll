@@ -82,6 +82,7 @@ public final class EventMod implements ModInitializer {
 | `effect(name)` | then `.by(killer)` whom a blast spares, `.scale(2)`, `.toward(way)`, `.only(player)` for a private one; and at the end `.play(level, place)`, `.play(entity)`, `.follow(entity, seconds)`, or `.play(level, from, to)` for lightning, a ray and the like between two places |
 | `spawn(name, level, place, yaw)` | a creature or scenery; `play(entity, clip)`, `flag(entity, flag, true)`, `locator(entity, name)` and `id(entity)` work on it |
 | `item(name, count, level)` | a stack; `id(stack)` says which one of yours it is |
+| `inflict(entity, name, seconds, level)` | a status effect of `mod.status`; 0 seconds takes it away, and `suffers(entity, name)` tells whether somebody has it |
 | `sound(name, level, place, volume, pitch)` | for everybody nearby |
 | `release(player)` | ends the scene, camera, lock and fade that this player has now, for who wants to skip it |
 | `block(name)` | a block of `mod.block`, to put down with `level.setBlockAndUpdate(place, Mcfa.block(...).defaultBlockState())` or to compare with |

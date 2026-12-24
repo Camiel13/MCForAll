@@ -16,6 +16,7 @@ from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files
 from .items import BASE, _since as since, item_files, item_id, picture_files, stack
+from .status import status_files
 from .structures import loot, structure_files
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
@@ -47,6 +48,7 @@ def java_files(mod: Mod) -> dict[str, bytes]:
                                                   for f in mod.found], compact=True)
     if mod.stalls:
         files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls], compact=True)
+    files |= status_files(mod)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -58,6 +60,9 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for name, s in mod.sounds.items():
         for language, text in s.subtitle.items():
             words.setdefault(language, {})[f"subtitles.{mod.id}.{name}"] = text
+    for s in mod.statuses.values():
+        for language, text in s.title.items():
+            words.setdefault(language, {})[f"status.{mod.id}.{s.name}"] = text
     for a in mod.advancements.values():
         for what, text in (("title", a.title), ("text", a.text)):
             for language, line in text.items() if isinstance(text, dict) else ():
@@ -150,6 +155,8 @@ def params(mod: Mod, b) -> dict:
     for key in ("drop", "take"):
         if out.get(key):
             out[key] = [item_id(mod, out[key][0]), *out[key][1:]]
+    if out.get("inflict"):
+        out["inflict"] = [[status_id(mod, n), *more] for n, *more in out["inflict"]]
     if out.get("earn"):
         out["earn"] = advancement_id(mod, out["earn"])
     for key in ("say", "text", "title", "label"):
@@ -177,6 +184,12 @@ def _whole(name: str) -> str:
 def _of(f: ir.Found) -> str:
     """For the game a table is for something, which says what it may ask."""
     return {"entities": "entity", "blocks": "block"}.get(f.tables[0].rpartition(":")[2].partition("/")[0], "chest")
+
+
+def status_id(mod: Mod, name: str) -> str:
+    """A status effect of this mod, or one of the game."""
+    short = name.removeprefix("minecraft:")
+    return f"{mod.id}:{short}" if short in mod.statuses else name
 
 
 def advancement_id(mod: Mod, name: str) -> str:

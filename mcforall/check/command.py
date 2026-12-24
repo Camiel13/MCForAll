@@ -20,7 +20,7 @@ OPEN = {"{": "}", "[": "]"}
 
 # What `/mcfa` takes, in the words of names.json. "own ...": a name of this mod
 _PLACE = "<place vec3>!"
-MCFA = {"list!": {}, "status!": {}, "play": {"<targets entity>": {"<clip string word>!": {}}}, "pose": {"<targets entity>": {"<clip string word>": {"<seconds float 0..>!": {}}}},
+MCFA = {"list!": {}, "status!": {}, "inflict": {"<targets entity>!": {"<status own status>!": {"<seconds float 0..3600>!": {"<level float 1..10>!": {}}}}}, "play": {"<targets entity>": {"<clip string word>!": {}}}, "pose": {"<targets entity>": {"<clip string word>": {"<seconds float 0..>!": {}}}},
         "go": {"<targets entity>": {_PLACE: {}}}, "talk": {"<target entity one>!": {"<page string word>!": {}}}, "choose": {"<number float 1..99>!": {}},
         "variant": {"<targets entity>": {"<name string word>!": {}}}, "home": {"<targets entity>!": {_PLACE: {}}}, "number": {"<targets entity>": {"<name string word>!": {"<value float>!": {}}}},
         "score": {"<name string word>!": {"<value float>!": {}}}, "fly": {"<targets entity>": {"up!": {}, "down!": {}}}, "flag": {"<targets entity>": {"<name string word>!": {"<value bool>!": {}}}},
@@ -302,8 +302,8 @@ def _own(kind: str, name: str, at: int, mod) -> None:
         raise Wrong(at, f"{name!r} is not a name", "use small letters, as in my_mod:name")
     if mod is None:
         return
-    own = {"effect": mod.effects, "entity": mod.entities, "fog": mod.fogs, "sound": mod.heard(), "thing": {**mod.entities, **mod.items}}[kind]
+    own = {"status": mod.statuses, "effect": mod.effects, "entity": mod.entities, "fog": mod.fogs, "sound": mod.heard(), "thing": {**mod.entities, **mod.items}}[kind]
     owner, _, short = name.rpartition(":")
     if owner in ("", mod.id) and (not owner or short not in own):
         close = [short] if short in own else names.near(short, own)
-        raise Wrong(at, f"there is no {'entity or item' if kind == 'thing' else kind} {name!r}", f"did you mean {mod.id}:{close[0]}?" if close else f"this mod has: {', '.join(own) or 'none yet'}", 1)
+        raise Wrong(at, f"there is no {'entity or item' if kind == 'thing' else 'status effect' if kind == 'status' else kind} {name!r}", f"did you mean {mod.id}:{close[0]}?" if close else f"this mod has: {', '.join(own) or 'none yet'}", 1)
