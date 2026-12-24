@@ -34,6 +34,6 @@ mod.entity("kettle", kettle, width=0.7, height=0.55, effects=[fx.loop("vapor", "
 | Zone | color, distance and sky change smoothly | fog definitions of the pack, in twelve steps from thin to full |
 | Mist | particles | the same particles, from the pack |
 
-Java players without the mod see neither. How it looks on a real Bedrock device was not checked.
+Java players without the mod see neither. Nobody has looked at fog in a real Bedrock game yet.
 
 Fog depends on distance only: there are no shafts of light, and no zone that hangs lower than your eyes. For fog over the ground, use mist.

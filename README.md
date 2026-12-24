@@ -132,7 +132,7 @@ Everything it makes stays in `.mcfa/` and `.cache/`, which git ignores. Every co
 
 ## Good to know
 
-- How things look on Bedrock has never been compared with Java. The pack and what the server sends are tested, the picture is not.
+- On Bedrock the pack and what the server sends are tested, but only a part of the picture was ever looked at: [which part](docs/limits.md).
 - Colored light is a glow around the source: the game itself only has white light on blocks.
 
 ## License

@@ -148,4 +148,4 @@ A creature of your own wears what `b.wears(item, flag=...)` says: a player puts 
 
 ## What Bedrock players get
 
-What is worn is in the pack: a skin on the shapes that Bedrock has for armor, or the model on the head. In the hand every item is its picture there. How worn things look was not checked. The picture, the name, how many go together, wear, and eating. The rest happens on the server, so it is the same. The line of text below the name and the shine come from the server as well.
+What is worn is in the pack: a skin on the shapes that Bedrock has for armor, or the model on the head. In the hand every item is its picture there. Things in the hand were seen in a real Bedrock game, worn things were not. The picture, the name, how many go together, wear, and eating. The rest happens on the server, so it is the same. The line of text below the name and the shine come from the server as well.

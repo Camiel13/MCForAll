@@ -2,7 +2,11 @@
 
 ## Never checked
 
-- **How anything looks on Bedrock.** `mcfa lab bot` proves what arrives there, not what is drawn.
+- **Most of what is drawn on Bedrock.** `mcfa lab bot` proves what arrives there, not how it looks. Somebody looked once with a real game, version 1.26.70 for computers, on 2026-12-23:
+  - seen, and as it should be: models, textures, poses, things in a hand and in flight, a boss bar, dust, rings, lightning, rain, glow, rubble and physics;
+  - changed after that and not seen since: things that swing, a light that changes its strength, and the hole in the glow around a lamp;
+  - made or changed later, never seen: large creatures beyond 64 blocks, `fx.warn`, `fx.scene`, a shake that fades out, and flames that go along with who burns;
+  - not looked at: items that are worn, fog, everything on the screen, blocks and structures. A phone was never tried.
 - **Lanes and cones of `fx.warn` on Bedrock** over uneven ground: every round mark is flat on its own spot.
 - **`mcfa lab bedrock`**, for a Bedrock client on Linux, was never tried with a real game.
 - **Using something on a touch screen** (`b.on("used")`, `b.tame`): the Bedrock bot does not touch anything.
