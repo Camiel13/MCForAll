@@ -39,6 +39,7 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
     for i, b in enumerate(mod.all_rules):
         where, p = f"rule {i + 1}", b.params
         yield from _behaviors(where, [b])
+        yield from ((f"{where}, {said(b)}, take", "item", n) for n in (p["take"] or ())[:1])
         yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
         yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
     for s in mod.structures.values():

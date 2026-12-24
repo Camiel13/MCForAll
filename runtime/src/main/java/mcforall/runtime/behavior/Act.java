@@ -34,6 +34,7 @@ final class Act {
     private final int count, most;
     private final boolean gone;
     private final Map<String, Integer> add, set;
+    private final com.google.gson.JsonElement say;
 
     Act(Behaviors.Params p) {
         JsonObject json = p.json();
@@ -55,6 +56,7 @@ final class Act {
         gone = json.has("gone") && json.get("gone").getAsBoolean();
         add = Scores.numbers(json, "add");
         set = Scores.numbers(json, "set");
+        say = json.get("say");
     }
 
     private static Identifier id(Behaviors.Params p, String name) {
@@ -70,6 +72,7 @@ final class Act {
         if (variant != null) mob.variant(mob.definition().variant(variant));
         set.forEach((name, n) -> mob.number(name, n, who));
         add.forEach((name, n) -> mob.number(name, (int) Math.clamp((long) mob.number(name, who) + n, -1_000_000_000L, 1_000_000_000L), who));
+        Words.tell(say, who, who);
         if (clip != null && mob.play(clip) && stay) mob.stay(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);

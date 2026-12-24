@@ -291,7 +291,10 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
     from ..export.java import whole
     more, now = {whole(mod, n): v for n, v in (p.get("add") or {}).items()}, {whole(mod, n): v for n, v in (p.get("set") or {}).items()}
     was = {n: _score(n) for n in more}
+    text = trial.plain(p.get("say") or "")
+    chat = lab.client_view()["words"]["chat"].count(text) if text else 0
     return {k: test for k, test in {
+        f"say {text!r}": text and (lambda: any(text in x for x in lab.client_view()["words"]["chat"][-20:]) and lab.client_view()["words"]["chat"].count(text) >= chat),
         **{f"{n} {v:+d}": (lambda n=n, v=v: (_score(n) - was[n]) * v > 0) for n, v in more.items()},
         **{f"{n} = {v}": (lambda n=n, v=v: _score(n) == v) for n, v in now.items()},
         "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
@@ -1376,6 +1379,20 @@ def _structure(t, mod, s):
     trial.cmd(f"kill @e[type=!player,x={x},y={G},z={z},distance=..80]", f"forceload remove {x - 48} {z - 48} {x + 64} {z + 64}")
 
 
+def _others_wait(mod: Mod, b) -> list[str]:
+    """The commands that keep the other rules from going on at the same moment, such as the one that ends the game which this one begins."""
+    from ..export.java import params
+    mine, out = params(mod, b), []
+    asked = {re.match(r"[a-z0-9_.-]+", x)[0] for w in (mine["when"], mine["to"]) if w for x in w.split("&")}
+    for o in mod.all_rules:
+        for part in (params(mod, o)["when"] or "").split("&") if o is not b else ():
+            m = re.fullmatch(r"([a-z0-9_.-]+)(>=|<=|==|!=|>|<)(-?\d+)", part)
+            if m and m[1] not in asked:
+                out.append(f"execute as {lab.VIEWER} run mcfa score {m[1]} {int(m[3]) + {'<': 100, '=': 100, '>': -100, '!': 0}[m[2][0]]}")
+                break
+    return out
+
+
 def _rules(t, mod: Mod):
     """Let each rule happen, as far as one player in this world can, and see whether it does what it says."""
     from ..export.blocks import block_id
@@ -1393,7 +1410,7 @@ def _rules(t, mod: Mod):
         x, y, z = ((a + b + 1) // 2 for a, b in zip(p["area"][:3], p["area"][3:])) if p["area"] else (0, G, 0)
         trial.clear()
         trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", "kill @e[type=item]",
-                  "time set noon", f"kill {OTHER}")
+                  "time set noon", f"kill {OTHER}", *_others_wait(mod, b))
         trial.tp(lab.VIEWER, x + 0.5, y, z + 0.5)
         if event in ("enter", "night", "when"):                                      # first it is not so
             trial.cmd(f"tp {lab.VIEWER} {p['area'][3] + 40 if p['area'] else x} {y + 1} {z}")
@@ -1410,7 +1427,15 @@ def _rules(t, mod: Mod):
             time.sleep(0.6)
         if event != "when":
             _allow(mod, p)
+        if p["best"]:
+            trial.cmd(f"execute as {lab.VIEWER} run mcfa score {whole_name(mod, p['best']).lstrip('-')} 1")
+        if p["to"] not in ("self", "team", "all"):
+            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["to"].split("&"))))
         said = _outcomes(mod, p, lab.VIEWER)
+        if p["go"] and p["go"] != "back":
+            said[f"go to {p['go'][1:]}"] = lambda p=p: math.dist(trial.place(lab.VIEWER)[::2], p["go"][1::2]) < 3
+        if p["team"] and p["team"] != ["none"]:
+            said[f"team {' or '.join(p['team'])}"] = lambda p=p: any(trial.passed(f"execute if entity @a[name={lab.VIEWER},team={mod.id}.{n}]") for n in p["team"])
         if p["drop"]:
             said[f"drop {p['drop'][0]}"] = lambda: _fell(mod, p["drop"][0]) or _has(mod, p["drop"][0])
         if event == "kill":
@@ -1450,6 +1475,38 @@ def _rules(t, mod: Mod):
         else:
             print(f"not checked: rule {i + 1}, on {event}: what it does cannot be measured here", flush=True)
         trial.cmd(f"kill {OTHER}", f"setblock {x} {y} {z + 1} minecraft:air", "time set noon")
+    _boards(t, mod)
+
+
+def _boards(t, mod: Mod):
+    """Every line and every bar, one after the other, on the screen of the one who watches."""
+    from ..export.java import params, scores
+    trial.tp(lab.VIEWER, 0.5, G, 0.5)
+
+    def words() -> dict:
+        return lab.client_view()["words"]
+
+    def show(*whens):
+        trial.cmd("tick freeze", *(f"execute as {lab.VIEWER} run mcfa score {n} 0" for n in scores(mod)))   # or the rules go on with it at once
+        trial.cmd(*trial.meet(None, "&".join(w for w in whens if w)))
+    for i, b in enumerate(mod.boards):
+        p = params(mod, b)
+        if b.type == "mcforall:bar":
+            text = trial.plain(p["text"])
+            show(p["when"], None if (p["when"] or "").find(p["value"]) >= 0 else f"{p['value']}==1")
+            t.check(f"bar {i + 1}: {text or p['value']}", trial.until(lambda: any(text in name for name, _ in words()["bars"]), 4) is not None, words()["bars"])
+            continue
+        for line in p["steps"]:
+            show(p["when"], line["when"])
+            title, text = trial.plain(p["title"]), trial.plain(line["text"])
+            seen = trial.until(lambda: any(text in x for x in words()["side"][1:]), 4) is not None
+            first = seen or not any(o.type == b.type and o is not b for o in mod.boards[:i])
+            if first:
+                t.check(f"board {title}: {text}", seen and title in words()["side"][0], words()["side"])
+            else:
+                print(f"not checked: board {title}: {text}, because another board comes first", flush=True)
+    show()
+    trial.cmd("tick unfreeze")
 
 
 def run(mods: list[Mod], only: "list[str] | None" = None, speed: float = SPEED) -> trial.Trial:
@@ -1459,7 +1516,7 @@ def run(mods: list[Mod], only: "list[str] | None" = None, speed: float = SPEED) 
     try:
         return _run(mods, only)
     finally:
-        trial.cmd("tick rate 20")
+        trial.cmd("tick unfreeze", "tick rate 20")
 
 
 @trial.no_craters()
@@ -1481,7 +1538,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
-        if mod.all_rules and (not only or "rules" in only):
+        if (mod.all_rules or mod.boards) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:
             _effects(t, mod)

@@ -3,6 +3,7 @@ import re
 
 import numpy as np
 
+from ..behavior import FILLED, _asked
 from ..fx.parts import Glow
 from ..model import ir
 from ..model.hull import body
@@ -35,6 +36,8 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     files |= item_files(mod) | structure_files(mod) | block_files(mod)
     if mod.all_rules:
         files["mcforall/rules.json"] = json_bytes([_rule(mod, b) for b in mod.all_rules], compact=True)
+    if mod.boards:
+        files["mcforall/boards.json"] = json_bytes([params(mod, b) for b in mod.boards], compact=True)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -131,9 +134,25 @@ def params(mod: Mod, b) -> dict:
     for key in ("add", "set"):
         if isinstance(out.get(key), dict):
             out[key] = {whole(mod, n): v for n, v in out[key].items()}
-    if out.get("drop"):
-        out["drop"] = [item_id(mod, out["drop"][0]), *out["drop"][1:]]
+    for key in ("drop", "take"):
+        if out.get(key):
+            out[key] = [item_id(mod, out[key][0]), *out[key][1:]]
+    for key in ("say", "text", "title", "label"):
+        if out.get(key):
+            out[key] = _filled(mod, out[key])
+    if out.get("pages"):
+        out["pages"] = [{**p, "text": _filled(mod, p["text"])} for p in out["pages"]]
+    for key in ("value", "most", "best"):
+        if isinstance(out.get(key), str):
+            out[key] = whole(mod, out[key])
     return out
+
+
+def _filled(mod: Mod, text):
+    """A text, or one per language, with the names of its numbers whole."""
+    if isinstance(text, dict):
+        return {k: _filled(mod, v) for k, v in text.items()}
+    return re.sub(FILLED, lambda m: m[0].replace(m[1], whole(mod, m[1])), text)
 
 
 def _rule(mod: Mod, b) -> dict:
@@ -141,20 +160,21 @@ def _rule(mod: Mod, b) -> dict:
     out = params(mod, b)
     if out["event"] in ("broken", "placed"):
         out["of"] = [n if n[0] == "#" else block_id(mod, n) for n in out["of"]]
+    if out["to"] not in ("self", "team", "all"):
+        out["to"] = "&".join(whole(mod, p) for p in out["to"].split("&"))
+    out["team"] = [t if t == "none" else f"{mod.id}.{t}" for t in out["team"]]
     out["structure"] = [n if ":" in n else f"{mod.id}:{n}" if n in mod.structures else f"minecraft:{n}" for n in out["structure"]]
     return out
 
 
 def whole(mod: Mod, name: str) -> str:
     """A number of a player, a team or the world with the mod that it belongs to: "score.tasks>=3" becomes "score.my_mod.tasks>=3"."""
-    return re.sub(r"^(score|team|world)\.(?=[a-z0-9_]+(?:[<>=!]|$))", rf"\1.{mod.id}.", name)
+    return re.sub(r"^(-?(?:score|team|world))\.(?=[a-z0-9_]+(?:[<>=!]|$))", rf"\1.{mod.id}.", name)
 
 
 def scores(mod: Mod) -> list[str]:
     """Every such number that something in the mod asks for or changes."""
-    from ..behavior import SHARED
-    out = {re.match(r"[a-z0-9_.-]+", n)[0] for b in mod._deeds() for n in (*(b.params.get("when") or "").split("&"), *(b.params.get("add") or ()), *(b.params.get("set") or ())) if re.match(SHARED, n)}
-    return sorted(whole(mod, n) for n in out)
+    return sorted({whole(mod, n) for b in mod._deeds() for all_ in _asked(b) for n in all_})
 
 
 def kind(mod: Mod, name: str) -> str:

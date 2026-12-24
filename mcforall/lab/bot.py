@@ -46,7 +46,21 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
+        "words": [w for m in mods for w in _words(m)],
     }
+
+
+def _words(m) -> list[dict]:
+    """The lists at the side and the bars, each with what makes it be there for the bot. Of several boards only the first, which nothing can hide."""
+    from ..export.java import params, scores
+    out, boards = [], [b for b in m.boards if b.type == "mcforall:board"][:1]
+    for b in (*boards, *(b for b in m.boards if b.type == "mcforall:bar")):
+        p = params(m, b)
+        for text, when in [(x["text"], x["when"]) for x in p["steps"]] if b in boards else [(p["text"], None)]:
+            commands = trial.meet(None, "&".join(w for w in (p["when"], when) if w))
+            out.append({"kind": "list" if b in boards else "bar", "text": trial.plain(text), "when": [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in commands],
+                        "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for n in scores(m)]})
+    return out
 
 
 def _entity(m, e) -> dict:
@@ -68,9 +82,9 @@ def _talk(e) -> "dict | None":
     pages, text = {p["name"]: p for p in talk["pages"]}, lambda x: x if isinstance(x, str) else x["en_us"]
     own = [talk["steps"][i].params for i in talk["pages"][0]["choices"]]
     way = next((c for c in own if c["to"] and not c["item"] and not c["become"] and not c["gone"]), None)
-    return {"text": text(talk["pages"][0]["text"]), "choices": [text(c["label"]) for c in own if not c["when"]], "when": trial.meet("@e[tag=bot]", talk["when"]),
+    return {"text": trial.plain(talk["pages"][0]["text"]), "choices": [text(c["label"]) for c in own if not c["when"]], "when": trial.meet("@e[tag=bot]", talk["when"]),
             "press": way and text(way["label"]), "ready": way and [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in trial.meet("@e[tag=bot]", way["when"])],
-            "then": way and text(pages[way["to"]]["text"])}
+            "then": way and trial.plain(pages[way["to"]]["text"])}
 
 
 def run(mods: list, packs: list[Path]) -> tuple[bool, str]:

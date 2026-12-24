@@ -156,6 +156,11 @@ def meet(who: "str | None", when: "str | None", yes: bool = True) -> list[str]:
     return out
 
 
+def plain(text) -> str:
+    """The longest piece of a text for players that has no numbers in it, in English."""
+    return max(re.split(r"\{[^{}]*\}", text if isinstance(text, str) else text["en_us"]), key=len).strip()
+
+
 def place(selector: str) -> list[float]:
     """Read an entity's ``[x, y, z]`` position from its NBT ``Pos`` list (empty list if missing)."""
     answer = cmd(f"data get entity {selector} Pos")[0]

@@ -299,9 +299,10 @@ class Play:
         trial.push(text)
 
     def reads(self, text: str) -> bool:
-        """Whether this text is in the screen that is open: in its title, or on a button."""
-        s = trial.screen()
-        return text in s["title"] or any(text in b[0] for b in (*s["buttons"], *s["slots"]))
+        """Whether this text is somewhere on the screen: in a menu or conversation that is open, in a list at the side, above a bar, or among the last twenty lines of the chat."""
+        seen = lab.client_view()
+        s, words = seen.get("open") or {"title": "", "buttons": [], "slots": []}, seen["words"]
+        return any(text in x for x in (s["title"], *(b[0] for b in (*s["buttons"], *s["slots"], *words["bars"])), *words["side"], *words["chat"]))
 
     # ---- what has to be ----
 

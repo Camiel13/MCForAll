@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from ..behavior import ATTACKS, SHARED
+from ..behavior import ATTACKS, SHARED, _asked
 from ..errors import McfaError, meant
 from ..fx.parts import Glow, Haze
 from ..model import ir
@@ -43,7 +43,7 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
@@ -156,9 +156,13 @@ def _rules(mod: Mod):
     for i, b in enumerate(mod.all_rules):
         p, what = b.params, f"rule {i + 1}, on({b.params['event']!r})"
         yield from _deed(mod, what, b, 0)
+        if p["go"] and p["go"] != "back" and p["go"][0] == "minecraft:overworld" and not -64 <= p["go"][2] <= 320:
+            yield Issue("error", what, f"go: {p['go'][2]} is outside the world", "use a height of -64 to 320")
         if p["dimension"] and p["area"] is None and p["event"] in ("day", "night") and "minecraft:overworld" not in p["dimension"] and not any(":" in d and not d.startswith("minecraft:") for d in p["dimension"]):
             yield Issue("warn", what, "it is always the same time in that dimension; day and night are those of the overworld", "leave out dimension, or know that it happens there when it becomes night above")
-    yield from _waits(mod, "the rules", mod.all_rules)
+    if any(b.params["go"] == "back" for b in mod.all_rules) and not any(b.params["go"] and b.params["go"] != "back" for b in mod.all_rules):
+        yield Issue("warn", "the rules", 'go="back" goes to where somebody was before go=(x, y, z), and nothing brings them anywhere', "add rule.on(..., go=(x, y, z))", never=True)
+    yield from _waits(mod, "the rules", [*mod.all_rules, *(p for b in mod.boards for p in b.parts())])
 
 
 def _items(mod: Mod):
@@ -328,20 +332,23 @@ def _logic(mod: Mod, e: ir.Entity):
 
 def _shared(mod: Mod) -> set[str]:
     """Numbers of players, teams and the world that something in the mod changes."""
-    return {n for b in mod._deeds() for k in ("add", "set") for n in b.params.get(k) or () if re.match(SHARED, n)}
+    return {n for b in mod._deeds() for n in _asked(b)[1]}
 
 
 def _change(name: str) -> str:
-    return f"add={name!r} in behavior.on, item.on or block.on, or do it with `/scoreboard`" if re.match(SHARED, name) else f"add behavior.on(..., add={name!r}), or do it with `/mcfa number`"
+    return f"add={name!r} in behavior.on, item.on, block.on or rule.on, or do it with `/scoreboard`" if re.match(SHARED, name) else f"add behavior.on(..., add={name!r}), or do it with `/mcfa number`"
 
 
 def _waits(mod: Mod, where: str, does: list):
-    """Items and blocks that wait for a number that nothing changes."""
+    """Items, blocks, rules and boards that wait for a number that nothing changes, or show it."""
     counted = _shared(mod)
     for b in (b for b in does if hasattr(b, "params")):
         when = b.params.get("when")
-        for n in (n for n in ir.asked(when)[1] if n not in counted and n.count(".") < 2):
+        asked = ir.asked(when)[1]
+        for n in (n for n in asked if n not in counted and n.count(".") < 2):
             yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing in this mod changes it", _change(n), never=not _possible(when, set(), counted))
+        for n in sorted(n for n in _asked(b)[0] if n not in counted and n not in asked and n.count(".") < 2):
+            yield Issue("warn", where, f"{named.said(b)} is about the number {n!r}, and nothing in this mod changes it", _change(n))
 
 
 def _possible(when: "str | None", changed: set, counted: set) -> bool:

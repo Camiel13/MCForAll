@@ -28,6 +28,7 @@ import java.nio.file.StandardCopyOption;
  * says, until the time of that file; the lab puts that forward while somebody looks.
  */
 final class LabReport {
+    private static final java.util.Deque<String> CHAT = new java.util.ArrayDeque<>();
     private static final int ASLEEP = 3;                   // frames per second
     private static long until;
     private static int frames = ASLEEP;
@@ -36,6 +37,12 @@ final class LabReport {
 
     static void start(String file) {
         Path out = Path.of(file), awake = Path.of(file + ".awake");
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME.register((text, overlay) -> {
+            if (overlay) return true;
+            CHAT.addLast(text.getString());
+            if (CHAT.size() > 20) CHAT.removeFirst();
+            return false;                                  // not on the photos
+        });
         ClientTickEvents.END_CLIENT_TICK.register(client -> client.getFramerateLimitTracker().setFramerateLimit(speed(awake)));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null || client.player == null || client.player.tickCount % 5 != 0) return;
@@ -72,6 +79,7 @@ final class LabReport {
         root.addProperty("effects_started", EffectPlayer.started());
         root.add("screen", Director.report());
         root.add("open", open(client));
+        root.add("words", words(client));
         root.addProperty("fps", client.getFps());
         root.addProperty("aims_at", client.crosshairPickEntity == null ? null : client.crosshairPickEntity.getId() + "");
         root.addProperty("block", client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
@@ -82,6 +90,29 @@ final class LabReport {
         }
         root.add("entities", entities);
         return root;
+    }
+
+    /** What stands on the screen without opening one: the list at the side, the bars at the top, and the last things in the chat. */
+    private static JsonObject words(Minecraft client) {
+        JsonObject o = new JsonObject();
+        JsonArray side = new JsonArray(), bars = new JsonArray(), chat = new JsonArray();
+        net.minecraft.world.scores.Scoreboard all = client.level.getScoreboard();
+        net.minecraft.world.scores.Objective shown = all.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+        if (shown != null) {
+            side.add(shown.getDisplayName().getString());
+            all.listPlayerScores(shown).stream().filter(s -> !s.isHidden()).sorted(java.util.Comparator.comparingInt(s -> -s.value())).forEach(s -> side.add(s.ownerName().getString()));
+        }
+        ((mcforall.runtime.mixin.client.BossHealthOverlayAccessor) client.gui.hud.getBossOverlay()).mcforall$events().values().forEach(b -> {
+            JsonArray bar = new JsonArray();
+            bar.add(b.getName().getString());
+            bar.add(b.getProgress());
+            bars.add(bar);
+        });
+        CHAT.forEach(chat::add);
+        o.add("side", side);
+        o.add("bars", bars);
+        o.add("chat", chat);
+        return o;
     }
 
     /** The screen that is open, with the middle of each button and slot in pixels of the window. */

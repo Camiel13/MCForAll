@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import mcforall.runtime.behavior.Names;
 import mcforall.runtime.behavior.Talk;
+import mcforall.runtime.behavior.Words;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -42,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 import java.util.stream.Stream;
 
 /**
@@ -80,9 +82,13 @@ public final class Rules {
         }
     }
 
-    /** {@code key}: the same rule after a change of others. {@code to}: "self", "team" or "all". {@code somebody}: whether its numbers are about a player. */
+    /** {@code key}: the same rule after a change of others. {@code to}: "self", "team", "all", or a condition that who it is for has to meet. {@code best}: only who has the most of this number, or the least with a "-" before it.
+     * {@code go}: a dimension with a place, "back", or null. {@code take}: an item and how many, 0 for all. {@code somebody}: whether its numbers are about a player. */
     private record Rule(String key, String event, String to, int every, double chance, int cooldown, Names.Items items, Names.Kinds kinds, List<String> blocks, Where where, Scores.Change numbers,
-                        boolean somebody, JsonArray drop, String run, Deed deed) {}
+                        boolean somebody, JsonArray drop, String run, Deed deed, String best, JsonElement go, List<String> team, JsonArray take) {}
+
+    /** Something that is going to happen, with for whom: that is settled before anything changes. {@code by}: who did it, or null when nobody did. {@code at}: where, or null for where each player is. */
+    private record Plan(Rule rule, ServerPlayer by, Vec3 at, List<ServerPlayer> to) {}
 
     private static List<Rule> all = List.of();
     private static final Map<String, Boolean> WAS = new HashMap<>();
@@ -120,7 +126,11 @@ public final class Rules {
         return new Rule(key, event, Deed.text(o, "to"), Math.max(1, (int) Math.round(Deed.number(o, "every") * 20)), Deed.number(o, "chance"), (int) Math.round(Deed.number(o, "cooldown") * 20),
                 Names.items(blocks || kinds ? none : o, "of"), Names.kinds(kinds ? o : none, "of"), blocks ? Names.strings(o, "of") : List.of(), Where.of(o), numbers,
                 numbers.when() != null && Stream.of(numbers.when().split("&")).anyMatch(s -> s.startsWith("score.") || s.startsWith("team.")),
-                o.get("drop").isJsonNull() ? null : o.getAsJsonArray("drop"), run, Deed.of(o));
+                list(o, "drop"), run, Deed.of(o), Deed.text(o, "best"), o.get("go"), Names.strings(o, "team"), list(o, "take"));
+    }
+
+    private static JsonArray list(JsonObject o, String key) {
+        return o.get(key).isJsonNull() ? null : o.getAsJsonArray(key);
     }
 
     static void register() {
@@ -167,35 +177,37 @@ public final class Rules {
     private static void happens(String event, ServerPlayer p, Vec3 at, Predicate<Rule> fits) {
         if (p.isSpectator() && !event.equals("join")) return;
         ServerLevel level = (ServerLevel) p.level();
-        for (Rule r : all.stream().filter(r -> r.event.equals(event) && fits.test(r) && r.where.has(level, at) && r.numbers.may(level.getServer(), p)).toList()) go(r, level.getServer(), p, at);
+        all.stream().filter(r -> r.event.equals(event) && fits.test(r) && r.where.has(level, at) && r.numbers.may(level.getServer(), p)).map(r -> plan(r, level.getServer(), p, at)).toList()
+                .forEach(plan -> go(level.getServer(), plan));
     }
 
     private static void tick(MinecraftServer server) {
+        if (!server.tickRateManager().runsNormally()) return;          // after /tick freeze the clock stands still, and it would be the same moment all the time
         long now = server.overworld().getGameTime();
         List<ServerPlayer> players = List.copyOf(server.getPlayerList().getPlayers());
-        List<Runnable> all = new ArrayList<>();
+        List<Plan> all = new ArrayList<>();
         for (Rule r : Rules.all) {
             switch (r.event) {
                 case "every" -> {
-                    if (now % r.every == 0) all.add(() -> go(r, server, null, null));
+                    if (now % r.every == 0) all.add(plan(r, server, null, null));
                 }
                 case "day", "night" -> {
-                    if (now % NUMBERS == 0 && turns(r.key, server.overworld().isBrightOutside() == r.event.equals("day"))) all.add(() -> go(r, server, null, null));
+                    if (now % NUMBERS == 0 && turns(r.key, server.overworld().isBrightOutside() == r.event.equals("day"))) all.add(plan(r, server, null, null));
                 }
                 case "when" -> {
                     if (now % NUMBERS != 0) break;
                     if (!r.somebody) {
-                        if (turns(r.key, r.numbers.may(server, null))) all.add(() -> go(r, server, null, null));
+                        if (turns(r.key, r.numbers.may(server, null))) all.add(plan(r, server, null, null));
                         break;
                     }
-                    for (ServerPlayer p : players) if (turns(r.key + " " + p.getUUID(), r.numbers.may(server, p) && r.where.has((ServerLevel) p.level(), p.position()))) all.add(() -> go(r, server, p, p.position()));
+                    for (ServerPlayer p : players) if (turns(r.key + " " + p.getUUID(), r.numbers.may(server, p) && r.where.has((ServerLevel) p.level(), p.position()))) all.add(plan(r, server, p, p.position()));
                 }
                 case "enter", "leave" -> {
                     if (now % LOOK != 0) break;
                     for (ServerPlayer p : players) {
                         if (p.isSpectator() || p.isDeadOrDying()) continue;
                         boolean in = r.where.has((ServerLevel) p.level(), p.position());
-                        if (turns(r.key + " " + p.getUUID(), in == r.event.equals("enter")) && r.numbers.may(server, p)) all.add(() -> go(r, server, p, p.position()));
+                        if (turns(r.key + " " + p.getUUID(), in == r.event.equals("enter")) && r.numbers.may(server, p)) all.add(plan(r, server, p, p.position()));
                     }
                 }
                 case "got" -> {
@@ -203,13 +215,13 @@ public final class Rules {
                     for (ServerPlayer p : players) {
                         int has = carries(p, r.items);
                         Integer had = HAD.put(r.key + " " + p.getUUID(), has);
-                        if (had != null && has > had && r.where.has((ServerLevel) p.level(), p.position()) && r.numbers.may(server, p)) all.add(() -> go(r, server, p, p.position()));
+                        if (had != null && has > had && r.where.has((ServerLevel) p.level(), p.position()) && r.numbers.may(server, p)) all.add(plan(r, server, p, p.position()));
                     }
                 }
                 default -> {}
             }
         }
-        all.forEach(Runnable::run);
+        all.forEach(plan -> go(server, plan));
     }
 
     /** Whether this has become true since the last look. The first look only sees how it is. */
@@ -233,8 +245,30 @@ public final class Rules {
         return n;
     }
 
-    /** {@code by}: who did it, or null when nobody did. {@code at}: where, or null for where each player is that it is for. */
-    private static void go(Rule r, MinecraftServer server, ServerPlayer by, Vec3 at) {
+    /** For whom it is. When nobody did it, each player answers for themselves whether it is. */
+    private static Plan plan(Rule r, MinecraftServer server, ServerPlayer by, Vec3 at) {
+        List<ServerPlayer> to = new ArrayList<>(server.getPlayerList().getPlayers());
+        switch (r.to) {
+            case "all" -> {}
+            case "self" -> to.removeIf(p -> by != null && p != by);
+            case "team" -> to.removeIf(p -> by != null && p != by && (by.getTeam() == null || p.getTeam() != by.getTeam()));
+            default -> to.removeIf(p -> !Scores.holds(server, r.to, p));
+        }
+        if (by == null) to.removeIf(p -> !r.numbers.may(server, p) || !r.where.has((ServerLevel) p.level(), p.position()));
+        if (r.best != null) {
+            boolean least = r.best.startsWith("-");
+            String name = least ? r.best.substring(1) : r.best;
+            ToIntFunction<ServerPlayer> has = p -> least ? -Scores.get(server, name, p) : Scores.get(server, name, p);
+            to.removeIf(p -> Scores.get(server, name, p) == 0);            // who has none of it did not take part
+            int most = to.stream().mapToInt(has).max().orElse(0);
+            to.removeIf(p -> has.applyAsInt(p) != most);
+        }
+        return new Plan(r, by, at, List.copyOf(to));
+    }
+
+    private static void go(MinecraftServer server, Plan plan) {
+        Rule r = plan.rule;
+        ServerPlayer by = plan.by;
         long now = server.overworld().getGameTime();
         if (r.cooldown > 0) {
             String key = r.key + " " + (by == null ? "" : by.getUUID());
@@ -243,23 +277,19 @@ public final class Rules {
             READY.put(key, now + r.cooldown);
         }
         if (r.chance < 1 && server.overworld().getRandom().nextDouble() >= r.chance) return;
-        List<ServerPlayer> to = "self".equals(r.to) && by != null ? List.of(by) : new ArrayList<>(server.getPlayerList().getPlayers());
-        if ("team".equals(r.to) && by != null) to.removeIf(p -> p != by && (by.getTeam() == null || p.getTeam() != by.getTeam()));
-        // Without somebody who did it, each player answers for themselves whether it is for them
-        if (by == null) to.removeIf(p -> !r.numbers.may(server, p) || !r.where.has((ServerLevel) p.level(), p.position()));
-        if (by == null && !r.numbers.may(server, null) && to.isEmpty()) return;
+        List<ServerPlayer> to = plan.to, own = by == null || r.best != null ? to : List.of(by);
+        for (ServerPlayer p : to) if (!r.team.isEmpty()) Teams.join(server, p, r.team);
         r.numbers.world(server);
-        if (by != null) r.numbers.player(server, by);
-        else for (ServerPlayer p : to) r.numbers.player(server, p);
-        ServerLevel level = by == null ? server.overworld() : (ServerLevel) by.level();
-        if (by != null && (to.size() == 1 && to.getFirst() == by)) {
-            deed(r, level, by, at);
-        } else {
-            for (ServerPlayer p : to) deed(r, (ServerLevel) p.level(), p, p.position());
+        for (ServerPlayer p : own) r.numbers.player(server, p);
+        for (ServerPlayer p : to) {
+            if (r.take != null) Talk.take(p, r.take.get(0).getAsString(), r.take.get(1).getAsInt());
+            boolean moved = !r.go.isJsonNull() && Journey.go(server, p, r.go);
+            deed(r, (ServerLevel) p.level(), p, p == by && !moved ? plan.at : p.position());
+            Words.tell(r.numbers.say(), p, by == null ? p : by);
         }
         if (r.run == null) return;
-        CommandSourceStack as = server.createCommandSourceStack().withSuppressedOutput().withLevel(level);
-        server.getCommands().performPrefixedCommand(by == null ? as : as.withEntity(by).withPosition(at).withRotation(by.getRotationVector()), r.run);
+        CommandSourceStack as = server.createCommandSourceStack().withSuppressedOutput().withLevel(by == null ? server.overworld() : (ServerLevel) by.level());
+        server.getCommands().performPrefixedCommand(by == null ? as : as.withEntity(by).withPosition(plan.at).withRotation(by.getRotationVector()), r.run);
     }
 
     private static void deed(Rule r, ServerLevel level, ServerPlayer p, Vec3 at) {

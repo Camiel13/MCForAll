@@ -83,7 +83,7 @@ joinedFirstServer:true
 tutorialStep:none
 narrator:0
 bobView:false
-chatVisibility:2
+chatVisibility:1
 realmsNotifications:false
 """
 

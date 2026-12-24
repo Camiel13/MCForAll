@@ -90,12 +90,12 @@ public final class Talk implements Behavior {
             shop.open(p);
             return true;
         }
-        for (Talk t : mob.behaviors(Talk.class)) {
-            if (name == null ? !mob.holds(t.when, p) : !t.pages.containsKey(name)) continue;
-            t.open(p, name == null ? t.first : name);
-            return true;
-        }
-        return false;
+        List<Talk> all = mob.behaviors(Talk.class).stream().filter(t -> name == null || t.pages.containsKey(name)).toList();
+        // A page that is asked for by name comes anyhow, but first from the conversation that it would have now
+        Talk talk = all.stream().filter(t -> mob.holds(t.when, p)).findFirst().orElse(name == null || all.isEmpty() ? null : all.getFirst());
+        if (talk == null) return false;
+        talk.open(p, name == null ? talk.first : name);
+        return true;
     }
 
     private void open(ServerPlayer p, String name) {
@@ -147,7 +147,19 @@ public final class Talk implements Behavior {
 
     private static boolean pay(ServerPlayer p, Choice c) {
         if (p.hasInfiniteMaterials()) return true;
-        ItemStack asked = stack(c.item, 1, p);
+        List<ItemStack> has = having(p, c.item);
+        if (has.stream().mapToInt(ItemStack::getCount).sum() < c.cost) return false;
+        less(has, c.cost);
+        return true;
+    }
+
+    /** Take so many of an item away from somebody, or as many as there are. 0: all of them. */
+    public static void take(ServerPlayer p, String id, int count) {
+        less(having(p, id), count == 0 ? Integer.MAX_VALUE : count);
+    }
+
+    private static List<ItemStack> having(ServerPlayer p, String id) {
+        ItemStack asked = stack(id, 1, p);
         OwnItems.Kind own = OwnItems.kind(asked);
         Inventory all = p.getInventory();
         List<ItemStack> has = new ArrayList<>();
@@ -155,14 +167,16 @@ public final class Talk implements Behavior {
             ItemStack s = all.getItem(i);
             if (!s.isEmpty() && s.is(asked.getItem()) && OwnItems.kind(s) == own) has.add(s);
         }
-        if (asked.isEmpty() || has.stream().mapToInt(ItemStack::getCount).sum() < c.cost) return false;
-        int left = c.cost;
+        return has;
+    }
+
+    private static void less(List<ItemStack> has, int count) {
+        int left = count;
         for (ItemStack s : has) {
             int n = Math.min(left, s.getCount());
             s.shrink(n);
             left -= n;
         }
-        return true;
     }
 
     /** The player that waits for an answer, or null when they went away. */

@@ -195,14 +195,14 @@ def contents(name: str) -> list[str]:
 
 
 def about_word(word: str, within: "str | None" = None) -> list[tuple[str, str]]:
-    """(page, heading) of the parts that tell about a word, the best first: in the heading, under a function that the word means (words.py), or in the text."""
+    """(page, heading) of the parts that tell about a word, the best first: in the heading, in the text, or, which counts less, in what a function is used for that the word means (words.py)."""
     asked, calls = _stems(word), {k.partition("(")[0].split(".")[-1] for k in meant(word)[:3]}
     found = []
     for name in [within] if within else pages():
         for title, text in parts(name).items():
             heading = {s for w in re.findall(r"\w+", title) for s in _stems(w)}
-            score = 50 * bool(asked & heading or word.lower() in title.lower()) + min(30, len(re.findall(rf"\b{re.escape(min(asked, key=len))}\w{{0,3}}\b", text, re.I)))
-            score += sum(min(12, 3 * len(re.findall(rf"\b(?:\w+\.){c}\(", text))) for c in calls)
+            score = 50 * bool(asked & heading or word.lower() in title.lower()) + min(30, 2 * len(re.findall(rf"\b{re.escape(min(asked, key=len))}\w{{0,3}}\b", text, re.I)))
+            score += sum(min(8, 3 * len(re.findall(rf"\b(?:\w+\.){c}\(", text))) for c in calls)
             if score:
                 found.append((-score, name, title))
     return [(name, title) for _, name, title in sorted(found, key=lambda f: f[0])]

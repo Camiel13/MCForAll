@@ -21,6 +21,8 @@
 >=26.3 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withBindGroupLayout(SoftDepth.LAYOUT)
 >=26.3 | \bhurtMarked\b | syncVelocity
 >=26.3 | \bstack\.mulPose\( | stack.rotate(
+<26.2 | \bgui\.hud\.getBossOverlay\(\) | gui.getBossOverlay()
+<=1.21.11 | \bentityTags\(\) | getTags()
 <26.2 | \bgameRenderer\.mainRenderTarget\(\) | getMainRenderTarget()
 <26.2 | \.withBindGroupLayout\(BindGroupLayouts\.SAMPLER0\) | .withSampler("Sampler0")
 <26.2 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withSampler(SoftDepth.SAMPLER)

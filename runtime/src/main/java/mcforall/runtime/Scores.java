@@ -1,8 +1,10 @@
 package mcforall.runtime;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import mcforall.runtime.behavior.Memory;
+import mcforall.runtime.behavior.Words;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.network.chat.Component;
@@ -29,10 +31,10 @@ import java.util.TreeMap;
 public final class Scores {
     private static final String WORLD = "world";
 
-    /** When something may happen and what it adds to and sets, all of it with names as above. {@code when}: or null for always. */
-    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add) {
+    /** When something may happen, what it adds to and sets, all of it with names as above, and what it says then. {@code when}: or null for always. */
+    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add, JsonElement say) {
         static Change of(JsonObject o) {
-            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"));
+            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"), o.get("say"));
         }
 
         boolean may(MinecraftServer server, Player who) {
@@ -42,6 +44,7 @@ public final class Scores {
         void run(MinecraftServer server, Player who) {
             world(server);
             player(server, who);
+            Words.tell(say, who, who);
         }
 
         /** Only those of the world, once for whatever number of players. */

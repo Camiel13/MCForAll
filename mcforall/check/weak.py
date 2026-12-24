@@ -38,6 +38,8 @@ def _used(mod: Mod) -> dict[str, set[str]]:
             out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}
             if b.params.get("drop"):
                 out["item"].add(b.params["drop"][0])
+            if b.params.get("take"):
+                out["item"].add(b.params["take"][0])
             if b.type == "mcforall:offer":
                 out["item"].add(b.params["gives"])
     for e in mod.entities.values():

@@ -274,7 +274,7 @@ def _loaded(args) -> list:
 def _test(args):
     from . import gametest, play
     mods = _loaded(args)
-    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *(["rules"] if m.all_rules else []))]
+    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *(["rules"] if m.all_rules or m.boards else []))]
     own = [k for m in mods for k in play.tests(m)]
     if args.own and not own:
         raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs lab own`")

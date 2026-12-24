@@ -20,6 +20,7 @@ ABOUT = ("used", "hurt", "kill", "target", "near", "away")   # events that can b
 NAME = r"[a-z][a-z0-9_]*"
 SHARED = r"(?:score|team|world)\.(?:[a-z][a-z0-9_-]*\.)?"      # numbers that belong to no creature: of a player, a team or the server, and of which mod
 OF_SOMEBODY = ("player.", "score.", "team.")
+FILLED = rf"\{{(?:(?:best|time) )?({SHARED}{NAME})\}}"            # a number in a text; {{player}} is a name
 ATTACKS = ("mcforall:melee", "mcforall:breath", "mcforall:throw", "mcforall:attack")
 BAR_COLORS = ("pink", "blue", "red", "green", "yellow", "purple", "white")
 
@@ -95,9 +96,9 @@ def _numbers(where: str, what: str, given, event: str) -> "dict | None":
     return out
 
 
-def _shared(where: str, when, add, set, player: bool) -> dict:
+def _shared(where: str, when, add, set, player: bool, say=None) -> dict:
     """The condition and the numbers of what is no creature: it remembers nothing itself. player: whether there is one it can be about."""
-    out = {"when": _when(where, when, True), "add": _numbers(where, "add", add, "used"), "set": _numbers(where, "set", set, "used")}
+    out = {"when": _when(where, when, True), "add": _numbers(where, "add", add, "used"), "set": _numbers(where, "set", set, "used"), "say": _say(where, say, player)}
     names = [re.match(r"!?[a-z0-9_.-]+", p)[0] for p in out["when"].split("&")] if out["when"] else []
     for n in (*names, *(out["add"] or ()), *(out["set"] or ())):
         if not player and n.startswith(OF_SOMEBODY):
@@ -232,7 +233,7 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
        item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
-       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False) -> Behavior:
+       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False, say=None) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything; the first in the list that fits is the only one that a click gets), "hurt", "kill",
@@ -251,22 +252,22 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     variant: from now on it looks like this one of its `variants`, so a player can dye it: `on("used", item="black_dye", use="consume", variant="black")`.
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
     another entity of this mod, which keeps its owner and name: a creature that grows, a chest that bites, a troll that turns to stone. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
-    stay: it stands still while its clip plays.
+    stay: it stands still while its clip plays. say: a line in the chat of the player that it is about, with numbers in it when you like: `say="{score.tasks} tasks done"`, see `rule.board`.
     """
     where = "behavior.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant)) and not heal and not gone:
-        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, drop, heal, summon, become, gone or run")
+    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant, say)) and not heal and not gone:
+        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, say, drop, heal, summon, become, gone or run")
     if event == "when" and not when:
         raise McfaError(where, "it does not say when", 'give what has to become true: on("when", when="fed>=3", ...)')
     if stay and not clip:
         raise McfaError(where, "it stays, but there is no clip to stay for", 'give the clip as well: on("spawn", clip="wake", stay=True)')
     return _reaction(where, "mcforall:on", {"stay": bool(stay), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
-                     most, become, run, item, use, cost, gone, add, set, variant, when)
+                     most, become, run, item, use, cost, gone, add, set, variant, when, say)
 
 
-def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when) -> Behavior:
+def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when, say) -> Behavior:
     """What `on` and a choice in a conversation have in common: things that a creature does at once. Not for content files."""
     if use not in (None, "consume", "wear"):
         raise McfaError(where, f"use={use!r} is not known", 'use "consume" or "wear", or leave it out')
@@ -284,12 +285,12 @@ def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, a
         "drop": _drop(where, drop), "heal": heal,
         "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
         "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone),
-        "add": add, "set": set, "variant": variant, "when": _when(where, when, event in ABOUT)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
+        "add": add, "set": set, "variant": variant, "when": _when(where, when, event in ABOUT), "say": _say(where, say, event in ABOUT)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
 def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None,
            toggle: "str | None" = None, drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
-           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None) -> Behavior:
+           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None, say=None) -> Behavior:
     """One answer that a player can give in behavior.talk. label: what stands on the button, a text or one per language, `{"en_us": "Yes", "nl_nl": "Ja"}`.
 
     to: the page that comes next; shop=True: open its behavior.trade; without those two the conversation is over. cost: what the player pays for it, `("emerald", 3)` or "bread": the button names the
@@ -303,7 +304,7 @@ def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: 
     if pays is None or pays and (not isinstance(pays["item"], str) or pays["item"][:1] == "#"):
         raise McfaError(where, f"cost={cost!r} is not possible", 'use one item with how many, such as ("emerald", 3)')
     return _reaction(where, "mcforall:choice", {"label": _words(where, "label", label, 60), "to": to, "shop": bool(shop)}, "used", clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run,
-                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when)
+                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when, say)
 
 
 def talk(pages, *choices, title=None, item=(), when: "str | None" = None) -> Behavior:
@@ -369,6 +370,34 @@ def trade(*offers, title=None, again: float = 1200, sound=None, item=(), when: "
         raise McfaError(where, "it sells nothing" if not offers else f"{next(o for o in offers if getattr(o, 'type', None) != 'mcforall:offer')!r} is not an offer", 'use offer(("emerald", 2), "bread")')
     return Behavior("mcforall:trade", {"title": None if title is None else _words(where, "title", title, 60), "again": _within(where, "again", again, 1, 86400), "sound": sound,
                                        "item": _names(where, item, ("empty",), own=True), "when": _when(where, when, True), "steps": list(offers)}, items=("item",), sounds=("sound",))
+
+
+def _asked(b: Behavior) -> "tuple[set[str], set[str]]":
+    """(what it looks at, what it changes) of the numbers of players, teams and the server. Not for content files."""
+    p, texts = b.params, [b.params.get(k) for k in ("say", "text", "title", "label")] + [x["text"] for x in b.params.get("pages") or ()]
+    said = [s for t in texts for s in (t.values() if isinstance(t, dict) else [t]) if isinstance(s, str)]
+    ways = [p.get("when"), p.get("best") and p["best"].lstrip("-"), p.get("value"), p.get("most"), p.get("to")]
+    looks = {m[0] for w in ways if isinstance(w, str) for m in re.finditer(rf"(?<![a-z0-9_.]){SHARED}{NAME}", w)} | {n for s in said for n in re.findall(FILLED, s)}
+    return looks, {n for k in ("add", "set") for n in b.params.get(k) or () if re.match(SHARED, n)}
+
+
+def _say(where: str, say, somebody: bool = True):
+    """A line for the chat, with numbers in it."""
+    if say is None:
+        return None
+    if not somebody:
+        raise McfaError(where, "say: there is no player here to say it to", 'use rule.on("when", when="world.x>=1", say=...) for everybody')
+    return _filled(where, "say", say, 400)
+
+
+def _filled(where: str, what: str, text, most: int):
+    """A text for players in which numbers may stand. A name between braces that is none of those is a mistake."""
+    out = _words(where, what, text, most)
+    for one in out.values() if isinstance(out, dict) else [out]:
+        for name in re.findall(r"\{[^{}]*\}", one):
+            if name != "{player}" and not re.fullmatch(FILLED, name):
+                raise McfaError(where, f"{what}: {name} is not possible in a text", 'use {score.tasks}, {team.points} or {world.left}, {time world.left} for minutes and seconds, {best score.points} for who has the most, or {player}')
+    return out
 
 
 def _words(where: str, what: str, text, most: int, lines: bool = False):

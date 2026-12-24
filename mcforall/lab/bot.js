@@ -2,7 +2,7 @@
 // Started by bot.py with one argument, a JSON file:
 //   {"packs": [paths], "port": 19142, "version": "1.26.70", "mcfa": [command, ...], "ground": -60, "viewer": name,
 //    "entities": [{"id", "title", "width", "height", "clip", "hurt", "bar", "when", "talk", "shop"}], "effects": [ids],
-//    "screens": [{"id", "kinds", "lasts"}], "fogs": [ids]}
+//    "screens": [{"id", "kinds", "lasts"}], "fogs": [ids], "words": [{"kind", "text", "before", "when"}]}
 const { createHash } = require('crypto')
 const { execFileSync } = require('child_process')
 const fs = require('fs')
@@ -340,6 +340,17 @@ async function main () {
     client.off('camera_instruction', count)
     show('  and the camera, twice', clears >= 2, `${clears} times`)
   }
+  if (spec.words.length) cmd(`tag ${ME} add bot_player`, 'tick freeze')      // or the rules of the mod go on with it at once
+  for (const { kind, text, before, when } of spec.words) {
+    if (before.length) cmd(...before)
+    await wait(600)
+    const there = kind === 'bar' ? until('boss_event', 'bar', p => String(p.title).includes(text), 5000)
+      : until('set_score', 'line', p => p.entries.some(l => String(l.custom_name).includes(text)), 5000)
+    there.catch(() => {})
+    if (when.length) cmd(...when)
+    await comes(`${kind} with "${text}"`, there, p => kind === 'bar' ? p.title : p.entries.map(l => l.custom_name).join(' | '))
+  }
+  if (spec.words.length) cmd('tick unfreeze')
   for (const id of spec.fogs) {
     const inside = until('player_fog', 'fog', p => plain(p.stack).includes(id), 8000)
     cmd(`mcfa fog place bot ${id} -9 ${G - 1} -15 9 ${G + 9} 9`)

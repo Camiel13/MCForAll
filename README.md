@@ -25,7 +25,7 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used.
 - **Blocks**: ore, building blocks, lamps, crops, chests and machines that turn one thing into another. Bedrock players see them too.
 - **What glows**: lanterns, embers, eyes and ore that are as bright at night as by day, with real light on the blocks around them.
-- **Rules**: what happens when a player joins, kills, gets, breaks or enters something, when night falls, or when a number of a player, a team or the server is reached.
+- **Rules, tasks and small games**: what happens when a player joins, kills, gets, breaks or enters something, when night falls, or when a number is reached. With a list and bars on the screen, teams, a countdown and a winner.
 - **Structures**: ruins, camps and dungeons with loot, which the game puts in new land by itself.
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
 - **Effects**: explosions with rubble, lightning, rays, fire, magic, weather and water, light and fog. Put your own together from particles that film, bounce, trail and burst.
