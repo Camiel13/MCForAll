@@ -163,6 +163,11 @@ public final class Talk implements Behavior {
         less(having(p, id), count == 0 ? Integer.MAX_VALUE : count);
     }
 
+    /** Whether somebody has so many of an item, or needs none. */
+    public static boolean has(ServerPlayer p, String id, int count) {
+        return p.hasInfiniteMaterials() || having(p, id).stream().mapToInt(ItemStack::getCount).sum() >= count;
+    }
+
     private static List<ItemStack> having(ServerPlayer p, String id) {
         ItemStack asked = stack(id, 1, p);
         OwnItems.Kind own = OwnItems.kind(asked);

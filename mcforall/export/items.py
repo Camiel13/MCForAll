@@ -23,6 +23,8 @@ def item_files(mod: Mod) -> dict[str, bytes]:
     files = {}
     for it in mod.items.values():
         files |= picture_files(mod, it.name, it.picture, it.tool) | shape_files(mod, it) | worn_files(mod, it)
+        if it.press and it.press.looks and _since("1.21.4"):
+            files |= drawn_files(mod, it, json.loads(files[f"assets/{mod.id}/items/{it.name}.json"])["model"])
         if it.block and mod.blocks[it.name].solid:         # in a hand and in a chest it is the block itself
             files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes({"parent": f"{mod.id}:block/{mod.blocks[it.name].file(0)}"})
             del files[f"assets/{mod.id}/textures/item/{it.name}.png"]
@@ -59,6 +61,18 @@ def shape_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
                       "fallback": {"type": "minecraft:model", "model": real}}})}
 
 
+def drawn_files(mod: Mod, it: ir.Item, rest: dict) -> dict[str, bytes]:
+    """Other pictures while its button is held, one after the other."""
+    out, looks, models = {}, it.press.looks, []
+    for i, art in enumerate(looks, 1):
+        made = picture_files(mod, f"{it.name}_drawn_{i}", art, it.tool)
+        out |= {p: d for p, d in made.items() if "/items/" not in p}
+        models.append({"type": "minecraft:model", "model": f"{mod.id}:item/{it.name}_drawn_{i}"})
+    steps = [{"threshold": number(it.press.full * i / len(looks)), "model": m} for i, m in enumerate(models) if i]
+    drawn = {"type": "minecraft:range_dispatch", "property": "minecraft:use_duration", "scale": 0.05, "entries": steps, "fallback": models[0]} if steps else models[0]
+    return out | {f"assets/{mod.id}/items/{it.name}.json": json_bytes({"model": {"type": "minecraft:condition", "property": "minecraft:using_item", "on_true": drawn, "on_false": rest}})}
+
+
 def worn_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
     """The skin of what goes around a body."""
     if it.wear is None or it.wear.art is None or not _since("1.21.3"):
@@ -78,7 +92,8 @@ def definition(mod: Mod, it: ir.Item) -> dict:
     from .java import params
     return {"format": FORMAT, "id": f"{mod.id}:{it.name}", "title": it.title["en_us"], "tool": it.tool, "stack": stack(mod, it), "lasts": it.lasts, "most": it.stack,
             "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does],
-            "wear": {"slot": it.wear.slot, "armor": number(it.wear.armor)} if it.wear else None}
+            "wear": {"slot": it.wear.slot, "armor": number(it.wear.armor)} if it.wear else None,
+            **({"press": {"pose": it.press.pose, "full": number(it.press.full), "guard": number(it.press.guard)}} if it.press else {})}
 
 
 def stack(mod: Mod, it: ir.Item) -> dict:
@@ -122,7 +137,11 @@ def stack(mod: Mod, it: ir.Item) -> dict:
     else:
         out["!minecraft:food"] = {}
         if _since("1.21.3"):
-            out["!minecraft:consumable"] = {}
+            if it.press:                               # what can be eaten in an hour has a button that can be held
+                pose = {"horn": "toot_horn", "spear": "trident" if _since("1.21.11") else "spear"}.get(it.press.pose, it.press.pose)
+                out["minecraft:consumable"] = {"consume_seconds": 3600, "animation": pose, "has_consume_particles": False}
+            else:
+                out["!minecraft:consumable"] = {}
     return {"id": BASE, "components": out}
 
 

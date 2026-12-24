@@ -193,7 +193,20 @@ async function main () {
     show(`the item of ${e.id} is known`, items.includes(`"${e.id}_item"`))
     const slot = until('inventory_slot', 'item', p => p.item?.network_id > 0, 6000)
     cmd(`mcfa give ${e.id} ${ME}`)
-    await comes('  and arrives', slot, p => `number ${p.item.network_id}`)
+    const got = await comes('  and arrives', slot, p => `number ${p.item.network_id}`)
+    if (got && e.press) {                                // the button is held, and let go again: that wears it down on the server
+      if (e.press.take) cmd(`give ${ME} ${e.press.take}`)
+      cmd(`gamemode survival ${ME}`, `item replace entity ${ME} weapon.mainhand from entity ${ME} hotbar.${got.slot}`)
+      await wait(700)
+      const at = { x: 0.5, y: G + 1.62, z: 0.5 }, held = { hotbar_slot: got.slot, held_item: got.item, hand: 'main_hand' }
+      const says = (kind, data) => client.write('inventory_transaction', { transaction: { legacy: { legacy_request_id: 0 }, transaction_type: kind, actions: [], transaction_data: { ...held, ...data } } })
+      says('item_use', { action_type: 'click_air', trigger_type: 'player_input', block_position: { x: 0, y: 0, z: 0 }, face: 255, player_pos: at, click_pos: { x: 0, y: 0, z: 0 }, block_runtime_id: 0, client_prediction: 'success', client_cooldown_state: 'off' })
+      await wait(e.press.seconds * 1000)
+      says('item_release', { action_type: 'release', head_pos: at })
+      await wait(700)
+      show('  and its button can be held', /passed/i.test(cmd(`execute if items entity ${ME} container.* *[damage~{damage:{min:1}}]`)))
+      cmd(`gamemode spectator ${ME}`)
+    }
     cmd(`clear ${ME}`)
   }
   // Bedrock knows a block by a number, so it has to be another one than that of air, of stone and of every other look

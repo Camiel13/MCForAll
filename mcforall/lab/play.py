@@ -254,6 +254,14 @@ class Play:
         self._did.append(f"use {item or 'an empty hand'} on {to!r}")
         self._click(to, 3)
 
+    def press(self, seconds: float, item: "str | None" = None, at=None, sneak: bool = False) -> None:
+        """The player holds the right button for so long: draws a bow, charges a staff, holds a shield up. at: what spawn() or place() gave, to aim at. sneak: meanwhile."""
+        self.hold(item)
+        self._did.append(f"press {item or 'an empty hand'} for {seconds:g} s")
+        if at is not None:
+            self._aim(at)
+        trial.press(seconds, key="shift" if sneak else None)
+
     def hit(self, to, item: "str | None" = None) -> None:
         """The player hits it with the left button, with what this item does as a weapon, or with a bare hand. to: what spawn() or place() gave."""
         self.hold(item)

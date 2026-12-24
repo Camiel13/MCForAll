@@ -32,6 +32,7 @@ import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineResourcePacksEvent;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemBedrockOptions;
 import org.geysermc.geyser.api.item.custom.v2.CustomItemDefinition;
+import org.geysermc.geyser.api.item.custom.v2.component.java.JavaConsumable;
 import org.geysermc.geyser.api.item.custom.v2.component.java.JavaEquippable;
 import org.geysermc.geyser.api.item.custom.v2.component.java.JavaFoodProperties;
 import org.geysermc.geyser.api.item.custom.v2.component.java.JavaItemDataComponents;
@@ -192,6 +193,11 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
+    /** How they hold it. Bedrock has no pose for a horn, and "none" there means that it cannot be held. */
+    private static JavaConsumable.Animation pose(String name) {
+        return name.equals("horn") || name.equals("none") ? JavaConsumable.Animation.DRINK : JavaConsumable.Animation.valueOf(name.toUpperCase(java.util.Locale.ROOT));
+    }
+
     /** Items to carry. Bedrock wants to know beforehand how many go together, whether they wear down and whether you can eat them. */
     private void defineOwnItems(GeyserDefineCustomItemsEvent event) {
         for (OwnItems.Kind k : OwnItems.all().values()) {
@@ -203,6 +209,7 @@ public final class GeyserBridge implements EventRegistrar {
                 if (k.wear() != null) b.component(JavaItemDataComponents.EQUIPPABLE, JavaEquippable.builder().slot(JavaEquippable.EquipmentSlot.valueOf(k.wear().name())));
                 if (k.lasts() > 0) b.component(JavaItemDataComponents.MAX_DAMAGE, k.lasts());
                 if (k.food() > 0) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()));
+                else if (k.press() != null) b.removeComponent(JavaItemDataComponents.FOOD).component(JavaItemDataComponents.CONSUMABLE, JavaConsumable.of(3600, pose(k.press().pose())));
                 else b.removeComponent(JavaItemDataComponents.FOOD).removeComponent(JavaItemDataComponents.CONSUMABLE);
                 event.register(org.geysermc.geyser.api.util.Identifier.of("minecraft", "poisonous_potato"), b.build());
             } catch (RuntimeException e) {

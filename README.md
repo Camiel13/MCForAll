@@ -22,7 +22,7 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
   or feathers, tails, arms and chains.
 - **Behavior**: hunting, attacks that you put together from leaps, beams, blows and effects, collisions that hurt more when they are faster, throwing, flying, swimming, taming, riding, and "when this
   happens, do that".
-- **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used.
+- **Items**: with a picture that is drawn or photographed from a model, recipes, food, and what they do when they are used, aimed, or held down: wands, bows, shields and beams.
 - **Blocks**: ore, building blocks, lamps, crops, chests and machines that turn one thing into another. Bedrock players see them too.
 - **What glows**: lanterns, embers, eyes and ore that are as bright at night as by day, with real light on the blocks around them.
 - **Rules, tasks and small games**: what happens when a player joins, kills, gets, breaks or enters something, when night falls, or when a number is reached. With a list and bars on the screen, teams, a countdown, a winner, and advancements of your own.

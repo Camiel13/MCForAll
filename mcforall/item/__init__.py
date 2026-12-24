@@ -12,9 +12,10 @@ from PIL import Image
 
 from ..behavior import Behavior, _deed, _names, _shared, _something, _within
 from ..errors import McfaError
-from ..model.ir import Wear
+from ..model.ir import Press, Wear
 
-EVENTS = ("used", "hit", "eaten", "held", "worn", "struck")
+EVENTS = ("used", "hit", "eaten", "held", "worn", "struck", "pressed", "charged", "released", "blocked")
+POSES = ("bow", "block", "spear", "horn", "spyglass", "brush", "drink", "none")
 SLOTS = ("head", "chest", "legs", "feet")
 PLACES = ("hand", "spot", "feet")
 SIZES = (8, 64)
@@ -41,11 +42,16 @@ class Picture:
 
 def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0,
        throw: "str | None" = None, speed: float = 24, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False, run: "str | None" = None,
-       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None) -> Behavior:
+       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None,
+       after: float = 0, take=None, sneak: "bool | None" = None, against: "str | None" = None) -> Behavior:
     """When something happens with the item, do something. Put as many of these in `does=[...]` as you like.
 
     event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand);
     and with wear=...: "worn" (every `every` seconds on the body), "struck" (somebody hurts who wears it; "aim" is that one).
+    With press=item.press(...): "pressed" (at once and then every `every` seconds, for as long as the button is held: a beam), "charged" (once, when it is full), "released" (the button is let go) and "blocked" (it held
+    a blow back; "aim" is who gave it). after: seconds that the button has to be held before "pressed" or "released" counts. What "released" does is weaker when it was not full yet: damage, heal, burn, push, lift, speed
+    and radius go along with how far it was, so an arrow from a bow that is half drawn flies half as fast; with `after` as long as `full` it is all or nothing.
+    sneak: True only while the player sneaks, False only when not. against, for "used": only on a "block", a "creature" or in the "air", within reach of a hand. So one item can do several things.
     to: who it is for: "self", the player, or "aim": what the player looks at within `reach` blocks, a creature or a place, and after a hit whom it hit; without
     something there, nothing happens. Default: "aim" for "hit", for "struck" when it does not heal, and for what needs a target (ray, teleport, at="spot", damage or burn without radius), and "self" for the rest; the
     effect may come in its place, `on("used", fx.burst())`. radius: everyone else within so many blocks around that place instead.
@@ -62,29 +68,53 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
 
     chance and cooldown (seconds) decide whether it goes on. cost: how much of the item it takes: one of the stack, or one use of something that `lasts`
     (default: 1 when it lasts, else 0). when, add, set: a condition on numbers of the player, their team or the server, and what changes in those: `on("used", add="score.casts")`,
-    `on("used", summon="golem", when="world.bosses>=2")`. say: a line in the chat of the player. earn: an advancement for them. Nobody hurts their own tamed creatures with it.
+    `on("used", summon="golem", when="world.bosses>=2")`. say: a line in the chat of the player. earn: an advancement for them. take: another item that it uses up, `"arrow"` or `("arrow", 2)`; without it nothing happens. Nobody hurts their own tamed creatures with it.
     """
     where = "item.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
     if effect is None and to is not None and not isinstance(to, str):          # on("used", fx.burst())
         to, effect = None, to
-    to = to or ("aim" if event == "hit" or event == "struck" and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
+    to = to or ("aim" if event == "hit" or event in ("struck", "blocked") and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
     _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say, earn, ways="effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say or earn")
-    round_it = radius and (to == "self" or event in ("hit", "struck"))
+    round_it = radius and (to == "self" or event in ("hit", "struck", "blocked"))
     at = at or ("feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
         raise McfaError(where, f"at={at!r} is not known", f"use {', '.join(PLACES)}")
-    for name, value, low, high in (("reach", reach, 1, 128), ("cooldown", cooldown, 0, 3600), ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cost", cost or 0, 0, 64)):
+    for name, value, low, high in (("reach", reach, 1, 128), ("cooldown", cooldown, 0, 3600), ("after", after, 0, 60), ("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cost", cost or 0, 0, 64)):
         _within(where, name, value, low, high)
+    if after and event not in ("pressed", "released"):
+        raise McfaError(where, f"after={after!r} says nothing for {event!r}", 'use it with "pressed" or "released"')
+    if against not in (None, "block", "creature", "air") or against and event != "used":
+        raise McfaError(where, f"against={against!r} is not possible for {event!r}", 'use "block", "creature" or "air", with "used"')
+    if take is not None:
+        name, n = (take, 1) if isinstance(take, str) else take if isinstance(take, (tuple, list)) and len(take) == 2 else (None, 0)
+        if not isinstance(name, str) or name[:1] == "#" or not isinstance(n, int) or not 1 <= n <= 64:
+            raise McfaError(where, f"take={take!r} is not possible", 'use the name of an item, or a name and how many: ("arrow", 2)')
+        take = [_names(where, name, own=True)[0], n]
     if damage and to == "self" and not radius:
         raise McfaError(where, "damage with to='self' would hurt the player who holds it", 'use to="aim", or a radius for everyone around the player')
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
-    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, **_shared(where, when, add, set, True, say, earn)},
+    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **_shared(where, when, add, set, True, say, earn)},
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
+
+
+def press(pose: str = "bow", full: float = 1.0, guard: float = 0, looks=()) -> Press:
+    """For an item whose button is held down, `mod.item(press=item.press("bow", full=1.2))`: a bow that is drawn, a staff that charges, a shield, a beam that goes on. What happens then says
+    `item.on` with "pressed", "charged", "released" and "blocked". Meanwhile the player walks slowly, as with a bow of the game.
+
+    pose: how they hold it: "bow", "block" (a shield), "spear" (over the shoulder), "horn" (at the mouth), "spyglass" (at the eye, which sees far), "brush", "drink" or "none". full: seconds until it is charged.
+    guard: how much of a blow from the front it takes away while the button is held, 0 to 1; 1 is all, as a shield of the game. looks: pictures that it has one after the other while it charges, as those of the item:
+    `looks=[drawn_a_little, drawn_half, drawn]`; Java players see them from 1.21.4. Bedrock players see the pose and always the first picture."""
+    where = "item.press"
+    if pose not in POSES:
+        raise McfaError(where, f"pose={pose!r} is not known", f"use one of {', '.join(POSES)}")
+    if not isinstance(looks, (list, tuple)):
+        looks = [looks]
+    return Press(pose, _within(where, "full", full, 0.05, 60), _within(where, "guard", guard, 0, 1), list(looks))
 
 
 def wear(slot: str, look=None, armor: float = 0, tough: float = 0, steady: float = 0, speed: float = 0, health: float = 0, cover: "float | None" = None, face: bool = False) -> Wear:
@@ -286,4 +316,4 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> tuple:
     raise McfaError(where, f"{picture!r} is not a picture", "use item.draw(...), a Model, or the path of a .png")
 
 
-__all__ = ["Picture", "Recipe", "cooked", "cut", "draw", "on", "recipe", "smithed", "wear"]
+__all__ = ["Picture", "Recipe", "cooked", "cut", "draw", "on", "press", "recipe", "smithed", "wear"]

@@ -120,6 +120,8 @@ def item(mod: Mod, it: ir.Item) -> list[str]:
     if not it.recipe and it.name not in _used(mod)["item"]:
         out.append("nobody can get it in a normal game: it has no recipe, and no creature drops it")
     out += _only_java(mod, it.name)
+    if it.press and not it.press.guard and not {"pressed", "charged", "released"} & {p["event"] for p in deeds}:
+        out.append('its button can be held, but nothing comes of it: item.on("released", ...), "charged" or "pressed", or guard= in item.press')
     if there.any():
         colors = it.picture[there][:, :3].astype(float)
         bright = colors @ (0.299, 0.587, 0.114)

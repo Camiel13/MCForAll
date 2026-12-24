@@ -50,9 +50,11 @@ import java.util.stream.Stream;
 public final class OwnItems {
     public static final int FORMAT = 2;
     private static final String NOTE = "mcforall_item";
+    private static final double ARM = 4.5;             // blocks
     private static final Map<Identifier, Kind> ALL = new LinkedHashMap<>();
     /** When something of a player's item can happen again, in ticks of the game. */
     private static final Map<String, Long> READY = new HashMap<>();
+    private static boolean guarding;
     private static boolean busy;                       // what a hit does may hurt again, and that is not another hit
 
     private OwnItems() {}
@@ -60,10 +62,15 @@ public final class OwnItems {
     /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation.
      * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there. */
     public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, EquipmentSlot wear, float armor,
-                       List<Act> does) {}
+                       List<Act> does, Press press) {}
 
-    /** When it happens, what it is for and what it costs. {@code reach}: how far away what it aims at may be. See item.on in Python for the words. */
-    public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed, Scores.Change numbers) {}
+    /** Its button can be held. {@code full}: ticks until it is charged. {@code guard}: share of a blow from the front that it takes away. */
+    public record Press(String pose, int full, float guard) {}
+
+    /** When it happens, what it is for and what it costs. {@code reach}: how far away what it aims at may be. See item.on in Python for the words.
+     * {@code after}: ticks that the button has to be held. {@code take}: another item that it uses up, or null. {@code sneak}: whether the player has to, or null. */
+    public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed, Scores.Change numbers,
+                      int after, String take, int takes, Boolean sneak, String against) {}
 
     public static Map<Identifier, Kind> all() {
         return Collections.unmodifiableMap(ALL);
@@ -148,15 +155,18 @@ public final class OwnItems {
         List<Act> does = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("does")) does.add(act(does.size(), e.getAsJsonObject()));
         JsonObject wear = o.get("wear").isJsonNull() ? null : o.getAsJsonObject("wear");
+        JsonObject press = o.has("press") ? o.getAsJsonObject("press") : null;
         JsonArray food = o.get("food").isJsonNull() ? null : o.getAsJsonArray("food");
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("title").getAsString(), o.getAsJsonObject("stack"), o.get("tool").getAsBoolean(), o.get("lasts").getAsInt(),
                 o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(),
-                wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does));
+                wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does), press == null ? null : new Press(press.get("pose").getAsString(), Math.max(1, ticks(press, "full")), press.get("guard").getAsFloat()));
     }
 
     private static Act act(int index, JsonObject o) {
+        boolean take = o.has("take") && !o.get("take").isJsonNull();
         return new Act(index, Deed.text(o, "event"), "aim".equals(Deed.text(o, "to")), Deed.number(o, "reach"), ticks(o, "cooldown"), Math.max(1, ticks(o, "every")), Deed.number(o, "chance"),
-                o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o), Scores.Change.of(o));
+                o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o), Scores.Change.of(o), o.has("after") ? ticks(o, "after") : 0,
+                take ? o.getAsJsonArray("take").get(0).getAsString() : null, take ? o.getAsJsonArray("take").get(1).getAsInt() : 0, o.has("sneak") && !o.get("sneak").isJsonNull() ? o.get("sneak").getAsBoolean() : null, Deed.text(o, "against"));
     }
 
     private static int ticks(JsonObject o, String key) {
@@ -168,11 +178,12 @@ public final class OwnItems {
         settled();
         if (ALL.isEmpty() && !Live.on()) return;
         //? if >=1.21.3
-        UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand) ? InteractionResult.SUCCESS : InteractionResult.PASS);
+        UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand) ? InteractionResult.SUCCESS : InteractionResult.PASS);           // the game goes on to hold the button
         //? else
-        //~ UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand)
+        //~ UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand) || hold(player, hand)
         //~         ? net.minecraft.world.InteractionResultHolder.success(player.getItemInHand(hand)) : net.minecraft.world.InteractionResultHolder.pass(player.getItemInHand(hand)));
         //? end
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim, source, amount) -> !(victim instanceof ServerPlayer p) || !guards(p, source, amount));
         ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, before, taken, blocked) -> {
             if (blocked) return;
             hit(victim, source);
@@ -202,7 +213,61 @@ public final class OwnItems {
             return false;
         }
         if (player instanceof ServerPlayer p) all(p, stack, k, "used", null, slot(hand));
-        return k.food() == 0;
+        return k.food() == 0 && k.press() == null;
+    }
+
+    //? if <1.21.3
+    //~ private static boolean hold(Player player, InteractionHand hand) {
+    //~     Kind k = kind(player.getItemInHand(hand));
+    //~     if (k == null || k.press() == null || player.isSpectator() || player.getCooldowns().isOnCooldown(player.getItemInHand(hand).getItem())) return false;
+    //~     player.startUsingItem(hand);
+    //~     return true;
+    //~ }
+    //? end
+
+    /** The game calls this for every tick that somebody holds the button. {@code held}: for how long already. */
+    public static void pressed(ItemStack stack, LivingEntity who, int held) {
+        Kind k = who instanceof ServerPlayer ? kind(stack) : null;
+        if (k == null || k.press() == null) return;
+        ServerPlayer p = (ServerPlayer) who;
+        EquipmentSlot slot = slot(p.getUsedItemHand());
+        for (Act a : k.does().stream().filter(a -> (a.event().equals("pressed") ? held >= a.after() && (held - a.after()) % a.every() == 0 : a.event().equals("charged") && held == k.press().full())
+                && fits(p, a, null)).toList()) if (!stack.isEmpty()) go(p, stack, k, a, null, slot, 1);
+    }
+
+    /** The game calls this when somebody lets the button go. What comes of it goes along with how far it was. */
+    public static void released(ItemStack stack, LivingEntity who, int held) {
+        Kind k = who instanceof ServerPlayer ? kind(stack) : null;
+        if (k == null || k.press() == null) return;
+        ServerPlayer p = (ServerPlayer) who;
+        float share = Math.min(1f, held / (float) k.press().full());
+        for (Act a : k.does().stream().filter(a -> a.event().equals("released") && held >= a.after() && fits(p, a, null)).toList())
+            if (!stack.isEmpty()) go(p, stack, k, a, null, slot(p.getUsedItemHand()), share);
+    }
+
+    /** Whether a player holds this blow back. What is left of it comes as a blow of its own. */
+    private static boolean guards(ServerPlayer p, DamageSource source, float amount) {
+        if (guarding || amount <= 0 || !p.isUsingItem() || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_SHIELD)) return false;
+        ItemStack stack = p.getUseItem();
+        Kind k = kind(stack);
+        Vec3 from = source.getSourcePosition();
+        if (k == null || k.press() == null || k.press().guard() <= 0 || from == null) return false;
+        Vec3 to = from.subtract(p.position()).multiply(1, 0, 1);
+        double yaw = Math.toRadians(p.getYHeadRot());
+        if (to.x * -Math.sin(yaw) + to.z * Math.cos(yaw) < 0) return false;            // from behind
+        ServerLevel level = (ServerLevel) p.level();
+        EquipmentSlot slot = slot(p.getUsedItemHand());
+        net.minecraft.sounds.SoundEvent sound = mcforall.runtime.behavior.Names.value(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT, Identifier.withDefaultNamespace("item.shield.block"), "sound");
+        if (sound != null) level.playSound(null, p.getX(), p.getY(), p.getZ(), sound, net.minecraft.sounds.SoundSource.PLAYERS, 1f, 0.8f + level.getRandom().nextFloat() * 0.4f);
+        guarding = true;
+        try {
+            boolean acts = all(p, stack, k, "blocked", source.getEntity() instanceof LivingEntity by && by != p ? by : null, slot);
+            if (!acts && k.lasts() > 0) stack.hurtAndBreak(1, p, slot);
+            if (k.press().guard() < 1) p.hurtServer(level, source, amount * (1 - k.press().guard()));
+        } finally {
+            guarding = false;
+        }
+        return true;
     }
 
     private static EquipmentSlot slot(InteractionHand hand) {
@@ -242,18 +307,27 @@ public final class OwnItems {
             Kind k = stack.isEmpty() ? null : kind(stack);
             String event = slot.isArmor() ? "worn" : "held";
             if (k == null || slot.isArmor() && k.wear() != slot) continue;
-            for (Act a : k.does()) if (a.event().equals(event) && p.tickCount % a.every() == 0 && a.numbers().may(p.level().getServer(), p)) go(p, stack, k, a, null, slot);
+            for (Act a : k.does()) if (a.event().equals(event) && p.tickCount % a.every() == 0 && fits(p, a, null)) go(p, stack, k, a, null, slot, 1);
         }
     }
 
     private static boolean all(ServerPlayer p, ItemStack stack, Kind k, String event, LivingEntity victim, EquipmentSlot slot) {
         boolean any = false;
         // Which ones hold is settled before the first one changes a number
-        for (Act a : k.does().stream().filter(a -> a.event().equals(event) && a.numbers().may(p.level().getServer(), p)).toList()) if (!stack.isEmpty()) any |= go(p, stack, k, a, victim, slot);
+        for (Act a : k.does().stream().filter(a -> a.event().equals(event) && fits(p, a, victim)).toList()) if (!stack.isEmpty()) any |= go(p, stack, k, a, victim, slot, 1);
         return any;
     }
 
-    private static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, EquipmentSlot slot) {
+    private static boolean fits(ServerPlayer p, Act a, LivingEntity victim) {
+        if (a.sneak() != null && a.sneak() != p.isShiftKeyDown() || !a.numbers().may(p.level().getServer(), p)) return false;
+        if (a.against() != null) {
+            Deed.Aim at = Deed.look(p, ARM);
+            if (!a.against().equals(at == null ? "air" : at.who() != null ? "creature" : "block")) return false;
+        }
+        return a.take() == null || mcforall.runtime.behavior.Talk.has(p, a.take(), a.takes());
+    }
+
+    private static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, EquipmentSlot slot, float share) {
         ServerLevel level = (ServerLevel) p.level();
         String key = p.getUUID() + " " + k.id() + " " + a.index();
         long now = level.getGameTime();
@@ -269,7 +343,8 @@ public final class OwnItems {
         boolean was = busy;
         busy = true;
         try {
-            a.deed().run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
+            if (a.take() != null && !p.hasInfiniteMaterials()) mcforall.runtime.behavior.Talk.take(p, a.take(), a.takes());
+            (share < 1 ? a.deed().times(share) : a.deed()).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
             a.numbers().run(level.getServer(), p);
         } finally {
             busy = was;

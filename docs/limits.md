@@ -13,7 +13,7 @@
 - **Sounds** were measured (loudness, clipping), but nobody judged them by ear.
 - **A real graphics card.** Photos of the lab are drawn without one. There effects, their soft edges and lights look the same with Sodium as without it.
 
-## Known
+## Known: creatures and effects
 
 - `mcfa check` leaves out thin plates (under two pixels) that cross at a flat angle, as the feathers of a wing do. What lies in each other at rest is no warning but a line of `mcfa review`.
   It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for less than a twentieth of a second can escape it.
@@ -32,18 +32,6 @@
   away as it is. Smaller ones, what is ridden, and what stands partly behind a hill disappear there. The particles of its clips keep their size, so from far they are too large.
 - Riders on Minecraft 1.21.1 cannot sprint on a creature: that version does not tell the server which keys a rider holds.
 - Without our mod, a Java player sees creatures and scenery as an illusioner, and with Fabric API Fabric refuses them: see [in a mod of your own](integrate.md).
-- An item of a mod (`mod.item`) is a poisonous potato to the game, with everything of it replaced. On 1.21.1 all items with a wait show that wait at once.
-  Without our mod, a player on 1.21.3 or older sees a potato.
-- In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
-  armor for the chest, legs and feet does protect.
-- Bedrock players cannot cut an item of a mod in a stonecutter, or use a recipe of a mod in a smithing table. Geyser 2.12.2 tells their game that the first asks for a poisonous potato, which our items are underneath, and does not tell
-  about the second at all. Whether an item of a mod can be put in a furnace there was not checked.
-- Advancements reach Bedrock players as a message with the title and as lists of text (`/geyser advancements`): Geyser passes on no pictures. The bot gets those messages; how they look was not checked.
-- The creative menu of Bedrock does not have the items: what a player takes from it reaches the server as an ordinary poisonous potato, because Geyser passes on only the kind and the number of what is
-  taken there. `/mcfa items` opens a chest with all of them.
-- A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.
-- A block cannot be larger than one block, or move. Bedrock shows no block model that sticks out more than 7 pixels, so `mcfa check` refuses it.
-- Veins, patches and structures only come in land that is made after the mod was installed. `behavior.scatter(old=True)` is the only one that also goes to old land.
 - Rubble on Bedrock has the texture of about 200 common blocks; another block looks like one with the same color on a map. Mist does not fade near the ground there.
 - A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. On a wall that was hit it lies with `facing="surface"`; on Bedrock without the
   edges of what stands out of that wall, and nobody checked there that the picture is not mirrored. It does not lie on a creature or a body: a picture cannot follow a skin that moves on Bedrock. A spot
@@ -59,3 +47,20 @@
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
 - With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
   a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.
+
+## Known: items, blocks and structures
+
+- An item of a mod (`mod.item`) is a poisonous potato to the game, with everything of it replaced. On 1.21.1 all items with a wait show that wait at once.
+  Without our mod, a player on 1.21.3 or older sees a potato.
+- An item whose button is held (`item.press`) shows its `looks` only on Java from 1.21.4. On 1.21.1 a player without our mod cannot hold the button. On Bedrock a bot drew a bow and let go, and the arrow left; how the poses look
+  there was not checked. Bedrock has no pose for a horn, or for "none": players there see that of drinking.
+- In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
+  armor for the chest, legs and feet does protect.
+- Bedrock players cannot cut an item of a mod in a stonecutter, or use a recipe of a mod in a smithing table. Geyser 2.12.2 tells their game that the first asks for a poisonous potato, which our items are underneath, and does not tell
+  about the second at all. Whether an item of a mod can be put in a furnace there was not checked.
+- Advancements reach Bedrock players as a message with the title and as lists of text (`/geyser advancements`): Geyser passes on no pictures. The bot gets those messages; how they look was not checked.
+- The creative menu of Bedrock does not have the items: what a player takes from it reaches the server as an ordinary poisonous potato, because Geyser passes on only the kind and the number of what is
+  taken there. `/mcfa items` opens a chest with all of them.
+- A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.
+- A block cannot be larger than one block, or move. Bedrock shows no block model that sticks out more than 7 pixels, so `mcfa check` refuses it.
+- Veins, patches and structures only come in land that is made after the mod was installed. `behavior.scatter(old=True)` is the only one that also goes to old land.

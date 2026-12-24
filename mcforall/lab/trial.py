@@ -342,12 +342,15 @@ def close() -> None:
         until(lambda: not screen()["kind"], 3)
 
 
-def press(seconds: float, button: int = 3) -> None:
-    """Hold a button of the mouse, as for eating."""
+def press(seconds: float, button: int = 3, key: "str | None" = None) -> None:
+    """Hold a button of the mouse, as for eating or for a bow. key: held down meanwhile, "shift" to sneak."""
     lab.wake()
     env = {**os.environ, "DISPLAY": lab.DISPLAY}
-    for what, wait in (("mousedown", seconds), ("mouseup", 0)):
-        subprocess.run(["xdotool", what, str(button)], env=env, check=True, capture_output=True)
+    steps = [(["mousedown", str(button)], seconds), (["mouseup", str(button)], 0)]
+    if key:
+        steps = [(["keydown", key], 0.3), *steps, (["keyup", key], 0)]
+    for what, wait in steps:
+        subprocess.run(["xdotool", *what], env=env, check=True, capture_output=True)
         time.sleep(wait)
     wait_ticks(1, 5)
 

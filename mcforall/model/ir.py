@@ -276,6 +276,15 @@ class Wear:
 
 
 @dataclass
+class Press:
+    """What an item is while its button is held. full: seconds. guard: share of a blow from the front that it takes away. looks: pictures, (size, size, 4) uint8."""
+    pose: str
+    full: float
+    guard: float = 0
+    looks: list = field(default_factory=list)
+
+
+@dataclass
 class Item:
     """Something to carry. title: per language. picture: (size, size, 4) uint8. tool: held at its lower left corner. stack: how many go together. lasts: uses,
     or 0. damage, swings: of a blow and per second, or None as with a bare hand. food: (points, saturation, always), or None. does: what item.on made."""
@@ -295,6 +304,7 @@ class Item:
     model: "Model | None" = None                       # its real shape, when the picture was made of a model
     held: float = 0                                    # how long that is in a hand, in pixels; 0: flat, as its picture
     wear: "Wear | None" = None
+    press: "Press | None" = None
     block: bool = False                                # it puts the block with its name in the world
 
 

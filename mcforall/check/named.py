@@ -86,6 +86,8 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
             yield f"{where}, {what}, become", "block", b.params["become"]
         if b.params.get("drop"):
             yield f"{where}, {what}, drop", "item", b.params["drop"][0]
+        if b.type == "mcforall:item" and b.params.get("take"):
+            yield f"{where}, {what}, take", "item", b.params["take"][0]
         if b.params.get("earn"):
             yield f"{where}, {what}, earn", "advancement", b.params["earn"]
         yield from ((f"{where}, {what}, inflict", "effect", one[0]) for one in b.params.get("inflict") or ())

@@ -34,7 +34,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "mcfa": [sys.executable, "-m", "mcforall"],
         "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
         "blocks": [{"id": f"{m.id}:{n}", "looks": [f"{m.id}:{b.file(i)}{'_north' if b.turns else ''}" for i in range(len(b.looks))]} for m in mods for n, b in m.blocks.items()],
-        "items": [{"id": f"{m.id}:{n}"} for m in mods for n in m.items],
+        "items": [{"id": f"{m.id}:{n}", "press": _press(m, it)} for m in mods for n, it in m.items.items()],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
         "rubble": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(isinstance(p, Rubble) for p in x.parts)][:2],
@@ -48,6 +48,15 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
         "words": [w for m in mods for w in _words(m)],
     }
+
+
+def _press(m, it) -> "dict | None":
+    """How long to hold its button, when it wears down of that without something to aim at."""
+    from ..export.items import item_id
+    for p in (b.params for b in it.does if b.params["event"] == "released" and it.press and it.lasts):
+        if p["to"] == "self" and p["cost"] != 0 and p["chance"] == 1 and not p["when"] and not p["sneak"]:
+            return {"seconds": max(it.press.full, p["after"]) + 0.5, "take": p["take"] and item_id(m, p["take"][0])}
+    return None
 
 
 def _words(m) -> list[dict]:

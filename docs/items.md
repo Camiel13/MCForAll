@@ -78,6 +78,40 @@ Nobody hurts their own tamed creatures.
 
 `when`, `add` and `set` let it depend on [numbers of the player, their team or the server](world.md#numbers-of-a-player-a-team-and-the-server), and change them.
 
+## Held, charged and aimed
+
+`press=item.press(pose, full)` gives an item a button that can be held down. What comes of that is said by `item.on` with four more moments.
+
+```python
+from mcforall import fx, item, mod
+
+def bow(string):                                            # the string goes further back while it is drawn
+    rows = ["..WWWWS.", ".W....S.", "W.....S.", "W.....S.", "W.....S.", "W.....S.", ".W....S.", "..WWWWS."]
+    return item.draw(*[r.replace("S", ".")[:6 - string] + "S" + r[7 - string:].replace("S", ".") if 1 < y < 6 and string else r for y, r in enumerate(rows)], W="#7a5230", S="#e8e8f0")
+
+mod.item("longbow", bow(0), tool=True, lasts=300, press=item.press("bow", full=1.2, looks=[bow(1), bow(2), bow(3)]),
+         does=[item.on("released", after=0.2, throw="arrow", speed=60, take="arrow", sound="entity.arrow.shoot")])
+
+STAFF = item.draw(".....BB.", "....BBBB", "....BBB.", "...SBB..", "..SS....", ".SS.....", "SS......", "S.......", S="#5a4a6a", B="#58d0ff")
+mod.item("storm_staff", STAFF, tool=True, lasts=200, press=item.press("spear", full=2), does=[
+    item.on("charged", effect=fx.burst("spark", "#58d0ff", 20), at="feet", sound="block.beacon.activate"),                  # ready
+    item.on("released", after=2, ray=fx.burst("spark", "#a0e8ff", 4), damage=12, reach=30, push=12, sound="entity.lightning_bolt.impact", cooldown=3)])      # all or nothing
+
+mod.item("ray_wand", item.draw("....RR", "...RRR", "..SRR.", ".SS...", "SS....", "S.....", R="#ff5040", S="#5a3a28"), tool=True, press=item.press("horn"),
+         does=[item.on("pressed", every=0.25, ray=fx.burst("flame", "#ff7050", 3), damage=1.5, burn=1, reach=16)])          # as long as somebody holds it
+
+mod.item("buckler", item.draw(".IIII.", "IWWWWI", "IWIIWI", "IWIIWI", "IWWWWI", ".IWWI.", "..II..", I="#9aa4b0", W="#7a5230"), lasts=200, press=item.press("block", guard=0.75),
+         does=[item.on("blocked", push=8, damage=2)])                                                                    # and hits back
+
+mod.item("wrench", item.draw(".I..I.", ".IIII.", "..II..", "..II..", "..II..", ".IIII.", ".I..I.", I="#b8c0cc"), tool=True, does=[       # one item, three things
+    item.on("used", against="block", sneak=False, effect=fx.burst("spark", "#ffd060", 12), at="spot", sound="block.anvil.use"),
+    item.on("used", against="creature", heal=4, to="aim", sound="block.anvil.land"),
+    item.on("used", sneak=True, inflict=("speed", 4, 2), sound="block.lever.click")])
+```
+
+What `released` does goes along with how far it was charged. `take` is what it uses up besides itself, `sneak` and `against` say when it is meant. Two of them that both fit both happen, as here with a creature and somebody who sneaks.
+On Bedrock all of this works the same, with the poses of that game; the pictures of `looks` are only for Java.
+
 ## Together with creatures
 
 Creatures know your items by name: as food, as a key, as what they leave behind.

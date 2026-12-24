@@ -116,6 +116,7 @@ WORDS = {
     "item.on(cooldown=)": "cooldown wait delay recharge",
     "item.on(cost=)": "ammo consume mana use_up",
     "item.wear": "armor armour hat helmet chestplate leggings boots mask cape elytra equipment cosmetic",
+    "item.press": "charge charged charging bow draw drawn shield block parry guard aim crossbow hold_button right_click_hold channel spyglass",
     "item.recipe": "crafting craft shaped shapeless crafting_table recipe",
     "item.cooked": "smelting smelt furnace blast_furnace smoker campfire campfire_recipe roast bake ore ingot",
     "item.cut": "stonecutter stonecutting saw",

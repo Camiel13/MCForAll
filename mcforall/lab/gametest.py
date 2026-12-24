@@ -6,6 +6,7 @@ clips, falls, flies, lands, dies and leaves nothing behind. How it looks is for 
 import math
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from ..export.items import BASE, item_id
 from ..export.java import kind as kind_of
@@ -147,21 +148,29 @@ def _use_item(t, mod: Mod, it):
         if p["chance"] < 1 or p["event"] in ("worn", "struck"):
             continue
         trial.clear()
-        aim, far = p["to"] == "aim" or p["event"] == "hit", 2.5 if p["event"] == "hit" else 4.5
+        aim, far = p["to"] == "aim" and p["event"] != "blocked" or p["event"] == "hit" or p["against"] == "creature", 2.5 if p["event"] == "hit" else 4.5
         trial.cmd("kill @e[type=item]", f"effect clear {lab.VIEWER}", f"summon minecraft:cow 0.5 {G} {far - 1.5:.1f} {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}",
                   f"attribute {OTHER} minecraft:movement_speed base set 0", f"attribute {OTHER} minecraft:max_health base set 200", f"data merge entity {OTHER} {{Health:100f}}",
                   f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true")
         target = OTHER if aim or p["radius"] else lab.VIEWER
-        trial.look(0.5, G + 1.62, -1.0, (0.5, G + (0.7 if aim else 12), far - 1.5), floor=False)
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G, 1.0) if p["against"] == "block" else (0.5, G + (0.7 if aim else 1.6 if p["event"] == "blocked" else 12), far - 1.5), floor=False)
         _hold(mod, me, it.stack)
+        if p["take"]:
+            trial.cmd(f"item replace entity {lab.VIEWER} hotbar.7 with {_thing_of(mod, p['take'][0])} {p['take'][1]}")
         _rest(max(0.4, p["cooldown"] if any(x.params["event"] == p["event"] for x in it.does[:i]) else 0))
         if p["heal"]:
             trial.cmd(f"damage {target} 8 minecraft:generic")
             time.sleep(0.6)
         _allow(mod, p)
         said = _outcomes(mod, p, target)
+        key = "shift" if p["sneak"] else None
         if p["event"] == "used":
-            trial.click(3)
+            trial.press(0.05, key=key) if key else trial.click(3)
+        elif p["event"] in ("pressed", "charged", "released"):
+            trial.press(it.press.full + 0.4 if p["event"] != "pressed" else p["after"] + 0.3, key=key)
+        elif p["event"] == "blocked":
+            lab.wake()
+            _strike(it.press.full, key)
         elif p["event"] == "hit":
             trial.click(1)
         elif p["event"] == "eaten":
@@ -170,6 +179,8 @@ def _use_item(t, mod: Mod, it):
             trial.press(2.2)
         for what, test in said.items():
             t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "held" else 0), 0.05) is not None)
+        if p["take"]:
+            t.check(f"  uses up {p['take'][0]}", not _has(mod, p["take"][0]))
         cost = p["cost"] if p["cost"] is not None else int(it.lasts > 0)
         if cost and p["event"] == "used":
             t.check(f"  costs {cost}", trial.until(lambda: _hand(f"damage~{{damage:{{min:{cost}}}}}") if it.lasts > cost else not _hand(f"count={it.stack}"), 2) is not None)
@@ -180,12 +191,38 @@ def _use_item(t, mod: Mod, it):
         time.sleep(0.4)
         trial.press(2.2)
         t.check("can be eaten", trial.until(lambda: not _hand(f"count={it.stack}"), 2) is not None)
+    if it.press and it.press.guard:
+        _pressed(t, mod, it, me)
     if it.wear:
         _wear(t, mod, it, name)
     for r in it.recipe:
         _made(t, mod, it.name, r)
     trial.clear()
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule mob_drops true", "gamerule natural_health_regeneration true")
+
+
+def _strike(seconds: float, key: "str | None" = None, amount: float = 4) -> None:
+    """The cow in front of the player hurts them while they hold the button."""
+    with ThreadPoolExecutor(1) as other:
+        holds = other.submit(trial.press, max(seconds, 1.2), 3, key)
+        time.sleep(0.7)
+        trial.cmd(f"damage {lab.VIEWER} {amount} minecraft:mob_attack by {OTHER}")
+        holds.result()
+
+
+def _pressed(t, mod: Mod, it, me: str):
+    """What its guard says about blows is so, from the front and from behind."""
+    trial.clear()
+    trial.cmd(f"summon minecraft:cow 0.5 {G} 3 {{Tags:[\"mcfa_other\"],NoAI:1b,Rotation:[180f,0f]}}", f"effect clear {lab.VIEWER}")
+    for front in (True, False):
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G + 1.6, 3 if front else -5), floor=False)
+        trial.cmd(f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true")
+        _hold(mod, me, it.stack)
+        _rest(1.3)
+        before = trial.number(lab.VIEWER, "Health")
+        _strike(0.6)
+        lost, wants = before - trial.number(lab.VIEWER, "Health"), 4 * (1 - it.press.guard) if front else 4
+        t.check(f"holds back {it.press.guard:.0%} of a blow" if front else "  and nothing from behind", abs(lost - wants) < 0.2, f"4 became {lost:g}")
 
 
 def _wear(t, mod: Mod, it, name: str):

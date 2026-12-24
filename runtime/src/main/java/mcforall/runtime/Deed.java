@@ -57,6 +57,11 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
                 o.get("teleport").getAsBoolean(), text(o, "run"), number(o, "radius"));
     }
 
+    /** The same, but weaker. */
+    Deed times(float share) {
+        return new Deed(effect, at, ray, sound, damage * share, heal * share, burn * share, inflict, push * share, lift * share, toss, speed * share, spread, summon, count, most, teleport, run, radius * share);
+    }
+
     public static String text(JsonObject o, String key) {
         return !o.has(key) || o.get(key).isJsonNull() ? null : o.get(key).getAsString();
     }
