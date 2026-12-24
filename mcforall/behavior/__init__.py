@@ -18,6 +18,8 @@ SHAPES = ("box", "ball", "model", None)
 EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night", "hit", "when")
 ABOUT = ("used", "hurt", "kill", "target", "near", "away")   # events that can be about one player
 NAME = r"[a-z][a-z0-9_]*"
+SHARED = r"(?:score|team|world)\.(?:[a-z][a-z0-9_-]*\.)?"      # numbers that belong to no creature: of a player, a team or the server, and of which mod
+OF_SOMEBODY = ("player.", "score.", "team.")
 ATTACKS = ("mcforall:melee", "mcforall:breath", "mcforall:throw", "mcforall:attack")
 BAR_COLORS = ("pink", "blue", "red", "green", "yellow", "purple", "white")
 
@@ -74,9 +76,9 @@ def _when(where: str, when: "str | None", player: bool = False) -> "str | None":
         return None
     parts = [re.sub(r"\s*([<>=!]=|[<>])\s*", r"\1", p.strip()) for p in when.split("&")] if isinstance(when, str) else [""]
     for p in parts:
-        if not re.fullmatch(rf"!?{NAME}|(player\.)?{NAME}(>=|<=|==|!=|>|<)-?\d{{1,9}}", p):
+        if not re.fullmatch(rf"!?{NAME}|(player\.|{SHARED})?{NAME}(>=|<=|==|!=|>|<)-?\d{{1,9}}", p):
             raise McfaError(where, f"when={when!r} is not a condition", 'use a flag such as "angry", "!angry" for when it is off, a number such as "fed>=3", or some of those: "angry & fed<3"')
-        if p.startswith("player.") and not player:
+        if p.startswith(OF_SOMEBODY) and not player:
             raise McfaError(where, f"when={when!r} is about a player, and there is none here", f"use it in behavior.on with one of the events {', '.join(ABOUT)}, which can turn on a flag for this")
     return "&".join(parts)
 
@@ -86,10 +88,22 @@ def _numbers(where: str, what: str, given, event: str) -> "dict | None":
     if given is None:
         return None
     out = {given: 1} if isinstance(given, str) and what == "add" else dict([given]) if isinstance(given, (tuple, list)) and len(given) == 2 and isinstance(given[0], str) else given
-    if not isinstance(out, dict) or not out or not all(isinstance(n, str) and re.fullmatch(rf"(player\.)?{NAME}", n) and type(v) is int and abs(v) < 1e9 for n, v in out.items()):
+    if not isinstance(out, dict) or not out or not all(isinstance(n, str) and re.fullmatch(rf"(player\.|{SHARED})?{NAME}", n) and type(v) is int and abs(v) < 1e9 for n, v in out.items()):
         raise McfaError(where, f"{what}={given!r} is not possible", f'use a name with a whole number, such as {what}=("fed", 1), or some of them: {{"fed": 1, "player.visits": 2}}')
-    if any(n.startswith("player.") for n in out) and event not in ABOUT:
+    if any(n.startswith(OF_SOMEBODY) for n in out) and event not in ABOUT:
         raise McfaError(where, f"{what}={given!r} is about a player, and {event!r} has none", f"use one of the events {', '.join(ABOUT)}")
+    return out
+
+
+def _shared(where: str, when, add, set, player: bool) -> dict:
+    """The condition and the numbers of what is no creature: it remembers nothing itself. player: whether there is one it can be about."""
+    out = {"when": _when(where, when, True), "add": _numbers(where, "add", add, "used"), "set": _numbers(where, "set", set, "used")}
+    names = [re.match(r"!?[a-z0-9_.-]+", p)[0] for p in out["when"].split("&")] if out["when"] else []
+    for n in (*names, *(out["add"] or ()), *(out["set"] or ())):
+        if not player and n.startswith(OF_SOMEBODY):
+            raise McfaError(where, f"{n!r} is about a player, and there is none here", f'use a number of the server: "world.{n.split(".")[-1]}"')
+        if not re.match(SHARED, n):
+            raise McfaError(where, f"{n!r} is something that a creature remembers, and this is none", f'use a number of the player, "score.{n.lstrip("!").split(".")[-1]}", of their team, "team.{n.lstrip("!").split(".")[-1]}", or of the server, "world.{n.lstrip("!").split(".")[-1]}"')
     return out
 
 

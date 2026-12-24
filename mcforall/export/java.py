@@ -33,6 +33,8 @@ def java_files(mod: Mod) -> dict[str, bytes]:
         files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
         files |= picture_files(mod, e.name, picture(e))
     files |= item_files(mod) | structure_files(mod) | block_files(mod)
+    if used := scores(mod):
+        files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
         files[f"{assets}/icon.png"] = icon
     words = {language: {f"entity.{mod.id}.{name}": text for name, text in names.items()} for language, names in titles(mod).items()}
@@ -122,9 +124,26 @@ def params(mod: Mod, b) -> dict:
             out[key] = item_id(mod, out[key]) if isinstance(out[key], str) else [item_id(mod, n) for n in out[key]]
     if out.get("steps"):
         out["steps"] = [params(mod, s) for s in out["steps"]]
+    if out.get("when"):
+        out["when"] = "&".join(whole(mod, p) for p in out["when"].split("&"))
+    for key in ("add", "set"):
+        if isinstance(out.get(key), dict):
+            out[key] = {whole(mod, n): v for n, v in out[key].items()}
     if out.get("drop"):
         out["drop"] = [item_id(mod, out["drop"][0]), *out["drop"][1:]]
     return out
+
+
+def whole(mod: Mod, name: str) -> str:
+    """A number of a player, a team or the world with the mod that it belongs to: "score.tasks>=3" becomes "score.my_mod.tasks>=3"."""
+    return re.sub(r"^(score|team|world)\.(?=[a-z0-9_]+(?:[<>=!]|$))", rf"\1.{mod.id}.", name)
+
+
+def scores(mod: Mod) -> list[str]:
+    """Every such number that something in the mod asks for or changes."""
+    from ..behavior import SHARED
+    out = {re.match(r"[a-z0-9_.-]+", n)[0] for b in mod._deeds() for n in (*(b.params.get("when") or "").split("&"), *(b.params.get("add") or ()), *(b.params.get("set") or ())) if re.match(SHARED, n)}
+    return sorted(whole(mod, n) for n in out)
 
 
 def kind(mod: Mod, name: str) -> str:

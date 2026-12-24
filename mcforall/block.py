@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 
-from .behavior import Behavior, _deed, _drop, _names, _something, _within
+from .behavior import Behavior, _deed, _drop, _names, _shared, _something, _within
 from .errors import McfaError
 from .model.ir import Grows, Vein
 
@@ -95,7 +95,7 @@ def makes(gives, *of, seconds: float = 10) -> Behavior:
 
 def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0, radius: float = 0, summon: "str | None" = None,
        count: int = 1, most: int = 8, run: "str | None" = None, drop=None, become: "str | None" = None, item=(), use: "str | None" = None, every: float = 5, chance: float = 1.0,
-       cooldown: float = 0) -> Behavior:
+       cooldown: float = 0, when: "str | None" = None, add=None, set=None) -> Behavior:
     """When something happens with the block, do something. Put as many of these in `does=[...]` as you like.
 
     event: "used" (right click or a tap; item: only with one of these in the hand, use: "consume" takes one, "wear" wears it down), "stepped" (somebody stands on it or in it), "placed", "broken" (by a
@@ -104,12 +104,13 @@ def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, 
     effect: a name or `fx...`, which comes out of its top. sound: a name or `sound...`. damage, heal, burn, inflict, push, lift: as in item.on, for who used it or stepped on it, or with radius for
     everyone within so many blocks. summon: `count` creatures beside it, while fewer than `most` are within 32 blocks. run: a command at that place. drop: `behavior.drop("gem", (1, 2))` falls out.
     become: another block of this mod or of the game takes its place, looking the same way: a lamp that goes on, a stone that cracks; "air" for nothing. cooldown: seconds until it can again, for
-    this block alone, up to a minute long."""
+    this block alone, up to a minute long. when, add, set: a condition on numbers of who did it, their team or the server, and what changes in those:
+    `on("used", item="gem", use="consume", add="score.gems")`, `on("used", become="gate_open", when="world.bosses>=2")`."""
     where = "block.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become,
-               ways="effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop or become")
+    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add, set,
+               ways="effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add or set")
     if (damage or heal or burn or inflict or push or lift) and not radius and event not in SOMEBODY:
         raise McfaError(where, f"on {event!r} there is nobody to do that to", "add a radius for everyone around it")
     if (item or use) and event != "used":
@@ -119,7 +120,7 @@ def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, 
     for name, value, low, high in (("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cooldown", cooldown, 0, 60)):
         _within(where, name, value, low, high)
     made = _deed(where, "mcforall:block", {"event": event, "every": every, "chance": chance, "cooldown": cooldown, "use": use, "item": _names(where, item, ("empty",), own=True), "drop": _drop(where, drop),
-                                           "become": become and _names(where, become, own=True)[0]},
+                                           "become": become and _names(where, become, own=True)[0], **_shared(where, when, add, set, event in SOMEBODY)},
                  effect, "spot", None, sound, damage, heal, burn, inflict, push, lift, None, 0, 0, summon, count, most, False, run, radius)
     return Behavior(made.type, made.params, effects=made.effects, sounds=made.sounds, kinds=("summon",), items=("item",))
 

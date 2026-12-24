@@ -10,6 +10,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /** Whole numbers that a creature remembers by name: of itself, and of every player ("player.visits"). They start at 0. */
 public final class Memory {
@@ -26,9 +27,14 @@ public final class Memory {
 
     /** Whether a condition holds, such as "angry", "!angry", "fed>=3", or some of those with "&" in between. Null is always. */
     public boolean holds(String when, Predicate<String> flags, UUID player) {
+        return holds(when, flags, name -> get(name, player));
+    }
+
+    /** The same with numbers from elsewhere. */
+    public static boolean holds(String when, Predicate<String> flags, ToIntFunction<String> numbers) {
         if (when == null) return true;
         for (Part p : KNOWN.computeIfAbsent(when, Memory::parse)) {
-            boolean yes = p.how.isEmpty() ? flags.test(p.name) : compare(get(p.name, player), p.how, p.with);
+            boolean yes = p.how.isEmpty() ? flags.test(p.name) : compare(numbers.applyAsInt(p.name), p.how, p.with);
             if (yes == p.not) return false;
         }
         return true;

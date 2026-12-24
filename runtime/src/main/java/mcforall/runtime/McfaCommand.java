@@ -143,6 +143,8 @@ final class McfaCommand {
                 .then(literal("number").then(argument("targets", EntityArgument.entities())
                         .then(argument("name", StringArgumentType.word()).executes(c -> number(c, null))
                                 .then(argument("value", FloatArgumentType.floatArg(-1e9f, 1e9f)).executes(c -> number(c, Math.round(FloatArgumentType.getFloat(c, "value"))))))))
+                .then(literal("score").then(argument("name", StringArgumentType.word()).executes(c -> score(c, null))
+                        .then(argument("value", FloatArgumentType.floatArg()).executes(c -> score(c, Math.round(FloatArgumentType.getFloat(c, "value")))))))
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
                         .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
                         .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
@@ -427,18 +429,37 @@ final class McfaCommand {
         return true;
     }
 
+    /** A number of the player who gives the command, of their team or of the world: "score.my_mod.tasks". */
+    private static int score(CommandContext<CommandSourceStack> c, Integer value) {
+        String name = StringArgumentType.getString(c, "name");
+        if (!Scores.is(name) || name.indexOf('.') == name.lastIndexOf('.')) {
+            c.getSource().sendFailure(Component.literal("Use score, team or world, the id of a mod and a name: score.my_mod.tasks"));
+            return 0;
+        }
+        Player who = c.getSource().getEntity() instanceof Player p ? p : null;
+        if (value != null) Scores.set(c.getSource().getServer(), name, value, who);
+        int now = Scores.get(c.getSource().getServer(), name, who);
+        c.getSource().sendSuccess(() -> Component.literal(name + "=" + now), false);
+        return Math.max(1, now);
+    }
+
+    /** "score.tasks" is that of the mod of this creature. */
+    private static String whole(CarriedMob m, String name) {
+        return Scores.is(name) && name.indexOf('.') == name.lastIndexOf('.') ? name.replace(".", "." + m.definition().id().getNamespace() + ".") : name;
+    }
+
     /** What it remembers. "player.visits" is about the player who gives the command. */
     private static int number(CommandContext<CommandSourceStack> c, Integer value) throws CommandSyntaxException {
         String name = StringArgumentType.getString(c, "name");
-        java.util.UUID who = c.getSource().getEntity() instanceof Player p ? p.getUUID() : null;
+        Player who = c.getSource().getEntity() instanceof Player p ? p : null;
         if (value != null) return each(c, m -> {
-            m.memory().set(name, value, who);
+            m.number(whole(m, name), value, who);
             return true;
         });
         int count = 0;
         for (Entity e : EntityArgument.getEntities(c, "targets")) {
             if (!(e instanceof CarriedMob m)) continue;
-            c.getSource().sendSuccess(() -> Component.literal(m.definition().id() + " " + name + "=" + m.memory().get(name, who)), false);
+            c.getSource().sendSuccess(() -> Component.literal(m.definition().id() + " " + name + "=" + m.number(whole(m, name), who)), false);
             count++;
         }
         if (count == 0) c.getSource().sendFailure(Component.literal("No MCForAll entity found"));

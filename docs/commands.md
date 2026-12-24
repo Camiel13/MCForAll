@@ -17,6 +17,7 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa talk @e[type=my_mod:peddler,limit=1] work      open that page of its conversation for yourself; without a page the first one, and "shop" is its shop
 /mcfa home @e[type=my_mod:wolf] 10 -60 4     give it another home, or without a place: here (behavior.home)
 /mcfa number @e[type=my_mod:wolf] fed 3      show or change a number that it remembers; "player.x" is about you
+/mcfa score score.my_mod.tasks 3             show or change a number of yourself, your team (team.) or the server (world.)
 /mcfa fly @e[type=my_mod:wolf] up            take off (down: land), for creatures with fly()
 /mcfa fog place pond my_mod:swamp -20 60 -20 20 72 20    a fog zone between two corners (also: list, remove pond)
 /mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent)

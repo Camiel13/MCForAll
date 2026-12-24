@@ -180,9 +180,63 @@ A flag is on or off. For everything that has more than two states a creature rem
 
 - `add="fed"` is one more, `add=("fed", -2)` two less, and `set=("phase", 2)` makes it 2; `{"fed": 1, "phase": 2}` does several.
 - `when` compares them: `>=`, `<=`, `==`, `!=`, `>` or `<`. `b.on("when", when="fed>=3", ...)` happens once, at the moment that it becomes true.
-- A name that begins with `player.` belongs to one player: who uses it, hurts it, is killed by it, becomes its enemy, or comes near. So `"player.gifts>=3"` is only true for who gave three.
+- A name that begins with `player.` belongs to one player, and to this creature: who uses it, hurts it, is killed by it, becomes its enemy, or comes near. So `"player.gifts>=3"` is only true for who gave three.
 - A bone, a light and an effect only know flags: let `b.on("when", ..., flag="full")` turn one on.
 - `become` takes all of it along. `/mcfa number <who> fed` shows a number, and with a value behind it changes it.
+
+## Numbers of a player, a team and the server
+
+What a creature remembers is gone when the creature is. A number whose name begins with one of these belongs to nobody in particular, so every creature, item and block of the mod can change it and ask for it:
+
+- `score.tasks`: of a player, wherever they are. `team.points`: of the team of the game that they are in (`/team`); who has none is a team of one. `world.bosses`: of the whole server.
+- They work in `add`, `set` and `when` of `b.on`, `b.choice`, `item.on` and `block.on`. `when="world.bosses>=2"` fits everywhere where a `when` does; one about a player or team only where a player takes part, as with `player.`.
+- An item or block remembers nothing itself, so these are the only ones that it knows.
+
+```python
+from mcforall import Model, behavior as b, block, item, mat, mod
+
+mod.item("token", item.draw(".gg.", "gyyg", "gyyg", ".gg.", g="#b8862b", y="#f2cf63"))
+for name, robe, wants in (("baker", "#d8c9a8", "wheat"), ("smith", "#5a5f66", "iron_ingot")):
+    m = Model(name)
+    m.bone("body").box((8, 12, 5), mat.color(robe), center=(0, 10, 0))
+    m.bone("head", (0, 16, 0)).box((8, 8, 8), mat.color("#c99a76"), center=(0, 20, 0))
+    # Each of them has a task once for every player, and both count for the village
+    mod.entity(name, m, width=0.7, height=1.5, health=20, behavior=[
+        b.on("used", item=wants, use="consume", when="player.done==0", add={"player.done": 1, "score.tasks": 1}, drop="token")])
+
+m = Model("troll")
+m.bone("body").box((14, 18, 10), mat.color("#5d7a4a"), center=(0, 9, 0))
+mod.entity("troll", m, width=1, height=1.2, health=8, behavior=[b.wander(), b.on("hurt", when="!beaten", flag="beaten", add="world.trolls")])
+
+mod.block("shrine", mat.color("#7d7a86"), does=[
+    block.on("used", when="score.tasks>=2", heal=6, sound="block.beacon.activate"),
+    block.on("used", when="world.trolls>=1", drop="diamond", set=("world.trolls", 0))])
+mod.item("whistle", item.draw("ww.", "www", ".w.", w="#cfd6dd"), does=[item.on("used", summon="baker", when="score.tasks>=1", add="score.calls", cooldown=1)])
+
+# tests/village.py
+def tasks_of_two_people_count_together(t):
+    t.use(t.spawn("baker", x=-2), "wheat")
+    t.expect("one", lambda: t.number("score.tasks") == 1)
+    t.use(t.spawn("smith", x=2), "iron_ingot")
+    t.expect("two", lambda: t.number("score.tasks") == 2)
+    t.use(t.spawn("baker"), "wheat")
+    t.expect("another baker does not know this player", lambda: t.number("score.tasks") == 3)
+
+
+def the_shrine_gives_once_for_a_troll(t):
+    shrine = t.place("shrine", z=2)
+    t.use(shrine)
+    t.never("it gives something for nothing", lambda: t.dropped("diamond"), during=1)
+    t.hit(t.spawn("troll", x=3))
+    t.expect("the server knows", lambda: t.number("world.trolls") == 1)
+    t.use(shrine)
+    t.expect("a diamond", lambda: t.dropped("diamond") == 1)
+    t.expect("and it is over", lambda: t.number("world.trolls") == 0)
+```
+
+They are scores of the game: they stay after a restart, `/scoreboard` shows and changes them as `my_mod.tasks`, `my_mod.points.team` and `my_mod.bosses.world`, and `/scoreboard objectives setdisplay sidebar my_mod.tasks` puts them on the screen, for
+Bedrock players too. `/mcfa score score.my_mod.tasks 3` does it for yourself. The game keeps scores by the name of a player, so who takes another name begins again. `score.other_mod.tasks` is the number of another mod made with this tool.
+Of several `on` of one item or block that fit, all happen; which ones fit is settled before the first changes a number.
 
 ## A home, a herd and a guard
 

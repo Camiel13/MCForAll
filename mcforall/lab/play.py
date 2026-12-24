@@ -274,6 +274,19 @@ class Play:
         self._did.append(f"stand at {x:g} {z:g}")
         trial.look(x + 0.5, G + 1.62, z + 0.5, (x + 0.5, G + 1.2, z + 8), floor=False, settle_ticks=3)
 
+    def number(self, name: str, value: "int | None" = None) -> int:
+        """A number of the player ("score.tasks"), of their team ("team.points") or of the server ("world.bosses"). value: first make it this. Of a creature: `beetle.number("fed")`."""
+        from ..behavior import SHARED
+        from ..export.java import scores, whole
+        full = whole(self.mod, name)
+        if not re.match(SHARED, name) or full.split(".")[1] == self.mod.id and full not in scores(self.mod):
+            there = [".".join((n.split(".")[0], n.split(".")[2])) for n in scores(self.mod) if n.split(".")[1] == self.mod.id]
+            raise McfaError(f"number {name!r}", "nothing in the mod knows it", f"use one of: {', '.join(there)}" if there else 'the mod has none; add="score.tasks" makes one')
+        if value is not None:
+            self._do(f"{name} = {value}", f"execute as {lab.VIEWER} run mcfa score {full} {value}")
+        found = re.search(r"=(-?\d+)", trial.cmd(f"execute as {lab.VIEWER} run mcfa score {full}")[0])
+        return int(found[1]) if found else 0
+
     @property
     def health(self) -> float:
         """What is left of the health of the player."""
@@ -374,7 +387,7 @@ def _empty(play: Play) -> None:
     trial.close()
     v = lab.VIEWER
     trial.cmd(f"gamemode creative {v}", f"tp {v} 0.5 {G} 0.5 0 0", "kill @e[type=!minecraft:player]", f"fill -16 {G - 1} -16 16 {G - 1} 16 minecraft:grass_block", f"fill -16 {G} -16 16 {G + 20} 16 minecraft:air",
-              f"clear {v}", f"effect clear {v}", "time set noon")
+              f"clear {v}", f"effect clear {v}", "time set noon", f"scoreboard players reset {v}", "scoreboard players reset world", f"team leave {v}")
     trial.clear()
     trial.cmd(f"gamemode survival {v}", f"effect give {v} minecraft:instant_health 1 5 true", f"effect give {v} minecraft:saturation 1 20 true")
     play.stand()

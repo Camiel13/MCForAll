@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..behavior import Behavior, _deed, _names, _something, _within
+from ..behavior import Behavior, _deed, _names, _shared, _something, _within
 from ..errors import McfaError
 from ..model.ir import Wear
 
@@ -36,7 +36,7 @@ class Picture:
 
 def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0,
        throw: "str | None" = None, speed: float = 24, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False, run: "str | None" = None,
-       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None) -> Behavior:
+       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None) -> Behavior:
     """When something happens with the item, do something. Put as many of these in `does=[...]` as you like.
 
     event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand);
@@ -56,7 +56,8 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     run: a command, as the player at that place, without output.
 
     chance and cooldown (seconds) decide whether it goes on. cost: how much of the item it takes: one of the stack, or one use of something that `lasts`
-    (default: 1 when it lasts, else 0). Nobody hurts their own tamed creatures with it.
+    (default: 1 when it lasts, else 0). when, add, set: a condition on numbers of the player, their team or the server, and what changes in those: `on("used", add="score.casts")`,
+    `on("used", summon="golem", when="world.bosses>=2")`. Nobody hurts their own tamed creatures with it.
     """
     where = "item.on"
     if event not in EVENTS:
@@ -66,7 +67,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     to = to or ("aim" if event == "hit" or event == "struck" and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
-    _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
+    _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, ways="effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add or set")
     round_it = radius and (to == "self" or event in ("hit", "struck"))
     at = at or ("feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
@@ -77,7 +78,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
         raise McfaError(where, "damage with to='self' would hurt the player who holds it", 'use to="aim", or a radius for everyone around the player')
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
-    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost},
+    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, **_shared(where, when, add, set, True)},
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 
 

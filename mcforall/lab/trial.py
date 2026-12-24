@@ -143,14 +143,14 @@ def attribute_base(selector: str, name: str) -> float:
     return float(found[1]) if found else 0.0
 
 
-def meet(who: str, when: "str | None", yes: bool = True) -> list[str]:
-    """The commands that make a condition of a creature true, or untrue. What it remembers of a player is about the one who watches."""
+def meet(who: "str | None", when: "str | None", yes: bool = True) -> list[str]:
+    """The commands that make a condition of a creature true, or untrue. What it remembers of a player is about the one who watches. who: None for the condition of an item or block, with whole names."""
     out = []
     for part in when.split("&") if when else ():
-        if m := re.fullmatch(r"([a-z0-9_.]+)(>=|<=|==|!=|>|<)(-?\d+)", part):
+        if m := re.fullmatch(r"([a-z0-9_.-]+)(>=|<=|==|!=|>|<)(-?\d+)", part):
             n = int(m[3])
             fits, other = {">=": (n, n - 1), "<=": (n, n + 1), "==": (n, n + 1), "!=": (n + 1, n), ">": (n + 1, n), "<": (n - 1, n)}[m[2]]
-            out.append(f"execute as {lab.VIEWER} run mcfa number {who} {m[1]} {fits if yes else other}")
+            out.append(f"execute as {lab.VIEWER} run mcfa {f"number {who}" if who else "score"} {m[1]} {fits if yes else other}")
         else:
             out.append(f"mcfa flag {who} {part.lstrip('!')} {str(part.startswith('!') != yes).lower()}")
     return out

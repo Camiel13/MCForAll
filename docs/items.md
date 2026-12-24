@@ -76,6 +76,8 @@ you make your own out of these. Some that work:
 `lasts` makes it wear down: by one for every use and every blow, or by `cost`. For things that stack, `cost=1` takes one. `damage` and `swings` are those of its blow: an iron sword has 6 and 1.6.
 Nobody hurts their own tamed creatures.
 
+`when`, `add` and `set` let it depend on [numbers of the player, their team or the server](world.md#numbers-of-a-player-a-team-and-the-server), and change them.
+
 ## Together with creatures
 
 Creatures know your items by name: as food, as a key, as what they leave behind.

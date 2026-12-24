@@ -151,6 +151,11 @@ class Mod:
         self.fogs[name] = Fog(color, float(start), float(end), float(blend), mist)
         return name
 
+    def _deeds(self) -> list:
+        """Everything that something in this mod does: what creatures, items and blocks have, with the steps of an attack and the answers of a conversation. Not for content files."""
+        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does)]
+        return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
+
     @staticmethod
     def _name(where, name, taken):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name):

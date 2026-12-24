@@ -63,7 +63,7 @@ public final class OwnItems {
                        List<Act> does) {}
 
     /** When it happens, what it is for and what it costs. {@code reach}: how far away what it aims at may be. See item.on in Python for the words. */
-    public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed) {}
+    public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed, Scores.Change numbers) {}
 
     public static Map<Identifier, Kind> all() {
         return Collections.unmodifiableMap(ALL);
@@ -156,7 +156,7 @@ public final class OwnItems {
 
     private static Act act(int index, JsonObject o) {
         return new Act(index, Deed.text(o, "event"), "aim".equals(Deed.text(o, "to")), Deed.number(o, "reach"), ticks(o, "cooldown"), Math.max(1, ticks(o, "every")), Deed.number(o, "chance"),
-                o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o));
+                o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o), Scores.Change.of(o));
     }
 
     private static int ticks(JsonObject o, String key) {
@@ -241,13 +241,14 @@ public final class OwnItems {
             Kind k = stack.isEmpty() ? null : kind(stack);
             String event = slot.isArmor() ? "worn" : "held";
             if (k == null || slot.isArmor() && k.wear() != slot) continue;
-            for (Act a : k.does()) if (a.event().equals(event) && p.tickCount % a.every() == 0) go(p, stack, k, a, null, slot);
+            for (Act a : k.does()) if (a.event().equals(event) && p.tickCount % a.every() == 0 && a.numbers().may(p.level().getServer(), p)) go(p, stack, k, a, null, slot);
         }
     }
 
     private static boolean all(ServerPlayer p, ItemStack stack, Kind k, String event, LivingEntity victim, EquipmentSlot slot) {
         boolean any = false;
-        for (Act a : k.does()) if (a.event().equals(event) && !stack.isEmpty()) any |= go(p, stack, k, a, victim, slot);
+        // Which ones hold is settled before the first one changes a number
+        for (Act a : k.does().stream().filter(a -> a.event().equals(event) && a.numbers().may(p.level().getServer(), p)).toList()) if (!stack.isEmpty()) any |= go(p, stack, k, a, victim, slot);
         return any;
     }
 
@@ -268,6 +269,7 @@ public final class OwnItems {
         busy = true;
         try {
             a.deed().run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
+            a.numbers().run(level.getServer(), p);
         } finally {
             busy = was;
         }

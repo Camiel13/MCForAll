@@ -3,6 +3,7 @@ package mcforall.runtime.behavior;
 import com.google.gson.JsonObject;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.Life;
+import mcforall.runtime.Scores;
 import mcforall.runtime.fx.Effects;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -16,7 +17,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Something that a creature does at once, made of whatever was asked for: play a clip, an effect and a sound, set or toggle a
@@ -53,14 +53,8 @@ final class Act {
         count = (int) Behaviors.clampFinite(p.number("count", 1), 1, 1, 32);
         most = (int) Behaviors.clampFinite(p.number("most", 8), 8, 1, 64);
         gone = json.has("gone") && json.get("gone").getAsBoolean();
-        add = numbers(json, "add");
-        set = numbers(json, "set");
-    }
-
-    private static Map<String, Integer> numbers(JsonObject json, String key) {
-        Map<String, Integer> out = new TreeMap<>();
-        if (json.has(key) && json.get(key).isJsonObject()) json.getAsJsonObject(key).entrySet().forEach(e -> out.put(e.getKey(), e.getValue().getAsInt()));
-        return out;
+        add = Scores.numbers(json, "add");
+        set = Scores.numbers(json, "set");
     }
 
     private static Identifier id(Behaviors.Params p, String name) {
@@ -74,9 +68,8 @@ final class Act {
         if (flag != null) mob.setFlag(flag.replace("!", ""), !flag.startsWith("!"));
         if (toggle != null) mob.setFlag(toggle, !mob.flag(toggle));
         if (variant != null) mob.variant(mob.definition().variant(variant));
-        java.util.UUID known = who == null ? null : who.getUUID();
-        set.forEach((name, n) -> mob.memory().set(name, n, known));
-        add.forEach((name, n) -> mob.memory().add(name, n, known));
+        set.forEach((name, n) -> mob.number(name, n, who));
+        add.forEach((name, n) -> mob.number(name, (int) Math.clamp((long) mob.number(name, who) + n, -1_000_000_000L, 1_000_000_000L), who));
         if (clip != null && mob.play(clip) && stay) mob.stay(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);

@@ -287,13 +287,13 @@ public class OwnBlock extends Block implements BonemealableBlock {
         level.scheduleTick(pos, this, period);
         if (!level.hasNearbyAlivePlayer(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 48)) return;
         long now = level.getGameTime();
-        for (OwnBlocks.Does d : does()) if (d.event().equals("every") && now / d.every() != (now - period) / d.every() && !go(d, level, pos, null, null)) return;
+        for (OwnBlocks.Does d : does()) if (d.event().equals("every") && now / d.every() != (now - period) / d.every() && may(d, level, null) && !go(d, level, pos, null, null)) return;
     }
 
     @Override
     protected InteractionResult useWithoutItem(BlockState s, Level level, BlockPos pos, Player p, BlockHitResult hit) {
         ItemStack stack = p.getMainHandItem();
-        boolean mine = does().stream().anyMatch(d -> d.event().equals("used") && fits(d, stack));
+        boolean mine = does().stream().anyMatch(d -> d.event().equals("used") && fits(d, stack) && (!(level instanceof ServerLevel here) || may(d, here, p)));
         if (!mine && kind.holds() == 0) return InteractionResult.PASS;
         if (level instanceof ServerLevel server) {
             if (mine) happens("used", server, pos, p, stack);
@@ -347,14 +347,17 @@ public class OwnBlock extends Block implements BonemealableBlock {
     }
 
     private void happens(String event, ServerLevel level, BlockPos pos, LivingEntity who, ItemStack stack) {
-        for (OwnBlocks.Does d : does()) {
-            if (!d.event().equals(event) || stack != null && !fits(d, stack)) continue;
-            if (!go(d, level, pos, who, stack)) return;
-        }
+        // Which ones hold is settled before the first one changes a number
+        for (OwnBlocks.Does d : does().stream().filter(d -> d.event().equals(event) && (stack == null || fits(d, stack)) && may(d, level, who)).toList()) if (!go(d, level, pos, who, stack)) return;
+    }
+
+    private static boolean may(OwnBlocks.Does d, ServerLevel level, LivingEntity who) {
+        return d.numbers().may(level.getServer(), who instanceof Player p ? p : null);
     }
 
     /** Returns whether the block is still there. */
     private boolean go(OwnBlocks.Does d, ServerLevel level, BlockPos pos, LivingEntity who, ItemStack stack) {
+        Player by = who instanceof Player p ? p : null;
         int wait = d.event().equals("stepped") ? Math.max(STEP, d.cooldown()) : d.cooldown();
         long now = level.getGameTime();
         if (wait > 0) {
@@ -371,6 +374,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
         Vec3 way = who == null ? new Vec3(0, 1, 0) : who.position().subtract(Vec3.atBottomCenterOf(pos)).multiply(1, 0, 1);
         Deed.Aim aim = new Deed.Aim(middle, new Vec3(0, 1, 0), who);
         d.deed().run(null, level, aim, new Deed.Aim(middle, way.lengthSqr() < 1e-4 ? new Vec3(0, 0, -1) : way.normalize(), null), null);
+        d.numbers().run(level.getServer(), by);
         if (stack != null && who instanceof Player p) {
             if ("consume".equals(d.use())) stack.consume(1, p);
             else if ("wear".equals(d.use())) stack.hurtAndBreak(1, p, EquipmentSlot.MAINHAND);

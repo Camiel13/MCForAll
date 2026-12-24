@@ -32,7 +32,7 @@ def _used(mod: Mod) -> dict[str, set[str]]:
     """The names of effects, sounds and items that something in the mod uses."""
     out = {"effect": set(), "sound": set(), "item": set(), "often": set()}
 
-    def deeds(behaviors):
+    def _deeds(behaviors):
         for b in (p for one in behaviors if hasattr(one, "params") for p in one.parts()):
             out["effect"] |= {str(b.params[k]).split(":")[-1] for k in b.effects if b.params.get(k)}
             out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}

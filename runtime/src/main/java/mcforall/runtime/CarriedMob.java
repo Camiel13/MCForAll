@@ -618,7 +618,18 @@ public class CarriedMob extends PathfinderMob {
 
     /** The same while a player does something, for what it remembers of them ("player.visits>=3"). */
     public boolean holds(String when, Player player) {
-        return when == null || memory().holds(when, this::flag, player == null ? null : player.getUUID());
+        return when == null || mcforall.runtime.behavior.Memory.holds(when, this::flag, name -> number(name, player));
+    }
+
+    /** A number that it remembers, of itself or of a player, or one of a player, a team or the world, see {@link Scores}. */
+    public int number(String name, Player player) {
+        return Scores.is(name) ? Scores.get(level().getServer(), name, player) : memory().get(name, player == null ? null : player.getUUID());
+    }
+
+    /** Sets such a number. */
+    public void number(String name, int value, Player player) {
+        if (Scores.is(name)) Scores.set(level().getServer(), name, value, player);
+        else memory().set(name, value, player == null ? null : player.getUUID());
     }
 
     /** Stay where it is with this looping clip, until this is called with null. */

@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from ..behavior import ATTACKS
+from ..behavior import ATTACKS, SHARED
 from ..errors import McfaError, meant
 from ..fx.parts import Glow, Haze
 from ..model import ir
@@ -140,6 +140,7 @@ def _blocks(mod: Mod):
             yield from _deed(mod, what, d, 0)
             if p["event"] == "grown" and b.grows is None:
                 yield Issue("error", what, "this never happens: it does not grow", "give grows=block.grows() and a look for every stage")
+        yield from _waits(mod, where, b.does)
         if b.hardness < 0 and b.drops:
             yield Issue("warn", where, "nobody can break it, so its drops never fall", "give it a hardness, or leave drops out", never=True)
         if n := sum(straightened(m, _since) for m in b.looks):
@@ -158,6 +159,7 @@ def _items(mod: Mod):
             yield Issue("warn", where, "its picture is nearly empty", "draw it larger: from edge to edge, as the items of the game")
         for b in it.does:
             yield from _deed(mod, f"{where}, on({b.params['event']!r})", b, b.params["reach"])
+        yield from _waits(mod, where, it.does)
 
 
 def _deed(mod: Mod, where: str, b, reach: float):
@@ -270,7 +272,7 @@ def _life(mod: Mod, e: ir.Entity):
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
     changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
-    counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()}
+    counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod)
     for b in behaviors:
         when, p = b.params.get("when"), b.params
         flags, numbers = ir.asked(when)
@@ -279,8 +281,8 @@ def _life(mod: Mod, e: ir.Entity):
         lost = not _possible(when, changed, counted)
         for n in (n for n in flags if n not in changed):
             yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}), or do it with `/mcfa flag`", never=lost)
-        for n in (n for n in numbers if n not in counted):
-            yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing here changes it", f"add behavior.on(..., add={n!r}), or do it with `/mcfa number`", never=lost)
+        for n in (n for n in numbers if n not in counted and n.count(".") < 2):
+            yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing {'in this mod' if re.match(SHARED, n) else 'here'} changes it", _change(n), never=lost)
         if b.type == "mcforall:guard" and not any(o.type in ATTACKS for o in behaviors):
             yield Issue("warn", where, "it guards others but cannot fight", "give it an attack, such as behavior.melee(...)", never=True)
         if b.type == "mcforall:herd" and p["leader"]:
@@ -312,6 +314,24 @@ def _logic(mod: Mod, e: ir.Entity):
     """What its flags, numbers, clicks and conversations can never come to. Names that nothing changes are told in _life."""
     for level, cause, fix, never in logic.play(mod, e).issues:
         yield Issue(level, f"entity {e.name!r}", cause, fix, never=never)
+
+
+def _shared(mod: Mod) -> set[str]:
+    """Numbers of players, teams and the world that something in the mod changes."""
+    return {n for b in mod._deeds() for k in ("add", "set") for n in b.params.get(k) or () if re.match(SHARED, n)}
+
+
+def _change(name: str) -> str:
+    return f"add={name!r} in behavior.on, item.on or block.on, or do it with `/scoreboard`" if re.match(SHARED, name) else f"add behavior.on(..., add={name!r}), or do it with `/mcfa number`"
+
+
+def _waits(mod: Mod, where: str, does: list):
+    """Items and blocks that wait for a number that nothing changes."""
+    counted = _shared(mod)
+    for b in (b for b in does if hasattr(b, "params")):
+        when = b.params.get("when")
+        for n in (n for n in ir.asked(when)[1] if n not in counted and n.count(".") < 2):
+            yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing in this mod changes it", _change(n), never=not _possible(when, set(), counted))
 
 
 def _possible(when: "str | None", changed: set, counted: set) -> bool:

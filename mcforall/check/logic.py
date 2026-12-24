@@ -7,7 +7,7 @@ import re
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..behavior import Behavior
+from ..behavior import OF_SOMEBODY, SHARED, Behavior
 from ..model import ir
 from ..project import Mod
 from .named import said
@@ -31,7 +31,7 @@ def _parts(when: "str | None") -> list[tuple]:
     """(name, how, with) of every part: how is "on", "off", or a comparison."""
     out = []
     for p in when.split("&") if when else ():
-        m = re.fullmatch(r"\s*([a-z0-9_.]+)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)\s*", p)
+        m = re.fullmatch(r"\s*([a-z0-9_.-]+)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)\s*", p)
         out.append((m[1], m[2], int(m[3])) if m else (p.strip().lstrip("!"), "off" if p.strip()[0] == "!" else "on", 0))
     return out
 
@@ -64,7 +64,7 @@ class _Play:
         self.all = [p for b in self.list for p in b.parts()]
         names = {n for b in self.all for n, _, _ in _parts(b.params.get("when"))}
         changed = {n for b in self.all for n in b.sets} | {n for b in self.all for k in ("add", "set") for n in b.params.get(k) or ()}
-        self.free = (names & free) | (names - changed)
+        self.free = (names & free) | (names - changed) | {n for n in names if re.match(SHARED, n)}      # everybody changes those
         self.compared: dict[str, set[int]] = {}
         for b in self.all:
             for name, how, n in _parts(b.params.get("when")):
@@ -72,8 +72,8 @@ class _Play:
                     self.compared.setdefault(name, {0}).add(n)
         flags = {n for b in self.all for n in b.sets} | {n for b in self.all for n, how, _ in _parts(b.params.get("when")) if how not in COMPARE} | {n for n in ir.flags(e) if n in changed}
         self.flags = sorted(flags)
-        self.numbers = sorted(n for n in self.compared if not n.startswith("player."))
-        self.of_player = sorted(n for n in self.compared if n.startswith("player."))
+        self.numbers = sorted(n for n in self.compared if not n.startswith(OF_SOMEBODY))
+        self.of_player = sorted(n for n in self.compared if n.startswith(OF_SOMEBODY))
         self.once = [b for b in self.list if b.type == "mcforall:on" and b.params["event"] in ("spawn", "when")]
         self.slot = {n: i for i, n in enumerate([*self.flags, *self.numbers])}
         self.first = len(self.slot)                    # where what has been begins

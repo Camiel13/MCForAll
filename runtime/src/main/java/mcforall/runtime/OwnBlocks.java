@@ -65,7 +65,7 @@ public final class OwnBlocks {
     record Grow(float chance, int light, boolean boneMeal) {}
 
     /** When something happens to the block. {@code become}: the block that takes its place, or null. {@code drop}: the item, least, most and chance, or null. */
-    record Does(String event, int every, double chance, int cooldown, Names.Items item, String use, JsonArray drop, Identifier become, Deed deed) {}
+    record Does(String event, int every, double chance, int cooldown, Names.Items item, String use, JsonArray drop, Identifier become, Deed deed, Scores.Change numbers) {}
 
     /** {@code boxes}: per stage what stops you, in shares of a block, with its front to the north. {@code files}: per stage the name of its shape and texture. {@code layer}: "solid", "cutout" with holes, or "translucent". */
     public record Kind(Identifier id, float hardness, boolean needsTool, Identifier like, int[] light, boolean turns, boolean solid, float friction, int power, List<double[][]> boxes, boolean full,
@@ -120,7 +120,7 @@ public final class OwnBlocks {
     static Does does(JsonObject o) {
         String become = Deed.text(o, "become");
         return new Does(Deed.text(o, "event"), Math.max(1, ticks(o, "every")), Deed.number(o, "chance"), ticks(o, "cooldown"), Names.items(o, "item"), Deed.text(o, "use"),
-                o.get("drop").isJsonNull() ? null : o.getAsJsonArray("drop"), become == null ? null : Identifier.parse(become), Deed.of(o));
+                o.get("drop").isJsonNull() ? null : o.getAsJsonArray("drop"), become == null ? null : Identifier.parse(become), Deed.of(o), Scores.Change.of(o));
     }
 
     private static int ticks(JsonObject o, String key) {

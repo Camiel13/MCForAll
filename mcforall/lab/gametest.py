@@ -158,6 +158,7 @@ def _use_item(t, mod: Mod, it):
         if p["heal"]:
             trial.cmd(f"damage {target} 8 minecraft:generic")
             time.sleep(0.6)
+        _allow(mod, p)
         said = _outcomes(mod, p, target)
         if p["event"] == "used":
             trial.click(3)
@@ -212,6 +213,7 @@ def _wear(t, mod: Mod, it, name: str):
         if p["heal"]:
             trial.cmd(f"damage {lab.VIEWER} 6 minecraft:generic")
             time.sleep(0.6)
+        _allow(mod, p)
         said = _outcomes(mod, p, OTHER if p["to"] == "aim" or p["radius"] else lab.VIEWER)
         if p["event"] == "struck":
             trial.cmd(f"damage {lab.VIEWER} 1 minecraft:mob_attack by {OTHER}")
@@ -286,7 +288,12 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
     """What has to be true a moment later, for everything that an item or an attack does and that the server can tell."""
     health, at = trial.number(who, "Health"), trial.place(who)
     start = trial.place(doer)
+    from ..export.java import whole
+    more, now = {whole(mod, n): v for n, v in (p.get("add") or {}).items()}, {whole(mod, n): v for n, v in (p.get("set") or {}).items()}
+    was = {n: _score(n) for n in more}
     return {k: test for k, test in {
+        **{f"{n} {v:+d}": (lambda n=n, v=v: (_score(n) - was[n]) * v > 0) for n, v in more.items()},
+        **{f"{n} = {v}": (lambda n=n, v=v: _score(n) == v) for n, v in now.items()},
         "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
         "heal": p["heal"] and (lambda: trial.number(who, "Health") > health),
         "burn": p["burn"] and (lambda: trial.number(who, "Fire") > 0),
@@ -401,6 +408,17 @@ def _physics(e) -> dict:
 def _count(name: str) -> int:
     """A number that it remembers; one of a player is that of the one who watches."""
     return int(re.search(r"=(-?\d+)", trial.cmd(f"execute as {lab.VIEWER} run mcfa number {ME} {name}")[0])[1])
+
+
+def _score(name: str) -> int:
+    """A number of the one who watches, of their team or of the world, by its whole name."""
+    return int(re.search(r"=(-?\d+)", trial.cmd(f"execute as {lab.VIEWER} run mcfa score {name}")[0])[1])
+
+
+def _allow(mod, p: dict):
+    """Make the condition of an item or block true."""
+    from ..export.java import whole
+    trial.cmd(*trial.meet(None, "&".join(whole(mod, x) for x in p["when"].split("&")) if p["when"] else None))
 
 
 def _meet(when: "str | None", yes: bool = True):
@@ -1277,6 +1295,7 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
     if p["heal"]:
         trial.cmd(f"damage {who} 8 minecraft:generic")
     time.sleep(0.7)
+    _allow(mod, p)
     said, played = _outcomes(mod, p, who), lab.client_view()["effects_started"]
     if p["effect"]:
         said["effect"] = lambda: lab.client_view()["effects_started"] > played
