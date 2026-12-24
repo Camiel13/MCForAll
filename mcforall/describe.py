@@ -34,14 +34,14 @@ def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
 
 def catalog() -> dict[str, object]:
     """Every public name, with the methods and functions below it."""
-    from .lab import bench, trial
+    from .lab import bench, play, trial
 
     out: dict[str, object] = {}
     for name in mcforall.__all__:
         if name == "mod":
             continue  # the same methods as Mod
         _add_entry(out, name, getattr(mcforall, name))
-    for name, module in (("trial", trial), ("bench", bench)):
+    for name, module in (("trial", trial), ("bench", bench), ("Play", play.Play), ("Creature", play.Creature)):
         _add_entry(out, name, module)
     return out
 

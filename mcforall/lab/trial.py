@@ -137,6 +137,12 @@ def attribute(selector: str, name: str) -> float:
     return float(found[-1]) if found else 0.0
 
 
+def attribute_base(selector: str, name: str) -> float:
+    """What an attribute of somebody is of itself; 0 when they do not have it."""
+    found = re.search(rf"is ({NUMBER})", cmd(f"attribute {selector} minecraft:{name} base get")[0])
+    return float(found[1]) if found else 0.0
+
+
 def meet(who: str, when: "str | None", yes: bool = True) -> list[str]:
     """The commands that make a condition of a creature true, or untrue. What it remembers of a player is about the one who watches."""
     out = []

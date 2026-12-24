@@ -49,7 +49,8 @@ def add_parser(sub, project) -> None:
     s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
     s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
-    s.add_argument("entities", nargs="*", help="only these")
+    s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, or these tests from tests/*.py of the project")
+    s.add_argument("--own", action="store_true", help="only the tests that the project brings itself, in tests/*.py")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
     s.add_argument("--speed", type=float, default=2, help="how many times as fast as usual the game runs meanwhile (2); 1 on a slow computer, or when a check only fails now and then")
     s = add("stress", _stress, "keys, commands, blows and logging out at random, at a creature that can be ridden")
@@ -271,12 +272,20 @@ def _loaded(args) -> list:
 
 
 def _test(args):
-    from . import gametest
+    from . import gametest, play
     mods = _loaded(args)
-    names = [n for m in mods for n in (*m.entities, *m.items)]
-    if unknown := [n for n in args.entities if n not in names]:
-        raise McfaError("lab test", f"there is no entity or item {unknown[0]!r}", f"use one of: {', '.join(names)}")
-    return _report(args, "test", lambda: gametest.run(mods, args.entities, args.speed))
+    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures)]
+    own = [k for m in mods for k in play.tests(m)]
+    if args.own and not own:
+        raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs lab own`")
+    things, tests = [n for n in args.entities if n in names], [n for n in args.entities if any(n in (k, *k.split(".")) for k in own)]
+    if unknown := [n for n in args.entities if n not in things and n not in tests]:
+        raise McfaError("lab test", f"there is no entity, item, block, structure or test {unknown[0]!r}", f"use one of: {', '.join([*names, *(k.partition('.')[2] for k in own)])}")
+
+    def run():
+        t = gametest.run(mods, things, args.speed) if not args.own and (things or not tests) else None
+        return play.run(mods, tests, min(args.speed, 2), t) if own and (tests or not things) else t
+    return _report(args, "test", run)
 
 
 def _stress(args):

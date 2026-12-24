@@ -7,8 +7,8 @@ A Minecraft mod made with MCForAll. Everything is in `content/*.py`; `mcfa.toml`
 3. Open those pictures. Repair the mistakes and the ugliest thing, and look again. Three rounds are usual: until the shape is recognizable, nothing flickers, loops do not
    jump, feet do not slide, and attacks wind up, hit and recover. For a close-up: `mcfa preview <entity> --close <bone>`.
 4. `mcfa build` writes the mod to `dist/`: one file for players and one for servers, with every other mod they need inside.
-5. `mcfa lab start` opens a test world; `mcfa lab compare <entity>` puts preview and game next to each other,
-   and `mcfa lab test` tries everything in the mod. For photos and films: `mcfa lab start --world hall`, `mcfa lab stand <name> --of <entity>`, `mcfa lab shot <file> --stand <name>`. Before you share it: `mcfa lab start --shipped` runs the finished files on their own.
+5. `mcfa lab start` opens a test world, and `mcfa lab reload` shows later changes in it; `mcfa lab compare <entity>` puts preview and game next to each other,
+   and `mcfa lab test` tries everything in the mod, and plays your own tests in `tests/*.py`: write one for everything that has to happen here (`mcfa docs lab own`). For photos and films: `mcfa lab start --world hall`, `mcfa lab stand <name> --of <entity>`, `mcfa lab shot <file> --stand <name>`. Before you share it: `mcfa lab start --shipped` runs the finished files on their own.
 
 For a mod that has Java of its own and only wants some things from here: `mcfa link <folder of that mod>` instead of `mcfa build`. It writes `mcfa/` there, with the
 names of everything as a Java class and a page about how to call it.

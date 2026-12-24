@@ -45,7 +45,7 @@ What nobody can reach is easy to make by mistake. `mcfa look` tells of an item t
 4. **Items and blocks** in the same colors.
 5. **Effects and sounds** at the moments that matter. Most of what makes a blow feel heavy is here.
 6. **The world**: where it lives, how rare it is, the structures. Last, because the numbers can only be judged when the rest is there.
-7. **`mcfa lab test`**, and then a look at everything together: `mcfa lab showcase`.
+7. **`mcfa lab test`**, with [tests of your own](lab.md#tests-of-your-own) for the thread, and then a look at everything together: `mcfa lab showcase`.
 
 After every step `mcfa look`. Work at one part at a time and leave the others as they are: they keep working, also when they are still boxes.
 
@@ -60,6 +60,8 @@ content/
   things.py     items and blocks
   beetle.py     the creature
   places.py     structures
+tests/
+  beetle.py     what has to happen, played in the real game by `mcfa lab test`
 ```
 
 ## An example
@@ -114,6 +116,21 @@ from mcforall import behavior as b, mod, structure
 kiln = structure.Plan().box((0, -2, 0), (6, 0, 6), "cobblestone").walls((0, 1, 0), (6, 3, 6), "bricks").box((3, 1, 0), (3, 2, 0), "air").pillar((3, 4, 3), 4, "bricks", radius=3, top=1)
 kiln.set((3, 1, 5), "ember_lamp").chest((1, 1, 5), [b.drop("ember", (2, 4)), b.drop("bread", (1, 3))]).entity("beetle", (4.5, 1, 3.5))
 mod.structure("kiln", kiln.worn(bricks={"air": 0.12, "mossy_cobblestone": 0.1}), wild=b.scatter(["plains", "#is_hill"], chunks=250))
+
+# tests/beetle.py
+def third_ember_gives_a_lamp(t):
+    beetle = t.spawn("beetle")
+    for _ in range(2):
+        t.use(beetle, "ember")
+    t.expect("two are not enough", t.dropped("ember_lamp") == 0)
+    t.use(beetle, "ember")
+    t.expect("a lamp for the third", lambda: t.dropped("ember_lamp") == 1)
+
+
+def it_flees_when_hurt(t):
+    beetle = t.spawn("beetle")
+    t.hit(beetle)
+    t.expect("it is far away", lambda: beetle.distance > 6, within=8)
 ```
 
 See how the thread runs: ore, ember, beetle, lamp, and the kiln shows all of it at once to who has not found the ore yet. `ember` is only a word in five places, and the lamp that the beetle gives is the one that the kiln has.

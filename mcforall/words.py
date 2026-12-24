@@ -18,6 +18,8 @@ WORDS = {
     "Mod.entity(flinch=)": "recoil jolt stagger hit_reaction",
     "Mod.entity(drops=)": "loot loot_table drop",
     "Mod.entity(xp=)": "xp experience",
+    "Play": "test tests unit_test game_test assert verify quality scenario",
+    "Play.expect": "assert check verify should",
     "Mod.scenery": "decoration prop furniture statue lamp thing object static",
     "Mod.item": "tool sword weapon wand staff snack material ingot gem register",
     "Mod.item(food=)": "food eat edible hunger saturation nutrition",
