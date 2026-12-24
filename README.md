@@ -69,15 +69,15 @@ minecraft = ["26.2", "1.21.1"]
 
 ## Installing
 
-You need Python 3.13 and Java 25. Clone or download this repository, and run this in its folder. The first build of the runtime downloads
-Minecraft and takes a few minutes.
+You need Python 3.12 or newer and Java 25. Clone or download this repository, and run this in its folder:
 
 ```
 python3 -m venv .venv
 .venv/bin/pip install -e .
-(cd runtime && ./gradlew build)                       # other version: add -Pminecraft=1.21.1
 source .venv/bin/activate
 ```
+
+The first `mcfa build` for a version of Minecraft also builds the runtime, the Java mod that travels inside yours. That downloads the game and takes a few minutes, once.
 
 ## Your first mod
 

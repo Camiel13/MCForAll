@@ -1,4 +1,8 @@
 """Puts the files of a mod together in dist/: one for Java players, one for the server, and the Bedrock pack."""
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 from .. import paths
@@ -64,8 +68,26 @@ def files(mod: Mod, folder: str = DIST) -> dict[str, Path]:
 def _runtime() -> Path:
     jar = paths.runtime_jar()
     if not jar.is_file():
-        raise McfaError("runtime", f"{jar} is missing", f"build it once: cd {paths.RUNTIME} && ./gradlew build -Pminecraft={paths.VERSIONS['minecraft']}")
+        _build_runtime(jar)
     return jar
+
+
+def _build_runtime(jar: Path) -> None:
+    """A checkout has only the source of it. That is built once for each version of the game."""
+    from ..lab import lab
+    game = paths.VERSIONS["minecraft"]
+    if not paths.CHECKOUT:
+        raise McfaError("runtime", f"{jar} is missing", "install MCForAll again: the file was not complete")
+    if shutil.which("java") is None and not os.environ.get("JAVA_HOME"):
+        raise McfaError("runtime", f"the runtime for Minecraft {game} has to be built once, and there is no Java", "install Java 25, or use a release of MCForAll, which has it inside")
+    if lab.alive(lab.SERVER) or lab.alive(lab.CLIENT):
+        raise McfaError("runtime", f"the runtime for Minecraft {game} has to be built once, and with the lab that fills the memory", "`mcfa lab stop`, and again")
+    print(f"building the runtime for Minecraft {game}, once: this downloads the game and takes a few minutes", file=sys.stderr, flush=True)
+    wrapper = "gradlew.bat" if os.name == "nt" else "gradlew"
+    done = subprocess.run([str(paths.RUNTIME / wrapper), "--no-daemon", "-q", "assemble", f"-Pminecraft={game}"], cwd=paths.RUNTIME, capture_output=True, text=True)
+    if done.returncode or not jar.is_file():
+        said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()][:12] or [f"{jar} is not there afterwards"]
+        raise McfaError("runtime", "it could not be built:\n    " + "\n    ".join(said), f"see all of it: cd {paths.RUNTIME} && ./gradlew assemble -Pminecraft={game}")
 
 
 def _nested(*jars: Path) -> dict[str, bytes]:

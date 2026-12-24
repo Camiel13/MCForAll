@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcforall"
 description = "Build complete Fabric mods for Java and Bedrock players from Python"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE.md"]
 dependencies = ["numpy>=2", "pillow>=11"]
@@ -16,7 +16,7 @@ mcfa = "mcforall.cli:main"
 
 [tool.setuptools]
 packages = { find = { include = ["mcforall*"] } }
-package-data = { mcforall = ["VERSION", "versions.json", "names.json", "lab/bot.js", "export/GPL-3.0.txt"] }
+package-data = { mcforall = ["VERSION", "versions.json", "names.json", "lab/bot.js", "export/GPL-3.0.txt", "with/**/*", "with/**/.gitignore"] }
 
 [tool.setuptools.dynamic]
 version = { file = "mcforall/VERSION" }

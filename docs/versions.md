@@ -18,7 +18,7 @@ gem = item.draw(".RR.", "RRRR", ".RR.", R="#d03018")
 mod.item("ember", gem, recipe=item.recipe("CC", "CC", C="copper_ingot" if mod.minecraft.startswith("1.21") else "copper_nugget"))
 ```
 
-Each version needs the runtime once, a Java mod that travels inside yours: `cd runtime && ./gradlew build -Pminecraft=1.21.4`.
+Each version needs its own runtime, a Java mod that travels inside yours. In a copy of the repository the first `mcfa build` for that version builds it, with Java 25; a release has them all inside.
 
 ## What players get
 

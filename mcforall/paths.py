@@ -6,7 +6,8 @@ from pathlib import Path
 from .errors import McfaError
 
 PACKAGE = Path(__file__).resolve().parent
-TOOL_ROOT = PACKAGE.parent
+CHECKOUT = (PACKAGE.parent / "runtime" / "build.gradle").is_file()             # or installed from a release, which has everything inside the package
+TOOL_ROOT = PACKAGE.parent if CHECKOUT else PACKAGE / "with"
 RUNTIME = TOOL_ROOT / "runtime"
 TEMPLATE = TOOL_ROOT / "template"
 PINNED: dict = json.loads((PACKAGE / "versions.json").read_text())
@@ -18,7 +19,7 @@ def cache_dir() -> Path:
     """Downloads and the test lab. Override with MCFA_CACHE."""
     if os.environ.get("MCFA_CACHE"):
         return Path(os.environ["MCFA_CACHE"]).expanduser().resolve()
-    if RUNTIME.is_dir():  # running from a checkout: keep everything inside it
+    if CHECKOUT:          # running from a checkout: keep everything inside it
         return TOOL_ROOT / ".cache"
     return Path.home() / ".cache" / "mcforall"
 
@@ -39,7 +40,9 @@ def fits(minecraft: str) -> str:
 
 
 def runtime_jar() -> Path:
-    return RUNTIME / "build" / VERSIONS["minecraft"] / "libs" / f"mcforall-{TOOL_VERSION}.jar"
+    """The Java mod that travels inside every jar, for the chosen version of the game."""
+    built = RUNTIME / "build" / VERSIONS["minecraft"] / "libs" if CHECKOUT else RUNTIME / VERSIONS["minecraft"]
+    return built / f"mcforall-{TOOL_VERSION}.jar"
 
 
 use()
