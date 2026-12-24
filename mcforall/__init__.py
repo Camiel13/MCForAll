@@ -36,6 +36,7 @@ _PUBLIC = {
     "structure": "mcforall.structure",
     "rule": "mcforall.rule",
     "status": "mcforall.status",
+    "menu": "mcforall.menu",
     "sound": "mcforall.sound",
     "Patch": "mcforall.model.paint",
 }

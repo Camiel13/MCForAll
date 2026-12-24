@@ -186,7 +186,7 @@ def makes(gives, *of, seconds: float = 10) -> Behavior:
 
 def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0, radius: float = 0, summon: "str | None" = None,
        count: int = 1, most: int = 8, run: "str | None" = None, drop=None, become: "str | None" = None, item=(), use: "str | None" = None, every: float = 5, chance: float = 1.0,
-       cooldown: float = 0, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None) -> Behavior:
+       cooldown: float = 0, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None, opens: "str | None" = None) -> Behavior:
     """When something happens with the block, do something. Put as many of these in `does=[...]` as you like.
 
     event: "used" (right click or a tap; item: only with one of these in the hand, use: "consume" takes one, "wear" wears it down), "stepped" (somebody stands on it or in it), "placed", "broken" (by a
@@ -196,12 +196,12 @@ def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, 
     everyone within so many blocks. summon: `count` creatures beside it, while fewer than `most` are within 32 blocks. run: a command at that place. drop: `behavior.drop("gem", (1, 2))` falls out.
     become: another block of this mod or of the game takes its place, looking the same way: a lamp that goes on, a stone that cracks; "air" for nothing. cooldown: seconds until it can again, for
     this block alone, up to a minute long. when, add, set: a condition on numbers of who did it, their team or the server, and what changes in those:
-    `on("used", item="gem", use="consume", add="score.gems")`, `on("used", become="gate_open", when="world.bosses>=2")`. say: a line in the chat of who did it. earn: an advancement for them."""
+    `on("used", item="gem", use="consume", add="score.gems")`, `on("used", become="gate_open", when="world.bosses>=2")`. say: a line in the chat of who did it. earn: an advancement for them. opens: a screen of `mod.menu`; that of what the block holds opens by itself."""
     where = "block.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add, set, say, earn,
-               ways="effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add, set, say or earn")
+    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add, set, say, earn, opens,
+               ways="effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, become, add, set, say, earn or opens")
     if (damage or heal or burn or inflict or push or lift) and not radius and event not in SOMEBODY:
         raise McfaError(where, f"on {event!r} there is nobody to do that to", "add a radius for everyone around it")
     if (item or use) and event != "used":
@@ -211,7 +211,7 @@ def on(event: str, effect=None, sound=None, damage: float = 0, heal: float = 0, 
     for name, value, low, high in (("every", every, 0.05, 3600), ("chance", chance, 0, 1), ("cooldown", cooldown, 0, 60)):
         _within(where, name, value, low, high)
     made = _deed(where, "mcforall:block", {"event": event, "every": every, "chance": chance, "cooldown": cooldown, "use": use, "item": _names(where, item, ("empty",), own=True), "drop": _drop(where, drop),
-                                           "become": become and _names(where, become, own=True)[0], **_shared(where, when, add, set, event in SOMEBODY, say, earn)},
+                                           "become": become and _names(where, become, own=True)[0], **_shared(where, when, add, set, event in SOMEBODY, say, earn, opens)},
                  effect, "spot", None, sound, damage, heal, burn, inflict, push, lift, None, 0, 0, summon, count, most, False, run, radius)
     return Behavior(made.type, made.params, effects=made.effects, sounds=made.sounds, kinds=("summon",), items=("item",))
 

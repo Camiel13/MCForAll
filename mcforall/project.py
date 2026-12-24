@@ -86,6 +86,7 @@ class Mod:
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
         self.statuses: dict = {}
+        self.menus: dict = {}
         self.enchantments: dict = {}
         self.recipes: list = []                        # (what comes out, its recipe), of recipe()
         self.found: list = []                          # what loot() and trades() were given
@@ -241,11 +242,15 @@ class Mod:
                     continue
                 if getattr(b, "type", None) != "mcforall:rule":
                     raise McfaError("rules", f"{getattr(b, 'type', b)!r} is not possible there", 'use rule.on("join", ...), rule.board(...) or rule.bar(...)')
+                if b.params["event"] == "clicked":
+                    raise McfaError("rules", 'on("clicked") is for a button', 'put it in one: mod.menu("shop", menu.button(4, 1, "diamond", "Buy", rule.on("clicked", ...)))')
                 self.all_rules.append(self._behavior("rule", f"{b.params['event']}_{len(self.all_rules)}", b, "rule"))
 
     def _deeds(self) -> list:
         """Everything that something in this mod does: what creatures, items and blocks have and the rules, with the steps of an attack and the answers of a conversation. Not for content files."""
-        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *(b for e in self.enchantments.values() for b in e.does), *self.all_rules, *self.boards]
+        from .behavior import Behavior
+        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *(b for e in self.enchantments.values() for b in e.does), *self.all_rules, *self.boards, *(b for m in self.menus.values() for p in m.parts for b in p.does),
+                *(Behavior("mcforall:part", {"title": p.title, "lore": p.lore, "when": p.when, "value": p.value, "most": p.most}) for m in self.menus.values() for p in m.parts if p.kind != "slot")]
         return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
 
     @staticmethod
@@ -479,8 +484,61 @@ class Mod:
         self.statuses[name] = Status(name, _title(where, name, title), _picture(where, picture, False, self.root)[0], bool(bad), changes, [self._behavior(name, f"status_{i}", b, "status") for i, b in enumerate(does)], bool(milk))
         return name
 
+    def menu(self, name: str, *parts, title=None, rows: "int | None" = None, color: "str | None" = None, art=None, keeps: bool = False) -> str:
+        """Add a screen with places for items, buttons, pictures and bars. `mod.block("mill", ..., holds="mill")` opens it at a click, and `opens="mill"` in item.on, block.on, rule.on, behavior.on and behavior.choice does it
+        there; `/mcfa menu <mod id>:<name>` opens it for you. `mcfa look` draws it as players of Java see it, and those of Bedrock.
+
+        parts: `menu.slot(2, 1)`, `menu.button(4, 1, "diamond", "Buy", rule.on("clicked", drop="diamond"), costs=("emerald", 3))`, `menu.picture(8, 0, "clock", "{time world.left}")`, `menu.bar(4, 1, "work", look="arrow")`. Parts
+        may share a place when they have a `when=`: the first one that holds is there. title: above it, or one per language. rows: 1 to 6; default as many as its parts need.
+        color: of the screen on Java, "#4a3a2c"; default the gray of the game. art: a picture of your own behind it on Java, the path of a .png of 176 pixels wide and 17 + 18 * rows high, or up to 114 + 18 * rows with what the player carries. The first place
+        begins 8 pixels from the left and 18 from the top. keeps: things in its places stay there, for each player their own, as in an ender chest; without it they are given back when it closes. In a block they are in the block.
+
+        Bedrock players get an ordinary chest with the same things at the same places: the game gives a mod no way to change what is behind them. Players of Java without the mod see it that way too."""
+        from .behavior import _names
+        from .item import _picture
+        from .menu import _panel
+        from .model.ir import Menu, MenuPart
+        where = f"menu {name!r}"
+        self._name(where, name, self.menus)
+        parts = [p for one in parts for p in (one if isinstance(one, (list, tuple)) else [one])]
+        if not parts or not all(isinstance(p, MenuPart) for p in parts):
+            raise McfaError(where, "it needs parts", "use menu.slot(...), menu.button(...), menu.picture(...) and menu.bar(...)")
+        least = max(y for p in parts for _, y in p.cells) + 1
+        rows = least if rows is None else rows
+        if type(rows) is not int or not least <= rows <= 6:
+            raise McfaError(where, f"rows={rows!r} is not possible", f"use {least} to 6: its lowest part is in row {least - 1}, and the first row is 0")
+        taken = {}
+        for p in parts:
+            for c in p.cells:
+                if (there := taken.get(c)) and (there.when is None or "slot" in (there.kind, p.kind)):
+                    raise McfaError(where, f"two things at column {c[0]}, row {c[1]}: {there.kind} and {p.kind}", "move one of them, or give the first one a when=, so that the next is there when it does not hold; a place for items shares with nothing")
+                taken[c] = p
+        slots = sum(len(p.cells) for p in parts if p.kind == "slot")
+        if keeps and not slots:
+            raise McfaError(where, "it has no places to keep things in", "add menu.slot(...), or leave out keeps=")
+        out = []
+        for i, p in enumerate(parts):
+            what = p.picture
+            if p.kind in ("button", "picture"):
+                if isinstance(what, str) and not what.endswith(".png"):
+                    what = _names(where, what, own=True)[0]
+                    if what[0] == "#":
+                        raise McfaError(where, f"picture={what!r} is a tag", "use the name of one item")
+                else:
+                    what = _picture(where, what, False, self.root)[0]
+            out.append(replace(p, picture=what, does=[self._behavior(f"{name}_{i}", k, b, "menu") for k, b in enumerate(p.does)]))
+        if color is not None and art is not None:
+            raise McfaError(where, "it has a color and a picture", "leave one of them out")
+        behind = _panel(where, rows, color, out)
+        if art is not None:
+            behind = _art(where, self.root, art, rows)
+        above = behind[4:15, 8:90]
+        light = bool(art is not None or color) and above[..., :3].mean() < 110 and above[..., 3].mean() > 128
+        self.menus[name] = Menu(name, _title(where, name, title), rows, out, behind, bool(light), bool(keeps))
+        return name
+
     def block(self, name: str, look, title=None, hardness: "float | None" = 1.5, tool=None, like: str = "stone", drops=None, light=0, turns: bool = False, solid: "bool | None" = None, slide: float = 0,
-              power: int = 0, ground=(), holds: int = 0, makes=(), grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64, flips: "bool | None" = None, high: "bool | None" = None):
+              power: int = 0, ground=(), holds: "int | str" = 0, makes=(), fuel=None, grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64, flips: "bool | None" = None, high: "bool | None" = None):
         """Add a block: ore, a wall, a lamp, a flower, a crop, a crate, a machine. It is an item too, `/mcfa give <mod id>:<name>`, that players put down and mine as any other.
 
         look: a color or a material, `{"up": GRASS, "*": DIRT}` per side, `block.plant(item.draw(...))`, or a Model with its front to the north. The block that is put down goes from
@@ -490,7 +548,7 @@ class Mod:
         "axe", "shovel" or "hoe"; `("pickaxe", "iron")`: and nothing falls out of it without one of "wood", "stone", "iron" or "diamond" at least. like: the block of the game that it sounds like. drops: a list
         of names and `behavior.drop(...)`; without it itself, and [] for nothing. light: 0 to 15, or a list with one for each look. turns: its front looks at who puts it down. solid: False lets everybody walk
         through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
-        holds: 9 to 54 places for items, in a screen as that of a chest. makes: a list of `block.makes(...)`. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
+        holds: 9 to 54 places for items, in a screen as that of a chest, or the name of a `mod.menu`, with the places of that screen. makes: a list of `block.makes(...)`. fuel: what a machine burns, with the seconds that one of it lasts: `{"coal": 80, "#logs": 15}`; without it a machine needs none. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
         flips: against a ceiling it hangs upside down (default: only stairs and slabs). high: nobody jumps over it (default: only fences).
         does: a list of `block.on(...)`. recipe: `item.recipe(...)`, `item.cut(...)` or another, or a list of them. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
         from .block import plant, shapes
@@ -566,8 +624,20 @@ class Mod:
             raise McfaError(where, f"light={light!r}, power={power!r} is not possible", "use 0 to 15, and for light a number or one for each look")
         if hardness is not None and not 0 <= hardness <= 10000 or not 0 <= slide <= 1 or not 1 <= stack <= 99:
             raise McfaError(where, f"hardness={hardness!r}, slide={slide!r}, stack={stack!r} is not possible", "use a hardness from 0, a slide of 0 to 1 and a stack of 1 to 99")
-        if holds not in (0, 9, 18, 27, 36, 45, 54) or makes and not holds:
-            raise McfaError(where, "a machine needs a place for its things" if makes and not holds else f"holds={holds!r} is not possible", "use holds=9, 18, 27, 36, 45 or 54")
+        screen = None
+        if isinstance(holds, str):
+            if holds not in self.menus:
+                raise McfaError(where, f"there is no screen {holds!r}", "make it before the block: mod.menu(" + repr(holds) + ", menu.slot(2, 1), ...)")
+            screen, holds = holds, len(self.menus[holds].slots())
+            if not holds:
+                raise McfaError(where, f"the screen {screen!r} has no places for items", f'add menu.slot(...), or open it with block.on("used", opens={screen!r})')
+        elif type(holds) is not int or holds not in (0, 9, 18, 27, 36, 45, 54):
+            raise McfaError(where, f"holds={holds!r} is not possible", "use 9, 18, 27, 36, 45 or 54, or the name of a mod.menu")
+        fuel = {_names(where, n, own=True)[0]: seconds for n, seconds in dict(fuel or {}).items()}
+        if fuel and not makes or not all(isinstance(v, (int, float)) and 0.05 <= v <= 86400 for v in fuel.values()):
+            raise McfaError(where, "fuel is for a machine" if fuel and not makes else f"fuel={fuel!r} is not possible", 'use makes=[...] with fuel={"coal": 80}: seconds that one of it lasts')
+        if makes and not holds:
+            raise McfaError(where, "a machine needs a place for its things", "use holds=9, 18, 27, 36, 45 or 54, or the name of a mod.menu")
         recipe = _recipes(where, recipe)
         if wild is not None and not isinstance(wild, Vein):
             raise McfaError(where, f"wild={wild!r} is not possible", "use block.vein(...) or block.patch(...)")
@@ -579,7 +649,7 @@ class Mod:
         title = _title(where, name, title)
         self.blocks[name] = Block(name, title, baked, [s for s, _ in made], [f for _, f in made], -1.0 if hardness is None else float(hardness), tool, level, _names(where, like)[0], drops, lights,
                                   bool(turns), not any(flat) if solid is None else bool(solid), float(slide), power, _names(where, ground, own=True), holds,
-                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span)
+                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span, screen, fuel)
         self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0]), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
         return name
 
@@ -733,6 +803,19 @@ def _title(where, name: str, title, what: str = "title") -> dict:
     for language, text in out.items():
         if not re.fullmatch(LANGUAGE, str(language)) or not isinstance(text, str) or not text.strip() or "\n" in text:
             raise McfaError(where, f"{what}: {language!r}: {text!r} is not possible", 'use one line of text, or one per language such as {"en_us": "Fire fox", "nl_nl": "Vuurvos"}')
+    return out
+
+
+def _art(where, root, art, rows: int):
+    """What somebody drew to be behind a screen."""
+    from PIL import Image
+    path = Path(root or ".") / str(art)
+    if not path.is_file():
+        raise McfaError(where, f"art {str(art)!r} does not exist", "give the path of a .png from the folder of the project")
+    with Image.open(path) as image:
+        out = np.asarray(image.convert("RGBA"))
+    if out.shape[1] != 176 or not 17 + 18 * rows <= out.shape[0] <= 114 + 18 * rows:
+        raise McfaError(where, f"its art is {out.shape[1]} x {out.shape[0]} pixels", f"make it 176 wide and {17 + 18 * rows} high, or up to {114 + 18 * rows} with what the player carries")
     return out
 
 

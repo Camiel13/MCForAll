@@ -60,6 +60,7 @@ public final class McForAll implements ModInitializer {
         OwnItems.register();
         Rules.register();
         Boards.register();
+        Menus.register();
         Advances.register();
         Loot.register();
         mcforall.runtime.behavior.Market.read().run();
@@ -67,7 +68,7 @@ public final class McForAll implements ModInitializer {
         Live.register();
         FogZones.register();
         LOGGER.info("[MCForAll] {} entities: {}, {} items: {}, {} effects: {}", CarriedTypes.all().size(),
-                CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), OwnItems.all().size(), OwnItems.all().keySet(), Effects.all().size(), Effects.all().keySet());
+                CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), OwnItems.open().size(), OwnItems.open(), Effects.all().size(), Effects.all().keySet());
         CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> McfaCommand.register(dispatcher));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             CarriedTypes.allowClientsWithoutFabric();

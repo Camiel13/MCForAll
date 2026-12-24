@@ -63,6 +63,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
     private final Map<BlockState, VoxelShape> shapes = new HashMap<>(), stops = new HashMap<>();
     private final Map<String, Long> ready = new HashMap<>();
     private List<OwnBlocks.Does> does;
+    private List<OwnBlocks.Fuel> fuel;
 
     OwnBlock(OwnBlocks.Kind kind, Properties p) {
         super(p);
@@ -237,10 +238,16 @@ public class OwnBlock extends Block implements BonemealableBlock {
         return does;
     }
 
+    List<OwnBlocks.Fuel> fuel() {
+        if (fuel == null) fuel = kind.fuel().stream().map(OwnBlocks::fuel).toList();
+        return fuel;
+    }
+
     /** From now on it does and makes what this says. */
     void now(OwnBlocks.Kind k) {
-        kind = kind.with(k.makes(), k.does());
+        kind = kind.with(k.makes(), k.does(), k.fuel());
         does = null;
+        fuel = null;
     }
 
     /** {@code stops}: what stops you there, which is higher than it looks for a fence. */
@@ -465,7 +472,10 @@ public class OwnBlock extends Block implements BonemealableBlock {
         if (!mine && kind.holds() == 0) return InteractionResult.PASS;
         if (level instanceof ServerLevel server) {
             if (mine) happens("used", server, pos, p, stack);
-            else if (level.getBlockEntity(pos) instanceof Store chest) p.openMenu(chest);
+            else if (level.getBlockEntity(pos) instanceof Store chest) {
+                if (chest.screen() == null) p.openMenu(chest);
+                else if (chest.canOpen(p) && p instanceof net.minecraft.server.level.ServerPlayer who) Menus.show(who, chest.screen(), chest);
+            }
         }
         return InteractionResult.SUCCESS;
     }

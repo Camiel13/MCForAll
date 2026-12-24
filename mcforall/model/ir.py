@@ -314,6 +314,45 @@ class Item:
 
 
 @dataclass
+class MenuPart:
+    """One thing on a screen. kind: slot, button, picture or bar. cells: [(column, row)]. picture: a name, or (size, size, 4) uint8 once it is part of a mod. value, most, way, wide, high, full, empty: of a bar."""
+    kind: str
+    cells: list
+    picture: object = None
+    title: object = None                               # a text, or one per language
+    lore: list = field(default_factory=list)
+    when: "str | None" = None
+    only: list = field(default_factory=list)
+    out: bool = False
+    does: list = field(default_factory=list)
+    costs: "list | None" = None                        # [item, how many]
+    closes: bool = False
+    value: "str | None" = None                         # "work", "fuel" or the name of a number
+    most: str = "100"
+    way: str = "right"
+    wide: int = 1
+    high: int = 1
+    full: "np.ndarray | None" = None
+    empty: "np.ndarray | None" = None
+
+
+@dataclass
+class Menu:
+    """A screen. title: per language. art: what is behind it on Java, (up to 114 + 18 * rows, 176, 4) uint8. light: whether its title is. keeps: every player has their own things in it."""
+    name: str
+    title: dict
+    rows: int
+    parts: list
+    art: np.ndarray
+    light: bool = False
+    keeps: bool = False
+
+    def slots(self) -> list:
+        """(cell, its part) of every place for an item, in the order in which a block keeps them."""
+        return sorted(((c, p) for p in self.parts if p.kind == "slot" for c in p.cells), key=lambda cp: cp[0][::-1])
+
+
+@dataclass
 class Enchantment:
     """title: per language. fits: words of FITS in project.py, items and tags. changes: as of a Status, per level. does: what item.on made. found: table, loot, trades, mobs. without: those that cannot be on it as well."""
     name: str
@@ -430,6 +469,8 @@ class Block:
     flips: bool = False
     high: bool = False
     span: list = field(default_factory=lambda: [(0, 0)] * 3)
+    menu: "str | None" = None                          # the screen that it opens, with `holds` places
+    fuel: dict = field(default_factory=dict)           # item or tag -> seconds that one of it burns; empty: it needs none
 
     @property
     def large(self) -> bool:

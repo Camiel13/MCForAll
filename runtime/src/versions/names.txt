@@ -137,3 +137,7 @@
 <1.21.11 | \bnet\.minecraft\.world\.entity\.projectile\.(arrow|throwableitemprojectile)\. | net.minecraft.world.entity.projectile.
 <=1.21.11 | \bgraphics\.text\( | graphics.drawString(
 >=26.3 | \bplaceItemBackInInventory\((.*, p\))\); | placeItemBackInInventory($1, net.minecraft.util.Prediction.SERVER_ONLY);
+<26.1 | \bContainerInput\b | ClickType
+>=26.4 | \bnew (net\.minecraft\.world\.item\.component\.)?TooltipDisplay\(true, | new $1TooltipDisplay(false, true, 
+>=26.4 | \bnew Slot\((.*?, .*?, .*, .*)\)\); | new Slot($1, Slot.Section.INVENTORY));
+>=26.4 | \bsuper\(of, n, x, y\); | super(of, n, x, y, Section.CONTAINER);

@@ -8,19 +8,19 @@ import re
 from .behavior import BAR_COLORS, NAME, SHARED, Behavior, _deed, _drop, _earn, _filled, _names, _numbers, _shared, _something, _within
 from .errors import McfaError
 
-SOMEBODY = {"join": None, "back": None, "die": "entity", "kill": "entity", "got": "item", "made": "item", "used": "item", "broken": "block", "placed": "block", "enter": None, "leave": None, "earned": "advancement"}      # what of= names
+SOMEBODY = {"join": None, "back": None, "die": "entity", "kill": "entity", "got": "item", "made": "item", "used": "item", "broken": "block", "placed": "block", "enter": None, "leave": None, "earned": "advancement", "clicked": None}      # what of= names
 EVENTS = (*SOMEBODY, "day", "night", "every", "when")
 FOR = ("self", "team", "all")
 
 
 def on(event: str, of=(), to: "str | None" = None, effect=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0, radius: float = 0,
        drop=None, summon: "str | None" = None, count: int = 1, most: int = 8, run: "str | None" = None, when: "str | None" = None, add=None, set=None, first: bool = False, every: float = 60,
-       chance: float = 1.0, cooldown: float = 0, dimension=(), biome=(), structure=(), area=None, say=None, go=None, take=None, team=None, best: "str | None" = None, earn: "str | None" = None) -> Behavior:
+       chance: float = 1.0, cooldown: float = 0, dimension=(), biome=(), structure=(), area=None, say=None, go=None, take=None, team=None, best: "str | None" = None, earn: "str | None" = None, opens: "str | None" = None) -> Behavior:
     """When something happens anywhere, do something. Put them in `mod.rules(...)`.
 
     event, about one player: "join" (comes on the server), "die", "back" (stands up again after that), "kill" (a creature or a player), "got" (has more of an item than a moment ago, from wherever), "made"
     (took it out of a crafting table, a furnace or another place that makes it), "used" (with success, or a click with an item of this mod), "broken" and "placed" (a block), "earned" (an advancement of this mod or of the game), "enter" and "leave" (a place, see
-    below). About nobody: "day" and "night" (it becomes that), "every" (so many seconds, `every`), and "when" (what `when` says becomes true: of a player for a number of theirs, or once for
+    below), and "clicked", only for a button of `mod.menu`: `menu.button(..., rule.on("clicked", ...))`. About nobody: "day" and "night" (it becomes that), "every" (so many seconds, `every`), and "when" (what `when` says becomes true: of a player for a number of theirs, or once for
     `when="world.bosses>=3"`).
     of: what it is about, a name, a tag or some of them: who is killed or who killed ("die"), the item, or the block. Default: anything.
 
@@ -33,7 +33,7 @@ def on(event: str, of=(), to: "str | None" = None, effect=None, sound=None, dama
     happened, or at each of them. radius: everybody within so many blocks instead. drop: `behavior.drop("gem", (1, 2))` or a name, straight into the inventory of a player, or on the ground where something was
     killed or broken. take: an item that they lose, `("ticket", 2)`, or by its name alone all that they have of it. say: a line in the chat, with numbers in it when you like, see `board`; "{player}" and the numbers are
     of who did it. go: a place that they are brought to, `(0, 80, 0)` in the overworld or `(0, 80, 0, "the_nether")`, or "back": where they were before the first time. team: a team of the game that they
-    come in, "red", or `("red", "blue")`: the smallest of those; "none" takes them out. earn: an advancement that they get, of `mod.advancement` or of the game. A color gives their name that color, and nobody can hurt their own team. run: a command, once, as who did it or as the server.
+    come in, "red", or `("red", "blue")`: the smallest of those; "none" takes them out. earn: an advancement that they get, of `mod.advancement` or of the game. opens: a screen of `mod.menu`. A color gives their name that color, and nobody can hurt their own team. run: a command, once, as who did it or as the server.
 
     when, add, set: numbers of a player, their team or the server, as in block.on: those of who did it, or with best= of who has the most. first: only the first time that a player does this, ever; it is remembered as a number, `score.first_join`,
     that /scoreboard can take away. cooldown: seconds, for each player. chance: how often it goes on."""
@@ -62,8 +62,8 @@ def on(event: str, of=(), to: "str | None" = None, effect=None, sound=None, dama
     about = somebody or event == "when" and bool(re.search(r"\b(score|team)\.", when))
     if to in ("self", "team") and not about:
         raise McfaError(where, f"to={to!r}: nobody did it on {event!r}", 'use to="all", or leave it out')
-    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, add, set, say, earn, go, take, team,
-               ways="effect, sound, damage, heal, burn, inflict, push, lift, drop, take, summon, go, team, say, earn, run, add or set")
+    _something(where, f"on {event!r}", effect, sound, damage, heal, burn, inflict, push, lift, summon, run, drop, add, set, say, earn, opens, go, take, team,
+               ways="effect, sound, damage, heal, burn, inflict, push, lift, drop, take, summon, go, team, say, earn, opens, run, add or set")
     if type(first) is not bool:
         raise McfaError(where, f"first={first!r} is not possible", "use first=True")
     if first:
@@ -75,7 +75,7 @@ def on(event: str, of=(), to: "str | None" = None, effect=None, sound=None, dama
         _within(where, name, value, low, high)
     kind = SOMEBODY.get(event)
     made = _deed(where, "mcforall:rule", {"event": event, "of": [_earn(where, n) for n in of] if kind == "advancement" else _names(where, of, ("players",), own=True), "to": to or ("self" if about else "all"), **places, "area": area, "every": every, "chance": chance,
-                                          "cooldown": cooldown, "drop": _drop(where, drop), "best": best, "go": _place(where, go), "take": _take(where, take), "team": _teams(where, team), **_shared(where, when, add, set, True, say, earn)},
+                                          "cooldown": cooldown, "drop": _drop(where, drop), "best": best, "go": _place(where, go), "take": _take(where, take), "team": _teams(where, team), **_shared(where, when, add, set, True, say, earn, opens)},
                  effect, "spot", None, sound, damage, heal, burn, inflict, push, lift, None, 0, 0, summon, count, most, False, run, radius)
     return Behavior(made.type, made.params, effects=made.effects, sounds=made.sounds, kinds=("summon", "of") if kind == "entity" else ("summon",), items=("of",) if kind == "item" else ())
 

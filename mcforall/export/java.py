@@ -17,6 +17,7 @@ from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files
 from .items import BASE, _since as since, item_files, item_id, picture_files, stack
+from .menus import menu_files
 from .status import status_files
 from .structures import loot, structure_files
 
@@ -49,7 +50,7 @@ def java_files(mod: Mod) -> dict[str, bytes]:
                                                   for f in mod.found], compact=True)
     if mod.stalls:
         files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls], compact=True)
-    files |= status_files(mod) | enchantment_files(mod)
+    files |= status_files(mod) | enchantment_files(mod) | menu_files(mod)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -67,6 +68,9 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for e in mod.enchantments.values():
         for language, text in e.title.items():
             words.setdefault(language, {})[f"enchantment.{mod.id}.{e.name}"] = text
+    for m in mod.menus.values():
+        for language, text in m.title.items():
+            words.setdefault(language, {})[f"menu.{mod.id}.{m.name}"] = text
     for a in mod.advancements.values():
         for what, text in (("title", a.title), ("text", a.text)):
             for language, line in text.items() if isinstance(text, dict) else ():
@@ -163,6 +167,8 @@ def params(mod: Mod, b) -> dict:
         out["inflict"] = [[status_id(mod, n), *more] for n, *more in out["inflict"]]
     if out.get("earn"):
         out["earn"] = advancement_id(mod, out["earn"])
+    if out.get("opens"):
+        out["opens"] = out["opens"] if ":" in out["opens"] else f"{mod.id}:{out['opens']}"
     for key in ("say", "text", "title", "label"):
         if out.get(key):
             out[key] = _filled(mod, out[key])

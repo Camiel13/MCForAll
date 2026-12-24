@@ -3,6 +3,7 @@ package mcforall.api;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.Menus;
 import mcforall.runtime.OwnBlocks;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
@@ -237,6 +238,15 @@ public final class Mcfa {
     /** Whether somebody has it now. */
     public static boolean suffers(LivingEntity entity, String id) {
         return Statuses.has(entity, Identifier.parse(id));
+    }
+
+    // ---- screens
+
+    /** Opens a screen of a mod made with MCForAll for a player, at the end of this tick. */
+    public static void menu(String id, ServerPlayer player) {
+        Identifier name = Identifier.parse(id);
+        known(Menus.all().contains(name) ? name : null, "screen", id, Menus.all());
+        Menus.ask(player, name);
     }
 
     // ---- blocks

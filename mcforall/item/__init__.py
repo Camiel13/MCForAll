@@ -42,7 +42,7 @@ class Picture:
 
 def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0,
        throw: "str | None" = None, speed: float = 24, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False, run: "str | None" = None,
-       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None,
+       reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None, opens: "str | None" = None,
        after: float = 0, take=None, sneak: "bool | None" = None, against: "str | None" = None) -> Behavior:
     """When something happens with the item, do something. Put as many of these in `does=[...]` as you like.
 
@@ -69,7 +69,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
 
     chance and cooldown (seconds) decide whether it goes on. cost: how much of the item it takes: one of the stack, or one use of something that `lasts`
     (default: 1 when it lasts, else 0). when, add, set: a condition on numbers of the player, their team or the server, and what changes in those: `on("used", add="score.casts")`,
-    `on("used", summon="golem", when="world.bosses>=2")`. say: a line in the chat of the player. earn: an advancement for them. take: another item that it uses up, `"arrow"` or `("arrow", 2)`; without it nothing happens. Nobody hurts their own tamed creatures with it.
+    `on("used", summon="golem", when="world.bosses>=2")`. say: a line in the chat of the player. earn: an advancement for them. opens: a screen of `mod.menu`. take: another item that it uses up, `"arrow"` or `("arrow", 2)`; without it nothing happens. Nobody hurts their own tamed creatures with it.
     """
     where = "item.on"
     if event not in EVENTS:
@@ -79,7 +79,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     to = to or ("aim" if event in ("hit", "landed") or event in ("struck", "blocked") and not heal or teleport or ray is not None or at == "spot" or (damage or burn) and not radius else "self")
     if to not in ("self", "aim"):
         raise McfaError(where, f"to={to!r} is not known", 'use "self" or "aim"')
-    _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say, earn, ways="effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say or earn")
+    _something(where, f"on {event!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say, earn, opens, ways="effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run, add, set, say, earn or opens")
     round_it = radius and (to == "self" or event in ("hit", "struck", "blocked"))
     at = at or ("spot" if event == "landed" else "feet" if round_it or event in ("held", "eaten", "worn") and to == "self" else "spot" if to == "aim" else "hand")
     if at not in PLACES:
@@ -100,7 +100,7 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
     throw = "mcforall:itself" if throw == "itself" else throw
-    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **_shared(where, when, add, set, True, say, earn)},
+    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **_shared(where, when, add, set, True, say, earn, opens)},
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 
 

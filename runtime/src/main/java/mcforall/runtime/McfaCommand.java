@@ -150,6 +150,8 @@ final class McfaCommand {
                         .then(argument("status", IdentifierArgument.id()).suggests(names(c -> Statuses.all().stream().map(Identifier::toString))).executes(c -> status(c, 30, 1))
                                 .then(argument("seconds", FloatArgumentType.floatArg(0, 3600)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), 1))
                                         .then(argument("level", FloatArgumentType.floatArg(1, 10)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), Math.round(FloatArgumentType.getFloat(c, "level")))))))))
+                .then(literal("menu").then(argument("menu", IdentifierArgument.id()).suggests(names(c -> Menus.all().stream().map(Identifier::toString))).executes(c -> menu(c, List.of(c.getSource().getPlayerOrException())))
+                        .then(argument("players", EntityArgument.players()).executes(c -> menu(c, EntityArgument.getPlayers(c, "players"))))))
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
                         .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
                         .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
@@ -196,7 +198,7 @@ final class McfaCommand {
                 .then(literal("items").executes(c -> OwnItems.show(c.getSource().getPlayerOrException(), 1))
                         .then(argument("page", FloatArgumentType.floatArg(1, 99)).executes(c -> OwnItems.show(c.getSource().getPlayerOrException(), (int) FloatArgumentType.getFloat(c, "page")))))
                 .then(literal("give").then(argument("entity", IdentifierArgument.id())
-                        .suggests(ids(() -> Stream.concat(CarriedTypes.all().values().stream().map(EntityDefinition::id), OwnItems.all().keySet().stream())))
+                        .suggests(ids(() -> Stream.concat(CarriedTypes.all().values().stream().map(EntityDefinition::id), OwnItems.open().stream())))
                         .executes(c -> give(c, List.of(c.getSource().getPlayerOrException()), 1))
                         .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), 1))
                                 .then(argument("count", FloatArgumentType.floatArg(1, 99)).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count")))))))
@@ -231,6 +233,17 @@ final class McfaCommand {
                                 .then(literal("to").then(argument("there", Vec3Argument.vec3()).executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))))
                                 .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f))
                                         .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "scale"))))))));
+    }
+
+    private static int menu(CommandContext<CommandSourceStack> c, java.util.Collection<ServerPlayer> players) {
+        Identifier id = IdentifierArgument.getId(c, "menu");
+        if (!Menus.all().contains(id)) {
+            c.getSource().sendFailure(Component.literal("There is no screen " + id + "; there are: " + Menus.all()));
+            return 0;
+        }
+        players.forEach(p -> Menus.ask(p, id));
+        c.getSource().sendSuccess(() -> Component.literal("Opened " + id + " for " + players.size() + " players"), true);
+        return players.size();
     }
 
     private static int placeFog(CommandContext<CommandSourceStack> c) {

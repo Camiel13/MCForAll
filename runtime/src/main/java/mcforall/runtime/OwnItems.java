@@ -70,9 +70,9 @@ public final class OwnItems {
     /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation.
      * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there.
      * {@code leaves}: the item that is left when one is used up, or null. {@code arrow}: bows of the game shoot it.
-     * {@code enchants}: an item of the game that takes the same enchantments, or null. */
+     * {@code enchants}: an item of the game that takes the same enchantments, or null. {@code hidden}: only a picture in a screen. */
     public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, EquipmentSlot wear, float armor,
-                       List<Act> does, Press press, boolean drink, String leaves, boolean arrow, Identifier enchants) {}
+                       List<Act> does, Press press, boolean drink, String leaves, boolean arrow, Identifier enchants, boolean hidden) {}
 
     /** Its button can be held. {@code full}: ticks until it is charged. {@code guard}: share of a blow from the front that it takes away. */
     public record Press(String pose, int full, float guard) {}
@@ -84,6 +84,11 @@ public final class OwnItems {
 
     public static Map<Identifier, Kind> all() {
         return Collections.unmodifiableMap(ALL);
+    }
+
+    /** Those that players can have. The others are pictures in a screen. */
+    public static List<Identifier> open() {
+        return ALL.values().stream().filter(k -> !k.hidden()).map(Kind::id).toList();
     }
 
     /** Which of ours this is, or null. */
@@ -108,7 +113,7 @@ public final class OwnItems {
     /** A chest with one of everything that our mods have, to take from. Bedrock players have none of it in their creative menu. */
     static int show(ServerPlayer p, int page) {
         List<ItemStack> all = new ArrayList<>();
-        ALL.values().forEach(k -> all.add(stack(k.id(), k.most(), p.registryAccess())));
+        ALL.values().stream().filter(k -> !k.hidden()).forEach(k -> all.add(stack(k.id(), k.most(), p.registryAccess())));
         CarriedTypes.all().values().forEach(d -> all.add(PlacingItem.of(d)));
         int pages = Math.max(1, (all.size() + 53) / 54), at = Math.min(page, pages);
         SimpleContainer chest = new SimpleContainer(54);
@@ -170,7 +175,7 @@ public final class OwnItems {
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("title").getAsString(), o.getAsJsonObject("stack"), o.get("tool").getAsBoolean(), o.get("lasts").getAsInt(),
                 o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(),
                 wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does), press == null ? null : new Press(press.get("pose").getAsString(), Math.max(1, ticks(press, "full")), press.get("guard").getAsFloat()),
-                o.get("drink").getAsBoolean(), Deed.text(o, "leaves"), o.get("arrow").getAsBoolean(), Deed.id(o, "enchants"));
+                o.get("drink").getAsBoolean(), Deed.text(o, "leaves"), o.get("arrow").getAsBoolean(), Deed.id(o, "enchants"), o.has("hidden"));
     }
 
     static Act act(int index, JsonObject o) {

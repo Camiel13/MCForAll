@@ -66,7 +66,7 @@ public final class McForAllClient implements ClientModInitializer {
             if (player != null) for (var e : level.entitiesForRendering()) if (e instanceof CarriedMob m && m.carries()) Carried.take(m, m.went(), player);
         });
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
-        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.all().keySet().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
+        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.open().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
         Cover.register();
         StatusHud.register();
         //? if >=1.21.6

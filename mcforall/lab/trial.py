@@ -309,7 +309,8 @@ def click(button: int = 1, *, settle_ticks: int = 1) -> None:
 
 def screen() -> dict:
     """What is open in the client: its kind and title, its buttons as (text, x, y), and its slots as (name of what is in it, x, y), in pixels of the window."""
-    return lab.client_view().get("open") or {"kind": "", "title": "", "buttons": [], "slots": []}
+    there = lab.client_view().get("open") or {"kind": "", "title": "", "buttons": [], "slots": []}
+    return there | {"title": re.sub("[\ue000-\uf8ff]", "", there["title"])}          # what is behind a screen of a mod is a letter in its title
 
 
 def button(text: str) -> "list | None":

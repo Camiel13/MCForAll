@@ -53,7 +53,7 @@ mod.block("hot_stone", mat.spots(mat.stone("#4a3a36"), mat.glow("#ff5a1e"), amou
 - **Light and power**: `light` 0 to 15 on the blocks around it, one for each look if you like; what is painted with `mat.glow` [shines by itself](light.md); `power` is redstone that it always gives.
 - **In new land**: `block.vein` lies in the ground as ore, `block.patch` stands on it in groups. Only land that nobody has seen yet gets them.
 - **Plants**: a list of looks with `grows=block.grows(minutes=10)`. Bone meal helps. In its last look it gives its `drops`, before that only itself.
-- **Chests and machines**: `holds=27` opens as a chest, keeps its things and drops them when it breaks; hoppers work. `makes=[block.makes(...)]` turns what is in it into something else, and with two looks players see it at work.
+- **Chests and machines**: `holds=27` opens as a chest, keeps its things and drops them when it breaks; hoppers work. `makes=[block.makes(...)]` turns what is in it into something else, and with two looks players see it at work. `holds="mill"` gives it a [screen of its own](menus.md), with bars, and `fuel=` makes it burn something.
 - **When something happens**: `block.on("used" | "stepped" | "placed" | "broken" | "powered" | "unpowered" | "every" | "grown", ...)` with an effect, a sound, damage, a creature, a drop, a command, and `become=` for another
   block in its place. So a lamp is two blocks, and a door that cracks open in steps is as many as it has steps.
 

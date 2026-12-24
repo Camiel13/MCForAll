@@ -179,13 +179,15 @@ def _preview(args):
         events.emit(args.root, "preview", "ok", images=written)
         return {"images": written}, str(written[0]), True
     everything, items = not (args.entity or args.clip or args.effect or args.sound or shot.name), []
-    if args.entity in mod.items or args.entity in mod.structures or args.entity in mod.statuses or everything:
+    if args.entity in mod.items or args.entity in mod.structures or args.entity in mod.statuses or args.entity in mod.menus or everything:
         from .preview.blocks import preview_blocks
         from .preview.items import preview_items
         from .preview.structures import preview_structure
         names = [args.entity] if args.entity else [*mod.items, *mod.structures]
         blocks, plain = [n for n in names if n in mod.blocks], [n for n in names if n in mod.items and n not in mod.blocks]
         items = [draw(mod, some, args.root) for draw, some in ((preview_items, plain), (preview_blocks, blocks)) if some] + [preview_structure(mod, n, args.root) for n in names if n in mod.structures]
+        from .preview.menus import preview_menu
+        items += [preview_menu(mod, n, args.root) for n in mod.menus if everything or n == args.entity]
         if some := [n for n in mod.statuses if everything or n == args.entity]:
             items.append(preview_items(mod, some, args.root, mod.statuses, "status"))
         if args.entity:

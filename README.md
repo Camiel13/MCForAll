@@ -30,6 +30,7 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **A place in the world**: voices, drops, biomes where creatures and scenery appear by themselves, boss bars, and an item with a picture for each of them.
 - **Effects**: explosions with rubble, lightning, rays, fire, magic, weather and water, light and fog. Put your own together from particles that film, bounce, trail and burst.
   Burnt spots, rings and signs lie on the blocks, over steps and against walls.
+- **Screens of your own**: a machine with fuel and an arrow that fills, a shop with buttons, a bag. Bedrock players tap the same buttons.
 - **The screen**: scenes with a moving camera, third person, fades, flashes, titles and locked controls. One call does the same on Java and on Bedrock, and `mcfa preview` draws the storyboard.
 - **Sounds**: made from parts, so no files are needed, and heard from near and far.
 - **Things**: a lamp, a chair or a crate is no creature. It does not turn red, cry out or walk about, and only breaks when you say so.
@@ -94,7 +95,7 @@ Everything is in `content/*.py`. `mcfa list` shows the names of all functions, `
 - **Start**: [projects](docs/projects.md), [from an idea to a whole mod](docs/whole_mod.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [versions](docs/versions.md), [limits](docs/limits.md)
 - **Look and movement**: [models and materials](docs/models.md), [animation clips](docs/clips.md), [effects](docs/effects.md), [the camera and the screen](docs/screen.md),
   [light](docs/light.md), [fog](docs/fog.md), [sounds](docs/sounds.md), [physics](docs/physics.md)
-- **What it does**: [behavior](docs/behavior.md), [living in the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [rules for a whole mod](docs/rules.md), [status effects and drinks](docs/status.md), [enchantments](docs/enchantments.md), [advancements](docs/advancements.md), [commands](docs/commands.md)
+- **What it does**: [behavior](docs/behavior.md), [living in the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [rules for a whole mod](docs/rules.md), [status effects and drinks](docs/status.md), [enchantments](docs/enchantments.md), [screens](docs/menus.md), [advancements](docs/advancements.md), [commands](docs/commands.md)
 - **For developers of mods**: [inside your own mod](docs/integrate.md), [the test lab](docs/lab.md), [files for viewers](docs/formats.md)
 
 | Who | Installs |

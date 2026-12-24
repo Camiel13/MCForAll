@@ -17,7 +17,7 @@ from ..export.files import json_bytes
 PACK = "mcfa_live"
 # of an entity, what the game asks once: whether it lives in the wild and how, and the barriers that it put down
 ONCE = ("scenery", "solid")
-CHANGING = ("does", "makes")                           # of a block; all else of it is part of the game
+CHANGING = ("does", "makes", "fuel")                           # of a block; all else of it is part of the game
 
 
 def folder() -> Path:

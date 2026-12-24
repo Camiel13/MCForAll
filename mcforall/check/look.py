@@ -61,7 +61,7 @@ def contents(mod: Mod) -> dict[str, dict]:
         m = e.model
         rest = [getattr(e, f.name) for f in fields(e) if f.name != "model"]
         out[f"entity {e.name}"] = {"model": digest(base, m.bones, m.texture, m.glow), "settings": digest(base, rest)} | {f"clip {c.name}": digest(base, c) for c in m.clips.values()}
-    for kind, all_ in (("item", {n: i for n, i in mod.items.items() if not i.block}), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds), ("status", mod.statuses), ("enchantment", mod.enchantments)):
+    for kind, all_ in (("item", {n: i for n, i in mod.items.items() if not i.block}), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds), ("status", mod.statuses), ("enchantment", mod.enchantments), ("menu", mod.menus)):
         for name, thing in all_.items():
             out[f"{kind} {name}"] = {"": digest(base, thing, mod.items[name]) if kind == "block" else digest(base, thing)}
     if mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes:
@@ -70,7 +70,7 @@ def contents(mod: Mod) -> dict[str, dict]:
 
 
 def _owner(where: str) -> str:
-    named = re.match(r"(entity|item|block|structure|effect|sound|status|enchantment) '([^']+)'", where)
+    named = re.match(r"(entity|item|block|structure|effect|sound|status|enchantment|menu) '([^']+)'", where)
     return f"{named[1]} {named[2]}" if named else RULES if re.match(r"rule \d|the rules|advancement|loot \d|trades \d|recipe \d", where) else ""
 
 
@@ -82,6 +82,7 @@ def _same(issue) -> str:
 def pictures(mod: Mod, kind: str, name: str, changed: set, root: Path) -> list[Path]:
     from ..preview.blocks import preview_blocks
     from ..preview.items import preview_items
+    from ..preview.menus import preview_menu
     from ..preview.make import preview, preview_effect, review_sheet
     from ..preview.sounds import preview_sound
     from ..preview.structures import preview_structure
@@ -91,6 +92,8 @@ def pictures(mod: Mod, kind: str, name: str, changed: set, root: Path) -> list[P
         return [preview_items(mod, [name], root)]
     if kind == "status":
         return [preview_items(mod, [name], root, mod.statuses, "status")]
+    if kind == "menu":
+        return [preview_menu(mod, name, root)]
     if kind == "block":
         return [preview_blocks(mod, [name], root)]
     if kind == "structure":
@@ -116,7 +119,7 @@ def words(mod: Mod, kind: str, name: str) -> list[str]:
         return [*(x.removeprefix("  ") for x in lines(review(e))[1:]), *weak.behavior(mod, e), *weak.commands(mod, kind, name)]
     if kind == "rules":
         return weak.commands(mod, "rule", "")
-    return [*{"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name), "status": lambda: weak.status(mod, mod.statuses[name]), "enchantment": lambda: weak.enchantment(mod, mod.enchantments[name])}[kind](), *weak.commands(mod, kind, name)]
+    return [*{"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name), "status": lambda: weak.status(mod, mod.statuses[name]), "enchantment": lambda: weak.enchantment(mod, mod.enchantments[name]), "menu": lambda: []}[kind](), *weak.commands(mod, kind, name)]
 
 
 def look(mod: Mod, root: Path, names=(), everything: bool = False) -> dict:

@@ -43,12 +43,12 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes or mod.statuses or mod.enchantments):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes or mod.statuses or mod.enchantments or mod.menus):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
-    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
+    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_menus(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -163,6 +163,25 @@ def _rules(mod: Mod):
     if any(b.params["go"] == "back" for b in mod.all_rules) and not any(b.params["go"] and b.params["go"] != "back" for b in mod.all_rules):
         yield Issue("warn", "the rules", 'go="back" goes to where somebody was before go=(x, y, z), and nothing brings them anywhere', "add rule.on(..., go=(x, y, z))", never=True)
     yield from _waits(mod, "the rules", [*mod.all_rules, *(p for b in mod.boards for p in b.parts())])
+
+
+def _menus(mod: Mod):
+    opened = {b.params["opens"].removeprefix(f"{mod.id}:") for b in mod._deeds() if b.params.get("opens")}
+    for m in mod.menus.values():
+        where, blocks = f"menu {m.name!r}", [b for b in mod.blocks.values() if b.menu == m.name]
+        if not blocks and m.name not in opened:
+            yield Issue("warn", where, "nothing opens it", f'use mod.block(..., holds={m.name!r}), or opens={m.name!r} in item.on, block.on, rule.on or behavior.on', never=True)
+        for p in m.parts:
+            if p.value == "work" and not any(b.makes for b in blocks) or p.value == "fuel" and not any(b.fuel for b in blocks):
+                yield Issue("warn", where, f"its bar shows {p.value!r}, and it belongs to no machine{' with fuel' * (p.value == 'fuel')}", f'use mod.block(..., holds={m.name!r}, makes=[...]{", fuel={...}" * (p.value == "fuel")})', never=True)
+        slots = [p for _, p in m.slots()]
+        for b in blocks:
+            free = [p for p in slots if not p.out]
+            for n in dict.fromkeys(n for x in b.makes for n in x.params["of"]):
+                if not any(not p.only or n in p.only or any(o[0] == "#" for o in p.only) for p in free):
+                    yield Issue("error", f"block {b.name!r}", f"{n!r} goes in no place of the screen {m.name!r}", f"add it to only= of a menu.slot, or leave that out", never=True)
+            if b.makes and len(free) < max(len(x.params["of"]) for x in b.makes):
+                yield Issue("error", f"block {b.name!r}", f"the screen {m.name!r} has {len(free)} places for what goes in, and it asks for more things", "give menu.slot a wide= or high=, or add another", never=True)
 
 
 def _advancements(mod: Mod):

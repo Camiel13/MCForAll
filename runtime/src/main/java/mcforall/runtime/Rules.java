@@ -84,7 +84,7 @@ public final class Rules {
 
     /** {@code key}: the same rule after a change of others. {@code blocks}: names of blocks, or of advancements for "earned". {@code to}: "self", "team", "all", or a condition that who it is for has to meet. {@code best}: only who has the most of this number, or the least with a "-" before it.
      * {@code go}: a dimension with a place, "back", or null. {@code take}: an item and how many, 0 for all. {@code somebody}: whether its numbers are about a player. */
-    private record Rule(String key, String event, String to, int every, double chance, int cooldown, Names.Items items, Names.Kinds kinds, List<String> blocks, Where where, Scores.Change numbers,
+    record Rule(String key, String event, String to, int every, double chance, int cooldown, Names.Items items, Names.Kinds kinds, List<String> blocks, Where where, Scores.Change numbers,
                         boolean somebody, JsonArray drop, String run, Deed deed, String best, JsonElement go, List<String> team, JsonArray take) {}
 
     /** Something that is going to happen, with for whom: that is settled before anything changes. {@code by}: who did it, or null when nobody did. {@code at}: where, or null for where each player is. */
@@ -116,7 +116,7 @@ public final class Rules {
         };
     }
 
-    private static Rule rule(String key, JsonObject o) {
+    static Rule rule(String key, JsonObject o) {
         String event = Deed.text(o, "event");
         boolean blocks = event.equals("broken") || event.equals("placed") || event.equals("earned"), kinds = event.equals("kill") || event.equals("die");
         JsonObject none = new JsonObject();
@@ -176,6 +176,22 @@ public final class Rules {
     /** A player made ("made") or used ("used") an item. */
     public static void item(String event, Player player, ItemStack stack) {
         if (!all.isEmpty() && player instanceof ServerPlayer p) happens(event, p, p.position(), r -> r.items.none() || r.items.has(stack));
+    }
+
+    /** Somebody clicked a button of a screen. {@code pay}: what it costs, taken before anything happens. False when none of them may happen now. */
+    static boolean clicked(List<Rule> does, ServerPlayer p, Vec3 at, Runnable pay) {
+        ServerLevel level = (ServerLevel) p.level();
+        long now = level.getServer().overworld().getGameTime();
+        List<Plan> plans = does.stream().filter(r -> r.where.has(level, p.position()) && r.numbers.may(level.getServer(), p) && !waits(r, p, now)).map(r -> plan(r, level.getServer(), p, at)).toList();
+        if (plans.isEmpty()) return false;
+        pay.run();
+        plans.forEach(plan -> go(level.getServer(), plan));
+        return true;
+    }
+
+    private static boolean waits(Rule r, ServerPlayer by, long now) {
+        Long until = r.cooldown > 0 ? READY.get(r.key + " " + (by == null ? "" : by.getUUID())) : null;
+        return until != null && until > now && until - now <= r.cooldown;
     }
 
     /** Which ones hold is settled before the first one changes a number. */
@@ -276,10 +292,8 @@ public final class Rules {
         ServerPlayer by = plan.by;
         long now = server.overworld().getGameTime();
         if (r.cooldown > 0) {
-            String key = r.key + " " + (by == null ? "" : by.getUUID());
-            Long until = READY.get(key);
-            if (until != null && until > now && until - now <= r.cooldown) return;
-            READY.put(key, now + r.cooldown);
+            if (waits(r, by, now)) return;
+            READY.put(r.key + " " + (by == null ? "" : by.getUUID()), now + r.cooldown);
         }
         if (r.chance < 1 && server.overworld().getRandom().nextDouble() >= r.chance) return;
         List<ServerPlayer> to = plan.to, own = by == null || r.best != null ? to : List.of(by);
@@ -292,6 +306,7 @@ public final class Rules {
             deed(r, (ServerLevel) p.level(), p, p == by && !moved ? plan.at : p.position());
             Words.tell(r.numbers.say(), p, by == null ? p : by);
             Advances.earn(p, r.numbers.earn());
+            if (r.numbers.opens() != null) Menus.ask(p, r.numbers.opens());
         }
         if (r.run == null) return;
         CommandSourceStack as = server.createCommandSourceStack().withSuppressedOutput().withLevel(by == null ? server.overworld() : (ServerLevel) by.level());
@@ -304,7 +319,7 @@ public final class Rules {
         if (r.drop == null || level.getRandom().nextDouble() >= r.drop.get(3).getAsDouble()) return;
         int least = r.drop.get(1).getAsInt(), most = r.drop.get(2).getAsInt();
         ItemStack stack = Talk.stack(r.drop.get(0).getAsString(), least + level.getRandom().nextInt(most - least + 1), p);
-        if (at.equals(p.position()) && !p.isDeadOrDying()) {
+        if ((at.equals(p.position()) || r.event.equals("clicked")) && !p.isDeadOrDying()) {
             if (!p.getInventory().add(stack) && !stack.isEmpty()) p.drop(stack, false);
         } else {
             level.addFreshEntity(new ItemEntity(level, at.x, at.y, at.z, stack));

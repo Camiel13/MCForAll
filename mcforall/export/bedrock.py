@@ -15,6 +15,7 @@ from .geometry import animation_file, geometry_file, glowing_bones, number, numb
 from .held import in_hue, sheet
 from .icon import mod_icon, picture
 from .java import titles
+from .menus import pieces, small
 from .rubble import bedrock_rubble
 from .status import font_page
 from .turning import TURN_FIRST, turning
@@ -37,7 +38,7 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
     icons = {}
     for e in mod.entities.values():
         files.update(_entity(mod, e))
-    for name, art in [(e.name, picture(e)) for e in mod.entities.values()] + [(it.name, it.picture) for it in mod.items.values()]:
+    for name, art in [(e.name, picture(e)) for e in mod.entities.values()] + [(it.name, it.picture) for it in mod.items.values()] + [(name, small(art)) for name, art in pieces(mod).items()]:
         files[f"textures/items/{mod.id}/{name}.png"] = png_bytes(art)
         icons[f"{mod.id}.{name}"] = {"textures": f"textures/items/{mod.id}/{name}"}
     for it in mod.items.values():

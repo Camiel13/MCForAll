@@ -209,6 +209,38 @@ async function main () {
     }
     cmd(`clear ${ME}`)
   }
+  // A screen is a chest whose pictures are items; a player taps one, and the server does something
+  const kinds = spec.menus.length ? new Map(((await registry)?.itemstates || []).map(i => [i.name, i.runtime_id])) : null
+  for (const m of spec.menus) {
+    cmd(`gamemode survival ${ME}`, `clear ${ME}`, ...(m.button ? [...m.button.give.map(g => g.replace('{}', ME)), `execute as ${ME} run mcfa score ${m.button.number} 0`] : []))
+    await wait(500)
+    const open = until('container_open', 'screen', () => true, 8000)
+    let inside = null
+    const fill = p => { if (p.input?.length >= 9 && p.input.length % 9 === 0 && p.window_id !== 'inventory') inside = p.input }
+    client.on('inventory_content', fill)
+    cmd(`mcfa menu ${m.id} ${ME}`)
+    const window = await comes(`the screen ${m.id} opens`, open, p => String(p.window_type))
+    await wait(1500)
+    client.off('inventory_content', fill)
+    if (!window || !inside) { show('  and has something in it', false, 'nothing arrives'); continue }
+    const number = i => inside[i]?.network_id
+    const wrong = m.there.filter(([i, id]) => number(i) !== kinds.get(`${id}_item`)).map(([i, id]) => `${id}: ${number(i)}`)
+    show(`  with ${m.there.length} pictures of its own`, wrong.length === 0, wrong.join('; '))
+    if (m.blank) show('  and what is no place has the color of the screen', inside.filter(i => i.network_id === kinds.get(`${m.blank}_item`)).length > 0)
+    if (m.button) {
+      const from = inside[m.button.slot], place = (kind, slot, id) => ({ slot_type: { container_id: kind }, slot, stack_id: id })
+      const says = until('item_stack_response', 'answer', () => true, 6000).catch(() => null)
+      client.write('item_stack_request', { requests: [{ request_id: -3, actions: [{ type_id: 'take', legacy_type_id: 0, count: 1, source: place('container', m.button.slot, from.stack_id ?? 0), destination: place('cursor', 0, 0) }], custom_names: [], cause: -1 }] })
+      await says
+      await wait(700)
+      show('  and a tap on a button does something', !/ 0$|is 0\b/.test(cmd(`execute as ${ME} run mcfa score ${m.button.number}`).trim()), cmd(`execute as ${ME} run mcfa score ${m.button.number}`))
+      show('  and gives nobody its picture', !/passed/i.test(cmd(`execute if items entity ${ME} container.* *[custom_data~{mcforall_screen:1b}]`)))
+    }
+    client.write('container_close', { window_id: window.window_id, window_type: window.window_type, server: false })
+    await wait(500)
+    cmd(`clear ${ME}`)
+  }
+  if (spec.menus.length) cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
   // Bedrock knows a block by a number, so it has to be another one than that of air, of stone and of every other look
   const numbers = new Map()
   const number = async (block, name) => {

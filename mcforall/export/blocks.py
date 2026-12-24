@@ -130,7 +130,7 @@ def definition(mod: Mod, b: ir.Block) -> dict:
             "states": [[when, i, turn] for when, i, turn in states], "full": not b.joins and all(whole for _, whole in solid), "flips": b.flips, "high": b.high, "corners": bool(b.corners),
             "cells": [list(c) for c in pieces.cells(b.span)], "joins": {"to": [n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.joins.to], "solid": b.joins.solid,
                                                                         "ends": any(n in ("up", "down") for n, _ in b.joins.pieces)} if b.joins else None,
-            "layer": _layer(b), "ground": _same([n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.ground]), "holds": b.holds, "makes": [params(mod, m) for m in b.makes],
+            "layer": _layer(b), "ground": _same([n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.ground]), "holds": b.holds, "menu": b.menu and f"{mod.id}:{b.menu}", "fuel": [[item_id(mod, n), number(s)] for n, s in b.fuel.items()], "makes": [params(mod, m) for m in b.makes],
             "grows": {"chance": number(round(min(1, TICK * steps / (b.grows.minutes * 60)), 5)), "light": b.grows.light, "bone_meal": b.grows.bone_meal} if b.grows else None,
             "wild": {"biomes": b.wild.biomes, "patch": b.wild.patch} if b.wild else None, "does": [deed(x) for x in b.does]}
 

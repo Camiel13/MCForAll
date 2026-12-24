@@ -509,6 +509,7 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
         "push": (abs(p["push"]) >= 4 or abs(p["lift"]) >= 6) and (lambda: math.dist(trial.place(who), at) > 0.3),
         f"throw {p['throw']}": p["throw"] and (lambda: trial.passed(f"execute if entity @e[type={'snowball' if p['throw'] == ITSELF else kind_of(mod, p['throw'])}]")),
         f"summon {p['summon']}": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_other,tag=!mcfa_test]")),
+        f"open {p.get('opens')}": p.get("opens") and _opens(mod, p["opens"]),
         "teleport": p["teleport"] and (lambda: math.dist(trial.place(doer), start) > 0.7)}.items() if test}
 
 
@@ -1582,12 +1583,27 @@ def _holds(t, mod: Mod, b, me: str, fresh):
     t.check(f"it has {b.holds} places", trial.passed(f"execute if items block {AT} container.{b.holds - 1} minecraft:amethyst_shard"))
     trial.cmd(f"setblock {AT} air destroy")
     t.check("  and what is in it falls out", trial.until(lambda: _fell(mod, "minecraft:amethyst_shard"), 2) is not None)
+    screen = mod.menus.get(b.menu)
+    places = [i for i, (_, s) in enumerate(screen.slots()) if not s.out] if screen else list(range(b.holds))
+    fits = [screen.slots()[i][1].only if screen else [] for i in places]
+    burns = next((n for n in b.fuel if n[0] != "#"), None)
     for p in (m.params for m in b.makes):
         fresh()
-        slot = 0
+        free = dict(zip(places, fits))
+
+        def into(name, n):
+            for i in sorted(free, key=lambda i: (name not in free[i], i)):          # first the place that is meant for it
+                if not free[i] or name in free[i]:
+                    del free[i]
+                    trial.cmd(f"item replace block {AT} container.{i} with {_thing_of(mod, name)} {n}")
+                    return
+        if b.fuel and burns is None:
+            print(f"not checked: what {b.name} makes, because its fuel is only named by tags", flush=True)
+            break
+        if burns:
+            into(burns, 1 + math.ceil(p["seconds"] / b.fuel[burns]))
         for name, n in zip(p["of"], p["counts"]):
-            trial.cmd(f"item replace block {AT} container.{slot} with {_thing_of(mod, name)} {n}")
-            slot += 1
+            into(name, n)
         if len(b.looks) == 2 and p["seconds"] >= 1:
             t.check("  it is seen at work", trial.until(lambda: _is(f"{me}[stage=1]"), 2, 0.05) is not None)
         if p["seconds"] > 5:
@@ -1596,6 +1612,120 @@ def _holds(t, mod: Mod, b, me: str, fresh):
         t.check(f"makes {p['gives']}", trial.until(lambda: trial.passed(f"execute if items block {AT} container.* {made}"), 10) is not None)
         if len(b.looks) == 2:
             t.check("  and rests after that", trial.until(lambda: _is(f"{me}[stage=0]"), 3) is not None)
+
+
+def _screen_of(mod: Mod, name: str) -> bool:
+    """Whether a screen is open."""
+    m = mod.menus.get(name.removeprefix(f"{mod.id}:"))
+    s = trial.screen()
+    return s["kind"] == "Container" and (m is None or s["title"] == m.title["en_us"])
+
+
+def _opens(mod: Mod, name: str):
+    """A test that a screen opens, which closes it again: with one open nobody can do anything else."""
+    done = []
+
+    def test() -> bool:
+        if not done and _screen_of(mod, name):
+            trial.close()
+            done.append(True)
+        return bool(done)
+    return test
+
+
+def _menu(t, mod: Mod, m):
+    """A screen with a real player: what is in it, what its buttons do, and where things can go."""
+    me = f"{mod.id}:{m.name}"
+    t.section(f"{me} (screen)")
+    trial.clear()
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}")
+    trial.tp(lab.VIEWER, 0.5, G, 0.5)
+
+    def opened() -> bool:
+        trial.cmd(f"mcfa menu {me} {lab.VIEWER}")
+        return trial.until(lambda: _screen_of(mod, m.name), 4) is not None
+
+    def name(x: int, y: int) -> str:
+        return trial.screen()["slots"][y * 9 + x][0]
+    if not t.check("it opens", opened(), trial.screen()["title"]):
+        return
+    seen = {}
+    for i, p in enumerate(p for p in m.parts if p.kind != "slot"):
+        when = "&".join(whole_name(mod, w) for w in p.when.split("&")) if p.when else None
+        for other in seen.get(p.cells[0], ()):                                          # one that comes first at the same place
+            trial.cmd(*trial.meet(None, other, False))
+        trial.cmd(*trial.meet(None, when))
+        seen.setdefault(p.cells[0], []).append(when)
+        text = trial.plain(p.title) if p.title else ""
+        if text:
+            t.check(f"{p.kind} {text!r} is there", trial.until(lambda: text in name(*p.cells[0]), 3) is not None, name(*p.cells[0]))
+        if p.value and "." in p.value and p.most.isdigit():
+            for n in (0, int(p.most)):
+                trial.cmd(f"execute as {lab.VIEWER} run mcfa score {whole_name(mod, p.value)} {n}")
+                time.sleep(0.3)
+                trial.cmd(*trial.meet(None, when))
+        if p.kind != "button":
+            continue
+        for d in p.does:
+            if not p.when and d.params["when"]:
+                _allow(mod, d.params)
+        said = {}
+        rare = [d for d in p.does if d.params["chance"] < 0.2 or any(d.params[k] for k in ("biome", "structure", "area", "dimension"))]
+        if rare:
+            print(f"not checked: a click on {text!r}, which is rare or asks for another place", flush=True)
+            continue
+        if p.costs:
+            trial.cmd(f"clear {lab.VIEWER}")
+            trial.push(slot=p.cells[0][1] * 9 + p.cells[0][0])
+            time.sleep(0.3)
+            _give(mod, *p.costs)
+            time.sleep(0.3)
+        for d in p.does:
+            said |= _outcomes(mod, d.params, lab.VIEWER)
+            if d.params["drop"]:
+                said[f"drop {d.params['drop'][0]}"] = lambda n=d.params["drop"][0]: _has(mod, n)
+        if p.closes:
+            said["close"] = lambda: trial.screen()["kind"] == ""
+        trial.push(slot=p.cells[0][1] * 9 + p.cells[0][0])
+        late, end = dict(said), time.time() + 5
+        while late and time.time() < end:
+            late = {what: test for what, test in late.items() if not test()}
+        if said:
+            t.check(f"  a click: {', '.join(said)}", not late, f"not: {', '.join(late)}" if late else "")
+        if p.costs:
+            t.check(f"  and it costs {p.costs[0]}", trial.until(lambda: not _has(mod, p.costs[0]), 2) is not None)
+        if not _screen_of(mod, m.name):
+            opened()
+    t.check("nobody can take a picture out of it", not trial.passed(f"execute if items entity {lab.VIEWER} container.* *[custom_data~{{mcforall_screen:1b}}]"))
+    for k, ((x, y), p) in enumerate(m.slots()):
+        if p.out or any(q is p for _, q in m.slots()[:k]):
+            continue
+        thing = next((n for n in p.only if n[0] != "#"), None if p.only else "minecraft:amethyst_shard")
+        if thing is None:
+            continue
+        trial.cmd(f"clear {lab.VIEWER}")
+        _give(mod, thing, 1)
+        slots = trial.until(lambda: [i for i, s in enumerate(trial.screen()["slots"]) if s[0] and i >= m.rows * 9], 3)
+        if not t.check(f"{thing} goes in", slots is not None and (trial.push(slot=slots[0], key="shift") or trial.until(lambda: not _has(mod, thing), 3) is not None)):
+            continue
+        trial.close()
+        if m.keeps:
+            opened()
+            t.check("  and is still there later", trial.until(lambda: any(s[0] for (a, b), _ in m.slots() for s in [trial.screen()["slots"][b * 9 + a]]), 3) is not None)
+        else:
+            t.check("  and comes back when it closes", trial.until(lambda: _has(mod, thing), 3) is not None)
+            opened()
+    if m.keeps:                                                                      # leave nothing in there
+        for (x, y), _ in m.slots():
+            if trial.screen()["slots"][y * 9 + x][0]:
+                trial.push(slot=y * 9 + x, key="shift")
+    trial.close()
+    trial.cmd(f"clear {lab.VIEWER}")
+
+
+def _give(mod: Mod, name: str, count: int):
+    from ..export.items import item_id
+    trial.cmd(f"mcfa give {item_id(mod, name)} {lab.VIEWER} {count}" if _own(mod, name) else f"give {lab.VIEWER} {item_id(mod, name)} {count}")
 
 
 def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
@@ -1944,6 +2074,9 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for b in mod.blocks.values():
             if not only or b.name in only:
                 _block(t, mod, b)
+        for m in mod.menus.values():
+            if not only or m.name in only:
+                _menu(t, mod, m)
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)

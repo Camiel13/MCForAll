@@ -10,7 +10,6 @@ import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
-import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,9 +20,9 @@ import java.util.List;
 
 /** The things in a block of ours that holds things, and the work of a machine. */
 final class Store extends BaseContainerBlockEntity {
-    private static final List<MenuType<ChestMenu>> ROWS = List.of(MenuType.GENERIC_9x1, MenuType.GENERIC_9x2, MenuType.GENERIC_9x3, MenuType.GENERIC_9x4, MenuType.GENERIC_9x5, MenuType.GENERIC_9x6);
     private NonNullList<ItemStack> things;
     private int busy = -1, done;                           // which thing it makes, and for how many ticks already
+    private int fire, lit;                                 // ticks that its fuel still burns, and that this one burns in all
 
     Store(BlockPos pos, BlockState s) {
         super(OwnBlocks.store, pos, s);
@@ -56,8 +55,9 @@ final class Store extends BaseContainerBlockEntity {
 
     @Override
     protected AbstractContainerMenu createMenu(int id, Inventory inventory) {
+        if (screen() != null && inventory.player instanceof net.minecraft.server.level.ServerPlayer p) return new Menus.Panel(id, inventory, screen(), p, this);
         int rows = things.size() / 9;
-        return new ChestMenu(ROWS.get(rows - 1), id, inventory, this, rows);
+        return new ChestMenu(Menus.ROWS.get(rows - 1), id, inventory, this, rows);
     }
 
     //? if >=1.21.8
@@ -68,6 +68,8 @@ final class Store extends BaseContainerBlockEntity {
         ContainerHelper.loadAllItems(in, things);
         busy = in.getIntOr("mcforall_busy", -1);
         done = in.getIntOr("mcforall_done", 0);
+        fire = in.getIntOr("mcforall_fire", 0);
+        lit = in.getIntOr("mcforall_lit", 0);
     }
 
     @Override
@@ -76,6 +78,8 @@ final class Store extends BaseContainerBlockEntity {
         ContainerHelper.saveAllItems(out, things);
         out.putInt("mcforall_busy", busy);
         out.putInt("mcforall_done", done);
+        out.putInt("mcforall_fire", fire);
+        out.putInt("mcforall_lit", lit);
     }
     //? else
     //~ @Override
@@ -85,6 +89,8 @@ final class Store extends BaseContainerBlockEntity {
     //~     ContainerHelper.loadAllItems(in, things, all);
     //~     busy = in.getIntOr("mcforall_busy", -1);
     //~     done = in.getIntOr("mcforall_done", 0);
+    //~     fire = in.getIntOr("mcforall_fire", 0);
+    //~     lit = in.getIntOr("mcforall_lit", 0);
     //~ }
     //~
     //~ @Override
@@ -93,6 +99,8 @@ final class Store extends BaseContainerBlockEntity {
     //~     ContainerHelper.saveAllItems(out, things, all);
     //~     out.putInt("mcforall_busy", busy);
     //~     out.putInt("mcforall_done", done);
+    //~     out.putInt("mcforall_fire", fire);
+    //~     out.putInt("mcforall_lit", lit);
     //~ }
     //? end
 
@@ -100,7 +108,10 @@ final class Store extends BaseContainerBlockEntity {
         List<OwnBlocks.Make> all = kind().makes();
         if (busy >= 0 && (busy >= all.size() || !can(all.get(busy), level))) stop();
         for (int i = 0; busy < 0 && i < all.size() && (level.getGameTime() + pos.asLong()) % 10 == 0; i++) if (can(all.get(i), level)) busy = i;
-        if (busy >= 0 && ++done >= all.get(busy).ticks()) {
+        if (fire > 0) fire--;
+        boolean burns = busy >= 0 && burns();
+        if (busy >= 0 && !burns) done = Math.max(0, done - 2);          // it cools down
+        if (burns && ++done >= all.get(busy).ticks()) {
             OwnBlocks.Make m = all.get(busy);
             for (int i = 0; i < m.of().size(); i++) take(m.of().get(i), m.counts().get(i));
             put(OwnBlock.item(m.gives(), m.count(), level), true);
@@ -109,8 +120,65 @@ final class Store extends BaseContainerBlockEntity {
             setChanged();
         }
         OwnBlock block = (OwnBlock) s.getBlock();
-        int look = busy >= 0 ? 1 : 0;
+        int look = burns ? 1 : 0;
         if (kind().stages() > 1 && block.stage(s) != look) block.look(level, pos, s, look);
+    }
+
+    /** The screen that it has instead of that of a chest, or null. */
+    Menus.Kind screen() {
+        return Menus.get(kind().menu());
+    }
+
+    private Menus.Place place(int i) {
+        Menus.Kind k = screen();
+        return k == null || i >= k.places().size() ? null : k.places().get(i);
+    }
+
+    private boolean out(int i) {
+        Menus.Place p = place(i);
+        return p != null && p.out();
+    }
+
+    /** From 0 to 1, how far it is with what it makes. */
+    double worked() {
+        return busy < 0 || busy >= kind().makes().size() ? 0 : (double) done / kind().makes().get(busy).ticks();
+    }
+
+    /** From 1 to 0, how much is left of the fuel that burns. */
+    double burning() {
+        return lit <= 0 ? 0 : (double) fire / lit;
+    }
+
+    /** What a player and a hopper may put there. */
+    @Override
+    public boolean canPlaceItem(int i, ItemStack stack) {
+        Menus.Place p = place(i);
+        return super.canPlaceItem(i, stack) && (p == null || p.fits(stack));
+    }
+
+    /** A hopper takes what was made, when there are places for that. */
+    @Override
+    public boolean canTakeItem(net.minecraft.world.Container into, int i, ItemStack stack) {
+        return super.canTakeItem(into, i, stack) && (out(i) || screen() == null || screen().places().stream().noneMatch(Menus.Place::out));
+    }
+
+    /** Whether it has fire, or needs none. It takes the next piece of fuel when it has to: first one that it makes nothing of. */
+    private boolean burns() {
+        List<OwnBlocks.Fuel> all = ((OwnBlock) getBlockState().getBlock()).fuel();
+        if (all.isEmpty() || fire > 0) return true;
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < things.size(); i++) {
+            ItemStack t = things.get(i);
+            if (t.isEmpty() || out(i) || pass == 0 && kind().makes().get(busy).of().stream().anyMatch(id -> is(t, id))) continue;
+            for (OwnBlocks.Fuel f : all) if (f.what().has(t)) {
+                boolean bucket = t.is(net.minecraft.world.item.Items.LAVA_BUCKET) && t.getCount() == 1;
+                t.shrink(1);
+                if (bucket) things.set(i, new ItemStack(net.minecraft.world.item.Items.BUCKET));
+                fire = lit = f.ticks();
+                setChanged();
+                return kind().makes().get(busy).of().stream().noneMatch(id -> is(t, id)) || can(kind().makes().get(busy), (ServerLevel) level);
+            }
+        }
+        return false;
     }
 
     private void stop() {
@@ -123,7 +191,9 @@ final class Store extends BaseContainerBlockEntity {
             String id = m.of().get(i);
             int asked = 0;
             for (int k = 0; k < m.of().size(); k++) if (m.of().get(k).equals(id)) asked += m.counts().get(k);
-            if (things.stream().filter(t -> is(t, id)).mapToInt(ItemStack::getCount).sum() < asked) return false;
+            int has = 0;
+            for (int k = 0; k < things.size(); k++) if (!out(k) && is(things.get(k), id)) has += things.get(k).getCount();
+            if (has < asked) return false;
         }
         return put(OwnBlock.item(m.gives(), m.count(), level), false);
     }
@@ -135,9 +205,9 @@ final class Store extends BaseContainerBlockEntity {
     }
 
     private void take(String id, int count) {
-        for (ItemStack t : things) {
-            if (count == 0) return;
-            if (!is(t, id)) continue;
+        for (int i = 0; i < things.size() && count > 0; i++) {
+            ItemStack t = things.get(i);
+            if (out(i) || !is(t, id)) continue;
             int n = Math.min(count, t.getCount());
             t.shrink(n);
             count -= n;
@@ -148,9 +218,11 @@ final class Store extends BaseContainerBlockEntity {
     private boolean put(ItemStack what, boolean really) {
         int left = what.getCount();
         if (left == 0) return false;
+        boolean apart = java.util.stream.IntStream.range(0, things.size()).anyMatch(this::out);
         for (int pass = 0; pass < 2 && left > 0; pass++) {
             for (int i = 0; i < things.size() && left > 0; i++) {
                 ItemStack t = things.get(i);
+                if (apart ? !out(i) : place(i) != null && !place(i).fits(what)) continue;
                 if (t.isEmpty() != (pass == 1) || pass == 0 && !ItemStack.isSameItemSameComponents(t, what)) continue;
                 int n = Math.min(left, what.getMaxStackSize() - t.getCount());
                 if (n <= 0) continue;

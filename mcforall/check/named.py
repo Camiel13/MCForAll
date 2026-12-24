@@ -47,13 +47,14 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         if b.wild:
             yield from ((f"{where}, wild", kind, n) for kind, all_ in (("biome", b.wild.biomes), ("block", b.wild.inside)) for n in all_)
         yield from _behaviors(where, [*b.makes, *b.does])
+        yield from ((f"{where}, fuel", "item", n) for n in b.fuel)
+    for m in mod.menus.values():
+        for i, p in enumerate(m.parts):
+            where = f"menu {m.name!r}, {p.kind} {i + 1}"
+            yield from ((where, "item", n) for n in (*([p.picture] if isinstance(p.picture, str) else ()), *p.only, *(p.costs or ())[:1]))
+            yield from _rules(where, p.does)
     for i, b in enumerate(mod.all_rules):
-        where, p = f"rule {i + 1}", b.params
-        yield from _behaviors(where, [b])
-        yield from ((f"{where}, {said(b)}, take", "item", n) for n in (p["take"] or ())[:1])
-        yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
-        yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
-        yield from ((f"{where}, {said(b)}, of", "advancement", n) for n in (p["of"] if p["event"] == "earned" else ()))
+        yield from _rules(f"rule {i + 1}", [b])
     for i, (gives, r) in enumerate(mod.recipes):
         yield from ((f"recipe {i + 1}, {gives}", "item", n) for n in (gives, *r.what.values()))
     for i, f in enumerate(mod.found):
@@ -86,6 +87,16 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from ((f"effect {name!r}, rubble", "block", p.block) for p in x.parts if getattr(p, "block", None))
 
 
+def _rules(where: str, rules) -> Iterator[tuple[str, str, str]]:
+    for b in rules:
+        p = b.params
+        yield from _behaviors(where, [b])
+        yield from ((f"{where}, {said(b)}, take", "item", n) for n in (p["take"] or ())[:1])
+        yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
+        yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
+        yield from ((f"{where}, {said(b)}, of", "advancement", n) for n in (p["of"] if p["event"] == "earned" else ()))
+
+
 def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
     for b in (p for one in behaviors if isinstance(one, Behavior) for p in one.parts()):
         what = said(b)
@@ -99,6 +110,8 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
             yield f"{where}, {what}, drop", "item", b.params["drop"][0]
         if b.type == "mcforall:item" and b.params.get("take"):
             yield f"{where}, {what}, take", "item", b.params["take"][0]
+        if b.params.get("opens"):
+            yield f"{where}, {what}, opens", "menu", b.params["opens"]
         if b.params.get("earn"):
             yield f"{where}, {what}, earn", "advancement", b.params["earn"]
         yield from ((f"{where}, {what}, inflict", "effect", one[0]) for one in b.params.get("inflict") or ())
@@ -134,12 +147,14 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     name, _, state = name.partition("[") if kind == "state" else (name, "", "")
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
-    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses, "enchantment": mod.enchantments}.get(kind, {})
+    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses, "enchantment": mod.enchantments, "menu": mod.menus}.get(kind, {})
     if name in ("empty", "players") or (owner in ("", mod.id) or kind in ("block", "effect") and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:
         more = ', or use one of the game such as "entity.wolf.growl"' if kind == "sound" else ""
         return Problem(f"there is no {word} {short!r} in this mod{HERE}", f"use one of: {', '.join(own)}{more}" if own else f"add it with mod.{kind}{more}")
+    if kind == "menu":                                     # the game has none by a name
+        return Problem(f"there is no {word} {short!r} in this mod{HERE}", f"use one of: {', '.join(own)}" if own else "add it with mod.menu")
     if kind == "block" and not owner and short in mod.items:
         return Problem(f"{short!r} is an item, not a block", "make it with mod.block")
     there = names.table(("#" if tag else "") + kind)

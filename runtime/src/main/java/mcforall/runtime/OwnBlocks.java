@@ -62,6 +62,9 @@ public final class OwnBlocks {
     /** What a machine makes. {@code of}: names of items, with how many of each in {@code counts}. */
     record Make(List<String> of, List<Integer> counts, String gives, int count, int ticks) {}
 
+    /** What a machine burns, and for how long. */
+    record Fuel(Names.Items what, int ticks) {}
+
     record Grow(float chance, int light, boolean boneMeal) {}
 
     /** When something happens to the block. {@code become}: the block that takes its place, or null. {@code drop}: the item, least, most and chance, or null. */
@@ -91,7 +94,7 @@ public final class OwnBlocks {
 
     /** {@code cells}: the blocks that it takes, seen from the first, which is the one that is put down. {@code layer}: "solid", "cutout" with holes, or "translucent". */
     public record Kind(Identifier id, float hardness, boolean needsTool, Identifier like, int[] light, boolean turns, boolean solid, float friction, int power, int stages, List<Form> forms, List<Look> looks, List<int[]> cells, Joins joins, boolean corners, boolean flips, boolean high, boolean full,
-                       String layer, List<String> ground, int holds, List<Make> makes, Grow grows, List<String> biomes, boolean patch, List<JsonObject> does) {
+                       String layer, List<String> ground, int holds, List<Make> makes, Grow grows, List<String> biomes, boolean patch, List<JsonObject> does, Identifier menu, List<JsonArray> fuel) {
         /** A quarter to the right for every step: north, east, south, west. */
         public static double[] turned(double[] b, int side) {
             return switch (side) {
@@ -102,8 +105,8 @@ public final class OwnBlocks {
             };
         }
 
-        Kind with(List<Make> makes, List<JsonObject> does) {
-            return new Kind(id, hardness, needsTool, like, light, turns, solid, friction, power, stages, forms, looks, cells, joins, corners, flips, high, full, layer, ground, holds, makes, grows, biomes, patch, does);
+        Kind with(List<Make> makes, List<JsonObject> does, List<JsonArray> fuel) {
+            return new Kind(id, hardness, needsTool, like, light, turns, solid, friction, power, stages, forms, looks, cells, joins, corners, flips, high, full, layer, ground, holds, makes, grows, biomes, patch, does, menu, fuel);
         }
 
         public boolean large() {
@@ -151,7 +154,14 @@ public final class OwnBlocks {
                 o.get("high").getAsBoolean(), o.get("full").getAsBoolean(), o.get("layer").getAsString(), strings(o, "ground"), o.get("holds").getAsInt(), List.copyOf(makes),
                 grow == null ? null : new Grow(grow.get("chance").getAsFloat(), grow.get("light").getAsInt(), grow.get("bone_meal").getAsBoolean()),
                 wild == null ? List.of() : strings(wild, "biomes"), wild != null && wild.get("patch").getAsBoolean(),
-                o.getAsJsonArray("does").asList().stream().map(JsonElement::getAsJsonObject).toList());
+                o.getAsJsonArray("does").asList().stream().map(JsonElement::getAsJsonObject).toList(), Deed.id(o, "menu"), o.getAsJsonArray("fuel").asList().stream().map(JsonElement::getAsJsonArray).toList());
+    }
+
+    /** An item or a tag, and seconds. */
+    static Fuel fuel(JsonArray o) {
+        JsonObject of = new JsonObject();
+        of.add("of", o.get(0));
+        return new Fuel(Names.items(of, "of"), Math.max(1, (int) Math.round(o.get(1).getAsDouble() * 20)));
     }
 
     static Does does(JsonObject o) {
@@ -227,7 +237,7 @@ public final class OwnBlocks {
         //? end
     }
 
-    private static boolean bedrock(java.util.UUID who) {
+    static boolean bedrock(java.util.UUID who) {
         return FabricLoader.getInstance().isModLoaded("geyser-fabric") && mcforall.runtime.geyser.GeyserBridge.joined(who);
     }
 

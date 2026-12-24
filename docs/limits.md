@@ -69,6 +69,7 @@
   taken there. `/mcfa items` opens a chest with all of them.
 - A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.
 - A block is at most 3 blocks in each direction, and does not move. Bedrock shows no block model that sticks out more than 7 pixels, so a larger one is cut into a piece per block; a turned box cannot be cut, and then `mod.block` refuses it.
+- A screen of `mod.menu` is a chest on Bedrock: the picture and the color behind it are for Java players with the mod. Its title does not change while it is open; the names of its parts do. A Java player who clicks a button sees its picture on the mouse for a moment.
 - Doors, stairs and fences of a mod are not those of the game to creatures: villagers do not open them, and a fence of the game joins one of a mod only from the side of the mod. Water does not stand in them.
 - On Bedrock a player can try to jump on a block with `high=True`; the server then puts them back. A bot received larger, joined and cornered blocks as they are; how they look was not checked.
 - Veins, patches and structures only come in land that is made after the mod was installed. `behavior.scatter(old=True)` is the only one that also goes to old land.

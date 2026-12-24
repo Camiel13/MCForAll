@@ -32,10 +32,10 @@ import java.util.TreeMap;
 public final class Scores {
     private static final String WORLD = "world";
 
-    /** When something may happen, what it adds to and sets, all of it with names as above, what it says then, and the advancement that it gives. {@code when}: or null for always. */
-    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add, JsonElement say, Identifier earn) {
+    /** When something may happen, what it adds to and sets, all of it with names as above, what it says then, the advancement that it gives and the screen that it opens. {@code when}: or null for always. */
+    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add, JsonElement say, Identifier earn, Identifier opens) {
         static Change of(JsonObject o) {
-            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"), o.get("say"), Deed.id(o, "earn"));
+            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"), o.get("say"), Deed.id(o, "earn"), Deed.id(o, "opens"));
         }
 
         boolean may(MinecraftServer server, Player who) {
@@ -47,6 +47,7 @@ public final class Scores {
             player(server, who);
             Words.tell(say, who, who);
             Advances.earn(who, earn);
+            if (opens != null) Menus.ask(who, opens);
         }
 
         /** Only those of the world, once for whatever number of players. */

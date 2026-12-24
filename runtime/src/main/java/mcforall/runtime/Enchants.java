@@ -53,7 +53,7 @@ public final class Enchants {
                     Set<Identifier> items = new HashSet<>();
                     o.getAsJsonArray("items").forEach(i -> items.add(Identifier.parse(i.getAsString())));
                     Identifier id = Identifier.parse(o.get("id").getAsString());
-                    all.put(id, new One(new OwnItems.Kind(id, "", null, false, 1, 1, 0, 0, false, null, 0, List.copyOf(does), null, false, null, false, null), items));
+                    all.put(id, new One(new OwnItems.Kind(id, "", null, false, 1, 1, 0, 0, false, null, 0, List.copyOf(does), null, false, null, false, null, false), items));
                 }
             } catch (IOException | RuntimeException e) {
                 throw new IllegalStateException("[MCForAll] cannot read the enchantments of " + mod.getMetadata().getId() + ": " + e.getMessage(), e);

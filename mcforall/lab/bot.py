@@ -46,6 +46,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
+        "menus": [x for m in mods for x in _menus(m)],
         "words": [w for m in mods for w in _words(m)],
     }
 
@@ -57,6 +58,28 @@ def _press(m, it) -> "dict | None":
         if p["to"] == "self" and p["cost"] != 0 and p["chance"] == 1 and not p["when"] and not p["sneak"]:
             return {"seconds": max(it.press.full, p["after"]) + 0.5, "take": p["take"] and item_id(m, p["take"][0])}
     return None
+
+
+def _menus(m) -> list[dict]:
+    """Screens: which pictures of ours lie where when nothing has happened yet, and a button that changes a number."""
+    from ..export.java import whole
+    from ..export.menus import looks
+    out = []
+    for x in m.menus.values():
+        there, button, taken = [], None, set()
+        for p, own in zip(x.parts, looks(m, x)[0]):
+            if p.kind == "slot" or taken & set(p.cells):
+                continue
+            taken |= set(p.cells)
+            if p.when:
+                continue
+            there += [[c[1] * 9 + c[0], n if ":" in n else f"{m.id}:{n}"] for c, (n, *_) in zip(p.cells, own) if n and ":" not in n and p.value is None]
+            add = next((d.params["add"] for d in p.does if d.params["add"] and not d.params["when"]), None)
+            if button is None and p.kind == "button" and add:
+                name = next(iter(add))
+                button = {"slot": p.cells[0][1] * 9 + p.cells[0][0], "number": whole(m, name), "give": [f"{'mcfa give' if n.startswith(f'{m.id}:') or n in m.items else 'give'} {n if ':' in n else f'{m.id}:{n}'} {{}} {k}" for n, k in [p.costs or (None, 0)] if n]}
+        out.append({"id": f"{m.id}:{x.name}", "title": x.title["en_us"], "there": there, "blank": f"{m.id}:menu.{x.name}.blank" if len({c for p in x.parts for c in p.cells}) < 9 * x.rows else None, "button": button})
+    return out
 
 
 def _words(m) -> list[dict]:
