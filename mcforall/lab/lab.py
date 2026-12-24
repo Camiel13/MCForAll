@@ -536,6 +536,21 @@ def offline_id(name: str) -> str:
     return uuid.UUID(bytes=bytes(h)).hex
 
 
+def op(names: list[str]) -> list[str]:
+    """Make players operator; returns the names for which that is not possible yet. The lab is offline, and `op NAME` takes the id of an online account:
+    so by file before the server starts, and afterwards only who is there."""
+    if alive(SERVER):
+        return [name for name, answer in zip(names, command(*(f'op @a[name="{name}"]' for name in names))) if "No player" in answer]
+    file = home() / "server" / "ops.json"
+    ops = {p["uuid"]: p for p in json.loads(_read(file) or "[]")}
+    for name in names:
+        own = str(uuid.UUID(offline_id(name)))
+        ops[own] = {"uuid": own, "name": name, "level": 4, "bypassesPlayerLimit": False}
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps([*ops.values()], indent=1))
+    return []
+
+
 def _options(jar: Path) -> str:
     """Without the version of the game in it, the game takes the file for a very old one and sets some options back."""
     with zipfile.ZipFile(jar) as z:

@@ -37,7 +37,7 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 - `showcase` makes a path with a stand for every creature, thing, effect, sound and fog of the project (and of `--also ../other`), so that a person can try it all
   by clicking, in [the hall](#the-hall) or with `--world flat` on grass: clips, flags, materials, craters that repair themselves, what a sound is like from far, day and night. It starts the server when it is off; join at
   `localhost:25610`. A [scene](#scenes-in-the-showcase) shows things together.
-  `--op NAME` gives a player the commands that the signs need, `--install FOLDER` copies the client jars to a mods folder, and `--try` first runs what is
+  `--op NAME` makes a player operator, before the server starts or once they are on it, `--install FOLDER` copies the client jars to a mods folder, and `--try` first runs what is
   behind every sign and reports what fails.
 - Minecraft's EULA: add `--accept-eula` once, if you accept it.
 - It runs small files from `.mcfa/lab/`, and adds Fabric API and, with `--bedrock`, Geyser itself. `mcfa lab start --shipped` runs the files of

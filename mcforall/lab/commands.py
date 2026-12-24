@@ -44,7 +44,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--remove", action="store_true", help="take the stand away")
     s = add("showcase", _showcase, "a world to walk through, with signs to click for everything in a mod; starts the server when it is off")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to show with it")
-    s.add_argument("--op", nargs="+", action="extend", default=[], metavar="PLAYER", help="players who may use commands, which the signs need")
+    s.add_argument("--op", nargs="+", action="extend", default=[], metavar="PLAYER", help="players who become operator; who is not on the running server yet has to join first")
     s.add_argument("--world", choices=["flat", "hall"], help="where it starts the server: the hall (default), or on grass")
     s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
     s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
@@ -215,8 +215,8 @@ def _to_stand(args):
 def _showcase(args):
     from . import hall, lab, showcase
     mods, built = _build(args)
-    lines, missing = [], []
-    if lab.alive(lab.SERVER):
+    lines, missing, started = [], [], not lab.alive(lab.SERVER)
+    if not started:
         there = lab.status()["mods"]
         missing = [b["server"].name for b in built if b["server"].name not in there]
         if missing:
@@ -229,13 +229,14 @@ def _showcase(args):
     else:
         world = args.world or lab.HALL
         _remember(args, world)
+        lab.op(args.op)
         lines.append(f"server ready in {lab.start_server([b['server'] for b in built], fresh=True, world=world):.0f}s")
     result = showcase.build(mods)
     if args.try_all:
         result["problems"] += showcase.try_all()
         result["problems"] += showcase.build(mods)["problems"]
-    if args.op:
-        lab.command(*(f"op {name}" for name in args.op))
+    if args.op and not started:
+        lines += [f"{name} is no operator yet: join first, and then run this again" for name in lab.op(args.op)]
     if args.install:
         result["installed"], result["old"] = showcase.install([b["client"] for b in built], args.install.expanduser())
         lines.append(f"copied to {args.install}: {', '.join(result['installed'])}")
