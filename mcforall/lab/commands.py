@@ -49,7 +49,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
     s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
-    s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, or these tests from tests/*.py of the project")
+    s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, `rules`, or these tests from tests/*.py of the project")
     s.add_argument("--own", action="store_true", help="only the tests that the project brings itself, in tests/*.py")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
     s.add_argument("--speed", type=float, default=2, help="how many times as fast as usual the game runs meanwhile (2); 1 on a slow computer, or when a check only fails now and then")
@@ -274,7 +274,7 @@ def _loaded(args) -> list:
 def _test(args):
     from . import gametest, play
     mods = _loaded(args)
-    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures)]
+    names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *(["rules"] if m.all_rules else []))]
     own = [k for m in mods for k in play.tests(m)]
     if args.own and not own:
         raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs lab own`")

@@ -36,6 +36,11 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         if b.wild:
             yield from ((f"{where}, wild", kind, n) for kind, all_ in (("biome", b.wild.biomes), ("block", b.wild.inside)) for n in all_)
         yield from _behaviors(where, [*b.makes, *b.does])
+    for i, b in enumerate(mod.all_rules):
+        where, p = f"rule {i + 1}", b.params
+        yield from _behaviors(where, [b])
+        yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
+        yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
     for s in mod.structures.values():
         where = f"structure {s.name!r}"
         yield from ((f"{where}, wild", "biome", n) for n in (s.wild.biomes if s.wild else ()))
@@ -71,7 +76,7 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
 def said(b: Behavior) -> str:
     """A behavior as somebody wrote it down: on('used'), at('hit'), hunt."""
     p, name = b.params, b.type.split(":")[1]
-    if name in ("on", "item", "block"):
+    if name in ("on", "item", "block", "rule"):
         return f"on({p['event']!r})"
     return f"at({p['marks'][0]!r})" if name == "step" else f"choice({(p['label'] if isinstance(p['label'], str) else p['label']['en_us'])!r})" if name == "choice" else name
 

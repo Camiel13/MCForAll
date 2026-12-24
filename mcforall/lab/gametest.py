@@ -415,10 +415,14 @@ def _score(name: str) -> int:
     return int(re.search(r"=(-?\d+)", trial.cmd(f"execute as {lab.VIEWER} run mcfa score {name}")[0])[1])
 
 
-def _allow(mod, p: dict):
-    """Make the condition of an item or block true."""
+def whole_name(mod, name: str) -> str:
     from ..export.java import whole
-    trial.cmd(*trial.meet(None, "&".join(whole(mod, x) for x in p["when"].split("&")) if p["when"] else None))
+    return whole(mod, name)
+
+
+def _allow(mod, p: dict):
+    """Make the condition of an item, a block or a rule true."""
+    trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&")) if p["when"] else None))
 
 
 def _meet(when: "str | None", yes: bool = True):
@@ -1372,6 +1376,82 @@ def _structure(t, mod, s):
     trial.cmd(f"kill @e[type=!player,x={x},y={G},z={z},distance=..80]", f"forceload remove {x - 48} {z - 48} {x + 64} {z + 64}")
 
 
+def _rules(t, mod: Mod):
+    """Let each rule happen, as far as one player in this world can, and see whether it does what it says."""
+    from ..export.blocks import block_id
+    from ..export.items import item_id
+    t.section(f"{mod.id}: rules")
+    for i, b in enumerate(mod.all_rules):
+        p = b.params
+        event, of = p["event"], next((n for n in p["of"] if n[0] != "#"), None)
+        away = p["biome"] or p["structure"] or event == "leave" and not p["area"] or any(d != "minecraft:overworld" for d in p["dimension"])
+        why = "asks for another place" if away else "is rare" if p["chance"] < 0.2 else "takes long" if event == "every" and p["every"] > 20 else "asks for a tag" if p["of"] and not of else \
+            "needs a player who logs in" if event == "join" else "needs somebody at a crafting table" if event == "made" else "is about something of the game" if event == "used" and not (of and _own(mod, of)) else ""
+        if why:
+            print(f"not checked: rule {i + 1}, on {event}, which {why}", flush=True)
+            continue
+        x, y, z = ((a + b + 1) // 2 for a, b in zip(p["area"][:3], p["area"][3:])) if p["area"] else (0, G, 0)
+        trial.clear()
+        trial.cmd(f"gamemode survival {lab.VIEWER}", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", "kill @e[type=item]",
+                  "time set noon", f"kill {OTHER}")
+        trial.tp(lab.VIEWER, x + 0.5, y, z + 0.5)
+        if event in ("enter", "night", "when"):                                      # first it is not so
+            trial.cmd(f"tp {lab.VIEWER} {p['area'][3] + 40 if p['area'] else x} {y + 1} {z}")
+        if event == "day":
+            trial.cmd("time set midnight")
+        if event == "when":
+            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&")), False))
+        victim = kind_of(mod, of) if event == "kill" and of and of != "players" else "minecraft:cow"
+        if event == "kill":
+            trial.cmd(f'summon {victim} {x + 0.5} {y} {z + 2.5} {{Tags:["mcfa_other"],NoAI:1b}}')
+        _rest(1.2)                                                                   # healing goes on for a second
+        if p["heal"]:
+            trial.cmd(f"damage {lab.VIEWER} 8 minecraft:generic")
+            time.sleep(0.6)
+        if event != "when":
+            _allow(mod, p)
+        said = _outcomes(mod, p, lab.VIEWER)
+        if p["drop"]:
+            said[f"drop {p['drop'][0]}"] = lambda: _fell(mod, p["drop"][0]) or _has(mod, p["drop"][0])
+        if event == "kill":
+            trial.cmd(f"damage {OTHER} 100000 minecraft:player_attack by {lab.VIEWER}")
+        elif event == "die" and of and of != "players":
+            trial.cmd(f'summon {kind_of(mod, of)} {x + 0.5} {y} {z + 5.5} {{Tags:["mcfa_other"],NoAI:1b}}', f"damage {lab.VIEWER} 100000 minecraft:mob_attack by {OTHER}")
+        elif event == "used":
+            _hold(mod, of, 1)
+            time.sleep(0.4)
+            trial.click(3)
+        elif event in ("die", "back"):
+            trial.cmd(f"kill {lab.VIEWER}")                                          # it comes back by itself
+        elif event == "got":
+            trial.cmd(f"mcfa give {mod.id}:{of} {lab.VIEWER}" if of and _own(mod, of) else f"give {lab.VIEWER} {item_id(mod, of) if of else 'minecraft:stick'}")
+        elif event in ("broken", "placed"):
+            block = block_id(mod, of) if of else "minecraft:stone"
+            trial.look(x + 0.5, y + 1.62, z - 1.0, (x + 0.5, y + 0.3, z + 1.5), floor=False)
+            if event == "broken":
+                trial.cmd(f"setblock {x} {y} {z + 1} {block}", f"gamemode creative {lab.VIEWER}")
+                time.sleep(0.4)
+                trial.click(1)
+            else:
+                _hold(mod, of or "stone", 1)
+                time.sleep(0.4)
+                trial.click(3)
+        elif event in ("enter", "leave"):
+            trial.tp(lab.VIEWER, *((x + 0.5, y, z + 0.5) if event == "enter" else (p["area"][3] + 40, y + 1, z)))
+        elif event in ("day", "night"):
+            trial.cmd("time set noon" if event == "day" else "time set midnight")
+        elif event == "when":
+            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&"))))
+        late, end = dict(said), time.time() + 5 * bool(said) + (p["every"] if event == "every" else 0)
+        while late and time.time() < end:
+            late = {what: test for what, test in late.items() if not test()}
+        if said:
+            t.check(f"rule {i + 1}, on {event}: {', '.join(said)}", not late, f"not: {', '.join(late)}" if late else "")
+        else:
+            print(f"not checked: rule {i + 1}, on {event}: what it does cannot be measured here", flush=True)
+        trial.cmd(f"kill {OTHER}", f"setblock {x} {y} {z + 1} minecraft:air", "time set noon")
+
+
 def run(mods: list[Mod], only: "list[str] | None" = None, speed: float = SPEED) -> trial.Trial:
     """Try all that is in these mods, or only the entities with these names. speed: how many times as fast as usual the game runs meanwhile."""
     global SPEED
@@ -1401,6 +1481,8 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
+        if mod.all_rules and (not only or "rules" in only):
+            _rules(t, mod)
         if not only:
             _effects(t, mod)
             _fogs(t, mod)

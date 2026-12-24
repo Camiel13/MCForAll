@@ -189,6 +189,7 @@ public final class OwnItems {
         ItemStack stack = player.getItemInHand(hand);
         Kind k = kind(stack);
         if (k == null || player.isSpectator()) return false;
+        Rules.item("used", player, stack);
         if (k.does().stream().noneMatch(a -> a.event().equals("used"))) {
             //? if <1.21.3
             //~ if (k.wear() != null) {                    // later versions of the game put it on by themselves

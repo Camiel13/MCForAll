@@ -33,6 +33,8 @@ def java_files(mod: Mod) -> dict[str, bytes]:
         files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
         files |= picture_files(mod, e.name, picture(e))
     files |= item_files(mod) | structure_files(mod) | block_files(mod)
+    if mod.all_rules:
+        files["mcforall/rules.json"] = json_bytes([_rule(mod, b) for b in mod.all_rules], compact=True)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -131,6 +133,15 @@ def params(mod: Mod, b) -> dict:
             out[key] = {whole(mod, n): v for n, v in out[key].items()}
     if out.get("drop"):
         out["drop"] = [item_id(mod, out["drop"][0]), *out["drop"][1:]]
+    return out
+
+
+def _rule(mod: Mod, b) -> dict:
+    from .blocks import block_id
+    out = params(mod, b)
+    if out["event"] in ("broken", "placed"):
+        out["of"] = [n if n[0] == "#" else block_id(mod, n) for n in out["of"]]
+    out["structure"] = [n if ":" in n else f"{mod.id}:{n}" if n in mod.structures else f"minecraft:{n}" for n in out["structure"]]
     return out
 
 

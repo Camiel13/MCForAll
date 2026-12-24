@@ -51,6 +51,9 @@ def digest(*things) -> str:
     return h.hexdigest()[:16]
 
 
+RULES = "rules of the mod"
+
+
 def contents(mod: Mod) -> dict[str, dict]:
     """Everything that can be looked at: "entity dragon" -> its parts, each with a digest."""
     out, base = {}, (__version__, mod.detail.name)
@@ -61,12 +64,14 @@ def contents(mod: Mod) -> dict[str, dict]:
     for kind, all_ in (("item", {n: i for n, i in mod.items.items() if not i.block}), ("block", mod.blocks), ("structure", mod.structures), ("effect", mod.effects), ("sound", mod.sounds)):
         for name, thing in all_.items():
             out[f"{kind} {name}"] = {"": digest(base, thing, mod.items[name]) if kind == "block" else digest(base, thing)}
+    if mod.all_rules:
+        out[RULES] = {"": digest(base, mod.all_rules)}
     return out
 
 
 def _owner(where: str) -> str:
     named = re.match(r"(entity|item|block|structure|effect|sound) '([^']+)'", where)
-    return f"{named[1]} {named[2]}" if named else ""
+    return f"{named[1]} {named[2]}" if named else RULES if re.match(r"rule \d|the rules", where) else ""
 
 
 def _same(issue) -> str:
@@ -80,6 +85,8 @@ def pictures(mod: Mod, kind: str, name: str, changed: set, root: Path) -> list[P
     from ..preview.make import preview, preview_effect, review_sheet
     from ..preview.sounds import preview_sound
     from ..preview.structures import preview_structure
+    if kind == "rules":
+        return []
     if kind == "item":
         return [preview_items(mod, [name], root)]
     if kind == "block":
@@ -105,6 +112,8 @@ def words(mod: Mod, kind: str, name: str) -> list[str]:
     if kind == "entity":
         e = mod.entities[name]
         return [*(x.removeprefix("  ") for x in lines(review(e))[1:]), *weak.behavior(mod, e), *weak.commands(mod, kind, name)]
+    if kind == "rules":
+        return weak.commands(mod, "rule", "")
     return [*{"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name)}[kind](), *weak.commands(mod, kind, name)]
 
 

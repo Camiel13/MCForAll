@@ -10,6 +10,8 @@
 >=26.4 | \b(String|Float)ArgumentType\b | $1Argument
 >=26.4 | \bBoolArgumentType\b | BooleanArgument
 >=26.4 | \bgetFluidInCamera\(\) | getFogType()
+>=26.4 | (\bgetStructureWithPieceAt\(.*\))\.isValid\(\) | $1 != null
+>=26.3 | \bp\.drop\(stack, false\) | p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY)
 >=26.4 | \bb\.visible\b | b.isVisible()
 >=26.3 | \bgetVisibilityPercent\(mob\) | getVisibilityPercent((net.minecraft.server.level.ServerLevel) mob.level(), mob)
 >=26.3 | (submitModel\(.*, -1), null, 0, null\) | $1)

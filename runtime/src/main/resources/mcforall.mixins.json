@@ -9,6 +9,8 @@
     //~ "WornMixin",
     //? end
     "FallingBlockAccessor",
+    "BlockItemMixin",
+    "ServerPlayerMixin",
     "FlyingAccessor",
     //? if >=1.21.6
     "TalkMixin",

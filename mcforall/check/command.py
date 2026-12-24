@@ -23,7 +23,7 @@ _PLACE = "<place vec3>!"
 MCFA = {"list!": {}, "status!": {}, "play": {"<targets entity>": {"<clip string word>!": {}}}, "pose": {"<targets entity>": {"<clip string word>": {"<seconds float 0..>!": {}}}},
         "go": {"<targets entity>": {_PLACE: {}}}, "talk": {"<target entity one>!": {"<page string word>!": {}}}, "choose": {"<number float 1..99>!": {}},
         "variant": {"<targets entity>": {"<name string word>!": {}}}, "home": {"<targets entity>!": {_PLACE: {}}}, "number": {"<targets entity>": {"<name string word>!": {"<value float>!": {}}}},
-        "fly": {"<targets entity>": {"up!": {}, "down!": {}}}, "flag": {"<targets entity>": {"<name string word>!": {"<value bool>!": {}}}},
+        "score": {"<name string word>!": {"<value float>!": {}}}, "fly": {"<targets entity>": {"up!": {}, "down!": {}}}, "flag": {"<targets entity>": {"<name string word>!": {"<value bool>!": {}}}},
         "fog": {"list!": {}, "remove": {"<name string word>!": {}}, "place": {"<name string word>": {"<fog own fog>": {"<from block_pos>": {"<to block_pos>!": {}}}}}},
         "ambient": {"list!": {}, "remove": {"<name string word>!": {}}, "place": {"<name string word>": {"<effect own effect>": {_PLACE: {"<scale float 0.05..20>!": {"<every float 0.1..3600>!": {}}}}}}},
         "physics": {"<targets entity>!": {"<setting string word>": {"<value float 0..>!": {}}}}, "push": {"<targets entity>": {"<x float -60..60>": {"<y float -60..60>": {"<z float -60..60>!": {}}}}},

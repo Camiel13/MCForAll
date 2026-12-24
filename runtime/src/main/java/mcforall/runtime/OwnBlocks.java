@@ -231,6 +231,7 @@ public final class OwnBlocks {
         BlockState state = block.getStateForPlacement(at);
         if (!state.canSurvive(level, pos) || !level.isUnobstructed(state, pos, p == null ? CollisionContext.empty() : CollisionContext.of(p)) || !level.setBlock(pos, state, 11)) return InteractionResult.FAIL;
         block.setPlacedBy(level, pos, state, p, stack);
+        if (p instanceof net.minecraft.server.level.ServerPlayer who) Rules.block("placed", who, pos, state);
         OwnBlock.sound(level, p, pos, state);
         level.gameEvent(GameEvent.BLOCK_PLACE, pos, GameEvent.Context.of(p, state));
         stack.consume(1, p);

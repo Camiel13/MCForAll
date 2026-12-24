@@ -83,6 +83,7 @@ class Mod:
         self.sounds: dict[str, SoundEntry] = {}
         self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
         self.fogs: dict[str, Fog] = {}
+        self.all_rules: list = []                      # what rules() was given, in that order
         self.inner: set[str] = set()                   # effects that belong to something else, such as the halo of a light
         self.inner_sounds: set[str] = set()
 
@@ -151,9 +152,19 @@ class Mod:
         self.fogs[name] = Fog(color, float(start), float(end), float(blend), mist)
         return name
 
+    def rules(self, *rules) -> None:
+        """Add what happens without a creature, item or block of the mod: a player joins, kills, gets, breaks or enters something, it becomes night, a number is reached.
+
+        rules: one or more of `rule.on(...)`: `mod.rules(rule.on("join", first=True, drop="guide"), rule.on("kill", of="zombie", add="score.kills"))`. It may be called more than once."""
+        for one in rules:
+            for b in one if isinstance(one, (list, tuple)) else [one]:
+                if getattr(b, "type", None) != "mcforall:rule":
+                    raise McfaError("rules", f"{getattr(b, 'type', b)!r} is not possible there", 'use rule.on("join", ...)')
+                self.all_rules.append(self._behavior("rule", f"{b.params['event']}_{len(self.all_rules)}", b, "rule"))
+
     def _deeds(self) -> list:
-        """Everything that something in this mod does: what creatures, items and blocks have, with the steps of an attack and the answers of a conversation. Not for content files."""
-        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does)]
+        """Everything that something in this mod does: what creatures, items and blocks have and the rules, with the steps of an attack and the answers of a conversation. Not for content files."""
+        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *self.all_rules]
         return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
 
     @staticmethod

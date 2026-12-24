@@ -32,7 +32,7 @@ def _used(mod: Mod) -> dict[str, set[str]]:
     """The names of effects, sounds and items that something in the mod uses."""
     out = {"effect": set(), "sound": set(), "item": set(), "often": set()}
 
-    def _deeds(behaviors):
+    def deeds(behaviors):
         for b in (p for one in behaviors if hasattr(one, "params") for p in one.parts()):
             out["effect"] |= {str(b.params[k]).split(":")[-1] for k in b.effects if b.params.get(k)}
             out["sound"] |= {b.params[k] for k in b.sounds if b.params.get(k)}
@@ -57,6 +57,7 @@ def _used(mod: Mod) -> dict[str, set[str]]:
         deeds(b.does)
         out["item"] |= {d.item for d in b.drops or ()} | {m.params["gives"] for m in b.makes} | ({b.name} if b.wild else set())
         out["item"] |= {d.params["become"].split(":")[-1] for d in b.does if d.params["become"]}
+    deeds(mod.all_rules)
     for s in mod.structures.values():
         out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
         out["item"] |= {d.item for p, _ in s.plans for c in p.chests.values() for d in c.loot}
@@ -228,8 +229,8 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
 
 
 def commands(mod: Mod, kind: str, name: str) -> list[str]:
-    """What it runs that the game itself does not have."""
-    return [f"{where.partition(', ')[2]}: the game has no command {word!r}, so this needs the mod that brings it" for where, word in named.foreign(mod) if where.startswith(f"{kind} {name!r},")]
+    """What it runs that the game itself does not have. Rules have no name: those are told together."""
+    return [f"{where if kind == 'rule' else where.partition(', ')[2]}: the game has no command {word!r}, so this needs the mod that brings it" for where, word in named.foreign(mod) if where.startswith(f"{kind} {name!r}," if name else f"{kind} ")]
 
 
 def behavior(mod: Mod, e: ir.Entity) -> list[str]:
@@ -276,6 +277,6 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
     elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
         out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
     if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for p, _ in s.plans for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
-                              for o in mod.entities.values() for x in o.behavior if hasattr(x, "parts") for b in x.parts()):
+                              for b in mod._deeds()):
         out.append("it never appears by itself: wild=behavior.wild([...]) says where it lives")
     return out

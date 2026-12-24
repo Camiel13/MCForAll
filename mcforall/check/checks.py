@@ -43,12 +43,12 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
-    out += list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
+    out += list(_rules(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -149,6 +149,16 @@ def _blocks(mod: Mod):
 
 
 SOLID = {"stone", "cobblestone", "stone_bricks", "bricks", "dirt", "grass_block", "oak_planks", "spruce_planks", "deepslate_bricks", "sandstone", "obsidian"}
+
+
+def _rules(mod: Mod):
+    """What happens without a creature, item or block."""
+    for i, b in enumerate(mod.all_rules):
+        p, what = b.params, f"rule {i + 1}, on({b.params['event']!r})"
+        yield from _deed(mod, what, b, 0)
+        if p["dimension"] and p["area"] is None and p["event"] in ("day", "night") and "minecraft:overworld" not in p["dimension"] and not any(":" in d and not d.startswith("minecraft:") for d in p["dimension"]):
+            yield Issue("warn", what, "it is always the same time in that dimension; day and night are those of the overworld", "leave out dimension, or know that it happens there when it becomes night above")
+    yield from _waits(mod, "the rules", mod.all_rules)
 
 
 def _items(mod: Mod):

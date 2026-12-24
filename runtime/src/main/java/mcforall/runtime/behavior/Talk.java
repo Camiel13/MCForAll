@@ -116,7 +116,7 @@ public final class Talk implements Behavior {
         return out;
     }
 
-    static ItemStack stack(String id, int count, ServerPlayer p) {
+    public static ItemStack stack(String id, int count, ServerPlayer p) {
         Identifier name = Identifier.parse(id);
         if (OwnItems.all().containsKey(name)) return OwnItems.stack(name, count, p.registryAccess());
         var item = Names.value(BuiltInRegistries.ITEM, name, "item");

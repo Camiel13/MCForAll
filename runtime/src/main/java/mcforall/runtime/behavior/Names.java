@@ -89,7 +89,7 @@ public final class Names {
         return List.copyOf(out);
     }
 
-    static List<String> strings(JsonObject json, String key) {
+    public static List<String> strings(JsonObject json, String key) {
         JsonElement e = json.get(key);
         if (e == null || e.isJsonNull()) return List.of();
         List<String> out = new ArrayList<>();

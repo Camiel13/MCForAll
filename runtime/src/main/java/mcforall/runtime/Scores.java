@@ -40,8 +40,27 @@ public final class Scores {
         }
 
         void run(MinecraftServer server, Player who) {
-            set.forEach((name, n) -> Scores.set(server, name, n, who));
-            add.forEach((name, n) -> Scores.add(server, name, n, who));
+            world(server);
+            player(server, who);
+        }
+
+        /** Only those of the world, once for whatever number of players. */
+        void world(MinecraftServer server) {
+            change(server, null, true);
+        }
+
+        /** Only those of a player and their team. */
+        void player(MinecraftServer server, Player who) {
+            change(server, who, false);
+        }
+
+        private void change(MinecraftServer server, Player who, boolean world) {
+            set.forEach((name, n) -> {
+                if (name.startsWith("world.") == world) Scores.set(server, name, n, who);
+            });
+            add.forEach((name, n) -> {
+                if (name.startsWith("world.") == world) Scores.add(server, name, n, who);
+            });
         }
     }
 
