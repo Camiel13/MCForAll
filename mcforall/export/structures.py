@@ -3,8 +3,10 @@ import gzip
 import struct
 import zlib
 
+from ..errors import McfaError
+from ..model import pieces
 from ..project import Mod
-from ..structure import state
+from ..structure import _whole, state
 from .files import json_bytes
 from .items import _since, item_id, stack
 
@@ -78,15 +80,39 @@ def own_block(mod: Mod, block: str) -> str:
     return f"{mod.id}:{short}{''.join(rest)}" if name.startswith("minecraft:") and short in mod.blocks else block
 
 
+def whole(mod: Mod, plan) -> dict:
+    """The blocks of a plan, with the other parts of those of this mod that are larger than one."""
+    out = dict(plan.blocks)
+    for p, block in plan.blocks.items():
+        name, own = state(own_block(mod, block))
+        b = mod.blocks.get(name.removeprefix(f"{mod.id}:"))
+        if b is None or not b.large or own.get("part", "0") != "0":
+            continue
+        turn = pieces.SIDES.index(own.get("facing", "north")) if b.turns else 0
+        look = b.looks[int(own.get("stage", 0))]
+        for i, at in enumerate(pieces.cells(b.span)):
+            if not pieces.cell(look, at, b.span).cube_count:
+                continue
+            x, y, z = at
+            for _ in range(turn):
+                x, z = -z, x
+            q = (p[0] + x, p[1] + y, p[2] + z)
+            if i and out.get(q, "minecraft:air") != "minecraft:air":
+                raise McfaError(f"block {b.name!r} at {p} in a plan", f"{out[q]} stands at {q}, where a part of it has to be", "leave that place empty, or let it look another way with [facing=east]")
+            out[q] = _whole(name, {**own, "part": str(i)})
+    return out
+
+
 def nbt(mod: Mod, plan, name: str) -> bytes:
     """The file of blocks, with its lowest corner at 0."""
-    low, _ = plan._bounds()
+    all_ = whole(mod, plan)
+    low = [min(p[i] for p in all_) for i in range(3)]
     palette, blocks = {}, []
     chests = {p: i + 1 for i, p in enumerate(sorted(plan.chests))}
-    for p in sorted(plan.blocks, key=lambda p: (p[1], p[2], p[0])):
-        entry = {"state": palette.setdefault(own_block(mod, plan.blocks[p]), len(palette)), "pos": [a - b for a, b in zip(p, low)]}
+    for p in sorted(all_, key=lambda p: (p[1], p[2], p[0])):
+        entry = {"state": palette.setdefault(own_block(mod, all_[p]), len(palette)), "pos": [a - b for a, b in zip(p, low)]}
         if p in chests:
-            title = state(plan.blocks[p])[0]
+            title = state(all_[p])[0]
             entry["nbt"] = {"id": "minecraft:shulker_box" if title.endswith("shulker_box") else title, "LootTable": f"{mod.id}:chests/{name}_{chests[p]}"}
         blocks.append(entry)
     entities = []
@@ -95,7 +121,7 @@ def nbt(mod: Mod, plan, name: str) -> bytes:
         entities.append({"pos": [float(v) for v in inside], "blockPos": [int(v // 1) for v in inside],
                          "nbt": {"id": kind(mod, who), "Rotation": [Single((yaw + 180) % 360), Single(0)], "PersistenceRequired": Byte(1)}})
     states = [{"Name": n, **({"Properties": own} if own else {})} for n, own in map(state, palette)]
-    return gzip.compress(b"\x0a\x00\x00" + _compound({"DataVersion": WRITTEN, "size": list(plan.size()), "palette": states, "blocks": blocks, "entities": entities}), 9, mtime=0)
+    return gzip.compress(b"\x0a\x00\x00" + _compound({"DataVersion": WRITTEN, "size": [max(p[i] for p in all_) - low[i] + 1 for i in range(3)], "palette": states, "blocks": blocks, "entities": entities}), 9, mtime=0)
 
 
 class Byte(int):

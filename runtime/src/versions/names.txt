@@ -17,6 +17,7 @@
 >=26.3 | (submitModel\(.*, -1), null, 0, null\) | $1)
 >=26.3 | \bPushReaction\.IGNORE\b | PushReaction.IGNORE_ENTITY
 >=26.3 | \bPushReaction\.DESTROY\b | PushReaction.POPPED
+>=26.3 | \bPushReaction\.BLOCK\b | PushReaction.IMMOVEABLE
 >=26.3 | #moj_import | #include
 >=26.3 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withBindGroupLayout(SoftDepth.LAYOUT)
 >=26.3 | \bhurtMarked\b | syncVelocity

@@ -33,6 +33,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -50,25 +52,42 @@ import java.util.Map;
 public class OwnBlock extends Block implements BonemealableBlock {
     static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     static final BooleanProperty POWERED = BlockStateProperties.POWERED;
-    private static final Map<Integer, IntegerProperty> STAGES = new HashMap<>();
+    private static final EnumProperty<Half> HALF = BlockStateProperties.HALF;
+    private static final EnumProperty<StairsShape> SHAPE = BlockStateProperties.STAIRS_SHAPE;
+    private static final Map<Direction, BooleanProperty> BESIDE = net.minecraft.world.level.block.PipeBlock.PROPERTY_BY_DIRECTION;
+    private static final Map<Integer, IntegerProperty> STAGES = new HashMap<>(), PARTS = new HashMap<>();
     private static final int STEP = 10;                    // ticks before somebody who stands on it counts again
     private static OwnBlocks.Kind making;                  // the game asks for the states before our own fields are there
 
     public OwnBlocks.Kind kind;                            // changes only in the lab, see Live
-    private final VoxelShape[][] shapes;                   // per stage, for each side that its front can look to
+    private final Map<BlockState, VoxelShape> shapes = new HashMap<>(), stops = new HashMap<>();
     private final Map<String, Long> ready = new HashMap<>();
     private List<OwnBlocks.Does> does;
 
     OwnBlock(OwnBlocks.Kind kind, Properties p) {
         super(p);
         this.kind = kind;
-        shapes = new VoxelShape[kind.stages()][4];
-        for (int i = 0; i < kind.stages(); i++) for (int side = 0; side < 4; side++) shapes[i][side] = shape(kind.boxes().get(i), side);
         BlockState s = defaultBlockState();
         if (kind.turns()) s = s.setValue(FACING, Direction.NORTH);
         if (kind.stages() > 1) s = s.setValue(stages(kind), 0);
         if (watchesPower(kind)) s = s.setValue(POWERED, false);
+        if (kind.large()) s = s.setValue(parts(kind), 0);
+        if (kind.flips()) s = s.setValue(HALF, Half.BOTTOM);
+        if (kind.corners()) s = s.setValue(SHAPE, StairsShape.STRAIGHT);
+        if (kind.joins() != null) for (Direction d : ways(kind)) s = s.setValue(BESIDE.get(d), false);
         registerDefaultState(s);
+        for (BlockState one : getStateDefinition().getPossibleStates()) {
+            shapes.put(one, shape(one, false));
+            stops.put(one, shape(one, true));
+        }
+    }
+
+    private static List<Direction> ways(OwnBlocks.Kind k) {
+        return k.joins().ends() ? List.of(Direction.values()) : List.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST);
+    }
+
+    private static IntegerProperty parts(OwnBlocks.Kind k) {
+        return PARTS.computeIfAbsent(k.cells().size(), n -> IntegerProperty.create("part", 0, n - 1));
     }
 
     static OwnBlock of(OwnBlocks.Kind kind, Properties p) {
@@ -88,13 +107,124 @@ public class OwnBlock extends Block implements BonemealableBlock {
         return stage(s, kind);
     }
 
-    /** "" when it has no front. */
-    public String side(BlockState s) {
-        return kind.turns() ? s.getValue(FACING).getSerializedName() : "";
+    // ---- one that is larger than a block: every part of it is a block of its own, and all of them come and go together ----
+
+    BlockState part(BlockState s, int part) {
+        return kind.large() ? s.setValue(parts(kind), part) : s;
     }
 
-    BlockState at(BlockState s, int stage) {
-        return s.setValue(stages(kind), stage);
+    /** Whether the look that it has now has something in this part. */
+    boolean present(BlockState s) {
+        return !kind.large() || !kind.looks(s).isEmpty();
+    }
+
+    private int part(BlockState s) {
+        return kind.large() ? s.getValue(parts(kind)) : 0;
+    }
+
+    /** Where a part is, when the first one is at {@code first}. */
+    BlockPos cell(BlockState s, BlockPos first, int part) {
+        int[] c = kind.cells().get(part);
+        if (part == 0 || !kind.turns()) return first.offset(c[0], c[1], c[2]);
+        return switch (s.getValue(FACING)) {
+            case EAST -> first.offset(-c[2], c[1], c[0]);
+            case SOUTH -> first.offset(-c[0], c[1], -c[2]);
+            case WEST -> first.offset(c[2], c[1], -c[0]);
+            default -> first.offset(c[0], c[1], c[2]);
+        };
+    }
+
+    /** Where the first part is of the one that this is a part of. */
+    BlockPos first(BlockState s, BlockPos pos) {
+        return kind.large() ? pos.subtract(cell(s, BlockPos.ZERO, part(s))) : pos;
+    }
+
+    /** Whether the part that has to be here is here. */
+    private boolean same(BlockState s, int part, BlockState there) {
+        return there.is(this) && part(there) == part && stage(there) == stage(s) && (!kind.turns() || there.getValue(FACING) == s.getValue(FACING));
+    }
+
+    /** Puts all of it there, in place of what was there of {@code before}. Nothing happens and it says so when something is in the way. */
+    boolean put(Level level, BlockPos first, BlockState s) {
+        return change(level, first, null, s);
+    }
+
+    private static boolean change(Level level, BlockPos first, BlockState before, BlockState after) {
+        Map<BlockPos, BlockState> old = cells(first, before), now = cells(first, after);
+        for (BlockPos at : now.keySet()) if (!at.equals(first) && !old.containsKey(at) && (!level.isInWorldBounds(at) || !level.getBlockState(at).canBeReplaced())) return false;
+        int quiet = UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS;                // or the parts that stand there already would miss the others, and go
+        for (BlockPos at : old.keySet()) if (!now.containsKey(at)) level.setBlock(at, Blocks.AIR.defaultBlockState(), quiet);
+        now.forEach((at, s) -> {
+            if (!at.equals(first)) level.setBlock(at, s, quiet);
+        });
+        level.setBlock(first, now.get(first), quiet);
+        now.putAll(old);
+        for (BlockPos at : now.keySet()) {
+            BlockState there = level.getBlockState(at);
+            level.updateNeighborsAt(at, there.getBlock());
+            there.updateNeighbourShapes(level, at, UPDATE_ALL);
+        }
+        return true;
+    }
+
+    private static Map<BlockPos, BlockState> cells(BlockPos first, BlockState s) {
+        Map<BlockPos, BlockState> out = new java.util.LinkedHashMap<>();
+        if (s == null) return out;
+        if (!(s.getBlock() instanceof OwnBlock b) || !b.kind.large()) {
+            out.put(first, s);
+            return out;
+        }
+        for (int i = 0; i < b.kind.cells().size(); i++) if (b.present(b.part(s, i))) out.put(b.cell(s, first, i), b.part(s, i));
+        return out;
+    }
+
+    /** Another of its own looks, for all of it. */
+    void look(Level level, BlockPos first, BlockState s, int stage) {
+        BlockState next = part(s, 0).setValue(stages(kind), stage);
+        if (kind.large()) change(level, first, part(s, 0), next);
+        else level.setBlock(first, next, 3);
+    }
+
+    // ---- one that goes with what is beside it ----
+
+    private boolean joins(LevelReader level, BlockPos pos, Direction side) {
+        BlockPos at = pos.relative(side);
+        BlockState there = level.getBlockState(at);
+        if (there.is(this)) return true;
+        for (String n : kind.joins().to()) if (named(there, n)) return true;
+        return kind.joins().solid() && !isExceptionForConnection(there) && there.isFaceSturdy(level, at, side.getOpposite());
+    }
+
+    private static boolean named(BlockState s, String n) {
+        return n.startsWith("#") ? s.is(TagKey.create(Registries.BLOCK, Identifier.parse(n.substring(1)))) : BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString().equals(n);
+    }
+
+    /** The first letters of the sides where it joins something, for the name of its shape on Bedrock. "0" without any. */
+    public String beside(BlockState s) {
+        StringBuilder out = new StringBuilder();
+        for (Direction d : List.of(Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.UP, Direction.DOWN)) if (ways(kind).contains(d) && s.getValue(BESIDE.get(d))) out.append(d.getSerializedName().charAt(0));
+        return out.isEmpty() ? "0" : out.toString();
+    }
+
+    /** What it is with these neighbors. */
+    private BlockState beside(BlockState s, LevelReader level, BlockPos pos) {
+        if (kind.joins() != null) for (Direction d : ways(kind)) s = s.setValue(BESIDE.get(d), joins(level, pos, d));
+        return kind.corners() ? s.setValue(SHAPE, corner(s, level, pos)) : s;
+    }
+
+    /** As the stairs of the game do it. Theirs are named after the way that they go up; ours look at who put them there. */
+    private StairsShape corner(BlockState s, LevelReader level, BlockPos pos) {
+        Direction up = s.getValue(FACING).getOpposite();
+        Direction behind = goesUp(s, level, pos, up), before = goesUp(s, level, pos, up.getOpposite());
+        if (behind != null && behind.getAxis() != up.getAxis() && goesUp(s, level, pos, behind.getOpposite()) != up) return behind == up.getCounterClockWise() ? StairsShape.OUTER_LEFT : StairsShape.OUTER_RIGHT;
+        if (before != null && before.getAxis() != up.getAxis() && goesUp(s, level, pos, before) != up) return before == up.getCounterClockWise() ? StairsShape.INNER_LEFT : StairsShape.INNER_RIGHT;
+        return StairsShape.STRAIGHT;
+    }
+
+    /** Which way one like it goes up on that side, or null when there is none. */
+    private Direction goesUp(BlockState s, LevelReader level, BlockPos pos, Direction side) {
+        BlockState there = level.getBlockState(pos.relative(side));
+        return there.is(this) && (!kind.flips() || there.getValue(HALF) == s.getValue(HALF)) ? there.getValue(FACING).getOpposite() : null;
     }
 
     private static boolean watchesPower(OwnBlocks.Kind k) {
@@ -113,11 +243,12 @@ public class OwnBlock extends Block implements BonemealableBlock {
         does = null;
     }
 
-    private static VoxelShape shape(double[][] boxes, int side) {
+    /** {@code stops}: what stops you there, which is higher than it looks for a fence. */
+    private VoxelShape shape(BlockState s, boolean stops) {
         VoxelShape all = Shapes.empty();
-        for (double[] box : boxes) {
-            double[] b = OwnBlocks.Kind.turned(box, side);
-            all = Shapes.or(all, Shapes.box(b[0], b[1], b[2], b[3], b[4], b[5]));
+        for (OwnBlocks.Look look : kind.looks(s)) for (double[] box : kind.forms().get(look.form()).boxes()) {
+            double[] b = OwnBlocks.Kind.turned(box, look.turn());
+            all = Shapes.or(all, Shapes.box(b[0], b[1], b[2], b[3], stops && kind.high() ? 1.5 : b[4], b[5]));
         }
         return all.optimize();
     }
@@ -127,11 +258,20 @@ public class OwnBlock extends Block implements BonemealableBlock {
         if (making.turns()) states.add(FACING);
         if (making.stages() > 1) states.add(stages(making));
         if (watchesPower(making)) states.add(POWERED);
+        if (making.large()) states.add(parts(making));
+        if (making.flips()) states.add(HALF);
+        if (making.corners()) states.add(SHAPE);
+        if (making.joins() != null) for (Direction d : ways(making)) states.add(BESIDE.get(d));
     }
 
     @Override
     protected VoxelShape getShape(BlockState s, BlockGetter level, BlockPos pos, CollisionContext who) {
-        return shapes[stage(s)][kind.turns() ? switch (s.getValue(FACING)) { case EAST -> 1; case SOUTH -> 2; case WEST -> 3; default -> 0; } : 0];
+        return shapes.get(s);
+    }
+
+    @Override
+    protected VoxelShape getCollisionShape(BlockState s, BlockGetter level, BlockPos pos, CollisionContext who) {
+        return kind.solid() ? stops.get(s) : Shapes.empty();
     }
 
     /** Between two blocks of the same glass there is nothing to see. */
@@ -144,33 +284,46 @@ public class OwnBlock extends Block implements BonemealableBlock {
     public BlockState getStateForPlacement(BlockPlaceContext c) {
         BlockState s = defaultBlockState();
         if (kind.turns()) s = s.setValue(FACING, c.getHorizontalDirection().getOpposite());
-        return watchesPower(kind) ? s.setValue(POWERED, c.getLevel().hasNeighborSignal(c.getClickedPos())) : s;
+        if (kind.flips() && (c.getClickedFace() == Direction.DOWN || c.getClickedFace() != Direction.UP && c.getClickLocation().y - c.getClickedPos().getY() > 0.5)) s = s.setValue(HALF, Half.TOP);
+        s = beside(s, c.getLevel(), c.getClickedPos());
+        return watchesPower(kind) ? s.setValue(POWERED, powered(s, c.getLevel(), c.getClickedPos())) : s;
     }
 
     @Override
     protected BlockState rotate(BlockState s, Rotation turn) {
-        return kind.turns() ? s.setValue(FACING, turn.rotate(s.getValue(FACING))) : s;
+        BlockState out = kind.turns() ? s.setValue(FACING, turn.rotate(s.getValue(FACING))) : s;
+        if (kind.joins() != null) for (Direction d : ways(kind)) out = out.setValue(BESIDE.get(turn.rotate(d)), s.getValue(BESIDE.get(d)));
+        return out;
     }
 
     @Override
     protected BlockState mirror(BlockState s, Mirror mirror) {
-        return kind.turns() ? rotate(s, mirror.getRotation(s.getValue(FACING))) : s;
+        BlockState out = kind.turns() ? s.setValue(FACING, mirror.mirror(s.getValue(FACING))) : s;
+        if (kind.joins() != null) for (Direction d : ways(kind)) out = out.setValue(BESIDE.get(mirror.mirror(d)), s.getValue(BESIDE.get(d)));
+        return out;
     }
 
     @Override
     protected boolean canSurvive(BlockState s, LevelReader level, BlockPos pos) {
-        if (kind.ground().isEmpty()) return true;
+        if (kind.ground().isEmpty() || kind.cells().get(part(s))[1] != 0) return true;
         BlockState below = level.getBlockState(pos.below());
-        for (String n : kind.ground()) {
-            if (n.startsWith("#") ? below.is(TagKey.create(Registries.BLOCK, Identifier.parse(n.substring(1)))) : BuiltInRegistries.BLOCK.getKey(below.getBlock()).toString().equals(n)) return true;
+        return kind.ground().stream().anyMatch(n -> named(below, n));
+    }
+
+    /** What becomes of it when something beside it changes. It looks in the world itself: the game may tell of a block that is not there any more, when redstone opens a door. */
+    private BlockState after(BlockState s, LevelReader level, BlockPos pos, Direction side) {
+        if (!s.canSurvive(level, pos)) return Blocks.AIR.defaultBlockState();
+        if (kind.large()) {
+            BlockPos first = first(s, pos), at = pos.relative(side);
+            for (int i = 0; i < kind.cells().size(); i++) if (cell(s, first, i).equals(at) && present(part(s, i)) && !same(s, i, level.getBlockState(at))) return Blocks.AIR.defaultBlockState();
         }
-        return false;
+        return beside(s, level, pos);
     }
 
     //? if >=1.21.3
     @Override
     protected BlockState updateShape(BlockState s, LevelReader level, net.minecraft.world.level.ScheduledTickAccess ticks, BlockPos pos, Direction side, BlockPos other, BlockState next, RandomSource random) {
-        return s.canSurvive(level, pos) ? s : Blocks.AIR.defaultBlockState();
+        return after(s, level, pos, side);
     }
 
     @Override
@@ -180,7 +333,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
     //? else
     //~ @Override
     //~ protected BlockState updateShape(BlockState s, Direction side, BlockState next, net.minecraft.world.level.LevelAccessor level, BlockPos pos, BlockPos other) {
-    //~     return s.canSurvive(level, pos) ? s : Blocks.AIR.defaultBlockState();
+    //~     return after(s, level, pos, side);
     //~ }
     //~
     //~ @Override
@@ -190,10 +343,19 @@ public class OwnBlock extends Block implements BonemealableBlock {
     //? end
 
     private void power(BlockState s, Level level, BlockPos pos) {
-        if (!(level instanceof ServerLevel server) || !watchesPower(kind) || level.hasNeighborSignal(pos) == s.getValue(POWERED)) return;
-        boolean now = !s.getValue(POWERED);
-        level.setBlock(pos, s.setValue(POWERED, now), 3);
-        happens(now ? "powered" : "unpowered", server, pos, null, null);
+        if (!(level instanceof ServerLevel server) || !watchesPower(kind) || !level.getBlockState(pos).is(this)) return;
+        BlockPos first = first(s, pos);
+        BlockState here = level.getBlockState(first);
+        if (!here.is(this) || powered(here, level, first) == here.getValue(POWERED)) return;
+        boolean now = !here.getValue(POWERED);
+        if (kind.large()) change(level, first, here, here.setValue(POWERED, now));
+        else level.setBlock(first, here.setValue(POWERED, now), 3);
+        happens(now ? "powered" : "unpowered", server, first, null, null);
+    }
+
+    private boolean powered(BlockState s, Level level, BlockPos first) {
+        for (int i = 0; i < kind.cells().size(); i++) if (present(part(s, i)) && level.hasNeighborSignal(cell(s, first, i))) return true;
+        return false;
     }
 
     @Override
@@ -226,12 +388,14 @@ public class OwnBlock extends Block implements BonemealableBlock {
 
     private void grow(BlockState s, ServerLevel level, BlockPos pos, int by) {
         int next = Math.min(kind.stages() - 1, stage(s) + by);
-        level.setBlock(pos, at(s, next), 2);
-        if (next == kind.stages() - 1) happens("grown", level, pos, null, null);
+        BlockPos first = first(s, pos);
+        if (kind.large() ? !change(level, first, part(s, 0), part(s, 0).setValue(stages(kind), next)) : !level.setBlock(first, s.setValue(stages(kind), next), 2)) return;       // no room above it
+        if (next == kind.stages() - 1) happens("grown", level, first, null, null);
     }
 
     @Override
     protected void randomTick(BlockState s, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (part(s) > 0) return;
         if (!ripe(s) && level.getRawBrightness(pos, 0) >= kind.grows().light() && random.nextFloat() < kind.grows().chance()) grow(s, level, pos, 1);
         if (period() > 0 && !level.getBlockTicks().hasScheduledTick(pos, this)) level.scheduleTick(pos, this, period());        // land that is new never told us that we are there
     }
@@ -277,7 +441,10 @@ public class OwnBlock extends Block implements BonemealableBlock {
 
     @Override
     protected void onPlace(BlockState s, Level level, BlockPos pos, BlockState before, boolean moved) {
-        if (!level.isClientSide() && !before.is(this) && period() > 0) level.scheduleTick(pos, this, period());
+        if (level.isClientSide() || before.is(this) || part(s) > 0) return;
+        if (period() > 0) level.scheduleTick(pos, this, period());
+        if (kind.large() && !moved && cells(pos, s).entrySet().stream().anyMatch(c -> !level.getBlockState(c.getKey()).equals(c.getValue())))
+            change(level, pos, before.getBlock() instanceof OwnBlock b && b.kind.large() && b.part(before) == 0 ? before : null, s);      // a command puts only this part down
     }
 
     @Override
@@ -293,6 +460,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
     @Override
     protected InteractionResult useWithoutItem(BlockState s, Level level, BlockPos pos, Player p, BlockHitResult hit) {
         ItemStack stack = p.getMainHandItem();
+        pos = first(s, pos);
         boolean mine = does().stream().anyMatch(d -> d.event().equals("used") && fits(d, stack) && (!(level instanceof ServerLevel here) || may(d, here, p)));
         if (!mine && kind.holds() == 0) return InteractionResult.PASS;
         if (level instanceof ServerLevel server) {
@@ -313,7 +481,12 @@ public class OwnBlock extends Block implements BonemealableBlock {
 
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState s, Player p) {
-        if (level instanceof ServerLevel server) happens("broken", server, pos, p, null);
+        if (level instanceof ServerLevel server) {
+            BlockPos first = first(s, pos);
+            happens("broken", server, first, p, null);
+            // The other parts go after this one, and the first of them gives what the whole gives: not to who may not have it
+            if (part(s) > 0 && (p.isCreative() || !p.hasCorrectToolForDrops(s)) && level.getBlockState(first).is(this)) level.setBlock(first, Blocks.AIR.defaultBlockState(), UPDATE_ALL | UPDATE_SUPPRESS_DROPS);
+        }
         return super.playerWillDestroy(level, pos, s, p);
     }
 
@@ -343,7 +516,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
     //? end
 
     private void stepped(Level level, BlockPos pos, Entity who) {
-        if (level instanceof ServerLevel server && who instanceof LivingEntity e && e.isAlive() && !e.isSpectator()) happens("stepped", server, pos, e, null);
+        if (level instanceof ServerLevel server && who instanceof LivingEntity e && e.isAlive() && !e.isSpectator()) happens("stepped", server, first(level.getBlockState(pos).is(this) ? level.getBlockState(pos) : defaultBlockState(), pos), e, null);
     }
 
     private void happens(String event, ServerLevel level, BlockPos pos, LivingEntity who, ItemStack stack) {
@@ -369,7 +542,8 @@ public class OwnBlock extends Block implements BonemealableBlock {
         }
         if (d.chance() < 1 && level.getRandom().nextDouble() >= d.chance()) return true;
         BlockState here = level.getBlockState(pos);
-        double top = here.is(this) ? getShape(here, level, pos, CollisionContext.empty()).max(Direction.Axis.Y) : 1;
+        double top = !here.is(this) ? 1 : cells(pos, here).entrySet().stream().filter(c -> c.getKey().getX() == pos.getX() && c.getKey().getZ() == pos.getZ())
+                .mapToDouble(c -> c.getKey().getY() - pos.getY() + shapes.get(c.getValue()).max(Direction.Axis.Y)).max().orElse(1);
         Vec3 middle = Vec3.atBottomCenterOf(pos).add(0, top, 0);
         Vec3 way = who == null ? new Vec3(0, 1, 0) : who.position().subtract(Vec3.atBottomCenterOf(pos)).multiply(1, 0, 1);
         Deed.Aim aim = new Deed.Aim(middle, new Vec3(0, 1, 0), who);
@@ -387,7 +561,8 @@ public class OwnBlock extends Block implements BonemealableBlock {
         Block other = Names.value(BuiltInRegistries.BLOCK, d.become(), "block");
         if (other == null || !here.is(this)) return true;
         BlockState next = other.defaultBlockState();
-        for (Property<?> same : here.getProperties()) if (next.hasProperty(same) && same != stagesOrNull()) next = copy(here, next, same);
+        for (Property<?> same : here.getProperties()) if (next.hasProperty(same) && same != stagesOrNull() && !same.getName().equals("part")) next = copy(here, next, same);
+        if (kind.large() || other instanceof OwnBlock o && o.kind.large()) return !change(level, pos, here, next);
         level.setBlock(pos, next, 3);
         return false;
     }
@@ -425,7 +600,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
 
         @Override
         public BlockEntity newBlockEntity(BlockPos pos, BlockState s) {
-            return new Store(pos, s);
+            return super.part(s) > 0 ? null : new Store(pos, s);
         }
 
         @Override

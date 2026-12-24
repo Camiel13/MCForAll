@@ -110,7 +110,7 @@ final class Store extends BaseContainerBlockEntity {
         }
         OwnBlock block = (OwnBlock) s.getBlock();
         int look = busy >= 0 ? 1 : 0;
-        if (kind().stages() > 1 && block.stage(s) != look) level.setBlock(pos, block.at(s, look), 3);
+        if (kind().stages() > 1 && block.stage(s) != look) block.look(level, pos, s, look);
     }
 
     private void stop() {

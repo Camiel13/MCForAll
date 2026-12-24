@@ -1384,6 +1384,12 @@ AT = f"0 {G} 1"                                              # where the block s
 UNDER, BESIDE = f"0 {G - 1} 1", f"1 {G} 1"
 
 
+def _middle(b, stage: int) -> tuple:
+    """A place to aim at: the middle of the largest box that stops a player."""
+    x0, y0, z0, x1, y1, z1 = max(b.shapes[stage], key=lambda s: (s[3] - s[0]) * (s[4] - s[1]) * (s[5] - s[2]))
+    return (x0 + x1) / 2, G + (y0 + y1) / 2, 1 + (z0 + z1) / 2
+
+
 def _is(what: str) -> bool:
     return trial.passed(f"execute if block {AT} {what}")
 
@@ -1410,7 +1416,7 @@ def _block(t, mod: Mod, b):
     def fresh(stage: "int | None" = None, more: str = ""):
         trial.cmd(f"setblock {AT} air", "kill @e[type=item]", f"setblock {AT} {me}" + (f"[stage={stage}]" if stage is not None and steps > 1 else "") + more)
     trial.clear()
-    trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", "time set noon", f"fill -1 {G} -1 2 {G + 2} 3 air", "gamerule natural_health_regeneration false")
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", "time set noon", f"fill -3 {G} -1 3 {G + 3} 4 air", "gamerule natural_health_regeneration false")
     for ground in b.ground and GROUNDS:
         trial.cmd(f"setblock {UNDER} minecraft:{ground}")
         if any(trial.passed(f"execute if block {UNDER} {n if n[0] == '#' else block_id(mod, n)}") for n in b.ground):
@@ -1424,6 +1430,7 @@ def _block(t, mod: Mod, b):
         down = trial.until(lambda: _is(me + ("[facing=north]" if b.turns else "")), 3) is not None
         t.check("a player puts it down", down, "" if down else f"{b.name} is not there" + (", or looks the wrong way" if b.turns else ""))
         t.check("  and has one less", trial.until(lambda: not trial.passed(f"execute if items entity {lab.VIEWER} weapon.mainhand *"), 2) is not None)
+    _beside(t, mod, b, me, fresh)
     if b.ground:
         fresh()
         trial.cmd(f"setblock {UNDER} minecraft:glass")
@@ -1432,8 +1439,7 @@ def _block(t, mod: Mod, b):
     wrong = []
     for i in range(1 if b.makes else steps):                       # a machine that has nothing to do goes back to its first look; it is seen at work further on
         fresh(i)
-        low = min(1.0, max(box[4] for box in b.shapes[i])) / 2
-        trial.look(0.5, G + 1.62, -1.0, (0.5, G + low, 1.5), floor=False)
+        trial.look(0.5, G + 1.62, -1.0, _middle(b, i), floor=False)
         if trial.until(lambda: me in (seen := lab.client_view().get("block") or "") and (steps == 1 or f"stage={i}" in seen), 3) is None:
             wrong.append(b.file(i))
     t.check(f"players see {'it' if steps == 1 or b.makes else f'its {steps} looks'}", not wrong, wrong or "")
@@ -1473,15 +1479,61 @@ def _block(t, mod: Mod, b):
             n = re.search(r"\d+", trial.cmd(f"fill -8 {G} -8 8 {G + 15} 8 air replace {me}")[0])
             t.check("the land can have it", bool(n) and int(n[0]) > 0, said)
         trial.cmd(f"fill -8 {G + 3} -8 8 {G + 15} 8 air")
-    trial.cmd(f"fill -1 {G} -1 2 {G + 2} 3 air", f"setblock {UNDER} minecraft:grass_block", "kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}",
+    trial.cmd(f"fill -3 {G} -1 3 {G + 3} 4 air", f"fill -3 {G - 1} -1 3 {G - 1} 5 minecraft:grass_block", "kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}",
               f"gamemode spectator {lab.VIEWER}", "gamerule natural_health_regeneration true")
     trial.clear()
+
+
+def _beside(t, mod: Mod, b, me: str, fresh):
+    """What it takes besides its own place, and how it goes with others there."""
+    from ..export.blocks import forms
+    from ..model import pieces
+    if b.large:
+        cells, there = pieces.cells(b.span), {}
+        for when, _, turn in forms(b)[1]:
+            if turn == 0:
+                there.setdefault(int(when.get("stage", 0)), []).append(int(when["part"]))
+        for stage, parts in there.items():
+            if b.makes and stage:                          # it rests again at once
+                continue
+            fresh(stage)
+            at = {n: "{} {} {}".format(cells[n][0], G + cells[n][1], cells[n][2] + 1) for n in parts}
+            missing = [n for n in parts if not trial.passed(f"execute if block {at[n]} {me}[part={n}]")]
+            t.check(f"it is there with all {len(parts)} parts" + (f", in look {stage}" if len(there) > 1 else ""), not missing, missing or "")
+            trial.cmd(f"setblock {at[parts[-1]]} air destroy")
+            left = [n for n in parts if trial.passed(f"execute if block {at[n]} {me}")]
+            t.check("  and they go together", not left, left or "")
+            if b.drops is None:
+                t.check("  and give one of it", trial.until(lambda: _fell(mod, b.name, 1), 2) is not None)
+    if b.joins:
+        fresh()
+        way = next((n for n, _ in b.joins.pieces if n in ("side", "edge", "corner")), None)
+        at, says = (f"{BESIDE}", "east") if way else (f"0 {G + 1} 1", "up")
+        trial.cmd(f"setblock {at} {me}")
+        joined = trial.until(lambda: _is(f"{me}[{says}=true]"), 2) is not None
+        t.check("it joins its neighbor", joined and trial.passed(f"execute if block {at} {me}[{'west' if way else 'down'}=true]"))
+        trial.cmd(f"setblock {at} air")
+        t.check("  and is alone again without it", trial.until(lambda: _is(f"{me}[{says}=false]"), 2) is not None)
+    if b.corners:
+        for z, what in ((2, "outer"), (0, "inner")):       # it goes up to the south
+            fresh()
+            trial.cmd(f"setblock 0 {G} {z} {me}[facing=east]")
+            t.check(f"it has an {what} corner", trial.until(lambda: _is(f"{me}[shape={what}_left]") or _is(f"{me}[shape={what}_right]"), 2) is not None)
+            trial.cmd(f"setblock 0 {G} {z} air")
+    if b.flips:
+        trial.cmd(f"setblock {AT} air", f"setblock 0 {G + 2} 1 minecraft:stone")
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G + 2, 1.3), floor=False)
+        _hold(mod, b.name)
+        time.sleep(0.4)
+        trial.click(3)
+        t.check("it hangs upside down", trial.until(lambda: trial.passed(f"execute if block 0 {G + 1} 1 {me}[half=top]"), 3) is not None)
+        trial.cmd(f"setblock 0 {G + 1} 1 air", f"setblock 0 {G + 2} 1 air")
 
 
 def _mined(t, mod: Mod, b, me: str, fresh):
     """With the tool that it asks for, and without one that is good enough."""
     fresh(len(b.looks) - 1 if b.grows else None)
-    trial.look(0.5, G + 1.62, -1.0, (0.5, G + min(1.0, b.shapes[-1][0][4]) / 2, 1.5), floor=False)
+    trial.look(0.5, G + 1.62, -1.0, _middle(b, -1), floor=False)
     tool = f"minecraft:diamond_{b.tool}" if b.tool else None
     sure = [b.name] if b.drops is None else [d.item for d in b.drops if d.chance >= 1 and d.least >= 1]
     if b.hardness > 100:
@@ -1508,7 +1560,7 @@ def _mined(t, mod: Mod, b, me: str, fresh):
         else:
             time.sleep(0.5)
             t.check("  but nothing with a worse tool", broken and not any(_fell(mod, n) or _has(mod, n) for n in sure))
-    trial.cmd(f"effect clear {lab.VIEWER} minecraft:haste")
+    trial.cmd(f"effect clear {lab.VIEWER} minecraft:haste", f"fill -3 {G - 1} 2 3 {G - 1} 5 minecraft:grass_block")          # what it went on to dig behind a thin one
 
 
 def _has(mod: Mod, name: str) -> bool:
@@ -1556,7 +1608,7 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
     who = OTHER if p["radius"] else lab.VIEWER
     trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", f"setblock {BESIDE} air", f"kill {OTHER}",
               f"summon minecraft:cow 2.5 {G} 1.5 {{Tags:[\"mcfa_other\"]}}", f"attribute {OTHER} minecraft:movement_speed base set 0", f"attribute {OTHER} minecraft:max_health base set 200", f"data merge entity {OTHER} {{Health:100f}}")
-    trial.look(0.5, G + 1.62, -1.0, (0.5, G + min(1.0, b.shapes[0][0][4]) / 2, 1.5), floor=False)
+    trial.look(0.5, G + 1.62, -1.0, _middle(b, 0), floor=False)
     _hold(mod, b.name if event == "placed" else next((n for n in p["item"] if n[0] != "#"), None) if event == "used" else None)
     if event == "used" and not p["item"]:                                            # an empty hand fits, as long as nothing before it asks for that
         time.sleep(0.2)

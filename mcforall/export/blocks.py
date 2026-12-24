@@ -1,6 +1,9 @@
 """Blocks of a mod: what the game reads by itself (looks, drops, tags, where they lie in the ground), and one file each for the runtime, which registers them."""
-from ..block import layer
-from ..model import ir
+from dataclasses import dataclass
+from itertools import product
+
+from ..block import layer, shapes
+from ..model import ir, pieces
 from ..project import Mod
 from .files import json_bytes, png_bytes
 from .geometry import geometry_file, number
@@ -9,28 +12,67 @@ from .held import sheet, shining
 from .items import _since, item_id
 from .structures import loot
 
-FORMAT = 1
+FORMAT = 2
 TOOLS = {"wood": None, "stone": "needs_stone_tool", "iron": "needs_iron_tool", "diamond": "needs_diamond_tool"}
-SIDES = {"north": 0, "east": 90, "south": 180, "west": 270}
+SIDES = pieces.SIDES
 TICK = 68.27                                                             # seconds between two random ticks of a block, on average
+
+
+@dataclass
+class Form:
+    """One shape that a block can have. file: the name of its model; texture: that of its picture."""
+    file: str
+    texture: str
+    model: ir.Model
+
+
+def forms(b: ir.Block) -> tuple[list[Form], list[tuple[dict, int, int]]]:
+    """Every shape of a block, and (the state that it is for, which shape, how many quarters to the right). In a state without a value for something it is for all of those. Several can be for one state of a block that joins others."""
+    out, states = [], []
+    if b.joins:
+        for i, (when, m) in enumerate(b.joins.pieces):
+            out.append(Form(f"{b.name}.{when}", b.name, m))
+            for turn, side in enumerate(SIDES) if when in ("side", "edge", "corner") else [(0, when)]:
+                states.append(({} if when == "always" else {when: "true"} if when in ("up", "down") else {side: "true" if when == "side" else "false"}
+                               | ({pieces.SIDES[(turn + 1) % 4]: "false"} if when == "corner" else {}), i, turn))
+        return out, states
+    cells, sides = pieces.cells(b.span), list(enumerate(SIDES)) if b.turns else [(0, None)]
+    for i, m in enumerate(b.looks):
+        looks = [(b.file(i), m, {"stage": str(i)} if len(b.looks) > 1 else {}, 0)]
+        if b.corners:
+            looks = [(b.name, m, {"shape": "straight"}, 0), *((f"{b.name}.{n}", c, {"shape": f"{n}_{hand}"}, turn) for n, c in zip(("outer", "inner"), b.corners) for hand, turn in (("right", 0), ("left", 3)))]
+        for file, model, state, more in looks:
+            for half in ("bottom", "top") if b.flips else (None,):
+                for part, at in enumerate(cells):
+                    one = pieces.cell(model, at, b.span) if b.large else pieces.upside_down(model) if half == "top" else model
+                    if not one.cube_count:
+                        continue
+                    name = file + (".top" if half == "top" else "") + (f".{part}" if part else "")
+                    n = next((k for k, f in enumerate(out) if f.file == name), len(out))
+                    if n == len(out):
+                        out.append(Form(name, file, one))
+                    states += [({**({"facing": side} if side else {}), **state, **({"half": half} if half else {}), **({"part": str(part)} if b.large else {})}, n, (turn + more) % 4) for turn, side in sides]
+    return out, states
 
 
 def block_files(mod: Mod) -> dict[str, bytes]:
     files, tags = {}, {}
     for b in mod.blocks.values():
         assets, own, data = f"assets/{mod.id}", f"{mod.id}:{b.name}", f"data/{mod.id}"
-        variants = {}
-        for i, m in enumerate(b.looks):
-            texture = f"{mod.id}:block/{b.file(i)}"
-            files[f"{assets}/textures/block/{b.file(i)}.png"] = png_bytes(_padded(sheet(m)))
-            made = _fitted(shape(m, texture, _since), m)
-            files[f"{assets}/models/block/{b.file(i)}.json"] = json_bytes(made, compact=True)
+        all_, states = forms(b)
+        for f in all_:
+            made = fitted(shape(f.model, f"{mod.id}:block/{f.texture}", _since), f.model)
+            files[f"{assets}/models/block/{f.file}.json"] = json_bytes(made, compact=True)
+            files[f"{assets}/textures/block/{f.texture}.png"] = png_bytes(_padded(sheet(f.model)))
             if "glow" in made["textures"]:
-                files[f"{assets}/textures/block/{b.file(i)}_glow.png"] = png_bytes(_padded(shining(m)))
-            for side, turn in SIDES.items() if b.turns else [(None, 0)]:
-                key = ",".join(([f"facing={side}"] if side else []) + ([f"stage={i}"] if len(b.looks) > 1 else []))
-                variants[key] = {"model": texture, **({"y": turn} if turn else {})}
-        files[f"{assets}/blockstates/{b.name}.json"] = json_bytes({"variants": variants})
+                files[f"{assets}/textures/block/{f.texture}_glow.png"] = png_bytes(_padded(shining(f.model)))
+        looks = [({k: when[k] for k in sorted(when)}, {"model": f"{mod.id}:block/{all_[i].file}", **({"y": turn * 90} if turn else {})}) for when, i, turn in states]
+        if b.joins:
+            made = {"multipart": [{**({"when": when} if when else {}), "apply": look} for when, look in looks]}
+        else:                                              # a part that is not there in this look is never in the world, and draws nothing
+            there = {",".join(f"{k}={v}" for k, v in when.items()): look for when, look in looks}
+            made = {"variants": there | {k: {"model": "minecraft:block/air"} for k in _gone(b) if k not in there}}
+        files[f"{assets}/blockstates/{b.name}.json"] = json_bytes(made)
         files[f"mcforall/blocks/{b.name}.json"] = json_bytes(definition(mod, b), compact=True)
         files[f"{data}/loot_table/blocks/{b.name}.json"] = json_bytes(_drops(mod, b))
         if b.tool:
@@ -44,6 +86,15 @@ def block_files(mod: Mod) -> dict[str, bytes]:
     return files
 
 
+def _gone(b: ir.Block) -> list[str]:
+    """The states of the parts that a large block does not have in one of its looks."""
+    if not b.large:
+        return []
+    own = {"facing": SIDES if b.turns else (), "part": range(len(pieces.cells(b.span))), "stage": range(len(b.looks)) if len(b.looks) > 1 else ()}
+    own = {k: v for k, v in own.items() if v}
+    return [",".join(f"{k}={v}" for k, v in zip(own, values)) for values in product(*own.values())]
+
+
 def _side(n: int) -> int:
     return -(-n // 16) * 16
 
@@ -55,7 +106,7 @@ def _padded(art):
     return np.pad(art, ((0, _side(h) - h), (0, _side(w) - w), (0, 0)))
 
 
-def _fitted(made: dict, model: ir.Model) -> dict:
+def fitted(made: dict, model: ir.Model) -> dict:
     h, w = model.texture.shape[:2]
     for e in made["elements"]:
         for f in e["faces"].values():
@@ -72,18 +123,22 @@ def definition(mod: Mod, b: ir.Block) -> dict:
         if out["become"]:
             out["become"] = block_id(mod, out["become"])
         return out
-    steps = len(b.looks) - 1
+    steps, (all_, states) = len(b.looks) - 1, forms(b)
+    solid = [shapes(f.model) for f in all_]
     return {"format": FORMAT, "id": f"{mod.id}:{b.name}", "hardness": number(b.hardness), "needs_tool": b.level is not None, "like": b.like, "light": b.light, "turns": b.turns, "solid": b.solid,
-            "friction": number(0.6 + 0.38 * b.slide), "power": b.power, "stages": len(b.looks), "shapes": [[[number(v) for v in box] for box in s] for s in b.shapes], "full": all(b.full),
+            "friction": number(0.6 + 0.38 * b.slide), "power": b.power, "stages": len(b.looks), "forms": [{"file": f.file, "texture": f.texture, "boxes": [[number(v) for v in box] for box in made]} for f, (made, _) in zip(all_, solid)],
+            "states": [[when, i, turn] for when, i, turn in states], "full": not b.joins and all(whole for _, whole in solid), "flips": b.flips, "high": b.high, "corners": bool(b.corners),
+            "cells": [list(c) for c in pieces.cells(b.span)], "joins": {"to": [n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.joins.to], "solid": b.joins.solid,
+                                                                        "ends": any(n in ("up", "down") for n, _ in b.joins.pieces)} if b.joins else None,
             "layer": _layer(b), "ground": _same([n if n[0] == "#" or ":" in n else block_id(mod, n) for n in b.ground]), "holds": b.holds, "makes": [params(mod, m) for m in b.makes],
             "grows": {"chance": number(round(min(1, TICK * steps / (b.grows.minutes * 60)), 5)), "light": b.grows.light, "bone_meal": b.grows.bone_meal} if b.grows else None,
-            "files": [b.file(i) for i in range(len(b.looks))], "wild": {"biomes": b.wild.biomes, "patch": b.wild.patch} if b.wild else None, "does": [deed(x) for x in b.does]}
+            "wild": {"biomes": b.wild.biomes, "patch": b.wild.patch} if b.wild else None, "does": [deed(x) for x in b.does]}
 
 
 def _layer(b: ir.Block) -> str:
     """Before 26.1 the game has to be told that a block has holes, and the texture of what shines on it has them."""
-    how = layer(b.looks)
-    return "cutout" if how == "solid" and not _since("26.1") and any("glow" in shape(m, "", _since)["textures"] for m in b.looks) else how
+    how = layer(b.models())
+    return "cutout" if how == "solid" and not _since("26.1") and any("glow" in shape(m, "", _since)["textures"] for m in b.models()) else how
 
 
 def block_id(mod: Mod, name: str) -> str:
@@ -102,33 +157,42 @@ def _same(names) -> list[str]:
 
 def _drops(mod: Mod, b: ir.Block) -> dict:
     itself = [ir.Drop(b.name)]
-    if b.grows is None:
-        return loot(mod, itself if b.drops is None else b.drops, "block")
-    ripe, own, stage = loot(mod, itself if b.drops is None else b.drops, "block")["pools"], loot(mod, itself, "block")["pools"], str(len(b.looks) - 1)
+    of = loot(mod, itself if b.drops is None else b.drops, "block")
+    if b.grows is None and not b.large:
+        return of
+    ripe, own, stage = of["pools"], loot(mod, itself, "block")["pools"], str(len(b.looks) - 1)
     new, name = _since("26.3"), f"{mod.id}:{b.name}"
 
-    def only(pool, yes):
-        one = {"type": "minecraft:match_block", "blocks": name, "state": {"stage": stage}} if new else {"condition": "minecraft:block_state_property", "block": name, "properties": {"stage": stage}}
+    def only(pool, yes, state=None):
+        state = state or {"stage": stage}
+        one = {"type": "minecraft:match_block", "blocks": name, "state": state} if new else {"condition": "minecraft:block_state_property", "block": name, "properties": state}
         if not yes:
             one = {"type": "minecraft:inverted", "term": one} if new else {"condition": "minecraft:inverted", "term": one}
         if new:
             return pool | {"condition": {"type": "minecraft:all_of", "terms": [one, pool["condition"]]} if "condition" in pool else one}
         return pool | {"conditions": [one, *pool.get("conditions", ())]}
-    return {"type": "minecraft:block", "pools": [only(p, True) for p in ripe] + [only(p, False) for p in own]}
+    pools = [only(p, True) for p in ripe] + [only(p, False) for p in own] if b.grows else ripe
+    return {"type": "minecraft:block", "pools": [only(p, True, {"part": "0"}) for p in pools] if b.large else pools}      # whatever part goes, it falls out of one
 
 
 def _wild(mod: Mod, b: ir.Block) -> dict[str, bytes]:
     """The parts of the making of land that put it there. The runtime says in which biomes."""
     new, w, own = _since("26.3"), b.wild, f"{mod.id}:{b.name}"
     top = {"stage": str(len(b.looks) - 1)} if b.grows else {}
-    if new:
-        state = {"id": own, "properties": top} if top else own
-    else:
-        state = {"Name": own, **({"Properties": top} if top else {})}
+
+    def written(**more):
+        all_ = {**top, **more}
+        return ({"id": own, "properties": all_} if all_ else own) if new else {"Name": own, **({"Properties": all_} if all_ else {})}
+    state = written()
     often = [{"type": "minecraft:count", "count": max(1, round(w.count))}] if w.count >= 1 else [{"type": "minecraft:rarity_filter", "chance": round(1 / w.count)}]
     if w.patch:
         of = {"to_place": state if new else {"type": "minecraft:simple_state_provider", "state": state}}
         made = {"type": "minecraft:simple_block", **(of if new else {"config": of})}
+        if b.large:                                        # a tall plant
+            parts = [written(part=str(i)) for i, at in enumerate(pieces.cells(b.span)) if pieces.cell(b.looks[-1], at, b.span).cube_count]
+            of = {"allowed_placement": {"type": "minecraft:matching_blocks", "blocks": "minecraft:air"}, "direction": "up", "prioritize_tip": False,
+                  "layers": [{"height": 1, "provider": p if new else {"type": "minecraft:simple_state_provider", "state": p}} for p in parts]}
+            made = {"type": "minecraft:block_column", **(of if new else {"config": of})}
 
         def about(n):
             return {"type": "minecraft:uniform", "min_inclusive": -n, "max_inclusive": n}
@@ -154,17 +218,26 @@ SOUNDS = (("wood", "wood"), ("planks", "wood"), ("log", "wood"), ("iron", "metal
           ("gravel", "gravel"), ("dirt", "gravel"), ("grass", "grass"), ("leaves", "grass"), ("wheat", "grass"), ("snow", "snow"))
 
 
+def together(b: ir.Block) -> list[Form]:
+    """How a block that joins others looks with every choice of neighbors: "fence.ns" with one to the north and one to the south. Bedrock takes one model for a block."""
+    ends = [n for n in ("up", "down") if any(w in ("up", "down") for w, _ in b.joins.pieces)]
+    out = []
+    for there in product((False, True), repeat=4 + len(ends)):
+        sides = [n for n, yes in zip((*SIDES, *ends), there) if yes]
+        out.append(Form(f"{b.name}.{''.join(n[0] for n in sides) or '0'}", b.name, pieces.beside(b.joins, sides, "up" in sides, "down" in sides)))
+    return out
+
+
 def bedrock_blocks(mod: Mod) -> dict[str, bytes]:
     """Shapes, textures and sounds for Bedrock. Every state of a block of Java is a block of its own there, which the runtime tells Geyser."""
     files, textures, sounds = {}, {}, {}
     for b in mod.blocks.values():
-        for i, m in enumerate(b.looks):
-            name = b.file(i)
-            files[f"textures/blocks/{mod.id}/{name}.png"] = png_bytes(sheet(m))
-            files[f"models/blocks/{mod.id}/{name}.geo.json"] = json_bytes(geometry_file(m, f"geometry.{mod.id}.block.{name}"), compact=True)
-            textures[f"{mod.id}.block.{name}"] = {"textures": f"textures/blocks/{mod.id}/{name}"}
+        for f in together(b) if b.joins else forms(b)[0]:
+            files[f"textures/blocks/{mod.id}/{f.texture}.png"] = png_bytes(sheet(f.model))
+            files[f"models/blocks/{mod.id}/{f.file}.geo.json"] = json_bytes(geometry_file(f.model, f"geometry.{mod.id}.block.{f.file}"), compact=True)
+            textures[f"{mod.id}.block.{f.texture}"] = {"textures": f"textures/blocks/{mod.id}/{f.texture}"}
             for side in SIDES if b.turns else ("",):
-                sounds[f"{mod.id}:{name}{'_' + side if side else ''}"] = {"sound": next((s for word, s in SOUNDS if word in b.like), "stone")}
+                sounds[f"{mod.id}:{f.file}{'_' + side if side else ''}"] = {"sound": next((s for word, s in SOUNDS if word in b.like), "stone")}
     if textures:
         files["textures/terrain_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.terrain", "padding": 8, "num_mip_levels": 4, "texture_data": textures})
         files["blocks.json"] = json_bytes({"format_version": "1.21.40", **sounds})

@@ -53,7 +53,7 @@ import java.util.stream.Stream;
  * as with every mod that has blocks. Geyser gets them as blocks of Bedrock, see {@code geyser.BlockBridge}.
  */
 public final class OwnBlocks {
-    public static final int FORMAT = 1;
+    public static final int FORMAT = 2;
     private static final Map<Identifier, OwnBlock> ALL = new LinkedHashMap<>();
     static BlockEntityType<Store> store;
 
@@ -67,9 +67,31 @@ public final class OwnBlocks {
     /** When something happens to the block. {@code become}: the block that takes its place, or null. {@code drop}: the item, least, most and chance, or null. */
     record Does(String event, int every, double chance, int cooldown, Names.Items item, String use, JsonArray drop, Identifier become, Deed deed, Scores.Change numbers) {}
 
-    /** {@code boxes}: per stage what stops you, in shares of a block, with its front to the north. {@code files}: per stage the name of its shape and texture. {@code layer}: "solid", "cutout" with holes, or "translucent". */
-    public record Kind(Identifier id, float hardness, boolean needsTool, Identifier like, int[] light, boolean turns, boolean solid, float friction, int power, List<double[][]> boxes, boolean full,
-                       String layer, List<String> ground, int holds, List<Make> makes, Grow grows, List<String> files, List<String> biomes, boolean patch, List<JsonObject> does) {
+    /** One shape of a block. {@code boxes}: what stops you, in shares of a block, with its front to the north. */
+    public record Form(String file, String texture, double[][] boxes) {}
+
+    /** In which state it has a shape, turned so many quarters to the right. {@code when}: names and values of the state; the others do not matter. */
+    public record Look(Map<String, String> when, int form, int turn) {
+        boolean is(BlockState s) {
+            int same = 0;
+            for (var p : s.getProperties()) if (when.containsKey(p.getName())) {
+                if (!when.get(p.getName()).equals(value(s, p))) return false;
+                same++;
+            }
+            return same == when.size();
+        }
+
+        private static <T extends Comparable<T>> String value(BlockState s, net.minecraft.world.level.block.state.properties.Property<T> p) {
+            return p.getName(s.getValue(p));
+        }
+    }
+
+    /** What a block joins, besides its own kind: names and tags, and with {@code solid} every whole side. {@code ends}: also above and below. */
+    public record Joins(List<String> to, boolean solid, boolean ends) {}
+
+    /** {@code cells}: the blocks that it takes, seen from the first, which is the one that is put down. {@code layer}: "solid", "cutout" with holes, or "translucent". */
+    public record Kind(Identifier id, float hardness, boolean needsTool, Identifier like, int[] light, boolean turns, boolean solid, float friction, int power, int stages, List<Form> forms, List<Look> looks, List<int[]> cells, Joins joins, boolean corners, boolean flips, boolean high, boolean full,
+                       String layer, List<String> ground, int holds, List<Make> makes, Grow grows, List<String> biomes, boolean patch, List<JsonObject> does) {
         /** A quarter to the right for every step: north, east, south, west. */
         public static double[] turned(double[] b, int side) {
             return switch (side) {
@@ -81,11 +103,16 @@ public final class OwnBlocks {
         }
 
         Kind with(List<Make> makes, List<JsonObject> does) {
-            return new Kind(id, hardness, needsTool, like, light, turns, solid, friction, power, boxes, full, layer, ground, holds, makes, grows, files, biomes, patch, does);
+            return new Kind(id, hardness, needsTool, like, light, turns, solid, friction, power, stages, forms, looks, cells, joins, corners, flips, high, full, layer, ground, holds, makes, grows, biomes, patch, does);
         }
 
-        public int stages() {
-            return boxes.size();
+        public boolean large() {
+            return cells.size() > 1;
+        }
+
+        /** The shapes that it has in a state: more than one only when it joins others. */
+        public List<Look> looks(BlockState s) {
+            return looks.stream().filter(l -> l.is(s)).toList();
         }
     }
 
@@ -96,12 +123,20 @@ public final class OwnBlocks {
     static Kind parse(JsonObject o) {
         int format = o.get("format").getAsInt();
         if (format != FORMAT) throw new IllegalArgumentException("format " + format + ", but this runtime reads " + FORMAT + ": build the mod and the runtime with the same version of MCForAll");
-        List<double[][]> boxes = new ArrayList<>();
-        for (JsonElement stage : o.getAsJsonArray("shapes")) {
-            List<double[]> all = new ArrayList<>();
-            for (JsonElement box : stage.getAsJsonArray()) all.add(box.getAsJsonArray().asList().stream().mapToDouble(JsonElement::getAsDouble).toArray());
-            boxes.add(all.toArray(double[][]::new));
+        List<Form> forms = new ArrayList<>();
+        for (JsonElement e : o.getAsJsonArray("forms")) {
+            JsonObject f = e.getAsJsonObject();
+            forms.add(new Form(f.get("file").getAsString(), f.get("texture").getAsString(), f.getAsJsonArray("boxes").asList().stream()
+                    .map(box -> box.getAsJsonArray().asList().stream().mapToDouble(JsonElement::getAsDouble).toArray()).toArray(double[][]::new)));
         }
+        List<Look> looks = new ArrayList<>();
+        for (JsonElement e : o.getAsJsonArray("states")) {
+            Map<String, String> when = new LinkedHashMap<>();
+            e.getAsJsonArray().get(0).getAsJsonObject().entrySet().forEach(x -> when.put(x.getKey(), x.getValue().getAsString()));
+            looks.add(new Look(when, e.getAsJsonArray().get(1).getAsInt(), e.getAsJsonArray().get(2).getAsInt()));
+        }
+        List<int[]> cells = o.getAsJsonArray("cells").asList().stream().map(c -> c.getAsJsonArray().asList().stream().mapToInt(JsonElement::getAsInt).toArray()).toList();
+        JsonObject joins = o.get("joins").isJsonNull() ? null : o.getAsJsonObject("joins");
         List<Make> makes = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("makes")) {
             JsonObject m = e.getAsJsonObject();
@@ -111,8 +146,10 @@ public final class OwnBlocks {
         JsonObject grow = o.get("grows").isJsonNull() ? null : o.getAsJsonObject("grows"), wild = o.get("wild").isJsonNull() ? null : o.getAsJsonObject("wild");
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("hardness").getAsFloat(), o.get("needs_tool").getAsBoolean(), Identifier.parse(o.get("like").getAsString()),
                 o.getAsJsonArray("light").asList().stream().mapToInt(JsonElement::getAsInt).toArray(), o.get("turns").getAsBoolean(), o.get("solid").getAsBoolean(), o.get("friction").getAsFloat(),
-                o.get("power").getAsInt(), List.copyOf(boxes), o.get("full").getAsBoolean(), o.get("layer").getAsString(), strings(o, "ground"), o.get("holds").getAsInt(), List.copyOf(makes),
-                grow == null ? null : new Grow(grow.get("chance").getAsFloat(), grow.get("light").getAsInt(), grow.get("bone_meal").getAsBoolean()), strings(o, "files"),
+                o.get("power").getAsInt(), o.get("stages").getAsInt(), List.copyOf(forms), List.copyOf(looks), cells,
+                joins == null ? null : new Joins(strings(joins, "to"), joins.get("solid").getAsBoolean(), joins.get("ends").getAsBoolean()), o.get("corners").getAsBoolean(), o.get("flips").getAsBoolean(),
+                o.get("high").getAsBoolean(), o.get("full").getAsBoolean(), o.get("layer").getAsString(), strings(o, "ground"), o.get("holds").getAsInt(), List.copyOf(makes),
+                grow == null ? null : new Grow(grow.get("chance").getAsFloat(), grow.get("light").getAsInt(), grow.get("bone_meal").getAsBoolean()),
                 wild == null ? List.of() : strings(wild, "biomes"), wild != null && wild.get("patch").getAsBoolean(),
                 o.getAsJsonArray("does").asList().stream().map(JsonElement::getAsJsonObject).toList());
     }
@@ -214,8 +251,13 @@ public final class OwnBlocks {
         if (k.needsTool()) p.requiresCorrectToolForDrops();
         if (!k.full()) p.noOcclusion();
         if (!k.solid()) p.noCollision().pushReaction(net.minecraft.world.level.material.PushReaction.DESTROY);
+        else if (k.large()) p.pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK);
         if (k.grows() != null || k.does().stream().anyMatch(d -> "every".equals(Deed.text(d, "event")))) p.randomTicks();
         return p;
+    }
+
+    private static Kind k(OwnBlock block) {
+        return block.kind;
     }
 
     /** Put down the block that this item is, as the game does with blocks of its own. Null when it is none. The client does it too, so nobody waits for the server. */
@@ -229,7 +271,15 @@ public final class OwnBlocks {
         Player p = at.getPlayer();
         if (!at.canPlace() || p != null && !p.mayUseItemAt(pos, at.getClickedFace(), stack)) return InteractionResult.FAIL;
         BlockState state = block.getStateForPlacement(at);
-        if (!state.canSurvive(level, pos) || !level.isUnobstructed(state, pos, p == null ? CollisionContext.empty() : CollisionContext.of(p)) || !level.setBlock(pos, state, 11)) return InteractionResult.FAIL;
+        CollisionContext seen = p == null ? CollisionContext.empty() : CollisionContext.of(p);
+        for (int i = 0; i < k(block).cells().size(); i++) {
+            BlockState part = block.part(state, i);
+            BlockPos there = block.cell(state, pos, i);
+            if (!block.present(part)) continue;
+            if (i > 0 && (!level.isInWorldBounds(there) || !level.getBlockState(there).canBeReplaced(at))) return InteractionResult.FAIL;
+            if (!part.canSurvive(level, there) || !level.isUnobstructed(part, there, seen)) return InteractionResult.FAIL;
+        }
+        if (k(block).large() ? !block.put(level, pos, state) : !level.setBlock(pos, state, 11)) return InteractionResult.FAIL;
         block.setPlacedBy(level, pos, state, p, stack);
         if (p instanceof net.minecraft.server.level.ServerPlayer who) Rules.block("placed", who, pos, state);
         OwnBlock.sound(level, p, pos, state);

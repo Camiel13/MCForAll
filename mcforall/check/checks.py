@@ -143,7 +143,7 @@ def _blocks(mod: Mod):
         yield from _waits(mod, where, b.does)
         if b.hardness < 0 and b.drops:
             yield Issue("warn", where, "nobody can break it, so its drops never fall", "give it a hardness, or leave drops out", never=True)
-        if n := sum(straightened(m, _since) for m in b.looks):
+        if n := sum(straightened(m, _since) for m in b.models()):
             yield Issue("warn", where, f"Minecraft {VERSIONS['minecraft']} cannot turn {n} of its boxes that way, so they stand straight there",
                         "turn a box around one axis by 22.5 or 45 degrees" + ("" if _since("1.21.11") else ", or build for 1.21.11 or newer"))
 

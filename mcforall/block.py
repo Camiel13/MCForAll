@@ -4,6 +4,7 @@ A block looks like whatever you give it: a color or a material for a whole block
 one block (16 pixels) with any shape. It is also an item with the same name, so recipes, drops, shops and chests of structures know it.
 """
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -16,22 +17,27 @@ SOMEBODY = ("used", "stepped", "placed", "broken")
 
 
 def plant(picture, wide: float = 16):
-    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look. picture: from item.draw(...)."""
+    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look. picture: from item.draw(...), or a list of
+    pictures from below to above for a tall plant: each of them is a block."""
     from .item import Picture
     from .model.builder import Model
-    if not isinstance(picture, Picture) or not 4 <= wide <= 22:
-        raise McfaError("block.plant", f"{picture!r}, wide={wide!r} is not possible", "use item.draw(...) with 8 to 32 rows, and 4 to 22 pixels")
-    art = picture.art.astype(np.float32)
-    n = len(art)
+    rows = list(picture) if isinstance(picture, (list, tuple)) else [picture]
+    if not 1 <= len(rows) <= 3 or not all(isinstance(p, Picture) for p in rows) or not 4 <= wide <= 22 or len(rows) > 1 and wide != 16:
+        raise McfaError("block.plant", f"{picture!r}, wide={wide!r} is not possible", "use item.draw(...) with 8 to 32 rows, and 4 to 22 pixels; a list of 2 or 3 pictures is 16 pixels wide")
 
-    def paint(p):
-        j, i = (np.clip(((a + 0.5) * n / size).astype(int), 0, n - 1) for a, size in ((p.j, p.height), (p.i, p.width)))
-        return art[j, i]
-    m = Model("plant", density=max(1.0, n / wide), shade=0)
+    def painter(art):
+        n = len(art)
+
+        def paint(p):
+            j, i = (np.clip(((a + 0.5) * n / size).astype(int), 0, n - 1) for a, size in ((p.j, p.height), (p.i, p.width)))
+            return art[j, i]
+        return paint
+    m = Model("plant", density=max(1.0, max(len(p.art) for p in rows) / wide), shade=0)
     bone = m.bone("leaves")
-    for turn in (45, -45):
-        bone.box((wide, wide, 0.02), {"front": paint, "back": paint}, center=(0, wide / 2, 0), rotation=(0, turn, 0))
-    m.plant = picture
+    for k, p in enumerate(rows):
+        for turn in (45, -45):
+            bone.box((wide, wide, 0.02), dict.fromkeys(("front", "back"), painter(p.art.astype(np.float32))), center=(0, 16 * k + wide / 2, 0), rotation=(0, turn, 0))
+    m.plant = rows[-1]
     return m
 
 
@@ -50,6 +56,91 @@ def glass(material, clear: float = 0.65, frame=None):
             out[near] = np.dstack([np.broadcast_to(np.asarray(_split(edge(p))[0], np.float32)[..., :3], (*p.shape, 3)), np.full(p.shape, 255, np.float32)])[near]
         return out if light is None else (out, light)
     return paint
+
+
+@dataclass
+class Joined:
+    """What `block.joined` gives."""
+    pieces: list
+    to: list
+    solid: bool
+    high: bool = False
+
+
+@dataclass
+class Cornered:
+    """What `block.cornered` gives."""
+    straight: object
+    outer: object
+    inner: object
+    flips: bool = False
+
+
+def joined(middle, side=None, edge=None, corner=None, up=None, down=None, to=(), solid: bool = False) -> Joined:
+    """A look that goes with what is beside the block, for `mod.block`: a fence, a pipe, a cable, a table that becomes longer, glass with a frame around the whole window. Each is a Model of one block.
+
+    middle: what is always there. side: drawn to the north, shown towards every neighbor that it joins. edge: drawn to the north, shown on every side without one. corner: drawn at its front right, where x and z
+    are below 0, shown where both sides have no neighbor, such as the leg of a table. up, down: shown towards a neighbor above and below; without them it does not look there. to: what it joins besides its own kind: names of
+    blocks and tags, `["chest", "#fences"]`. solid: also every block with a whole side there, as a fence joins a wall."""
+    from .model.builder import Model
+    given = [("always", middle), ("side", side), ("edge", edge), ("corner", corner), ("up", up), ("down", down)]
+    if wrong := ["middle" if n == "always" else n for n, m in given if m is not None and not isinstance(m, Model)] or ([] if middle is not None else ["middle"]):
+        raise McfaError("block.joined", f"{wrong[0]} is not a model", "give a Model of one block: m = Model('post'); m.bone('post').box((4, 16, 4), mat.wood('#8a6a42'), center=(0, 8, 0))")
+    if not any(m is not None for n, m in given[1:]):
+        raise McfaError("block.joined", "it looks the same beside every block", "give side=, edge=, corner=, up= or down=")
+    return Joined([(n, m) for n, m in given if m is not None], _names("block.joined", to, own=True), bool(solid))
+
+
+def cornered(straight, outer, inner, flips: bool = False) -> Cornered:
+    """A look that goes around corners, for `mod.block`: stairs, a roof, a bench, a counter, a gutter. Two of the same block that look different ways become a corner. Each is a Model of one block with its front to
+    the north, which looks at who puts it down.
+
+    straight: with nothing beside it. outer: the corner that you see from outside, with a front to the north and one to its right. inner: the corner that you stand in, open only at its
+    front right, where x and z are below 0.
+    flips: against a ceiling it hangs upside down."""
+    from .model.builder import Model
+    for name, m in (("straight", straight), ("outer", outer), ("inner", inner)):
+        if not isinstance(m, Model):
+            raise McfaError("block.cornered", f"{name} is not a model", "give three models of one block; block.stairs(material) makes those of stairs")
+    return Cornered(straight, outer, inner, bool(flips))
+
+
+def _boxes_of(name: str, material, *boxes, flips: bool = False):
+    """A model of boxes in pixels, each (lowest corner, highest corner)."""
+    from .model.builder import Model
+    m = Model(name, shade=0)
+    bone = m.bone("block")
+    for low, high in boxes:
+        bone.box(tuple(b - a for a, b in zip(low, high)), material, center=tuple((a + b) / 2 for a, b in zip(low, high)))
+    m.flips = flips
+    return m
+
+
+def stairs(material) -> Cornered:
+    """Stairs, for `mod.block`: with corners, and upside down against a ceiling. material: a color or a material."""
+    slab_, back = ((-8, 0, -8), (8, 8, 8)), ((-8, 8, 0), (8, 16, 8))
+    return cornered(_boxes_of("stairs", material, slab_, back), _boxes_of("outer", material, slab_, ((0, 8, 0), (8, 16, 8))), _boxes_of("inner", material, slab_, back, ((0, 8, -8), (8, 16, 0))), flips=True)
+
+
+def slab(material, high: float = 8):
+    """The lower half of a block, or the upper one against a ceiling, for `mod.block`. Let two of them become a whole block with `block.on("used", item="marble_slab", use="consume", become="marble")`.
+    material: a color or a material. high: pixels."""
+    return _boxes_of("slab", material, ((-8, 0, -8), (8, _within("block.slab", "high", high, 1, 15), 8)), flips=True)
+
+
+def fence(material, rail=None, post: float = 4) -> Joined:
+    """A fence, for `mod.block`: a post, and two rails to each fence and each whole block beside it. Nobody jumps over it. material: a color or a material. rail: another one for the rails. post: how thick, in pixels."""
+    p, rail = _within("block.fence", "post", post, 2, 16) / 2, material if rail is None else rail
+    out = joined(_boxes_of("post", material, ((-p, 0, -p), (p, 16, p))), _boxes_of("rails", rail, ((-1, 12, -8), (1, 15, -p)), ((-1, 6, -8), (1, 9, -p))) if p < 8 else None, to=["#fences"], solid=True)
+    out.high = True
+    return out
+
+
+def pipe(material, wide: float = 6, to=()) -> Joined:
+    """A pipe or a cable, for `mod.block`: it joins its own kind on all six sides. material: a color or a material. wide: pixels. to: what else it joins, `["hopper", "chest"]`."""
+    p = _within("block.pipe", "wide", wide, 1, 14) / 2
+    return joined(_boxes_of("knot", material, ((-p, 8 - p, -p), (p, 8 + p, p))), _boxes_of("arm", material, ((-p, 8 - p, -8), (p, 8 + p, -p))),
+                  up=_boxes_of("up", material, ((-p, 8 + p, -p), (p, 16, p))), down=_boxes_of("down", material, ((-p, 0, -p), (p, 8 - p, p))), to=to)
 
 
 def grows(minutes: float = 20, light: int = 9, bone_meal: bool = True) -> Grows:
@@ -159,4 +250,4 @@ def _alphas(model) -> set:
     return out
 
 
-__all__ = ["glass", "grows", "makes", "on", "patch", "plant", "vein"]
+__all__ = ["cornered", "fence", "glass", "grows", "joined", "makes", "on", "patch", "pipe", "plant", "slab", "stairs", "vein"]

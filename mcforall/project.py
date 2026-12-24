@@ -480,24 +480,30 @@ class Mod:
         return name
 
     def block(self, name: str, look, title=None, hardness: "float | None" = 1.5, tool=None, like: str = "stone", drops=None, light=0, turns: bool = False, solid: "bool | None" = None, slide: float = 0,
-              power: int = 0, ground=(), holds: int = 0, makes=(), grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64):
+              power: int = 0, ground=(), holds: int = 0, makes=(), grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64, flips: "bool | None" = None, high: "bool | None" = None):
         """Add a block: ore, a wall, a lamp, a flower, a crop, a crate, a machine. It is an item too, `/mcfa give <mod id>:<name>`, that players put down and mine as any other.
 
-        look: a color or a material, `{"up": GRASS, "*": DIRT}` per side, `block.plant(item.draw(...))`, or a Model of one block (parts may stick out 7 pixels) with its front to the north. A list for a plant that grows, one per
+        look: a color or a material, `{"up": GRASS, "*": DIRT}` per side, `block.plant(item.draw(...))`, or a Model with its front to the north. The block that is put down goes from
+        -8 to 8 in x and z and from 0 to 16 in y; a larger model takes the blocks around it too, up to 3 in each direction: a door, a bed, an altar. They come and go together, and parts may stick out 7 pixels.
+        `block.joined(...)` goes with what is beside it, as a fence, a pipe or a table; `block.cornered(...)` goes around corners; `block.stairs`, `block.slab`, `block.fence` and `block.pipe` are ready. A list for a plant that grows, one per
         stage, and `[at rest, at work]` for a machine. title: its name, or one per language. hardness: 0 breaks at once, stone is 1.5, iron 5; None: nobody breaks it. tool: what breaks it faster: "pickaxe",
         "axe", "shovel" or "hoe"; `("pickaxe", "iron")`: and nothing falls out of it without one of "wood", "stone", "iron" or "diamond" at least. like: the block of the game that it sounds like. drops: a list
         of names and `behavior.drop(...)`; without it itself, and [] for nothing. light: 0 to 15, or a list with one for each look. turns: its front looks at who puts it down. solid: False lets everybody walk
         through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
         holds: 9 to 54 places for items, in a screen as that of a chest. makes: a list of `block.makes(...)`. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
+        flips: against a ceiling it hangs upside down (default: only stairs and slabs). high: nobody jumps over it (default: only fences).
         does: a list of `block.on(...)`. recipe: `item.recipe(...)`, `item.cut(...)` or another, or a list of them. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
         from .block import plant, shapes
         from .export.icon import still
         from .item import Picture, _recipes
         from .model.builder import Model
-        from .model.ir import Block, Drop, Grows, Item, Vein
+        from .model.ir import Block, Drop, Grows, Item, Joins, Vein
         from .behavior import _names, drop
         where = f"block {name!r}"
         self._name(where, name, {**self.items, **self.entities})
+        from .block import Cornered, Joined
+        joins, bends = look if isinstance(look, Joined) else None, look if isinstance(look, Cornered) else None
+        look = [m for _, m in joins.pieces] if joins else [bends.straight, bends.outer, bends.inner] if bends else look
         given, models = list(look) if isinstance(look, (list, tuple)) else [look], []
         for one in given:
             if isinstance(one, Picture):
@@ -507,7 +513,23 @@ class Mod:
                 m.bone("block").box((16, 16, 16), one, center=(0, 8, 0))
                 one = m
             models.append(one)
+        from .model import pieces
         baked = [m.bake() for m in models]
+        flips = next((m.flips for m in models if hasattr(m, "flips")), False) or bool(bends and bends.flips) if flips is None else bool(flips)
+        high = bool(joins and joins.high) if high is None else bool(high)
+        corners = []
+        if joins:
+            if grows or makes or turns:
+                raise McfaError(where, "a block that joins others has one look and no front", "leave out grows=, makes= and turns=")
+            baked = pieces.one_texture(baked)
+            joins = Joins([(n, m) for (n, _), m in zip(joins.pieces, baked)], [n for n in joins.to if n not in (name, f"{self.id}:{name}")], joins.solid)
+            sides = {"north", "south"} if any(n == "side" for n, _ in joins.pieces) else set()
+            baked = [pieces.beside(joins, sides)]
+            flips = False
+        elif bends:
+            if grows or makes:
+                raise McfaError(where, "a block with corners has one look", "leave out grows= and makes=")
+            baked, corners, turns = baked[:1], baked[1:], True
         flat = [getattr(m, "plant", None) for m in models]
         makes, does = ([x] if hasattr(x, "params") else list(x) for x in (makes, does))
         for what, all_, type_, word in (("makes", makes, "mcforall:makes", 'block.makes("iron_ingot", "raw_iron")'), ("does", does, "mcforall:block", 'block.on("used", ...)')):
@@ -519,10 +541,23 @@ class Mod:
             raise McfaError(where, f"{len(baked)} looks do not fit", "give one look; 2 to 16 with grows=block.grows(), or two with makes=[...]: at rest and at work")
         if grows is not None and (makes or holds):
             raise McfaError(where, "a plant that grows cannot hold things", "make two blocks")
-        for m in baked:
-            low, high = _reach(m)
-            if min(low[0], low[2]) < -15.01 or max(high[0], high[2]) > 15.01 or low[1] < -7.01 or high[1] > 23.01 or not m.cube_count:
-                raise McfaError(where, "its model is larger than a block" if m.cube_count else "there is nothing to see", "keep x and z from -8 to 8 and y from 0 to 16; parts may stick out 7 pixels. mod.scenery takes larger things")
+        if not all(m.cube_count for m in [*baked, *corners]):
+            raise McfaError(where, "there is nothing to see", "give its bones a box")
+        span = pieces.ranges([*baked, *corners])
+        if any(b - a > 2 for a, b in span):
+            raise McfaError(where, f"its model is {' x '.join(str(b - a + 1) for a, b in span)} blocks", "a block is at most 3 blocks in each direction. mod.scenery takes larger things")
+        if any(a != b for a, b in span):
+            if joins or corners or flips:
+                raise McfaError(where, "a block that joins others, has corners or flips is one block large", "keep x and z from -8 to 8 and y from 0 to 16; parts may stick out 7 pixels")
+            if span[0] != (0, 0) or span[2] != (0, 0):
+                turns = True                               # the game turns structures, and then what is beside it has to go along
+            if wild is not None and (turns or not getattr(wild, "patch", False)):
+                raise McfaError(where, "a block that is larger than one cannot lie in new land by itself", "only a tall one without a front can, with block.patch(...). mod.structure puts others there")
+            for m in baked:
+                if not pieces.cell(m, (0, 0, 0), span).cube_count:
+                    raise McfaError(where, "there is nothing in the block that is put down", "that one goes from -8 to 8 in x and z and from 0 to 16 in y")
+        if any(pieces.crossing(pieces.cell(m, at, span)) for m in [*baked, *corners] for at in pieces.cells(span)):
+            raise McfaError(where, "a turned box goes from one block far into another", "make it of shorter ones: a turned box can stick out 7 pixels")
         tool, level = tool if isinstance(tool, (tuple, list)) and len(tool) == 2 else (tool, None)
         if tool not in (None, "pickaxe", "axe", "shovel", "hoe") or level not in (None, "wood", "stone", "iron", "diamond"):
             raise McfaError(where, f"tool={tool!r}, level={level!r} is not known", 'use "pickaxe", "axe", "shovel" or "hoe", or with what it is made of: ("pickaxe", "iron")')
@@ -540,11 +575,11 @@ class Mod:
             drops = [drop(d) if isinstance(d, str) else d for d in ([drops] if isinstance(drops, (str, Drop)) else drops)]
             if not all(isinstance(d, Drop) for d in drops):
                 raise McfaError(where, f"drops={drops!r} is not possible", 'use names, or behavior.drop("gem", (1, 3))')
-        made = [shapes(m) for m in baked]
+        made = [shapes(pieces.cell(m, (0, 0, 0), span)) for m in ([pieces.beside(joins)] if joins else baked)]
         title = _title(where, name, title)
         self.blocks[name] = Block(name, title, baked, [s for s, _ in made], [f for _, f in made], -1.0 if hardness is None else float(hardness), tool, level, _names(where, like)[0], drops, lights,
                                   bool(turns), not any(flat) if solid is None else bool(solid), float(slide), power, _names(where, ground, own=True), holds,
-                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)])
+                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span)
         self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0]), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
         return name
 
@@ -630,11 +665,6 @@ class Mod:
             if clip not in model.clips or model.clips[clip].loop != "loop":
                 raise McfaError(where, f"{clip!r} for {name!r} is not a looping clip of the model", "make it with loop=True")
         return out
-
-
-def _reach(model):
-    from .export.held import ends
-    return ends(model) if model.cube_count else ((0, 0, 0), (0, 0, 0))
 
 
 def _variants(where, model, variants) -> list:

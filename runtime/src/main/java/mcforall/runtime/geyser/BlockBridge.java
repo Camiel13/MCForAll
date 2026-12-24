@@ -32,7 +32,7 @@ import java.util.Map;
  * game. On another one ViaVersion translates in between, and makes air of every block that it does not know: {@link #translate} teaches it to let ours through.
  */
 final class BlockBridge {
-    private static final Map<String, int[]> SIDES = Map.of("", new int[]{0, 0}, "north", new int[]{0, 0}, "east", new int[]{1, 270}, "south", new int[]{2, 180}, "west", new int[]{3, 90});
+    private static final String[] SIDES = {"north", "east", "south", "west"};
 
     private BlockBridge() {}
 
@@ -50,14 +50,19 @@ final class BlockBridge {
             Map<String, CustomBlockData> made = new HashMap<>();
             for (BlockState s : block.getStateDefinition().getPossibleStates()) {
                 int stage = block.stage(s);
-                String side = block.side(s), file = block.kind.files().get(stage) + (side.isEmpty() ? "" : "_" + side);
+                List<OwnBlocks.Look> looks = block.kind.looks(s);
+                if (looks.isEmpty()) looks = block.kind.looks().subList(0, 1);              // a part that this look does not have is never in the world
+                OwnBlocks.Form form = block.kind.forms().get(looks.get(0).form());
+                int turn = block.kind.joins() == null ? looks.get(0).turn() : 0;
+                String shape = block.kind.joins() == null ? form.file() : block.kind.id().getPath() + "." + block.beside(s), file = shape + (block.kind.turns() ? "_" + SIDES[turn] : "");
+                double[][] boxes = looks.stream().flatMap(l -> Arrays.stream(block.kind.forms().get(l.form()).boxes()).map(b -> OwnBlocks.Kind.turned(b, l.turn()))).toArray(double[][]::new);
                 try {
                     CustomBlockData data = made.get(file);
                     if (data == null) {
-                        event.register(data = block(block.kind, stage, side, file));
+                        event.register(data = block(block.kind, stage, shape, form.texture(), turn == 0 ? boxes : form.boxes(), turn, file));
                         made.put(file, data);
                     }
-                    event.registerOverride(state(block, s, stage, side, way), data.defaultBlockState());
+                    event.registerOverride(state(block, s, boxes, way), data.defaultBlockState());
                     states++;
                 } catch (RuntimeException | ReflectiveOperationException | LinkageError e) {
                     McForAll.LOGGER.error("[MCForAll] Geyser did not accept the block {}, so Bedrock players do not see it", s, e);
@@ -67,30 +72,29 @@ final class BlockBridge {
         McForAll.LOGGER.info("[MCForAll] Geyser: {} states of {} blocks registered", states, OwnBlocks.all().size());
     }
 
-    private static CustomBlockData block(OwnBlocks.Kind k, int stage, String side, String file) {
-        String mod = k.id().getNamespace(), name = k.files().get(stage);
-        double[] all = around(k.boxes().get(stage));
+    private static CustomBlockData block(OwnBlocks.Kind k, int stage, String shape, String texture, double[][] boxes, int turn, String file) {
+        String mod = k.id().getNamespace();
+        double[] all = around(boxes);
         CustomBlockComponents.Builder c = CustomBlockComponents.builder()
-                .geometry(GeometryComponent.builder().identifier("geometry." + mod + ".block." + name).build())
-                .materialInstance("*", MaterialInstance.builder().texture(mod + ".block." + name).renderMethod(switch (k.layer()) { case "cutout" -> "alpha_test"; case "translucent" -> "blend"; default -> "opaque"; }).faceDimming(k.solid()).ambientOcclusionExponent(k.solid() ? 1 : 0).build())
+                .geometry(GeometryComponent.builder().identifier("geometry." + mod + ".block." + shape).build())
+                .materialInstance("*", MaterialInstance.builder().texture(mod + ".block." + texture).renderMethod(switch (k.layer()) { case "cutout" -> "alpha_test"; case "translucent" -> "blend"; default -> "opaque"; }).faceDimming(k.solid()).ambientOcclusionExponent(k.solid() ? 1 : 0).build())
                 .selectionBox(box(all)).lightEmission(k.light()[stage]).lightDampening(k.full() ? 15 : 0).friction(Math.min(0.9f, 1 - k.friction()));
-        if (k.solid()) c.collisionBoxes(Arrays.stream(k.boxes().get(stage)).map(BlockBridge::box).toList());
+        if (k.solid()) c.collisionBoxes(Arrays.stream(boxes).map(BlockBridge::box).toList());
         else c.collisionBoxes(List.of(BoxComponent.emptyBox()));
         if (k.hardness() >= 0) c.destructibleByMining(k.hardness());
-        if (!side.isEmpty() && SIDES.get(side)[1] != 0) c.transformation(new TransformationComponent(0, SIDES.get(side)[1], 0));
+        if (turn != 0) c.transformation(new TransformationComponent(0, 360 - 90 * turn, 0));
         return NonVanillaCustomBlockData.builder().namespace(mod).name(file).components(c.build()).build();
     }
 
-    private static JavaBlockState state(OwnBlock block, BlockState s, int stage, String side, List<Object> way) throws ReflectiveOperationException {
+    private static JavaBlockState state(OwnBlock block, BlockState s, double[][] boxes, List<Object> way) throws ReflectiveOperationException {
         OwnBlocks.Kind k = block.kind;
-        JavaBoundingBox[] stops = !k.solid() ? new JavaBoundingBox[0] : Arrays.stream(k.boxes().get(stage)).map(b -> OwnBlocks.Kind.turned(b, SIDES.get(side)[0]))
-                .map(b -> new JavaBoundingBox((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, b[3] - b[0], b[4] - b[1], b[5] - b[2])).toArray(JavaBoundingBox[]::new);
+        JavaBoundingBox[] stops = !k.solid() ? new JavaBoundingBox[0] : Arrays.stream(boxes).map(b -> new JavaBoundingBox((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, b[3] - b[0], b[4] - b[1], b[5] - b[2])).toArray(JavaBoundingBox[]::new);
         List<String> values = new ArrayList<>();
         for (var p : s.getProperties()) values.add(p.getName() + "=" + value(s, p));
         values.sort(null);
         return JavaBlockState.builder().identifier(k.id() + (values.isEmpty() ? "" : "[" + String.join(",", values) + "]"))
                 .javaId(through(way, "getNewBlockStateId", Block.getId(s))).stateGroupId(through(way, "getNewBlockId", BuiltInRegistries.BLOCK.getId(block)))
-                .blockHardness(k.hardness()).waterlogged(false).collision(stops).canBreakWithHand(!k.needsTool()).pistonBehavior(k.solid() ? "normal" : "destroy").build();
+                .blockHardness(k.hardness()).waterlogged(false).collision(stops).canBreakWithHand(!k.needsTool()).pistonBehavior(!k.solid() ? "destroy" : k.large() ? "block" : "normal").build();
     }
 
     private static <T extends Comparable<T>> String value(BlockState s, net.minecraft.world.level.block.state.properties.Property<T> p) {

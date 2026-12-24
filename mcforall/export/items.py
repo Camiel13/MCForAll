@@ -25,11 +25,22 @@ def item_files(mod: Mod) -> dict[str, bytes]:
         files |= picture_files(mod, it.name, it.picture, it.tool) | shape_files(mod, it) | worn_files(mod, it)
         if it.press and it.press.looks and _since("1.21.4"):
             files |= drawn_files(mod, it, json.loads(files[f"assets/{mod.id}/items/{it.name}.json"])["model"])
-        if it.block and mod.blocks[it.name].solid:         # in a hand and in a chest it is the block itself
-            files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes({"parent": f"{mod.id}:block/{mod.blocks[it.name].file(0)}"})
+        if it.block and mod.blocks[it.name].solid and (made := _whole_block(mod, mod.blocks[it.name])):         # in a hand and in a chest it is the block itself
+            files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes(made, compact=True)
             del files[f"assets/{mod.id}/textures/item/{it.name}.png"]
         files[f"mcforall/items/{it.name}.json"] = json_bytes(definition(mod, it), compact=True)
     return files | recipe_files(mod)
+
+
+def _whole_block(mod: Mod, b: ir.Block) -> "dict | None":
+    """The model of a block as an item. None when this version of the game cannot show it: then it stays a picture."""
+    from .blocks import fitted
+    from .held import block
+    if not b.large and not b.joins:
+        return {"parent": f"{mod.id}:block/{b.file(0)}"}
+    texture = f"{mod.id}:block/{b.file(0)}"
+    made = shape(b.looks[0], texture, False, 6, False, _since) if b.large else block(b.looks[0], texture, _since)
+    return made and fitted(made, b.looks[0])
 
 
 def picture_files(mod: Mod, name: str, art, tool: bool = False) -> dict[str, bytes]:

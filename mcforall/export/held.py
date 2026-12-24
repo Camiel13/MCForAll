@@ -11,7 +11,6 @@ from .geometry import number, numbers
 FLIP = np.diag([-1.0, 1.0, 1.0])           # our files are mirrored in X compared to the world
 ROOM = 23.5                                # a box of an item may lie this far from the middle
 SHINES = 64          # a texel that gives this much light, of 255, is as bright at night as by day
-JAVA = {"north": "north", "south": "south", "east": "east", "west": "west", "up": "up", "down": "down"}
 # How the game itself holds a flat item: turned, moved, and how large. A tool, then something else
 TOOL = {"thirdperson": ((0, -90, 55), (0, 4, 0.5), 0.85), "firstperson": ((0, -90, 25), (1.13, 3.2, 1.13), 0.68)}
 SMALL = {"thirdperson": ((0, 0, 0), (0, 3, 1), 0.55), "firstperson": ((0, -90, 25), (1.13, 3.2, 1.13), 0.68)}
@@ -129,7 +128,9 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
     elements = []
     for cube, at, turn in _boxes(model):
         at, half = (at - middle) * fit + to, (np.array(cube.size) / 2 + cube.inflate) * fit
-        rotation = _rotation(turn, at, since)
+        quarters = next((k for k in (1, 2, 3) if np.abs(turn - turned(0, -90 * k, 0)).max() < 1e-6), 0)          # the game writes those with other faces, not with a turn
+        half = np.abs(turn) @ half if quarters else half
+        rotation = None if quarters else _rotation(turn, at, since)
         if rotation is False:
             if not as_block:
                 return None
@@ -140,10 +141,11 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
                 continue
             u, v, w, h = cube.uv[face]
             uv = [u, v, u + w, v + h] if face not in ("up", "down") else [u + w, v + h, u, v]
-            faces[JAVA[face]] = {"uv": [number(n * 16 / side) for n, side in zip(uv, (width, height) * 2)], "texture": "#all"}
+            faces[_around(face, quarters)] = {"uv": [number(n * 16 / side) for n, side in zip(uv, (width, height) * 2)], "texture": "#all",
+                                              **({"rotation": (90 * quarters if face == "up" else 360 - 90 * quarters) % 360} if quarters and face in ("up", "down") else {})}
             if model.glow is not None:
                 x0, x1, y0, y1 = min(u, u + w), max(u, u + w), min(v, v + h), max(v, v + h)
-                light[JAVA[face]] = float((model.glow[y0:y1, x0:x1].max(-1) >= SHINES).mean())
+                light[_around(face, quarters)] = float((model.glow[math.floor(y0):math.ceil(y1), math.floor(x0):math.ceil(x1)].max(-1) >= SHINES).mean())
         if as_block and not rotation:                      # a side that lies against the next block is not drawn when that hides it
             for face, side in {"west": at[0] - half[0], "down": at[1] - half[1], "north": at[2] - half[2], "east": 16 - at[0] - half[0], "up": 16 - at[1] - half[1], "south": 16 - at[2] - half[2]}.items():
                 if face in faces and abs(side) < 0.01:
@@ -163,9 +165,15 @@ def _elements(model: ir.Model, middle, fit: float, to, since, as_block: bool = F
     return elements
 
 
+def _around(face: str, quarters: int) -> str:
+    """Which side a side is after so many quarters to the right."""
+    ways = ("north", "east", "south", "west")
+    return ways[(ways.index(face) + quarters) % 4] if face in ways else face
+
+
 def straightened(model: ir.Model, since) -> int:
     """How many boxes of a block this version cannot turn as they are in the model."""
-    return sum(_rotation(turn, at, since) is False for _, at, turn in _boxes(model))
+    return sum(_rotation(turn, at, since) is False for _, at, turn in _boxes(model) if not any(np.abs(turn - turned(0, 90 * k, 0)).max() < 1e-6 for k in (1, 2, 3)))
 
 
 def _display(tool: bool, size: float, ends_, fit: float, on_head: bool) -> dict:

@@ -213,7 +213,10 @@ async function main () {
   const numbers = new Map()
   const number = async (block, name) => {
     await new Promise(r => setTimeout(r, 200))                     // a machine that goes out tells so a moment later
-    const change = until('update_block', 'block', p => p.position.x === 0 && p.position.y === G && p.position.z === 2, 6000)
+    // Several blocks at once come in one packet: the parts of one that is larger than a block
+    const here = c => c.x === 0 && c.y === G && c.z === 2
+    const change = Promise.any([until('update_block', 'block', p => here(p.position), 6000), until('update_subchunk_blocks', 'blocks', p => p.blocks.some(b => here(b.position)), 6000)
+      .then(p => ({ block_runtime_id: p.blocks.find(b => here(b.position)).runtime_id }))])
     cmd(`setblock 0 ${G} 2 ${block}`)
     const p = await change.catch(() => null)
     const same = p && [...numbers].find(([, n]) => n === p.block_runtime_id)
@@ -222,17 +225,17 @@ async function main () {
   }
   if (spec.blocks.length) for (const b of ['minecraft:stone', 'minecraft:air']) await number(b, b)
   for (const b of spec.blocks) {
-    const known = plain(world.block_properties || []), missing = b.looks.filter(n => !known.includes(`"${n}"`))
+    const known = plain(world.block_properties || []), missing = b.looks.map(l => l[1]).filter(n => !known.includes(`"${n}"`))
     show(`the block ${b.id} is known`, missing.length === 0, missing.join(', '))
     const wrong = []
     for (let i = 0; i < b.looks.length; i++) {
-      const look = () => number(b.looks.length > 1 ? `${b.id}[stage=${i}]` : b.id, b.looks[i])
+      const look = () => number(b.looks[i][0] ? `${b.id}[${b.looks[i][0]}]` : b.id, b.looks[i][1])
       let said = await look()
       if (said === 'nothing arrives') {                 // a plant without earth can be gone before anybody is told
         cmd(`setblock 0 ${G} 2 minecraft:air`)
         said = await look()
       }
-      if (said) wrong.push(`${b.looks[i]}: ${said}`)
+      if (said) wrong.push(`${b.looks[i][1]}: ${said}`)
     }
     show(`  and arrives as itself${b.looks.length > 1 ? `, in ${b.looks.length} looks` : ''}`, wrong.length === 0, wrong.join('; '))
   }

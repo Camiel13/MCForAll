@@ -401,7 +401,9 @@ class Vein:
 class Block:
     """looks: a model per stage: of a plant that grows, or of a machine at rest and at work. shapes: per stage the boxes that stop you, in shares of a block. full: per stage whether it fills all of it.
     tool: what breaks it fast, or None; level: what that has to be made of for it to drop anything, or None. like: the block of the game that it sounds like. drops: None is itself.
-    ground: what it has to stand on. makes: what block.makes made; does: what block.on made. wild: Vein."""
+    ground: what it has to stand on. makes: what block.makes made; does: what block.on made. wild: Vein.
+    corners: the looks (outer, inner) next to one of its kind around the corner, or none. joins: how it looks beside others, or None. flips: also hangs against a ceiling. high: nobody jumps over it.
+    span: which blocks it takes: (first, last) for x, y and z, where (0, 0) is only the block that was put down."""
     name: str
     title: dict
     looks: list
@@ -423,9 +425,30 @@ class Block:
     grows: "Grows | None"
     wild: "Vein | None"
     does: list
+    corners: list = field(default_factory=list)
+    joins: "Joins | None" = None
+    flips: bool = False
+    high: bool = False
+    span: list = field(default_factory=lambda: [(0, 0)] * 3)
+
+    @property
+    def large(self) -> bool:
+        return any(a != b for a, b in self.span)
+
+    def models(self) -> list:
+        return [*self.looks, *self.corners, *(m for _, m in self.joins.pieces)] if self.joins else [*self.looks, *self.corners]
 
     def file(self, stage: int) -> str:
         return self.name if len(self.looks) == 1 else f"{self.name}_{stage}"
+
+
+@dataclass
+class Joins:
+    """Parts of a block that are there or not, after what is beside it. pieces: (when, Model) with when: "always", "side" towards a neighbor, "edge" where there is none, "corner" between two of those, "up", "down",
+    drawn to the north, a corner to the north and the east. to: names and tags that it joins, besides its own kind. solid: also every whole side."""
+    pieces: list
+    to: list
+    solid: bool
 
 
 @dataclass

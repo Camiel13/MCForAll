@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image
 
 from ..block import layer
-from ..model import ir
+from ..model import ir, pieces
 from .make import CORNERS, Shot, _save
 from .render import sheet
 
@@ -21,6 +21,14 @@ def preview_blocks(mod, names: list, root: Path) -> Path:
             for k in (0, 1) if len(b.looks) == 1 else (0,):
                 images.append(Shot().draw(e, *CORNERS[k], SIZE))
                 labels.append(f"{b.file(i)}, {('front', 'back')[k]}" + (f", light {b.light[i]}" if b.light[i] else "") + (", you can look through it" if layer(b.looks) == "translucent" else ""))
+        if b.joins:                                        # alone, at an end, around a corner, in the middle
+            for sides in ((), ("east",), ("north", "west"), pieces.SIDES):
+                e = ir.Entity(name, pieces.beside(b.joins, sides), 1, 1, None, 0, None, [])
+                images.append(Shot().draw(e, *CORNERS[0], SIZE))
+                labels.append(f"{name}, joined to {', '.join(sides) or 'nothing'}")
+        for m, what in zip(b.corners, ("outer", "inner")):
+            images.append(Shot().draw(ir.Entity(name, m, 1, 1, None, 0, None, []), *CORNERS[0], SIZE))
+            labels.append(f"{name}, {what} corner")
         slot = Image.new("RGB", (SIZE, SIZE), (139, 139, 139))
         large = Image.fromarray(art).resize((SIZE - 40, SIZE - 40), Image.Resampling.NEAREST)
         slot.paste(large, (20, 20), large)

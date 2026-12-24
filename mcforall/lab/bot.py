@@ -33,7 +33,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND, "viewer": lab.VIEWER,
         "mcfa": [sys.executable, "-m", "mcforall"],
         "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
-        "blocks": [{"id": f"{m.id}:{n}", "looks": [f"{m.id}:{b.file(i)}{'_north' if b.turns else ''}" for i in range(len(b.looks))]} for m in mods for n, b in m.blocks.items()],
+        "blocks": [{"id": f"{m.id}:{n}", "looks": _looks(m, b)} for m in mods for n, b in m.blocks.items()],
         "items": [{"id": f"{m.id}:{n}", "press": _press(m, it)} for m in mods for n, it in m.items.items()],
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
@@ -80,6 +80,16 @@ def _words(m) -> list[dict]:
         who, me = "@a[tag=bot_player]", f"{m.id}:{a.name}"
         out.append({"kind": "toast", "text": a.title if isinstance(a.title, str) else a.title["en_us"], "before": [f"advancement revoke {who} only {me}"], "when": [f"advancement grant {who} only {me}"]})
     return out
+
+
+def _looks(m, b) -> list:
+    """[state, its block on Bedrock]: each look, and of a block that joins others or has corners a few."""
+    from ..export.blocks import SIDES, forms
+    if b.joins:
+        sides = ["north", "east", "south", "west"]
+        return [[",".join(f"{s}={'true' if s in on else 'false'}" for s in sides), f"{m.id}:{b.name}.{''.join(s[0] for s in on) or '0'}"] for on in ([], ["north"], ["east", "south"], sides)]
+    all_, states = forms(b)
+    return [[",".join(f"{k}={v}" for k, v in when.items()), f"{m.id}:{all_[i].file}" + (f"_{SIDES[turn]}" if b.turns else "")] for when, i, turn in {i: (w, i, t) for w, i, t in reversed(states) if w.get("part", "0") == "0"}.values()]
 
 
 def _entity(m, e) -> dict:
