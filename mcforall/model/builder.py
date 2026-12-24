@@ -228,6 +228,31 @@ class Model:
         self._clips: list[ClipBuilder] = []
         self._poses: dict = {}
         self._light: list = []
+        self._told: list = []                          # what could not come along from a file
+        self._paced = False                            # the speed of walking clips follows from the feet
+
+    @staticmethod
+    def from_file(path, texture=None, glow=None, animations=None, feet=(), without=(), shade: float = 0.0, name: "str | None" = None) -> "Model":
+        """A model that was made in Blockbench: its bones, boxes, texture, locators and clips. It is a Model as any other: add bones, boxes, effects and clips to it, and use it for creatures, scenery, items and blocks.
+
+        path: a project (.bbmodel), or geometry of Bedrock or GeckoLib (.geo.json) with its texture and .animation.json beside it under the same name. texture: another .png with the same layout, or the name of a texture that
+        is in the project; so one model becomes several with `variants=`. glow: a .png as large as the texture with the pixels that give light. animations: a .animation.json, or a list of them.
+        feet: names of the bones that stand on the ground, `["left_foot", "right_foot"]`: looping clips in which they walk get the speed at which they stand still, and `mcfa check` watches them.
+        without: names of bones to leave out, with what is on them. What is hidden in Blockbench stays out by itself. shade: light and shadow of MCForAll painted over the texture, 0 to 2; a texture from a file mostly has its own. name: default that of the file.
+
+        A clip loses what stands before the last dot of its name: "animation.fox.walk" is "walk". What cannot come along, such as meshes and the sounds of clips, is told by `mcfa check`. Use only what you may share.
+        """
+        from pathlib import Path
+
+        from .files import leave_out, read
+        name = name or re.sub(r"[^a-z0-9_]+", "_", Path(path).name.split(".")[0].lower()).strip("_") or "model"
+        made = Model(name, shade=shade)
+        made._told = read(made, path, texture, glow, animations)
+        leave_out(made, [without] if isinstance(without, str) else without)
+        for foot in [feet] if isinstance(feet, str) else feet:
+            made.find(foot).foot = True
+        made._paced = bool(feet)
+        return made
 
     def bone(self, name: str, pivot=(0, 0, 0), rotation=(0, 0, 0), parent: "Bone | None" = None, density: "float | None" = None,
              light: "str | None" = None, foot: bool = False, visible_when: "str | None" = None) -> Bone:
@@ -301,6 +326,13 @@ class Model:
         self._clips.append(c)
         return c
 
+    def find_clip(self, name: str) -> ClipBuilder:
+        """The clip with this name, to add to it: `m.find_clip("bite").mark("hit", 0.4).sound("entity.fox.bite", 0.35)`."""
+        for c in self._clips:
+            if c.name == name:
+                return c
+        raise McfaError(f"model {self.name!r}", f"it has no clip {name!r}", f"use one of: {', '.join(c.name for c in self._clips) or 'none yet'}")
+
     def light_from(self, clip: str, *times: float, rest: bool = False) -> "Model":
         """Paint light and shadow as it falls at a moment of a clip, and not at rest: for a mouth that is mostly open, wings that are mostly spread, somebody who mostly sits.
 
@@ -320,6 +352,11 @@ class Model:
         """Paint and pack the texture and return the finished intermediate model."""
         made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)
         apart(made)
+        made.told = list(self._told)
+        for c in self._clips if self._paced else ():
+            if c.loop == "loop" and not c.speed:
+                from .files import pace
+                made.clips[c.name].speed = pace(made, made.clips[c.name], [b.name for b in self._bones if b.foot])
         return made
 
 

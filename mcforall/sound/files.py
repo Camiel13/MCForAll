@@ -311,7 +311,8 @@ class Sound:
 
 def from_file(path) -> Sound:
     """An .ogg file (Vorbis, one channel) from your project. Use only sounds that you may share."""
-    path = Path(path)
+    from ..project import own_file
+    path = own_file(path)
     data = path.read_bytes() if path.is_file() else b""
     if not data:
         raise McfaError(f"sound {path}", "the file does not exist or is empty", "give a path to an .ogg file")

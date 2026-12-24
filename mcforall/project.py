@@ -1015,6 +1015,12 @@ def active_detail() -> Detail:
     return _active[-1].detail if _active else Detail.STANDARD
 
 
+def own_file(path) -> Path:
+    """The path of a file as a project writes it: from the folder of the project, wherever the command was started."""
+    path = Path(path)
+    return _active[-1].root / path if _active and _active[-1].root and not path.is_absolute() else path
+
+
 @contextmanager
 def activate(m: Mod):
     _active.append(m)

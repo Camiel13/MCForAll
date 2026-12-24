@@ -567,9 +567,10 @@ def picture(material, drawing, colors=None, pixel: "float | None" = None, at=(0.
     under, where = _material(material), "picture"
     if isinstance(drawing, (str, Path)) and "\n" not in str(drawing):
         from PIL import Image
-        if not Path(drawing).is_file():
+        from ..project import own_file
+        if not own_file(drawing).is_file():
             raise McfaError(where, f"{drawing} does not exist", "give the path of a .png, or a list with rows of characters")
-        art = np.asarray(Image.open(drawing).convert("RGBA"), np.float32)
+        art = np.asarray(Image.open(own_file(drawing)).convert("RGBA"), np.float32)
         layers = [(art[..., 3] > 127, None)]
     else:
         art = None

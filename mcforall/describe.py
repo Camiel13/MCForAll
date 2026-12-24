@@ -17,6 +17,7 @@ def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
     if inspect.ismodule(thing) or inspect.isclass(thing):
         for part, value in vars(thing).items():
             package = hasattr(thing, "__path__")       # a package says in __all__ what is public
+            value = value.__func__ if isinstance(value, staticmethod) else value
             is_local_class = inspect.isclass(value) and (value.__module__ == thing.__name__ or part in getattr(thing, "__all__", ()))
             if part.startswith("_") or not (inspect.isfunction(value) or isinstance(value, property) or (package and inspect.isclass(value)) or is_local_class):
                 continue

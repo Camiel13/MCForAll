@@ -155,6 +155,13 @@ class ClipBuilder:
             out.append((t, (x, y, z)))
         return _sampled(out, EASE[ease])
 
+    def set(self, speed: "float | None" = None, look: "float | None" = None, blend: "float | None" = None, loop=None) -> "ClipBuilder":
+        """Change what was said when the clip was made, for one that came from a file: `model.find_clip("walk").set(speed=1.4)`. speed, look, blend, loop: as in model.clip; None leaves it."""
+        new = ClipBuilder(self.name, self.length, {"loop": True, "once": False, "hold": "hold"}[self.loop] if loop is None else loop, self.speed if speed is None else speed, self.look if look is None else look, self.model,
+                          self.blend if blend is None else blend)
+        self.loop, self.speed, self.look, self.blend = new.loop, new.speed, new.look, new.blend
+        return self
+
     def times(self) -> list[float]:
         """The moments at which functions are sampled, from 0 up to and including the end."""
         n = max(1, math.ceil(self.length * RATE - 1e-6))

@@ -71,6 +71,9 @@ WORDS = {
     "Mod.block(power=)": "redstone signal",
     "Mod.block(slide=)": "ice slippery friction",
     "Mod.block(ground=)": "placement_rule soil farmland can_place",
+    "Model.from_file": "blockbench bbmodel gecko geckolib import_model load_model geometry existing_model",
+    "Model.find_clip": "existing_clip change_clip",
+    "ClipBuilder.set": "change_speed clip_speed",
     "Mod.structure": "ruin dungeon camp building house village temple shrine generate worldgen jigsaw schematic nbt",
     "Mod.effect": "particle particles vfx visual register",
     "Mod.sound": "audio noise ogg sfx register subtitle",
@@ -337,7 +340,7 @@ MISSING = {
     "keybind keybinding hotkey key_binding": "a key of its own: Bedrock players could not press it. item.on(\"used\") is what comes closest",
     "fluid liquid lava_own": "a liquid of its own",
     "quest_system game_mode minigame": "a ready-made quest or game. Put one together from `mod.rules(rule.on(...))` and numbers such as `add=\"score.tasks\"`. What a creature, an item or a block notices goes with behavior.on, item.on and block.on",
-    "blockbench bbmodel gecko geckolib obj": "models from other programs. mat.picture reads a picture for a texture; the shape is made in Python",
+    "obj gltf fbx collada": "a model of triangles. Bedrock draws creatures with boxes; Model.from_file reads those of Blockbench",
 }
 
 USUAL = {   # what a parameter means wherever its docstring does not say

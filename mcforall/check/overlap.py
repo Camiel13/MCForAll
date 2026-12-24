@@ -57,9 +57,16 @@ def moments(e: ir.Entity):
                         yield looking(c, e.look, yaw, pitch), name, (yaw, pitch)
 
 
+def _poses(model: ir.Model, clip, times) -> np.ndarray:
+    """bone_poses, where what a clip makes as small as nothing is a speck: it cannot be turned back into its own space otherwise."""
+    out = bone_poses(model, clip, times)
+    out[np.abs(np.linalg.det(out[..., :3, :3])) < 1e-9, :3, :3] = np.eye(3) * 1e-3
+    return out
+
+
 def _between(o: Clash, clip: ir.Clip, times: np.ndarray) -> np.ndarray:
     """More moments where a part moves far from one to the next: a blow takes a tenth of a second."""
-    poses = bone_poses(o.model, clip, times)
+    poses = _poses(o.model, clip, times)
     ends = o.ball[:, :3] + np.eye(3)[:, None] * o.ball[:, 3, None]           # three places on the outside of every part
     at = np.einsum("tbij,abj->tabi", poses[:, :, :3, :3], ends) + poses[:, None, :, :3, 3]
     far = np.linalg.norm(np.diff(at, axis=0), axis=-1).max((1, 2), initial=0)
@@ -91,7 +98,7 @@ def find(e: ir.Entity) -> list[Hit]:
     times = [_between(o, c, _times(c, RATE, e.model.clips.get(name))) for c, name, _ in shown]
     owner = np.concatenate([np.full(len(t), k) for k, t in enumerate(times)])
     when = np.concatenate(times)
-    poses = np.concatenate([bone_poses(e.model, c, t) for (c, _, _), t in zip(shown, times)])
+    poses = np.concatenate([_poses(e.model, c, t) for (c, _, _), t in zip(shown, times)])
     names, hits = [b.name for b in e.model.bones], []
     for (a, b), (kinds, like, at) in (o.near(poses) if len(o.pairs) else {}).items():
         meets = np.nonzero((o.depth(a, b, poses[kinds], COARSE) > 0).any(1))[0]
@@ -109,7 +116,7 @@ def find(e: ir.Entity) -> list[Hit]:
                 continue
             t = float(when[at[worst]])
             finer = np.clip(t + np.arange(-2, 3) / FINE, 0, clip.length)
-            around = bone_poses(e.model, clip, finer)
+            around = _poses(e.model, clip, finer)
             d = o.depth(a, b, around)
             size = o.area(a, around, d > 0)
             best = int((size * d.max(1)).argmax())
@@ -149,7 +156,7 @@ def at_rest(e: ir.Entity) -> list[Hit]:
 
 def buried(e: ir.Entity, clip: "ir.Clip | None", times, only=None) -> list[np.ndarray]:
     """Per moment the places, in model pixels, that are inside another part. only: names of bones that have to take part."""
-    o, poses = Clash(e.model), bone_poses(e.model, clip, times)
+    o, poses = Clash(e.model), _poses(e.model, clip, times)
     out = [[np.zeros((0, 3))] for _ in times]
     names = [b.name for b in e.model.bones]
     for a, b in o.near(poses):
@@ -206,7 +213,7 @@ def free_share(e: ir.Entity, hit: Hit) -> float:
         tracks = {n: {c: [(0.0, tuple((1 if c == "scale" else 0) + (v - (1 if c == "scale" else 0)) * f for v in sample(keys, hit.time)))]
                       for c, keys in clip.tracks[n].items()} for n in turning if n in clip.tracks}
         held = {n: {c: [(0.0, sample(keys, hit.time))] for c, keys in tr.items()} for n, tr in still.items()}
-        poses.append(bone_poses(m, ir.Clip("part", 1.0, "hold", {**held, **tracks}), [0.0])[0])
+        poses.append(_poses(m, ir.Clip("part", 1.0, "hold", {**held, **tracks}), [0.0])[0])
     poses = np.array(poses)
     area = o.area(a, poses, o.depth(a, b, poses) > 0) + o.area(b, poses, o.depth(b, a, poses) > 0)
     wrong = np.nonzero(area >= AREA)[0]

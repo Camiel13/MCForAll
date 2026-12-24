@@ -48,6 +48,9 @@
 - With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
   a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.
 
+- A model from a file (`Model.from_file`) loses what Bedrock or our clips do not have: meshes, half see-through pixels, moving textures, inverse kinematics that was not baked. `mcfa check` names each of them. It was tried on projects of Blockbench 4.10 and 5.0 and
+  on files of Bedrock; what older ones write was read in the source of Blockbench.
+
 ## Known: items, blocks and structures
 
 - An item of a mod (`mod.item`) is a poisonous potato to the game, with everything of it replaced. On 1.21.1 all items with a wait show that wait at once.

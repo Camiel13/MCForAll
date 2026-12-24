@@ -145,7 +145,7 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
                 w, h = FACE_SIZE[face]([s + 2 * box.inflate for s in box.size])
                 if w <= 0 or h <= 0:
                     continue
-                tw, th = (max(1, math.ceil(v * texels - 1e-6)) for v in (w, h))
+                tw, th = getattr(box.faces[face], "texels", None) or (max(1, math.ceil(v * texels - 1e-6)) for v in (w, h))      # a piece of a texture from a file stays as it is
                 key = (box.share, face, tw, th)
                 if box.share is None or key not in shared:
                     shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0, beside)

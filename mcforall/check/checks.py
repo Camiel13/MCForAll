@@ -552,6 +552,8 @@ def _entity(e: ir.Entity):
         yield Issue("warn", where + (f", clip {clip!r}" if clip else ""), f"{place} share a plane ({face} side) and will flicker",
                     "move one a little, or give it inflate=0.02")
     yield from _overlaps(where, e)
+    for what, fix in m.told:
+        yield Issue("warn", f"{where}, its file", what, fix)
     for c in m.clips.values():
         yield from _clip(where, m, c)
         if not any(b not in {x.name for x in m.bones} for b in c.tracks):

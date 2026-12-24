@@ -116,6 +116,7 @@ class Model:
     clips: dict[str, Clip]
     texture: np.ndarray                                # (height, width, 4) uint8
     glow: np.ndarray | None = None                     # (height, width, 3) uint8: light added on top, same layout
+    told: list = field(default_factory=list)           # (what, what to do): what could not come along from a file
 
     @property
     def cube_count(self) -> int:

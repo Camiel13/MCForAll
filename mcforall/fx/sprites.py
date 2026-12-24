@@ -315,6 +315,7 @@ def sprite(*frames, size: int = 16, cover: float = 0.6, light: bool = False) -> 
         raise McfaError(where, "there is no picture in it", 'give rows of characters: fx.sprite([".X.", "XXX", ".X."])')
     if not 2 <= size <= 64 or not 0 <= cover <= 1:
         raise McfaError(where, f"size={size}, cover={cover} is not possible", "use a size of 2 to 64 pixels, and cover from 0 to 1")
+    from ..project import own_file
     for f in frames:
         if callable(f):
             mask = np.asarray(f(*_grid(size)), float) * np.ones((size, size))
@@ -322,7 +323,7 @@ def sprite(*frames, size: int = 16, cover: float = 0.6, light: bool = False) -> 
         elif isinstance(f, (list, tuple)) or isinstance(f, str) and "\n" in f:
             out.append(_written(f))
         else:
-            path = Path(f)
+            path = own_file(f)
             if not path.is_file():
                 raise McfaError(where, f"{path} does not exist", "give the path of a .png, or a list with rows of characters")
             art = np.asarray(Image.open(path).convert("RGBA"), float) / 255
