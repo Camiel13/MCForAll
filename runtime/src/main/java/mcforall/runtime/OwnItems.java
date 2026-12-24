@@ -69,9 +69,10 @@ public final class OwnItems {
 
     /** {@code stack}: one of them as the game writes it. {@code food}: points, or 0. {@code full}: points of saturation.
      * {@code wear}: where it goes on a body, or null. {@code armor}: points that it protects with there.
-     * {@code leaves}: the item that is left when one is used up, or null. {@code arrow}: bows of the game shoot it. */
+     * {@code leaves}: the item that is left when one is used up, or null. {@code arrow}: bows of the game shoot it.
+     * {@code enchants}: an item of the game that takes the same enchantments, or null. */
     public record Kind(Identifier id, String title, JsonObject stack, boolean tool, int lasts, int most, int food, float full, boolean always, EquipmentSlot wear, float armor,
-                       List<Act> does, Press press, boolean drink, String leaves, boolean arrow) {}
+                       List<Act> does, Press press, boolean drink, String leaves, boolean arrow, Identifier enchants) {}
 
     /** Its button can be held. {@code full}: ticks until it is charged. {@code guard}: share of a blow from the front that it takes away. */
     public record Press(String pose, int full, float guard) {}
@@ -169,10 +170,10 @@ public final class OwnItems {
         return new Kind(Identifier.parse(o.get("id").getAsString()), o.get("title").getAsString(), o.getAsJsonObject("stack"), o.get("tool").getAsBoolean(), o.get("lasts").getAsInt(),
                 o.get("most").getAsInt(), food == null ? 0 : food.get(0).getAsInt(), food == null ? 0 : food.get(1).getAsFloat(), food != null && food.get(2).getAsBoolean(),
                 wear == null ? null : EquipmentSlot.byName(wear.get("slot").getAsString()), wear == null ? 0 : wear.get("armor").getAsFloat(), List.copyOf(does), press == null ? null : new Press(press.get("pose").getAsString(), Math.max(1, ticks(press, "full")), press.get("guard").getAsFloat()),
-                o.get("drink").getAsBoolean(), Deed.text(o, "leaves"), o.get("arrow").getAsBoolean());
+                o.get("drink").getAsBoolean(), Deed.text(o, "leaves"), o.get("arrow").getAsBoolean(), Deed.id(o, "enchants"));
     }
 
-    private static Act act(int index, JsonObject o) {
+    static Act act(int index, JsonObject o) {
         boolean take = o.has("take") && !o.get("take").isJsonNull();
         return new Act(index, Deed.text(o, "event"), "aim".equals(Deed.text(o, "to")), Deed.number(o, "reach"), ticks(o, "cooldown"), Math.max(1, ticks(o, "every")), Deed.number(o, "chance"),
                 o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o), Scores.Change.of(o), o.has("after") ? ticks(o, "after") : 0,
@@ -186,7 +187,8 @@ public final class OwnItems {
     static void register() {
         read().run();
         settled();
-        if (ALL.isEmpty() && !Live.on()) return;
+        Enchants.read().run();
+        if (ALL.isEmpty() && Enchants.none() && !Live.on()) return;
         //? if >=1.21.3
         UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand) ? InteractionResult.SUCCESS : InteractionResult.PASS);           // the game goes on to hold the button
         //? else
@@ -197,9 +199,14 @@ public final class OwnItems {
         ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, before, taken, blocked) -> {
             if (blocked) return;
             hit(victim, source);
+            Enchants.hit(victim, source);
             if (victim instanceof ServerPlayer p) struck(p, source);
         });
-        ServerLivingEntityEvents.AFTER_DEATH.register(OwnItems::hit);
+        ServerLivingEntityEvents.AFTER_DEATH.register((victim, source) -> {
+            hit(victim, source);
+            Enchants.hit(victim, source);
+        });
+        Enchants.register();
         if (Live.on() || ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held") || a.event().equals("worn"))))
             ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(OwnItems::carried));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> READY.clear());
@@ -287,6 +294,7 @@ public final class OwnItems {
     /** Somebody hurts a player: what they wear may answer. */
     private static void struck(ServerPlayer p, DamageSource source) {
         if (busy || !(source.getEntity() instanceof LivingEntity who) || who == p) return;
+        Enchants.all(p, "struck", who);
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             ItemStack stack = slot.isArmor() ? p.getItemBySlot(slot) : ItemStack.EMPTY;
             Kind k = kind(stack);
@@ -317,7 +325,7 @@ public final class OwnItems {
     }
 
     /** What an item threw, until it is somewhere. */
-    private static final Map<Entity, Kind> FLYING = new java.util.WeakHashMap<>();
+    private static final Map<Entity, ItemStack> FLYING = new java.util.WeakHashMap<>();
     static final Identifier ITSELF = Identifier.fromNamespaceAndPath("mcforall", "itself");
     private static Kind thrower;
     private static ItemStack thrown;
@@ -325,26 +333,35 @@ public final class OwnItems {
     /** Something leaves a hand. {@code itself}: it is the item that does it, and has to look like it. */
     static void flies(Entity e, boolean itself) {
         if (thrower == null) return;
-        FLYING.put(e, thrower);
+        FLYING.put(e, thrown.copyWithCount(1));
         if (itself && e instanceof ThrowableItemProjectile ball) ball.setItem(thrown.copyWithCount(1));
     }
 
     /** The game calls this when anything that flies hits something. */
     public static void landed(Projectile shot, HitResult on) {
         if (!(shot.level() instanceof ServerLevel level) || on.getType() == HitResult.Type.MISS) return;
-        Kind k = FLYING.get(shot);
+        ItemStack from = FLYING.getOrDefault(shot, shot instanceof AbstractArrow arrow && arrow.getWeaponItem() != null ? arrow.getWeaponItem() : ItemStack.EMPTY);
+        Kind k = FLYING.containsKey(shot) ? kind(from) : null;
         if (shot instanceof AbstractArrow arrow && kind(arrow.getPickupItemStackOrigin()) instanceof Kind own && own.arrow()) k = own;
-        if (k == null) return;
+        List<Hold> all = new ArrayList<>(Enchants.on(from));
+        if (k != null) all.add(new Hold(k, 1));
+        for (Hold h : all) landed(shot, on, level, h.kind(), h.level());
+    }
+
+    /** Something that does things, and at which level. */
+    record Hold(Kind kind, int level) {}
+
+    private static void landed(Projectile shot, HitResult on, ServerLevel level, Kind k, int strong) {
         LivingEntity by = shot.getOwner() instanceof LivingEntity l ? l : null;
         ServerPlayer p = by instanceof ServerPlayer s ? s : null;
         LivingEntity who = on instanceof EntityHitResult hit ? hit.getEntity() instanceof LivingEntity l ? l : hit.getEntity() instanceof BodyPart part ? part.parent : null : null;
         Vec3 flew = shot.getDeltaMovement(), way = on instanceof BlockHitResult wall ? Vec3.atLowerCornerOf(wall.getDirection().getUnitVec3i()) : flew;
         for (Act a : k.does().stream().filter(a -> a.event().equals("landed") && a.numbers().may(level.getServer(), p)).toList()) {
-            if (a.chance() < 1 && level.getRandom().nextDouble() >= a.chance() || !a.aim() && by == null) continue;
+            if (a.chance() < 1 && level.getRandom().nextDouble() >= a.chance() * strong || !a.aim() && by == null) continue;
             boolean was = busy;
             busy = true;
             try {
-                a.deed().run(by, level, a.aim() ? new Deed.Aim(on.getLocation(), way, who) : new Deed.Aim(by.getBoundingBox().getCenter(), by.getLookAngle(), by), new Deed.Aim(on.getLocation(), flew.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : flew.normalize(), by), null);
+                (strong > 1 ? a.deed().level(strong) : a.deed()).run(by, level, a.aim() ? new Deed.Aim(on.getLocation(), way, who) : new Deed.Aim(by.getBoundingBox().getCenter(), by.getLookAngle(), by), new Deed.Aim(on.getLocation(), flew.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : flew.normalize(), by), null);
                 a.numbers().run(level.getServer(), p);
             } finally {
                 busy = was;
@@ -384,7 +401,7 @@ public final class OwnItems {
         return any;
     }
 
-    private static boolean fits(ServerPlayer p, Act a, LivingEntity victim) {
+    static boolean fits(ServerPlayer p, Act a, LivingEntity victim) {
         if (a.sneak() != null && a.sneak() != p.isShiftKeyDown() || !a.numbers().may(p.level().getServer(), p)) return false;
         if (a.against() != null) {
             Deed.Aim at = Deed.look(p, ARM);
@@ -394,6 +411,10 @@ public final class OwnItems {
     }
 
     private static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, EquipmentSlot slot, float share) {
+        return go(p, stack, k, a, victim, slot, share, 1);
+    }
+
+    static boolean go(ServerPlayer p, ItemStack stack, Kind k, Act a, LivingEntity victim, EquipmentSlot slot, float share, int strong) {
         ServerLevel level = (ServerLevel) p.level();
         String key = p.getUUID() + " " + k.id() + " " + a.index();
         long now = level.getGameTime();
@@ -403,16 +424,16 @@ public final class OwnItems {
         if (aim == null) return false;
         if (a.cooldown() > 0) {
             READY.put(key, now + a.cooldown());
-            p.getCooldowns().addCooldown(stack, a.cooldown());
+            if (kind(stack) == k) p.getCooldowns().addCooldown(stack, a.cooldown());           // an enchantment does not stop the thing that it is on
         }
-        if (a.chance() < 1 && p.getRandom().nextDouble() >= a.chance()) return false;
+        if (a.chance() < 1 && p.getRandom().nextDouble() >= a.chance() * strong) return false;
         boolean was = busy;
         busy = true;
         thrower = k;
         thrown = stack;
         try {
             if (a.take() != null && !p.hasInfiniteMaterials()) mcforall.runtime.behavior.Talk.take(p, a.take(), a.takes());
-            (share < 1 ? a.deed().times(share) : a.deed()).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
+            (share < 1 ? a.deed().times(share) : strong > 1 ? a.deed().level(strong) : a.deed()).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
             a.numbers().run(level.getServer(), p);
         } finally {
             busy = was;

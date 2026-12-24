@@ -72,6 +72,10 @@ def _words(m) -> list[dict]:
                         "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for n in scores(m)]})
     for s in [*m.statuses.values()][:3]:                  # a line above the hotbar, with its picture as a letter
         out.append({"kind": "status", "text": f"{letter(m, s.name)} {s.title['en_us']}", "before": [], "when": [f"mcfa inflict @a[tag=bot_player] {m.id}:{s.name} 5"]})
+    from ..project import FITS
+    for e in [e for e in m.enchantments.values() if any(n in FITS for n in e.fits)][:3]:                # its name among the lines below the item
+        who, thing = "@a[tag=bot_player]", FITS[next(n for n in e.fits if n in FITS)][2]
+        out.append({"kind": "enchantment", "text": e.title["en_us"], "before": [f"item replace entity {who} weapon.mainhand with minecraft:{thing}"], "when": [f"enchant {who} {m.id}:{e.name}"]})
     for a in [a for a in m.advancements.values() if not a.quiet and (a.parent or a.when)][:3]:          # each comes as a message at the top of the screen
         who, me = "@a[tag=bot_player]", f"{m.id}:{a.name}"
         out.append({"kind": "toast", "text": a.title if isinstance(a.title, str) else a.title["en_us"], "before": [f"advancement revoke {who} only {me}"], "when": [f"advancement grant {who} only {me}"]})

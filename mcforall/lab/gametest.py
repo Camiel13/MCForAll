@@ -143,6 +143,14 @@ def _use_item(t, mod: Mod, it):
     _hold(mod, me, it.stack)
     if not t.check("a player gets it", trial.until(lambda: _hand(name), 3) is not None):
         return
+    if it.enchanted:
+        from ..export.enchantments import enchantment_id
+        for n, level in it.enchanted.items():
+            t.check(f"  with {n} {level}", _enchanted(lab.VIEWER, "weapon.mainhand", f'enchantments:"{enchantment_id(mod, n)}",levels:{level}'))
+    elif it.enchants:
+        trial.cmd(*(f'item modify entity {lab.VIEWER} weapon.mainhand {{"{key}":"minecraft:enchant_with_levels","levels":30,"options":"#minecraft:in_enchanting_table"}}' for key in ("function", "type")))          # its name differs per version
+        t.check("an enchanting table works on it", trial.until(lambda: _enchanted(lab.VIEWER, "weapon.mainhand"), 2) is not None)
+        _hold(mod, me, it.stack)
     for i, b in enumerate(it.does):
         p = b.params
         if p["chance"] < 1 or p["event"] in ("worn", "struck"):
@@ -411,6 +419,70 @@ def _own_status(t, mod: Mod, s):
     trial.cmd(stop)
     trial.clear()
     trial.cmd(f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule natural_health_regeneration true")
+
+
+PLACED = {"mainhand": "weapon.mainhand", "head": "armor.head", "chest": "armor.chest", "legs": "armor.legs", "feet": "armor.feet", "armor": "armor.chest", "any": "weapon.mainhand"}
+
+
+def _enchanted(who: str, slot: str, test: str = "") -> bool:
+    return trial.passed(f"execute if items entity {who} {slot} *[enchantments~[{{{test}}}]]")
+
+
+def _enchantment(t, mod: Mod, e):
+    """An enchantment: it goes on what it says at its highest level, changes who holds or wears that, and does what it says."""
+    from ..project import FITS
+    from ..status import CHANGES
+    me, on = f"{mod.id}:{e.name}", next((n for n in e.fits if n in FITS), None) or next((n for n in e.fits if n[0] != "#"), None)
+    t.section(f"{me} (enchantment)")
+    if on is None:                                         # only tags
+        return t.check("the game knows it", "nknown" not in trial.cmd(f"enchant {lab.VIEWER} {me}")[0])
+    thing, slot = (FITS[on][2], PLACED[FITS[on][1]]) if on in FITS else (on, next((f"armor.{it.wear.slot}" for it in mod.items.values() if it.name == on.split(":")[-1] and it.wear), "weapon.mainhand"))
+    trial.clear()
+    trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", "time set noon", "gamerule natural_health_regeneration false")
+    trial.look(0.5, G + 1.62, -1.0, (0.5, G + 0.7, 1.5), floor=False)
+    names = {k: CHANGES[k][0][0] for k, v in e.changes.items() if v}
+    _hold(mod, thing)
+    if slot != "weapon.mainhand":
+        trial.cmd(f"item replace entity {lab.VIEWER} {slot} from entity {lab.VIEWER} weapon.mainhand")
+    _rest(0.5)
+    before = {k: trial.attribute(lab.VIEWER, a) for k, a in names.items()}
+    _hold(mod, thing)
+    trial.cmd(f"enchant {lab.VIEWER} {me} {e.levels}")
+    if not t.check(f"goes on {thing} at level {e.levels}", trial.until(lambda: _enchanted(lab.VIEWER, "weapon.mainhand", f'enchantments:"{me}",levels:{e.levels}'), 2) is not None):
+        return
+    if slot != "weapon.mainhand":
+        trial.cmd(f"item replace entity {lab.VIEWER} {slot} from entity {lab.VIEWER} weapon.mainhand", f"item replace entity {lab.VIEWER} weapon.mainhand with minecraft:air")
+    _rest(0.5)
+    for k, a in names.items():
+        now = trial.attribute(lab.VIEWER, a)
+        t.check(f"  {k} changes", (now - before[k]) * e.changes[k] > 0, f"{before[k]:g} became {now:g}")
+    for b in e.does:
+        p = b.params
+        if p["chance"] * e.levels < 1 or p["event"] == "landed" and thing not in ("bow", "trident"):
+            continue
+        trial.cmd("kill @e[tag=mcfa_other]", f"effect clear {lab.VIEWER}", f"summon minecraft:cow 0.5 {G} 1.5 {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}", f"attribute {OTHER} minecraft:movement_speed base set 0",
+                  f"attribute {OTHER} minecraft:max_health base set 200", f"data merge entity {OTHER} {{Health:100f}}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true")
+        target = OTHER if p["to"] == "aim" or p["radius"] else lab.VIEWER
+        _rest(1)
+        if p["heal"]:
+            trial.cmd(f"damage {target} 8 minecraft:generic")
+            time.sleep(0.6)
+        _allow(mod, p)
+        for name, seconds, _ in p["inflict"]:
+            if not seconds:
+                trial.cmd(f"mcfa inflict {target} {mod.id}:{name.split(':')[-1]} 60" if name.split(":")[-1] in mod.statuses else f"effect give {target} {name} 60")
+        said = _outcomes(mod, p, target)
+        if p["event"] == "hit":
+            trial.click(1)
+        elif p["event"] == "struck":
+            trial.cmd(f"damage {lab.VIEWER} 1 minecraft:mob_attack by {OTHER}")
+        elif p["event"] == "landed":
+            trial.cmd(f"item replace entity {lab.VIEWER} hotbar.7 with minecraft:arrow 4")
+            trial.press(1.3)
+        for what, test in said.items():
+            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] in ("held", "worn") else 0), 0.05) is not None)
+    trial.clear()
+    trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule natural_health_regeneration true")
 
 
 def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
@@ -1814,6 +1886,9 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.statuses.values():
             if not only or s.name in only:
                 _own_status(t, mod, s)
+        for e in mod.enchantments.values():
+            if not only or e.name in only:
+                _enchantment(t, mod, e)
         for b in mod.blocks.values():
             if not only or b.name in only:
                 _block(t, mod, b)

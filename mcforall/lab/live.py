@@ -4,6 +4,7 @@ The runtime reads a mod from its jar. With `-Dmcforall.live=<folder>`, which onl
 to a resource pack of the client, and recipes, loot and plans of structures to a data pack of the world. What the game takes in only when it starts is told, and not half done.
 """
 import json
+import re
 import shutil
 import time
 import zipfile
@@ -127,6 +128,7 @@ def restart_for(started: dict[str, bytes], now: dict[str, bytes], bedrock: bool 
                 out.append(f"entity {n}, for Bedrock players: how many clips, flags or variants there are, or the longest clip")
     if any(started.get(p) != now.get(p) for p in {*started, *now} if "/worldgen/" in p):
         out.append("what appears by itself in new land")
+    out += sorted({f"enchantment {p.split('/')[-1].removesuffix('.json')}" for p in {*started, *now} if re.search(r"^data/[^/]+/enchantment/", p) and started.get(p) != now.get(p)})
     if bedrock:
         items = lambda files: {p: d for p, d in files.items() if p.startswith("mcforall/items/")}      # noqa: E731
         if items(started) != items(now):

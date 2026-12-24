@@ -309,6 +309,23 @@ class Item:
     drink: bool = False                                # food that is drunk
     leaves: "str | None" = None                        # the item that is left when one is used up
     arrow: bool = False                                # bows of the game shoot it
+    enchants: "str | None" = None                      # an item of the game: it takes the same enchantments
+    enchanted: dict = field(default_factory=dict)      # enchantment -> level, from the start
+
+
+@dataclass
+class Enchantment:
+    """title: per language. fits: words of FITS in project.py, items and tags. changes: as of a Status, per level. does: what item.on made. found: table, loot, trades, mobs. without: those that cannot be on it as well."""
+    name: str
+    title: dict
+    fits: list
+    levels: int = 1
+    changes: dict = field(default_factory=dict)
+    does: list = field(default_factory=list)
+    rarity: str = "common"
+    found: tuple = ()
+    curse: bool = False
+    without: list = field(default_factory=list)
 
 
 @dataclass

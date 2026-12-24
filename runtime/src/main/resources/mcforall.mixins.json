@@ -4,10 +4,12 @@
   "compatibilityLevel": "JAVA_${java}",
   "mixins": [
     //? if <1.21.3
+    //~ "EnchantmentHelperMixin",
     //~ "EntityMixin",
     //~ "LivingEntityAccessor",
     //~ "WornMixin",
     //? end
+    "EnchantmentMixin",
     "FallingBlockAccessor",
     "BlockItemMixin",
     "PlayerAdvancementsMixin",

@@ -32,6 +32,9 @@ WORDS = {
     "Mod.recipe": "vanilla_recipe extra_recipe recipe",
     "Mod.loot": "loot_table loot_tables chest_loot dungeon_loot mob_drops zombie_drop fishing_loot treasure vanilla_loot add_to_chest",
     "Mod.trades": "villager villagers profession wandering_trader emerald villager_trade vanilla_trade",
+    "Mod.enchantment": "enchantment enchantments enchant enchanting enchanted_book enchanting_table curse_of anvil",
+    "Mod.item(enchants=)": "enchantable",
+    "Mod.item(enchanted=)": "pre_enchanted sharpness unbreaking looting_sword",
     "Mod.status": "status_effect own_effect new_effect custom_effect curse frostbite bleeding stun frozen blessing buff debuff mob_effect effect_icon",
     "status.on": "while_affected tick_damage damage_over_time bleed dot aura on_expire",
     "Mod.advancement": "advancement advancements achievement achievements goal challenge trophy milestone",
@@ -309,7 +312,6 @@ WORDS = {
 
 MISSING = {
     "music soundtrack record disc jukebox background_music": "music that plays by itself, or a record. `mod.sound` with `sound.tune` or `sound.from_file` is a piece of music that behavior.on, an effect or /mcfa sound starts",
-    "enchantment enchantments enchant enchanting anvil": "enchantments. An item can do the same by itself: see item.on, and `glint=True` for the look",
     "dimension dimensions world portal_world nether end": "a dimension of its own. A structure, fog and a scene make a place in the world that is there",
     "own_biome new_biome biome_source": "a biome of its own. behavior.wild, block.patch and mod.structure use those of the game",
     "brewing brew brewing_stand": "something to make in a brewing stand. A drink is `mod.item(drink=True)`, made with recipe=",

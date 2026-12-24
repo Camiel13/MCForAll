@@ -61,7 +61,7 @@ def _used(mod: Mod) -> dict[str, set[str]]:
         out["item"] |= {d.item for d in b.drops or ()} | {m.params["gives"] for m in b.makes} | ({b.name} if b.wild else set())
         out["item"] |= {d.params["become"].split(":")[-1] for d in b.does if d.params["become"]}
     deeds(mod.all_rules)
-    for s in mod.statuses.values():
+    for s in [*mod.statuses.values(), *mod.enchantments.values()]:
         deeds(s.does)
     for s in mod.structures.values():
         out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
@@ -129,6 +129,18 @@ def status(mod: Mod, s: ir.Status) -> list[str]:
     for p in (b.params for b in s.does):
         if p["event"] == "every" and p["damage"] and p["damage"] / p["every"] > 4:
             out.append(f"on('every'): {p['damage'] / p['every']:g} damage a second at level 1: a player is dead in {20 / (p['damage'] / p['every']):.0f} seconds; poison of the game does 0.8")
+    return out
+
+
+def enchantment(mod: Mod, e: ir.Enchantment) -> list[str]:
+    out = [f"level {e.levels}: " + ", ".join(f"{k} {v * e.levels:+g}" for k, v in e.changes.items())] if any(e.changes.values()) else []
+    if not e.found and not any(n.removeprefix(f"{mod.id}:") == e.name for it in mod.items.values() for n in it.enchanted):
+        out.append("nobody can get it in a normal game: found=() and no item has it from the start")
+    if not out and not e.does:
+        out.append("it does nothing: give it changes= or does=")
+    for p in (b.params for b in e.does):
+        if p["event"] in ("hit", "struck") and p["chance"] * e.levels > 1:
+            out.append(f"on({p['event']!r}): the chance goes with the level, and at level {e.levels} it is certain")
     return out
 
 

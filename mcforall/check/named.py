@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .. import names, paths
 from ..behavior import Behavior
 from ..errors import McfaError
+from ..project import FITS
 from . import command
 
 HERE = "\0"
@@ -29,6 +30,13 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from ((f"{where}, recipe", "item", n) for r in it.recipe for n in r.what.values())
         yield from ((f"{where}, leaves", "item", n) for n in [it.leaves] if n)
         yield from _behaviors(where, it.does)
+        yield from ((f"{where}, enchants", "item", n) for n in [it.enchants] if n)
+        yield from ((f"{where}, enchanted", "enchantment", n) for n in it.enchanted)
+    for e in mod.enchantments.values():
+        where = f"enchantment {e.name!r}"
+        yield from ((f"{where}, fits", "item", n) for n in e.fits if n not in FITS)
+        yield from ((f"{where}, without", "enchantment", n) for n in e.without)
+        yield from _behaviors(where, e.does)
     for s in mod.statuses.values():
         yield from _behaviors(f"status {s.name!r}", s.does)
     for b in mod.blocks.values():
@@ -126,7 +134,7 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     name, _, state = name.partition("[") if kind == "state" else (name, "", "")
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
-    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses}.get(kind, {})
+    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses, "enchantment": mod.enchantments}.get(kind, {})
     if name in ("empty", "players") or (owner in ("", mod.id) or kind in ("block", "effect") and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:

@@ -91,7 +91,7 @@ def item_id(mod: Mod, name: str) -> str:
 def definition(mod: Mod, it: ir.Item) -> dict:
     from .java import params
     return {"format": FORMAT, "id": f"{mod.id}:{it.name}", "title": it.title["en_us"], "tool": it.tool, "stack": stack(mod, it), "lasts": it.lasts, "most": it.stack,
-            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does], "drink": it.drink, "leaves": it.leaves and item_id(mod, it.leaves), "arrow": it.arrow,
+            "food": [it.food[0], number(it.food[1]), it.food[2]] if it.food else None, "does": [params(mod, b) for b in it.does], "drink": it.drink, "leaves": it.leaves and item_id(mod, it.leaves), "arrow": it.arrow, "enchants": it.enchants and item_id(mod, it.enchants),
             "wear": {"slot": it.wear.slot, "armor": number(it.wear.armor)} if it.wear else None,
             **({"press": {"pose": it.press.pose, "full": number(it.press.full), "guard": number(it.press.guard)}} if it.press else {})}
 
@@ -109,6 +109,11 @@ def stack(mod: Mod, it: ir.Item) -> dict:
             out["minecraft:use_cooldown"] = {"seconds": number(wait), "cooldown_group": own}
     if it.lore:
         out["minecraft:lore"] = [text(text=line, color="gray", italic=False) for line in it.lore]
+    if it.enchanted:
+        from .enchantments import enchanted
+        out["minecraft:enchantments"] = enchanted(mod, it)
+    if (it.enchants or any(n.removeprefix(f"{mod.id}:") == it.name for e in mod.enchantments.values() for n in e.fits)) and _since("1.21.3"):
+        out["minecraft:enchantable"] = {"value": 14}      # as iron
     if it.glint:
         out["minecraft:enchantment_glint_override"] = True
     if it.lasts:

@@ -11,6 +11,7 @@ from ..model.pose import Surface
 from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
 from .effects import cues, java_effects, sound_id
+from .enchantments import enchantment_files
 from .files import covering, json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
@@ -48,7 +49,7 @@ def java_files(mod: Mod) -> dict[str, bytes]:
                                                   for f in mod.found], compact=True)
     if mod.stalls:
         files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls], compact=True)
-    files |= status_files(mod)
+    files |= status_files(mod) | enchantment_files(mod)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -63,6 +64,9 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for s in mod.statuses.values():
         for language, text in s.title.items():
             words.setdefault(language, {})[f"status.{mod.id}.{s.name}"] = text
+    for e in mod.enchantments.values():
+        for language, text in e.title.items():
+            words.setdefault(language, {})[f"enchantment.{mod.id}.{e.name}"] = text
     for a in mod.advancements.values():
         for what, text in (("title", a.title), ("text", a.text)):
             for language, line in text.items() if isinstance(text, dict) else ():

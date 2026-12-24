@@ -57,6 +57,9 @@
 - Geyser knows only the status effects of the game, so one of a mod is not in the list of effects of Bedrock: those players read it above the hotbar. A bot received that line with its picture as a letter; how it looks was not checked,
   nor whether every one of its `changes` is felt there: walking speed goes through Geyser, jumping and reach may not.
 - Bottles that a player throws (`throw="itself"`) are snowballs to the eye on Bedrock. Arrows of a mod (`arrow=True`) look like ordinary ones in flight, and a Bedrock player draws a bow of the game only with an ordinary arrow in the bag.
+- An enchantment of a mod has no name in the enchanting table of Bedrock, which knows only its own; the button works. On the item its name and level are lines below its title: a bot received those. Not checked: whether that table and the anvil
+  take items of a mod on a real Bedrock game; Geyser is told that they can be enchanted.
+- What an enchantment of a mod does with `does=` is for players. Creatures that carry it only have its `changes`.
 - In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
   armor for the chest, legs and feet does protect.
 - Bedrock players cannot cut an item of a mod in a stonecutter, or use a recipe of a mod in a smithing table. Geyser 2.12.2 tells their game that the first asks for a poisonous potato, which our items are underneath, and does not tell

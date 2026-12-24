@@ -135,7 +135,7 @@ def _groups(mod: Mod) -> dict[str, tuple[str, dict[str, str]]]:
     """Per kind: what it says in Java, and the names. What only belongs to a creature, such as an effect without a name of its own, stays out."""
     models, creatures = [e.model for e in mod.entities.values()], list(mod.entities.values())
     whole = {kind: {n: f"{mod.id}:{n}" for n in all if n not in inner} for kind, all, inner in
-             (("Effect", mod.effects, mod.inner), ("Entity", mod.entities, ()), ("Item", mod.items, ()), ("Block", mod.blocks, ()), ("Sound", mod.sounds, mod.inner_sounds), ("Fog", mod.fogs, ()), ("Status", mod.statuses, ()))}
+             (("Effect", mod.effects, mod.inner), ("Entity", mod.entities, ()), ("Item", mod.items, ()), ("Block", mod.blocks, ()), ("Sound", mod.sounds, mod.inner_sounds), ("Fog", mod.fogs, ()), ("Status", mod.statuses, ()), ("Enchantment", mod.enchantments, ()))}
     from ..model import ir
     parts = {"Clip": {c for m in models for c in m.clips}, "Mark": {n for m in models for c in m.clips.values() for n in c.marks},
              "Flag": {f for e in creatures for f in (*ir.flags(e), *ir.states(e))}, "Locator": {n for m in models for b in m.bones for n in b.locators}}

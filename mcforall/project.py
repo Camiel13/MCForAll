@@ -86,6 +86,7 @@ class Mod:
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
         self.statuses: dict = {}
+        self.enchantments: dict = {}
         self.recipes: list = []                        # (what comes out, its recipe), of recipe()
         self.found: list = []                          # what loot() and trades() were given
         self.stalls: list = []
@@ -244,7 +245,7 @@ class Mod:
 
     def _deeds(self) -> list:
         """Everything that something in this mod does: what creatures, items and blocks have and the rules, with the steps of an attack and the answers of a conversation. Not for content files."""
-        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *self.all_rules, *self.boards]
+        all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *(b for e in self.enchantments.values() for b in e.does), *self.all_rules, *self.boards]
         return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
 
     @staticmethod
@@ -364,7 +365,7 @@ class Mod:
 
     def item(self, name: str, picture, title=None, tool: bool = False, lore=(), glint: bool = False, stack: int = 64, lasts: int = 0, damage: "float | None" = None,
              swings: "float | None" = None, food=None, recipe=None, does=(), wear=None, held: "float | None" = None, press=None, drink: bool = False,
-             leaves: "str | None" = None, arrow: bool = False):
+             leaves: "str | None" = None, arrow: bool = False, enchants: "str | None" = None, enchanted=None):
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
         picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
@@ -375,6 +376,7 @@ class Mod:
         default 22 for a tool and 9 for the rest, 0 for flat. It has its real shape there from 1.21.11 on, and before that when its boxes turn around one axis at most by 45 degrees.
         drink: it is drunk and not eaten; without food= also when somebody is not hungry, and `item.on("eaten", ...)` says what comes of it. leaves: the item that is left when one is used up, such as "glass_bottle".
         arrow: bows and crossbows of the game shoot it as an arrow, and `item.on("landed", ...)` says what happens where it hits. The game of Bedrock players draws a bow only for who has an ordinary arrow as well.
+        enchants: an item of the game, "iron_sword": it takes the enchantments that this one takes, at the table and in an anvil. enchanted: what it has from the start: `{"sharpness": 3}`, also of `mod.enchantment`.
         does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
         """
         from .behavior import _names
@@ -410,12 +412,49 @@ class Mod:
             if food or wear:
                 raise McfaError(where, f"its button cannot do both: press and {'food' if food else 'wear'}", "leave one of them out")
             press = replace(press, looks=[_picture(where, p, tool, self.root)[0] for p in press.looks])
+        if enchants is not None and (not isinstance(enchants, str) or enchants[:1] == "#" or enchants in self.items):
+            raise McfaError(where, f"enchants={enchants!r} is not possible", 'use an item of the game, such as "iron_sword"')
+        enchanted = {_names(where, n, own=True)[0]: level for n, level in dict(enchanted or {}).items()}
+        if any(not isinstance(level, int) or not 1 <= level <= 255 for level in enchanted.values()):
+            raise McfaError(where, f"enchanted={enchanted!r} is not possible", 'use a level from 1 to 255: {"sharpness": 3}')
         if leaves is not None:
             leaves = _names(where, leaves, own=True)[0]
         art, model = _picture(where, picture, tool, self.root)
         self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear else int(stack), int(lasts),
                                 damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
-                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow))
+                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow), enchants=enchants, enchanted=enchanted)
+        return name
+
+    def enchantment(self, name: str, fits, title=None, levels: int = 1, changes=None, does=(), rarity: str = "common", found=("table", "loot", "trades"), curse: bool = False, without=()) -> str:
+        """Add an enchantment: `mod.enchantment("frost", "weapon", levels=3, does=item.on("hit", inflict=("slowness", 4)))`. Players find it as those of the game, and `/enchant @s <mod id>:<name> 2` puts it on what they hold.
+        It works for everybody, also for who has no mod. Bedrock players read its name among the lines below the item, and see the glint.
+
+        fits: what it can be on: "sword", "axe", "weapon" (both, and more), "bow", "crossbow", "trident", "mace", "pickaxe", "tool", "fishing_rod", "helmet", "chestplate", "leggings", "boots", "armor", "anything" (that wears down),
+        an item of the game or of this mod, a tag such as "#swords", or a list of those. title: its name, or one per language. levels: the highest, 1 to 10. changes: what is different of who holds or wears it, for each level, as
+        in `mod.status`: `{"speed": 0.05}`. does: a list of `item.on(...)` with "hit", "struck", "held", "worn" or "landed" (what a bow with it shot, or a trident), for players; damage, heal and chance go with the level.
+        rarity: "common", "uncommon", "rare" or "very_rare": how often it comes, and how much experience it asks. found: where: at the "table", in "loot" on random books and things, in "trades" of librarians, and on what
+        "mobs" carry; () for nowhere. curse: red, and a grindstone leaves it. without: enchantments that cannot be on the same thing: `["fire_aspect"]`."""
+        from .behavior import _names
+        from .model.ir import Enchantment
+        where = f"enchantment {name!r}"
+        self._name(where, name, self.enchantments)
+        fits = [n if n in FITS else _names(where, n, own=True)[0] for n in ([fits] if isinstance(fits, str) else list(fits))]
+        if not fits:
+            raise McfaError(where, "it fits on nothing", f"use one of {', '.join(FITS)}, an item or a tag")
+        if not isinstance(levels, int) or not 1 <= levels <= 10:
+            raise McfaError(where, f"levels={levels!r} is not possible", "use a number from 1 to 10")
+        if rarity not in ("common", "uncommon", "rare", "very_rare"):
+            raise McfaError(where, f"rarity={rarity!r} is not known", "use common, uncommon, rare or very_rare")
+        found = (found,) if isinstance(found, str) else tuple(found)
+        if wrong := [f for f in found if f not in ("table", "loot", "trades", "mobs")]:
+            raise McfaError(where, f"found={wrong[0]!r} is not known", "use table, loot, trades or mobs, or () for nowhere")
+        for b in (does := [does] if hasattr(does, "params") else list(does)):
+            if getattr(b, "type", None) != "mcforall:item":
+                raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for an enchantment", 'use item.on("hit", ...)')
+            if b.params["event"] not in ("hit", "struck", "held", "worn", "landed"):
+                raise McfaError(where, f"on({b.params['event']!r}) is not for an enchantment", 'use item.on with "hit", "struck", "held", "worn" or "landed"')
+        self.enchantments[name] = Enchantment(name, _title(where, name, title), fits, levels, _changes(where, changes), [self._behavior(name, f"enchantment_{i}", b, "enchantment") for i, b in enumerate(does)], rarity, found, bool(curse),
+                                              [_names(where, n, own=True)[0] for n in ([without] if isinstance(without, str) else without)])
         return name
 
     def status(self, name: str, picture, title=None, bad: bool = True, changes=None, does=(), milk: bool = True) -> str:
@@ -429,16 +468,9 @@ class Mod:
         It goes away when who has it dies, and stays through leaving the server. A higher level takes the place of a lower one, and of the same level the longer time counts."""
         from .item import _picture
         from .model.ir import Status
-        from .status import CHANGES
         where = f"status {name!r}"
         self._name(where, name, self.statuses)
-        changes = dict(changes or {})
-        for key, value in changes.items():
-            if key not in CHANGES:
-                raise McfaError(where, f"changes={{{key!r}: ...}} is not known", f"use one of {', '.join(CHANGES)}")
-            low, high = CHANGES[key][3:]
-            if not isinstance(value, (int, float)) or not low <= value <= high:
-                raise McfaError(where, f"changes={{{key!r}: {value!r}}} is not possible", f"use a number from {low} to {high}")
+        changes = _changes(where, changes)
         for b in (does := [does] if hasattr(does, "params") else list(does)):
             if getattr(b, "type", None) != "mcforall:status":
                 raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for a status effect", 'use status.on("every", ...)')
@@ -640,6 +672,28 @@ ATTRIBUTES = ("armor", "armor_toughness", "knockback_resistance", "explosion_kno
 WILL = {f"mcforall:{n}" for n in ("wander", "hunt", "flee", "lure", "tame", "boss", "breed", "home", "guard", "herd", "melee", "breath", "throw", "attack")}
 LIVES = {*WILL, "mcforall:fly", "mcforall:swim"}
 DAMAGE = ("fire", "projectile", "explosion", "fall", "drowning", "freezing", "lightning")
+
+
+# What an enchantment can be on: the items of the game, where those have to be for it to work, and one of them
+FITS = {"sword": ("#minecraft:swords", "mainhand", "iron_sword"), "axe": ("#minecraft:axes", "mainhand", "iron_axe"), "weapon": ("#minecraft:enchantable/weapon", "mainhand", "iron_sword"),
+        "bow": ("#minecraft:enchantable/bow", "mainhand", "bow"), "crossbow": ("#minecraft:enchantable/crossbow", "mainhand", "crossbow"), "trident": ("#minecraft:enchantable/trident", "mainhand", "trident"),
+        "mace": ("#minecraft:enchantable/mace", "mainhand", "mace"), "pickaxe": ("#minecraft:pickaxes", "mainhand", "iron_pickaxe"), "tool": ("#minecraft:enchantable/mining", "mainhand", "iron_pickaxe"),
+        "fishing_rod": ("#minecraft:enchantable/fishing", "mainhand", "fishing_rod"), "helmet": ("#minecraft:enchantable/head_armor", "head", "iron_helmet"), "chestplate": ("#minecraft:enchantable/chest_armor", "chest", "iron_chestplate"),
+        "leggings": ("#minecraft:enchantable/leg_armor", "legs", "iron_leggings"), "boots": ("#minecraft:enchantable/foot_armor", "feet", "iron_boots"), "armor": ("#minecraft:enchantable/armor", "armor", "iron_chestplate"),
+        "anything": ("#minecraft:enchantable/durability", "any", "iron_sword")}
+
+
+def _changes(where, changes) -> dict:
+    """What a status effect or an enchantment makes different of somebody."""
+    from .status import CHANGES
+    changes = dict(changes or {})
+    for key, value in changes.items():
+        if key not in CHANGES:
+            raise McfaError(where, f"changes={{{key!r}: ...}} is not known", f"use one of {', '.join(CHANGES)}")
+        low, high = CHANGES[key][3:]
+        if not isinstance(value, (int, float)) or not low <= value <= high:
+            raise McfaError(where, f"changes={{{key!r}: {value!r}}} is not possible", f"use a number from {low} to {high}")
+    return changes
 
 
 def _title(where, name: str, title, what: str = "title") -> dict:

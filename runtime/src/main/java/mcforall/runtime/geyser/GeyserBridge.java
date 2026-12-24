@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.ClipState;
+import mcforall.runtime.Enchants;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.OwnItems;
@@ -207,6 +208,7 @@ public final class GeyserBridge implements EventRegistrar {
                                 .protectionValue(Math.round(k.armor())))
                         .component(JavaItemDataComponents.MAX_STACK_SIZE, k.most());
                 if (k.wear() != null) b.component(JavaItemDataComponents.EQUIPPABLE, JavaEquippable.builder().slot(JavaEquippable.EquipmentSlot.valueOf(k.wear().name())));
+                if (Enchants.takes(k)) b.component(JavaItemDataComponents.ENCHANTABLE, 14);                    // or its enchanting table does not take it
                 if (k.lasts() > 0) b.component(JavaItemDataComponents.MAX_DAMAGE, k.lasts());
                 if (k.food() > 0 || k.drink()) b.component(JavaItemDataComponents.FOOD, JavaFoodProperties.builder().nutrition(k.food()).saturation(k.full()).canAlwaysEat(k.always()))
                         .component(JavaItemDataComponents.CONSUMABLE, JavaConsumable.of(1.6f, k.drink() ? JavaConsumable.Animation.DRINK : JavaConsumable.Animation.EAT));
