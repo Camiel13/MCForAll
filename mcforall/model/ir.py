@@ -522,6 +522,13 @@ class Structure:
     plans: list
     wild: "Wild | None" = None
     ground: str = "beard_thin"
+    rooms: dict = field(default_factory=dict)          # name -> [(Plan, how often)]: what the game puts against the doors
+    ends: list = field(default_factory=list)           # the same, for doors where nothing else fits
+    deep: int = 6                                      # how many rooms one after the other
+
+    def every(self) -> list:
+        """(what it is, Plan) of all that it can be made of."""
+        return [*((f"plan {i + 1}", p) for i, (p, _) in enumerate(self.plans)), *((f"room {n!r} {i + 1}", p) for n, all_ in self.rooms.items() for i, (p, _) in enumerate(all_)), *((f"end {i + 1}", p) for i, (p, _) in enumerate(self.ends))]
 
 
 @dataclass

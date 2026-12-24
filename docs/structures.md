@@ -31,6 +31,7 @@ ruin = structure.Plan().paste(hut).worn(seed=4, stone_bricks={"mossy_stone_brick
 mod.structure("shrine", [hut, (ruin, 3)], wild=b.scatter(["plains", "#is_forest", "#is_taiga"], chunks=300))
 ```
 
+- **How large**: at most 112 blocks in each direction. Larger things are made of rooms, see below.
 - **Where**: x goes to the east, y up, z to the south, and the front looks north. The layer `y=0` takes the place of the ground, `y=1` stands on it. What you do not fill in stays as it is; `"air"` makes room.
 - **Shapes**: `set`, `box` (with `inside=` for a room), `walls`, `ball`, `pillar` (also a cone), and `rows` to draw it with letters. Every call goes over the ones before.
 - **Parts**: `paste(other, at, turn, mirror)` puts one plan in another: a wing twice, four towers. Stairs, doors and chests turn along.
@@ -42,3 +43,53 @@ mod.structure("shrine", [hut, (ruin, 3)], wild=b.scatter(["plains", "#is_forest"
 
 `mcfa look` draws a plan from two sides, with a color for each block. In the game, `/place structure my_mod:shrine` puts one down, and `/locate structure my_mod:shrine` finds the nearest. As with structures of the
 game, only new land gets them.
+
+## Rooms: dungeons and villages
+
+With `rooms=` the game builds on at the doors of a plan, each time in another way: a dungeon of halls and chambers, or a village of streets and houses.
+
+```python
+from mcforall import behavior as b, mod, structure
+
+def room(wide, high, deep, *doors):
+    """A box of old bricks with air in it, and an opening of 3 by 3 for each door."""
+    p = structure.Plan().box((0, 0, 0), (wide - 1, high - 1, deep - 1), "stone_bricks", inside="air").box((1, 0, 1), (wide - 2, 0, deep - 2), "polished_andesite")
+    for (x, z), side, leads in doors:
+        across = side in ("north", "south")
+        p.box((x - across, 1, z - (not across)), (x + across, 3, z + (not across)), "air").door((x, 1, z), side, leads)
+    return p.worn(seed=wide * deep, stone_bricks={"mossy_stone_bricks": 0.25, "cracked_stone_bricks": 0.2})
+
+entrance = room(11, 7, 11, ((5, 0), "north", "hall"), ((0, 5), "west", "hall"), ((10, 5), "east", "hall")).set([(2, 1, 2), (8, 1, 2), (2, 1, 8), (8, 1, 8)], "lantern")
+corridor = room(5, 5, 9, ((2, 0), "north", "chamber"), ((2, 8), "south", "chamber")).set((2, 1, 4), "gravel")
+bend = room(7, 5, 7, ((3, 6), "south", "chamber"), ((6, 3), "east", "chamber")).set((1, 1, 1), "cobweb")
+crypt = room(9, 6, 9, ((4, 8), "south", "hall"), ((4, 0), "north", "hall")).chest((1, 1, 4), [b.drop("emerald", (1, 4)), b.drop("golden_apple", chance=0.2)], facing="east").entity("skeleton", (4.5, 1, 4.5))
+library = room(9, 6, 9, ((4, 8), "south", "hall")).box((1, 1, 1), (7, 3, 1), "bookshelf")
+rubble = structure.Plan().ball((1, 2, 0), (2, 2, 1), "cobblestone").door((1, 1, 1), "south", block="cobblestone")
+
+mod.structure("crypts", entrance, rooms={"hall": [(corridor, 3), bend], "chamber": [(crypt, 2), library]}, ends=rubble, deep=7, wild=b.scatter("#is_overworld", chunks=600, place="cave", height=(-30, 30)), ground="bury")
+
+well = structure.Plan().box((0, 0, 0), (6, 0, 6), "dirt_path").box((2, 0, 2), (4, 1, 4), "cobblestone").set((3, 1, 3), "water").box((3, 0, 3), (3, 0, 3), "water")
+for at, side in (((3, 0, 0), "north"), ((6, 0, 3), "east"), ((3, 0, 6), "south"), ((0, 0, 3), "west")):
+    well.door(at, side, "street", block="dirt_path")
+street = structure.Plan().box((0, 0, 0), (2, 0, 15), "dirt_path").on_land()
+street.door((1, 0, 15), "south", "street", block="dirt_path").door((1, 0, 0), "north", "street", block="dirt_path")
+for z in (3, 11):
+    street.door((0, 0, z), "west", "house", "yard", "dirt_path").door((2, 0, z), "east", "house", "yard", "dirt_path")
+house = structure.Plan().box((0, -1, 0), (6, 0, 6), "cobblestone").box((0, 0, 0), (6, 5, 6), "oak_planks", inside="air").box((3, 1, 0), (3, 2, 0), "air").set([(1, 2, 0), (5, 2, 0)], "glass")
+for k in range(4):
+    house.box((k, 5 + k, 0), (6 - k, 5 + k, 6), "spruce_planks")
+house.door((3, 0, 0), "north", kind="yard", block="cobblestone").entity("villager", (3.5, 1, 3.5))
+field = structure.Plan().box((0, 0, 0), (8, 0, 8), "farmland[moisture=7]").box((4, 0, 1), (4, 0, 8), "water").box((0, 1, 1), (3, 1, 8), "wheat[age=7]").box((5, 1, 1), (8, 1, 8), "carrots[age=7]").door((4, 0, 0), "north", kind="yard", block="dirt_path")
+
+mod.structure("hamlet", well, rooms={"street": street, "house": [(house, 2), field]}, deep=5, wild=b.scatter(["plains", "#is_savanna"], chunks=500))
+```
+
+- **A door** is a place at the edge of a plan where another one can stand against it: `plan.door((4, 1, 0), "north", leads="hall")`. It looks north, and one of the plans of `rooms={"hall": [...]}` comes there, turned so that one of its own doors stands against
+  this one. Make the opening yourself. A door without `leads=` is only a way in.
+- **What fits**: two doors that look at each other, at the same height, with the same `kind=`. Doors can look `"up"` and `"down"` too, for a shaft with a ladder. Rooms never overlap; where nothing fits, one of `ends=` comes, or nothing.
+- **How far**: `deep=` rooms after each other, 1 to 20, and all of it within 116 blocks of the first plan. `[(crypt, 2), library]` makes the crypt come twice as often.
+- **A street** is a flat plan with `on_land()`: every column of it lies on the ground, and the houses at its doors stand on the ground there.
+- **What happens inside**: `rule.on("enter", structure="crypts", say="It is cold here")` knows when somebody comes in, and `mod.music("dread", ..., structure="crypts")` gives it music. Loot and creatures are in the rooms.
+
+The picture of `mcfa look` shows two that the game could make of it, from above and cut open at the height of the doors, and then the rooms. It also says which room can never come, and why. The game only decides how often each comes on average: no plan is certain
+to be there once, so put what must be there in the first plan.

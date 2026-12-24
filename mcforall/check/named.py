@@ -79,7 +79,7 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
     for s in mod.structures.values():
         where = f"structure {s.name!r}"
         yield from ((f"{where}, wild", "biome", n) for n in (s.wild.biomes if s.wild else ()))
-        for plan, _ in s.plans:
+        for _, plan in s.every():
             there = {}
             for at in sorted(plan.blocks):
                 there.setdefault(plan.blocks[at], at)

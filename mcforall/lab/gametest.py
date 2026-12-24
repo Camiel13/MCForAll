@@ -1839,19 +1839,19 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
 
 def _structure(t, mod, s):
     """Put every plan down as it is and look whether the game knows its blocks, its loot and who lives there; then let the game place it by itself."""
-    from ..export.structures import own_block
+    from ..export.structures import own_block, pools
     own = f"{mod.id}:{s.name}"
     t.section(own)
-    for i, (plan, _) in enumerate(s.plans):
-        name, low = own if len(s.plans) == 1 else f"{own}_{i + 1}", plan._bounds()[0]
+    for file, plan in ((n, p) for all_ in pools(s).values() for n, p, _ in all_):
+        name, low, doors = f"{mod.id}:{file}", plan._bounds()[0], plan.doors if s.rooms else {}
         wide, high, deep = plan.size()
         x, y, z = 200, G + 20, 200                                                  # in the air, where nothing is in the way
         trial.cmd(f"forceload add {x} {z} {x + wide} {z + deep}")
         trial.until(lambda: trial.passed(f"execute if loaded {x + wide} {y} {z + deep}"), 10)
         said = trial.cmd(f"place template {name} {x} {y} {z}")[0]
-        if t.check(f"plan {i + 1} can be put down", "enerated" in said or "laced" in said or "oaded" in said, said):
+        if t.check(f"{file} can be put down", "enerated" in said or "laced" in said or "oaded" in said, said):
             first = {}
-            for p in sorted(plan.blocks):
+            for p in sorted(p for p in plan.blocks if p not in doors):
                 first.setdefault(plan.blocks[p], p)
             wrong = [b for b, p in first.items() if not trial.passed(f"execute if block {x + p[0] - low[0]} {y + p[1] - low[1]} {z + p[2] - low[2]} {own_block(mod, b)}")]
             t.check(f"  with its {len(first)} kinds of blocks", not wrong, wrong[:5])
@@ -1868,12 +1868,19 @@ def _structure(t, mod, s):
                 t.check(f"  {want} {who} live there", bool(trial.until(lambda: re.search(rf"\b{want}$", trial.cmd(f"execute if entity @e[type={who},{box}]")[0]), 5)), trial.cmd(f"execute if entity @e[type={who},{box}]")[0])
             trial.cmd("kill @e[type=item]", f"kill @e[type=!player,{box}]", f"fill {x} {y} {z} {x + wide} {y + high} {z + deep} air")
         trial.cmd(f"forceload remove {x} {z} {x + wide} {z + deep}")
-    x, z = 400, 400
-    trial.cmd(f"forceload add {x - 48} {z - 48} {x + 64} {z + 64}")
-    trial.until(lambda: trial.passed(f"execute if loaded {x + 60} 0 {z + 60}") and trial.passed(f"execute if loaded {x - 40} 0 {z - 40}"), 20)
+    x, z, far = 400, 400, 128 if s.rooms or max(max(p.size()) for p, _ in s.plans) > 48 else 64
+    quarters = [f"{i} {k} {i + far - 1} {k + far - 1}" for i in (x - far, x) for k in (z - far, z)]     # the game takes 256 chunks at a time
+    trial.cmd(*(f"forceload add {q}" for q in quarters))
+    trial.until(lambda: all(trial.passed(f"execute if loaded {i} 0 {k}") for i in range(x - far, x + far, 16) for k in (z - far, z - 16, z, z + far - 16)), 60)
     said = trial.cmd(f"place structure {own} {x} {G} {z}")[0]
     t.check("the game places it by itself", "enerated" in said, said)
-    trial.cmd(f"kill @e[type=!player,x={x},y={G},z={z},distance=..80]", f"forceload remove {x - 48} {z - 48} {x + 64} {z + 64}")
+    only = sorted({own_block(mod, b) for all_ in s.rooms.values() for p, _ in all_ for b in p.blocks.values()} - {own_block(mod, b) for p, _ in s.plans for b in p.blocks.values()} - {"minecraft:air"})
+    if only:
+        low, high = (s.wild.low, s.wild.high) if s.wild and s.wild.cave else (G, G)
+        cubes = [(i, j, k) for i in range(x - far, x + far, 32) for j in range(max(-64, low - 32), high + 32, 32) for k in range(z - far, z + far, 32)]
+        there = {b: sum(int(n) for line in trial.cmd(*[f"fill {i} {j} {k} {i + 31} {j + 31} {k + 31} minecraft:air replace {b}" for i, j, k in cubes]) for n in re.findall(r"filled (\d+)", line)) for b in only[:4]}
+        t.check("  with rooms at its doors", any(there.values()), there)
+    trial.cmd("kill @e[type=item]", f"kill @e[type=!player,x={x},y={G},z={z},distance=..190]", *(f"forceload remove {q}" for q in quarters))
 
 
 def _others_wait(mod: Mod, b) -> list[str]:

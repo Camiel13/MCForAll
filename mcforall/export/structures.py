@@ -10,22 +10,31 @@ from ..structure import _whole, state
 from .files import json_bytes
 from .items import _since, item_id, stack
 
+FAR = 116                                                                # blocks from the middle of the first plan: the most that the game allows for what smooths its ground
 WRITTEN = 3955                                                           # the version of 1.21.1: a newer game brings the file up to date by itself
 STEP = {"land": "surface_structures", "water": "surface_structures", "cave": "underground_structures"}
+
+
+def pools(s) -> dict[str, list]:
+    """Name of each list that the game chooses from -> [(the name of its file, the plan, how often)]."""
+    out = {s.name: [(s.name if len(s.plans) == 1 else f"{s.name}_{i + 1}", p, w) for i, (p, w) in enumerate(s.plans)]}
+    out |= {f"{s.name}/{n}": [(f"{s.name}/{n}_{i + 1}", p, w) for i, (p, w) in enumerate(all_)] for n, all_ in s.rooms.items()}
+    return out | ({f"{s.name}/_ends": [(f"{s.name}/_end_{i + 1}", p, w) for i, (p, w) in enumerate(s.ends)]} if s.ends else {})
 
 
 def structure_files(mod: Mod) -> dict[str, bytes]:
     files = {}
     for s in mod.structures.values():
         own, data = f"{mod.id}:{s.name}", f"data/{mod.id}"
-        names = [s.name if len(s.plans) == 1 else f"{s.name}_{i + 1}" for i in range(len(s.plans))]
-        for name, (plan, _) in zip(names, s.plans):
-            files[f"{data}/structure/{name}.nbt"] = nbt(mod, plan, name)
-            for i, c in enumerate(plan.chests[p] for p in sorted(plan.chests)):
-                files[f"{data}/loot_table/chests/{name}_{i + 1}.json"] = json_bytes(loot(mod, c.loot))
-        pool = [{"weight": max(1, round(w * 10)), "element": {"element_type": "minecraft:single_pool_element", "location": f"{mod.id}:{n}", "processors": "minecraft:empty", "projection": "rigid"}}
-                for n, (_, w) in zip(names, s.plans)]
-        files[f"{data}/worldgen/template_pool/{s.name}.json"] = json_bytes({"fallback": "minecraft:empty", "elements": pool})
+        for pool, all_ in pools(s).items():
+            for name, plan, _ in all_:
+                files[f"{data}/structure/{name}.nbt"] = nbt(mod, plan, name, s)
+                for i, c in enumerate(plan.chests[p] for p in sorted(plan.chests)):
+                    files[f"{data}/loot_table/chests/{name}_{i + 1}.json"] = json_bytes(loot(mod, c.loot))
+            often = min(10, 150 / max(w for _, _, w in all_))                # the game takes numbers up to 150
+            files[f"{data}/worldgen/template_pool/{pool}.json"] = json_bytes({"fallback": f"{own}/_ends" if s.ends and pool != s.name and not pool.endswith("/_ends") else "minecraft:empty", "elements": [
+                {"weight": max(1, round(w * often)), "element": {"element_type": "minecraft:single_pool_element", "location": f"{mod.id}:{n}", "processors": "minecraft:empty", "projection": "terrain_matching" if p.land else "rigid"}}
+                for n, p, w in all_]})
         w, low = s.wild, min(min((p[1] for p in plan.blocks), default=0) for plan, _ in s.plans)
         biomes = f"{mod.id}:has_structure/{s.name}"
         files[f"{data}/tags/worldgen/biome/has_structure/{s.name}.json"] = json_bytes({"values": w.biomes if w else []})
@@ -33,8 +42,8 @@ def structure_files(mod: Mod) -> dict[str, bytes]:
         height = {"start_height": {"type": "minecraft:uniform", "min_inclusive": {"absolute": w.low}, "max_inclusive": {"absolute": w.high}}} if place == "cave" else \
             {"start_height": {"absolute": low}, "project_start_to_heightmap": "OCEAN_FLOOR_WG" if place == "water" else "WORLD_SURFACE_WG"}
         files[f"{data}/worldgen/structure/{s.name}.json"] = json_bytes({
-            "type": "minecraft:jigsaw", "biomes": f"#{biomes}", "step": STEP[place], "spawn_overrides": {}, "terrain_adaptation": s.ground, "start_pool": own, "size": 1,
-            "max_distance_from_center": 80, "use_expansion_hack": False, **height})
+            "type": "minecraft:jigsaw", "biomes": f"#{biomes}", "step": STEP[place], "spawn_overrides": {}, "terrain_adaptation": s.ground, "start_pool": own, "size": s.deep if s.rooms else 1,
+            "max_distance_from_center": FAR if s.rooms else 80, "use_expansion_hack": False, **height})
         if w:
             spacing = min(4096, max(2, round(w.chunks ** 0.5)))
             files[f"{data}/worldgen/structure_set/{s.name}.json"] = json_bytes({
@@ -103,14 +112,19 @@ def whole(mod: Mod, plan) -> dict:
     return out
 
 
-def nbt(mod: Mod, plan, name: str) -> bytes:
+def nbt(mod: Mod, plan, name: str, s=None) -> bytes:
     """The file of blocks, with its lowest corner at 0."""
     all_ = whole(mod, plan)
     low = [min(p[i] for p in all_) for i in range(3)]
     palette, blocks = {}, []
     chests = {p: i + 1 for i, p in enumerate(sorted(plan.chests))}
     for p in sorted(all_, key=lambda p: (p[1], p[2], p[0])):
-        entry = {"state": palette.setdefault(own_block(mod, all_[p]), len(palette)), "pos": [a - b for a, b in zip(p, low)]}
+        door = plan.doors.get(p) if s is not None and s.rooms else None
+        is_ = own_block(mod, all_[p]) if door is None else f"minecraft:jigsaw[orientation={door.facing}_{'north' if door.facing in ('up', 'down') else 'up'}]"
+        entry = {"state": palette.setdefault(is_, len(palette)), "pos": [a - b for a, b in zip(p, low)]}
+        if door:                                       # two of them come together when the target of the one is the name of the other
+            entry["nbt"] = {"id": "minecraft:jigsaw", "name": f"{mod.id}:{door.kind}", "target": f"{mod.id}:{door.kind}", "pool": f"{mod.id}:{s.name}/{door.leads}" if door.leads else "minecraft:empty",
+                            "final_state": own_block(mod, all_[p]), "joint": "aligned"}
         if p in chests:
             title = state(all_[p])[0]
             entry["nbt"] = {"id": "minecraft:shulker_box" if title.endswith("shulker_box") else title, "LootTable": f"{mod.id}:chests/{name}_{chests[p]}"}

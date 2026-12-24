@@ -64,8 +64,8 @@ def _used(mod: Mod) -> dict[str, set[str]]:
     for s in [*mod.statuses.values(), *mod.enchantments.values()]:
         deeds(s.does)
     for s in mod.structures.values():
-        out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
-        out["item"] |= {d.item for p, _ in s.plans for c in p.chests.values() for d in c.loot}
+        out["item"] |= {x.partition("[")[0].split(":")[-1] for _, p in s.every() for x in p.blocks.values()} & {*mod.blocks}
+        out["item"] |= {d.item for _, p in s.every() for c in p.chests.values() for d in c.loot}
     out["item"] |= {it.leaves for it in mod.items.values() if it.leaves}
     out["item"] |= {d.item for f in mod.found for d in f.drops} | {o.params["gives"] for x in mod.stalls for o in x.offers}
     out["given"] = {n.removeprefix(f"{mod.id}:") for n in out["item"]}        # without a recipe
@@ -87,7 +87,7 @@ def _only_java(mod: Mod, name: str) -> list[str]:
 
 
 def structure(mod: Mod, s: ir.Structure) -> list[str]:
-    out, plans = [], [p for p, _ in s.plans]
+    out, plans = [], [p for _, p in s.every()]
     if not s.wild:
         out.append("it never stands in the world by itself: wild=behavior.scatter([...], chunks=400) says where")
     if not any(p.chests or p.entities for p in plans):
@@ -324,7 +324,7 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
             out.append("without behavior.hunt() it only fights who its owner fights")
     elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
         out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
-    if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for p, _ in s.plans for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
+    if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for _, p in s.every() for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
                               for b in mod._deeds()):
         out.append("it never appears by itself: wild=behavior.wild([...]) says where it lives")
     return out

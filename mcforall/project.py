@@ -686,29 +686,42 @@ class Mod:
         self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0]), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
         return name
 
-    def structure(self, name: str, plan, wild=None, ground: "str | None" = None):
-        """Add something made of blocks that stands in new land by itself: a ruin, a camp, a shrine, a dungeon with loot. `/place structure <mod id>:<name>` puts one where you are, and
+    def structure(self, name: str, plan, wild=None, ground: "str | None" = None, rooms=None, ends=None, deep: int = 6):
+        """Add something made of blocks that stands in new land by itself: a ruin, a camp, a shrine, a castle, a dungeon of rooms, a village. `/place structure <mod id>:<name>` puts one where you are, and
         `/locate structure <mod id>:<name>` finds the nearest. Everybody sees it, with or without the mod.
 
-        plan: a `structure.Plan()`, or a list of them to choose from, each alone or with how often it comes: `[hut, (ruined_hut, 3)]`. The game turns it to one of four sides. At most 48 blocks in each direction.
+        plan: a `structure.Plan()`, or a list of them to choose from, each alone or with how often it comes: `[hut, (ruined_hut, 3)]`. The game turns it to one of four sides. At most 112 blocks in each direction.
         wild: `behavior.scatter(["plains"], chunks=400)`: about one in so many chunks; with place="cave" somewhere between the heights, with place="water" on the bottom. ground: "smooth" brings the land
-        to its feet, "bury" fills what is around it, "leave" changes nothing (default: smooth, and leave in a cave or water)."""
+        to its feet, "bury" fills what is around it, "leave" changes nothing (default: smooth, and leave in a cave or water).
+
+        rooms: what the game builds on at the doors of the plan, `plan.door((4, 1, 0), "north", leads="hall")`, a different one each time: `rooms={"hall": [(corridor, 3), stairs], "chamber": [crypt, library]}`. Rooms are plans with doors
+        of their own, and what a door leads to is a name in here. ends: plans with one door for where no room fits any more, such as a wall or a heap of rubble. deep: how many rooms come one after another, 1 to 20. All of it
+        stays within 116 blocks of the first plan. What happens inside goes with `rule.on("enter", structure=name)`, `mod.music(..., structure=name)` and who lives there."""
         from .model.ir import Structure, Wild
         from .structure import MOST, Plan
         where = f"structure {name!r}"
         self._name(where, name, self.structures)
-        plans = [p if isinstance(p, (tuple, list)) else (p, 1) for p in (plan if isinstance(plan, list) else [plan])]
-        if not plans or not all(len(p) == 2 and isinstance(p[0], Plan) and isinstance(p[1], (int, float)) and 0 < p[1] <= 100 for p in plans):
-            raise McfaError(where, f"plan={plan!r} is not possible", "use a structure.Plan(), or a list of them such as [hut, (ruin, 3)]")
-        for p, _ in plans:
-            if not p.blocks or max(p.size()) > MOST:
-                raise McfaError(where, "a plan has no blocks" if not p.blocks else f"a plan is {' x '.join(map(str, p.size()))} blocks", f"fill it, up to {MOST} blocks in each direction")
+
+        def read(what: str, given) -> list:
+            out = [p if isinstance(p, (tuple, list)) else (p, 1) for p in (given if isinstance(given, list) else [given])]
+            if not out or not all(len(p) == 2 and isinstance(p[0], Plan) and isinstance(p[1], (int, float)) and 0 < p[1] <= 100 for p in out):
+                raise McfaError(where, f"{what}={given!r} is not possible", "use a structure.Plan(), or a list of them such as [hut, (ruin, 3)]")
+            for p, _ in out:
+                if not p.blocks or max(p.size()) > MOST:
+                    raise McfaError(where, f"{what}: a plan has no blocks" if not p.blocks else f"{what}: a plan is {' x '.join(map(str, p.size()))} blocks", f"fill it, up to {MOST} blocks in each direction")
+            return [(p, float(w)) for p, w in out]
+        plans = read("plan", plan)
         if wild is not None and (not isinstance(wild, Wild) or not wild.chunks or (wild.least, wild.most) != (1, 1) or wild.old):
             raise McfaError(where, f"wild={wild!r} is not possible", 'use behavior.scatter(["plains", "#is_forest"], chunks=400), without group= and old=: it comes with new land, one at a time')
         kinds = {"smooth": "beard_thin", "bury": "bury", "leave": "none"}
         if ground is not None and ground not in kinds:
             raise McfaError(where, f"ground={ground!r} is not known", 'use "smooth", "bury" or "leave"')
-        self.structures[name] = Structure(name, [(p, float(w)) for p, w in plans], wild, kinds[ground or ("leave" if wild and (wild.cave or wild.water) else "smooth")])
+        if not isinstance(rooms or {}, dict) or not all(isinstance(n, str) and re.fullmatch(r"[a-z][a-z0-9_]*", n) for n in rooms or {}):
+            raise McfaError(where, f"rooms={rooms!r} is not possible", 'give plans by a name: rooms={"hall": [corridor, stairs]}')
+        if type(deep) is not int or not 1 <= deep <= 20:
+            raise McfaError(where, f"deep={deep!r} is not possible", "use 1 to 20")
+        rooms = {n: read(f"rooms[{n!r}]", p) for n, p in (rooms or {}).items()}
+        self.structures[name] = Structure(name, plans, wild, kinds[ground or ("leave" if wild and (wild.cave or wild.water) else "smooth")], rooms, read("ends", ends) if ends is not None else [], deep)
         return name
 
     def _inner_effect(self, name: str, effect) -> str:

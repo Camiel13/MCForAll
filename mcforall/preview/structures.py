@@ -1,6 +1,9 @@
 """A structure from two sides, with every block in the color that it has, about. The real blocks are only in the game: `mcfa lab`."""
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 from ..model import ir, mat
 from ..model.builder import Model
 from ..structure import state
@@ -43,7 +46,7 @@ def _shape(name: str, own: dict) -> "list | None":
         return [((0, 0, 0), (1, 0.25, 1))]
     if end.endswith(("fence", "_wall", "iron_bars", "chain", "pane")):
         return [((0.25, 0, 0.25), (0.75, 1, 0.75))]
-    if any(w in end for w in ("torch", "lantern", "candle", "flower", "sapling", "button", "lever", "pot", "rod")):
+    if any(w in end for w in ("torch", "lantern", "candle", "wheat", "carrots", "potatoes", "beetroots", "flower", "sapling", "button", "lever", "pot", "rod")):
         return [((0.25, 0, 0.25), (0.75, 0.5, 0.75))]
     if end.endswith(("_door", "ladder", "trapdoor", "vine", "banner", "sign")):
         return [{"north": ((0, 0, 0.75), (1, 1, 1)), "south": ((0, 0, 0), (1, 1, 0.25)), "west": ((0.75, 0, 0), (1, 1, 1)), "east": ((0, 0, 0), (0.25, 1, 1))}[own.get("facing", "north")]]
@@ -87,10 +90,41 @@ def _middle(texture) -> str:
     return "#" + "".join(f"{round(v):02x}" for v in texture[texture[..., 3] > 0][:, :3].mean(0))
 
 
+def _map(plan, own: dict, cut: "int | None" = None) -> Image.Image:
+    """From above, a few pixels for each block: higher is lighter. cut: without everything above that height, to look into rooms."""
+    top = {}
+    for (x, y, z), block in plan.blocks.items():
+        if (cut is None or y <= cut) and (y > top.get((x, z), (-999, ""))[0]) and state(block)[0] not in ("minecraft:air", "minecraft:cave_air", "minecraft:structure_void"):
+            top[x, z] = (y, block)
+    (x0, y0, z0), (x1, y1, z1) = plan._bounds()
+    picture = np.zeros((z1 - z0 + 1, x1 - x0 + 1, 3), np.uint8) + np.uint8((40, 44, 52))
+    for (x, z), (y, block) in top.items():
+        name = state(block)[0]
+        c = (own.get(name.partition(":")[2]) or color(name)).lstrip("#")
+        light = 0.55 + 0.45 * (y - y0) / max(1, (y1 if cut is None else cut) - y0)
+        picture[z - z0, x - x0] = [min(255, int(int(c[i:i + 2], 16) * light)) for i in (0, 2, 4)]
+    scale = max(1, 460 // max(picture.shape[:2]))
+    out = Image.new("RGB", (480, 480), (28, 30, 36))
+    big = Image.fromarray(picture).resize((picture.shape[1] * scale, picture.shape[0] * scale), Image.NEAREST)
+    out.paste(big, ((480 - big.width) // 2, (480 - big.height) // 2))
+    return out
+
+
 def preview_structure(mod, name: str, root: Path) -> Path:
-    images, labels = [], []
+    images, labels, s = [], [], mod.structures[name]
     own = {n: _middle(b.looks[0].texture) for n, b in mod.blocks.items()}
-    for i, (plan, _) in enumerate(mod.structures[name].plans[:4]):
+    shown = [(f"{name} {i + 1}" if len(s.plans) > 1 else name, p) for i, (p, _) in enumerate(s.plans[:4])]
+    if s.rooms:                                                              # first two that the game could make of them, then the rooms
+        from .rooms import assemble
+        for seed in (1, 2):
+            whole, there = assemble(s, seed)
+            start = whole._bounds()
+            doors = [at[1] for p, _ in s.plans for at in p.doors]
+            images += [_map(whole, own), _map(whole, own, min(doors, default=0) + 1)]
+            size = " x ".join(str(b - a + 1) for a, b in zip(*start))
+            labels += [f"{name}, for example, with {len(there)} rooms, from above: {size}", "the same, cut open at its first doors"]
+        shown += [(f"{n} {i + 1}" if len(all_) > 1 else n, p) for n, all_ in s.rooms.items() for i, (p, _) in enumerate(all_)][:12]
+    for i, (what, plan) in enumerate(shown):
         low, high = plan._bounds()
         m = Model(f"plan_{i}")
         bone = m.bone("blocks")
@@ -104,7 +138,7 @@ def preview_structure(mod, name: str, root: Path) -> Path:
         e = ir.Entity(name, m.bake(), max(w, d) * BLOCK / 16, h * BLOCK / 16, None, 0, None, [])
         for k in (0, 1):
             images.append(Shot().draw(e, *CORNERS[k], 480))
-            labels.append(f"{name}{f' {i + 1}' if len(mod.structures[name].plans) > 1 else ''}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks")
+            labels.append(f"{what}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks")
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
     return _save(sheet(images, labels, 2), out / f"structure_{name}.png")

@@ -141,11 +141,38 @@ def _structures(mod: Mod):
     """Whoever is in a structure needs room."""
     for s in mod.structures.values():
         where = f"structure {s.name!r}"
-        for plan, _ in s.plans:
+        yield from _rooms(s, where)
+        for _, plan in s.every():
             for name, at, _ in plan.entities:
                 cell = tuple(int(v // 1) for v in at)
                 if plan.blocks.get(cell, "minecraft:air").partition("[")[0].removeprefix("minecraft:") in SOLID:
                     yield Issue("warn", where, f"{name!r} stands inside {plan.blocks[cell]} at {cell}", "let it stand one block higher, or make room with \"air\"")
+
+
+def _rooms(s: ir.Structure, where: str):
+    """Doors that lead nowhere, and rooms that never come."""
+    from ..preview.rooms import fits
+    from ..structure import STEPS
+    led = {d.leads for what, p in s.every() if not what.startswith("end") for d in p.doors.values() if d.leads}
+    for what, plan in s.every():
+        low, high = plan._bounds()
+        for at, d in sorted(plan.doors.items()):
+            here, i = f"{where}, {what}, door at {at}", next(i for i, v in enumerate(STEPS[d.facing]) if v)
+            if at[i] != (high if STEPS[d.facing][i] > 0 else low)[i]:
+                yield Issue("error", here, f"it looks {d.facing}, and the plan goes on there, so no room fits", f"put it at the edge: {'xyz'[i]}={(high if STEPS[d.facing][i] > 0 else low)[i]}")
+            if d.leads and d.leads not in s.rooms:
+                yield Issue("error", here, f"there are no rooms {d.leads!r}", f"use one of: {', '.join(s.rooms)}" if s.rooms else f"give them: mod.structure(..., rooms={{{d.leads!r}: [plan]}})")
+            elif d.leads and not any(fits(d, o) for p, _ in s.rooms[d.leads] for o in p.doors.values()):
+                yield Issue("error", here, f"no plan of {d.leads!r} has a door that fits: kind {d.kind!r}, looking {'the other way' if d.facing in ('up', 'down') else 'to a side'}", "give one of them such a door: plan.door((x, y, z), ...)", never=True)
+        if not what.startswith("plan") and not plan.doors:
+            yield Issue("error", f"{where}, {what}", "it has no door, so it never comes", 'say where it goes against the others: plan.door((4, 1, 0), "north")', never=True)
+        if plan.land and plan.size()[1] > 3:
+            yield Issue("warn", f"{where}, {what}", f"on_land bends every column of it over the hills, and it is {plan.size()[1]} blocks high", "use it for a street, and leave it out for what stands beside it")
+    for n in s.rooms:
+        if n not in led:
+            yield Issue("warn", where, f"no door leads to the rooms {n!r}", f'write leads={n!r} in a door of the plan or of another room', never=True)
+    if s.ends and not s.rooms:
+        yield Issue("warn", where, "ends are for where no room fits, and there are no rooms", "leave ends out, or give rooms={...}")
 
 
 def _blocks(mod: Mod):

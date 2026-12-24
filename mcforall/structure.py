@@ -13,7 +13,9 @@ from .errors import McfaError
 from .model.ir import Drop
 
 SIDES = ("north", "east", "south", "west")
-MOST, WIDE = 48, 48                                                      # blocks: what the game puts down as one piece
+MOST, WIDE = 112, 48                                                     # blocks: a piece may reach 7 chunks from where it begins, and a ball or a pillar of more than this is work for paste
+WAYS = {**{s: SIDES[(i + 2) % 4] for i, s in enumerate(SIDES)}, "up": "down", "down": "up"}          # each side -> the one across from it
+STEPS = {"north": (0, 0, -1), "east": (1, 0, 0), "south": (0, 0, 1), "west": (-1, 0, 0), "up": (0, 1, 0), "down": (0, -1, 0)}
 
 
 @dataclass
@@ -21,6 +23,15 @@ class Chest:
     """A block with loot. rolls is part of the drops themselves: each has a chance."""
     block: str
     loot: list = field(default_factory=list)
+
+
+@dataclass
+class Door:
+    """Where another room can stand against this one. leads: the rooms that come there, or None when it is only a way in. kind: only doors of the same kind fit."""
+    facing: str
+    leads: "str | None"
+    kind: str
+    block: str
 
 
 def _block(where: str, block) -> "str | None":
@@ -68,6 +79,8 @@ class Plan:
         self.blocks: dict[tuple, str] = {}
         self.chests: dict[tuple, Chest] = {}
         self.entities: list[tuple] = []                                  # (name, (x, y, z), yaw)
+        self.doors: dict[tuple, Door] = {}
+        self.land = False                                                # each column of it lies on the ground, as a street
         self.named: set[str] = set()                                     # blocks that were asked for and may be nowhere
 
     def __repr__(self) -> str:
@@ -85,6 +98,7 @@ class Plan:
         if block is not None:
             self.blocks[at] = block
             self.chests.pop(at, None)
+            self.doors.pop(at, None)
 
     def set(self, at, block) -> "Plan":
         """One block, or the same block in a list of places."""
@@ -178,6 +192,7 @@ class Plan:
             for new, share in table[name]:
                 at -= share
                 if at < 0:
+                    self.doors.pop(p, None)
                     self.blocks[p] = _whole(new, own) if new.split("_")[-1] == name.split("_")[-1] and "[" not in new else new
                     break
         return self
@@ -203,6 +218,26 @@ class Plan:
         self.entities.append((name, tuple(float(v) for v in at), float(yaw)))
         return self
 
+    def door(self, at, facing: str = "north", leads: "str | None" = None, kind: str = "door", block: str = "air") -> "Plan":
+        """Where other rooms can stand against this one, for `mod.structure(..., rooms={...})`. The game puts two doors against each other that look at each other.
+
+        at: a place at the edge of the plan, the lowest block in the middle of the opening; make the opening itself with set or box. facing: the side that it looks out to: north, east, south, west, up or down. leads: which of the rooms can come
+        there, a name in rooms=; without it this is only a way in. kind: a word; only doors of the same kind come together, `kind="gate"` for wide ones. block: what is in that place."""
+        where = "structure.Plan.door"
+        p, name = _place(where, at), _block(where, block)
+        if facing not in WAYS or name is None:
+            raise McfaError(where, f"facing={facing!r}, block={block!r} is not possible", f"use {', '.join(WAYS)}, and a block such as \"air\"")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", kind) or leads is not None and not re.fullmatch(r"[a-z][a-z0-9_]*", leads):
+            raise McfaError(where, f"kind={kind!r}, leads={leads!r} is not possible", "use small letters, digits and _")
+        self._put(p, name)
+        self.doors[p] = Door(facing, leads, kind, name)
+        return self
+
+    def on_land(self) -> "Plan":
+        """Let every column of it lie on the ground, up and down hills, as a street of a village. The rooms at its doors stand on the ground there too. For what is one or two blocks high."""
+        self.land = True
+        return self
+
     def paste(self, other: "Plan", at=(0, 0, 0), turn: int = 0, mirror: bool = False) -> "Plan":
         """Put another plan in this one, with its (0, 0, 0) at `at`. turn: quarters of a turn clockwise, seen from above. mirror: west and east changed, before it turns."""
         x, y, z = _place("structure.Plan.paste", at)
@@ -221,6 +256,9 @@ class Plan:
             self._put(q, _moved(block, names))
             if p in other.chests:
                 self.chests[q] = Chest(self.blocks[q], other.chests[p].loot)
+            if p in other.doors:
+                d = other.doors[p]
+                self.doors[q] = Door(names.get(d.facing, d.facing), d.leads, d.kind, self.blocks[q])
         self.named |= other.named
         for name, (px, py, pz), yaw in other.entities:                   # a block goes from its corner, so what stands in it turns around the middle of block 0
             i, k = moved(px - 0.5, pz - 0.5)
