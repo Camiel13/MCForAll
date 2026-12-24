@@ -54,6 +54,19 @@ All of these come from the examples in the documentation, filmed in the real gam
 
 ## Installing
 
+You need Python 3.12 or newer. Download the `.whl` file of the [latest release](../../releases/latest), and run this in the folder where it is:
+
+```
+python3 -m venv mcforall
+source mcforall/bin/activate            # Windows: mcforall\Scripts\activate
+pip install ./mcforall-0.4.0-py3-none-any.whl
+```
+
+Only [the test lab](docs/lab.md), which runs the real game, also needs Java 25.
+
+<details>
+<summary>From the source</summary>
+
 You need Python 3.12 or newer and Java 25. Clone or download this repository, and run this in its folder:
 
 ```
@@ -61,6 +74,8 @@ python3 -m venv .venv
 .venv/bin/pip install -e .
 source .venv/bin/activate
 ```
+
+</details>
 
 ## Your first mod
 

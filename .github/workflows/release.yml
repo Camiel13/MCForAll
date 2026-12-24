@@ -1,4 +1,4 @@
-# Builds the file that people install, on a computer of GitHub and from the source of a tag, and puts it in a draft of a release. Nobody sees a draft until the owner publishes it.
+# Builds the file that people install, on a computer of GitHub and from the source of a tag, and publishes it as a release. Without a tag it only makes the file, to try it.
 # `gh attestation verify <file> --repo <this repository>` proves afterwards that a download was made here, and from which commit.
 name: release
 on:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      contents: write        # the draft
+      contents: write        # the release
       id-token: write        # to sign where it was made
       attestations: write
     steps:
@@ -38,8 +38,8 @@ jobs:
         with:
           name: release
           path: dist/release/
-      - name: A draft, for the owner to publish
+      - name: Publish it
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "MCForAll ${GITHUB_REF_NAME#v}" --generate-notes dist/release/*
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "MCForAll ${GITHUB_REF_NAME#v}" --notes-file .github/release.md dist/release/*
