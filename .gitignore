@@ -11,6 +11,7 @@ runtime/run/
 logs/
 *.log
 *.png
+!.github/images/*.png
 *.jpg
 *.mp4
 *.ogg
