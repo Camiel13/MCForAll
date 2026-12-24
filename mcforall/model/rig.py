@@ -64,7 +64,7 @@ class Chain:
         return self.bones[i]
 
     def part(self, i: int) -> tuple:
-        """Start and end point of a bone."""
+        """Start and end point of a bone. i: which one, 0 for the first."""
         i = i % len(self.bones)
         return self.points[i], self.points[i + 1]
 
@@ -88,14 +88,14 @@ class Limb:
     joints: list[tuple]
 
     def part(self, i: int) -> tuple:
-        """Start and end point of a bone above the foot or the hand."""
+        """Start and end point of a bone above the foot or the hand. i: which one, 0 for the first."""
         return self.joints[i], self.joints[i + 1]
 
     def dress(self, sizes, material, bend: float = 60.0, joints: bool = True, axis: "str | None" = None):
         """Put a beam along every bone above the foot or the hand, thinner towards the end, with a rounded knee or elbow.
 
         sizes: from the hip or shoulder down: 4, [6, 3] or [(5, 7), (4, 4), (3, 3)]; two numbers are (from side to side, the
-        other way). bend, axis: as in Chain.dress. The foot or the hand is yours. Example: leg.dress([(5, 6), 3], SKIN)
+        other way). bend, axis: as in Chain.dress. The foot or the hand is yours. Example: leg.dress([(5, 6), 3], SKIN) joints: whether knees and elbows get a rounded block.
         """
         _dress(self.bones, [self.part(i) for i in range(len(self.joints) - 1)], sizes, material, bend, axis, joints, self.name)
         return self
@@ -246,7 +246,7 @@ def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers,
 
     arm, forearm: lengths in pixels. fingers: length of every finger. angles: their direction in degrees, 0 is outward and
     90 is straight back. bone, skin: materials. depth: how far the skin runs back along the arm. scallop: how deep the
-    skin curves in between the fingers, 0..1. claw: material of a claw on the wrist.
+    skin curves in between the fingers, 0..1. claw: material of a claw on the wrist. shoulder: where it is fixed to the body, (x, y, z).
     """
     if len(fingers) != len(angles) or len(fingers) < 2:
         raise McfaError(f"wing {name!r}", "fingers and angles do not match", "give one angle per finger, and at least two fingers")
@@ -317,6 +317,7 @@ def feathered(parent: Bone, name: str, shoulder, arm: float, forearm: float, len
     mat.feathers. feather: material of the long feathers, such as mat.feather. covert: material of the short row on top of them (default: the same), which `lite` leaves out. count: how
     many on the hand, the forearm and the arm. thickness: of the arm. Long and narrow glides, short and broad flutters.
     Example: `rig.feathered(body, "left_wing", (3, 18, -4), 9, 10, 22, mat.feathers("#6b4a32"), mat.feather("#54382a", "#2a1c16"), mat.feather("#8a6448"))`
+    shoulder: where it is fixed to the body, (x, y, z).
     """
     where = f"wing {name!r}"
     count, short_row = tuple(count), parent.model.detail != ir.Detail.LITE

@@ -60,7 +60,7 @@ class ClipBuilder:
 
     def add(self, bone: str, rotate=None, move=None, scale=None, ease: str = "smooth") -> "ClipBuilder":
         """Put movement on top of what the bone already does in this clip. Same keys as rotate, as often as you like.
-        Rotations and shifts add up, scales multiply."""
+        Rotations and shifts add up, scales multiply. rotate, move, scale: what comes on top, each written as in rotate."""
         bone = getattr(bone, "name", bone)
         for channel, keys in (("rotation", rotate), ("position", move), ("scale", scale)):
             if keys is not None:

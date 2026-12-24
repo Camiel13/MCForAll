@@ -16,7 +16,8 @@ mcfa lab start --world hall       # an empty world with platforms, for photos an
 mcfa lab showcase                 # a world in which a person tries everything by clicking on signs
 ```
 
-Every command has `--json`, `--project` and `--detail`. For every model and clip: `mcfa look`, open the images that it names, improve at least two things, and look
+Every command has `--project` and `--detail`, and `--json` for a program: `mcfa describe behavior.hunt --json` gives every parameter with its type, default, limits, choices and meaning, and a mistake
+has its place, cause and fix apart. For every model and clip: `mcfa look`, open the images that it names, improve at least two things, and look
 again. Done means: a recognizable shape, no holes or flickering faces, loops without a jump, feet that do not slide, attacks that wind up, hit and
 recover, and texture with material and shadow.
 

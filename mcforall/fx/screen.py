@@ -41,7 +41,7 @@ def shot(at=(-5, 2, 0), look=(0, 1, 0), seconds: float = 1.0, ease: str = "smoot
 
 def circling(radius: float = 6.0, height: float = 2.0, turn: float = 360.0, seconds: float = 6.0, begin: float = 180.0, look=(0, 1, 0), into: float = 0.0) -> list:
     """The shots of a camera that goes around something, for fx.camera. turn: how many degrees, below 0 the other way. begin: where, 0 is in front and 180 behind. into:
-    seconds to get to where it begins; 0 cuts."""
+    seconds to get to where it begins; 0 cuts. look: what it looks at, (ahead, up, right) from the effect."""
     steps = max(1, math.ceil(abs(turn) / 15))
     places = [math.radians(begin + turn * i / steps) for i in range(steps + 1)]
     return [shot((radius * math.cos(a), height, radius * math.sin(a)), look, into if i == 0 else seconds / steps, "smooth" if i == 0 else "linear") for i, a in enumerate(places)]
@@ -127,12 +127,13 @@ def haze(fog: str, seconds: float = 4.0, radius: float = 16.0) -> Effect:
 
 def sense(what: str = "darkness", seconds: float = 4.0, strength: float = 1.0, radius: float = 0.0) -> Effect:
     """What the game itself does to a view: darkness (that breathes, as of the warden), blindness, nausea, night_vision or frost (ice along the edges, and slow feet). strength:
-    only for frost, 0 to 1."""
+    only for frost, 0 to 1. what: one of those five words."""
     return _only(Sense(float(seconds), float(radius), what, float(strength)), seconds)
 
 
 def title(text: str = "", under: str = "", bar: str = "", color: str = "#ffffff", into: float = 0.5, hold: float = 2.0, out: float = 0.7, radius: float = 32.0) -> Effect:
-    """Large words in the middle of the screen, smaller ones under them, and a line above the hotbar (bar): the name of a boss, of a place, a warning."""
+    """Large words in the middle of the screen, smaller ones under them, and a line above the hotbar (bar): the name of a boss, of a place, a warning.
+    into, hold, out: seconds to come, to stay and to go."""
     if not (text or under or bar):
         raise McfaError("fx.title", "there are no words in it", 'write fx.title("The Hollow King")')
     return _only(Title(str(text), str(under), str(bar), color, float(into), float(hold), float(out), float(radius)), into + hold + out)

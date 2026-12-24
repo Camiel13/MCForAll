@@ -134,5 +134,5 @@ def beat(clip, wings, body=None, up: float = 42.0, down: float = -32.0, period: 
 
 
 def fold(clip, wings, amount=1.0, lift=0.0):
-    """Fold wings against the body. amount: 1 is folded, 0 spread; a number or a function of the time."""
+    """Fold wings against the body. amount: 1 is folded, 0 spread; a number or a function of the time. lift: as in wings.pose."""
     return pose(clip, wings, fold=amount, lift=lift)

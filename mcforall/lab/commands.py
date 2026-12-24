@@ -289,7 +289,8 @@ def _bot(args):
     mods = _loaded(args)
     ok, text = bot.run(mods, [_files(m)["mcpack"] for m in mods])
     events.emit(args.root, "bot", "ok" if ok else "error")
-    return {"ok": ok, "lines": text.splitlines()}, text, ok
+    checks = [{"what": what.strip(), "ok": mark == "ok", "detail": detail} for x in text.splitlines() if (mark := x[:4].strip()) in ("ok", "FAIL") for what, _, detail in [x[5:].partition(": ")]]
+    return {"ok": ok, "checks": checks, "lines": text.splitlines()}, text, ok
 
 
 def _start(args):

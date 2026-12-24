@@ -41,7 +41,7 @@ class Orbit:
             raise McfaError("fx.Orbit", "radius and rise are numbers, or numbers over its life", "write radius=2, or radius={0: 3, 1: 0}") from None
 
     def place(self, axes, angle: float, u: float) -> tuple:
-        """Where it is, from the middle, at part u of its life. axes: across, across and along the axis."""
+        """Where it is, from the middle, at part u of its life. axes: across, across and along the axis. angle: degrees around. u: how far in its life, 0 to 1."""
         a, b, c = axes
         far, high = at(self.radius, u), at(self.rise, u)
         cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))

@@ -39,7 +39,7 @@ def _any_order(make):
 
 
 def palette(value) -> tuple:
-    """A palette by name, or your own six colors: core, hot, middle, dark, smoke, dust."""
+    """A palette by name, or your own six colors: core, hot, middle, dark, smoke, dust. value: one of those two."""
     if isinstance(value, str):
         if value not in PALETTES:
             raise McfaError("palette", f"unknown palette {value!r}", f"use {', '.join(PALETTES)}, or six colors")
@@ -164,7 +164,7 @@ def explosion(size: float = 3.0, palette="fire", strength: float = 10.0, blocks:
 @_any_order
 def rubble(count: int = 8, size=(0.2, 0.5), speed: float = 7.0, block: "str | None" = None, spread: float = 40.0, material="stone", **more) -> Effect:
     """Only pieces of blocks that fly up, tumble and bounce, without a blast: a stomp on the ground, a wall that breaks, a
-    crate that falls apart. In a clip it comes out of the locator. The rest is in fx.Rubble: rough, spin, life, dust."""
+    crate that falls apart. In a clip it comes out of the locator. The rest is in fx.Rubble: rough, spin, life, dust. more: those settings."""
     return Effect([], rubble=Rubble(int(count), float(speed), block=block, size=size, spread=float(spread), material=material, **more), length=0.1)
 
 
@@ -326,7 +326,7 @@ def pillar(color="#ffe9a0", height: float = 6.0, width: float = 1.0, seconds: fl
 @_any_order
 def fireworks(color=("#ffd36a", "#ff5a7a"), height: float = 9.0, count: int = 32, size: float = 8.0, sprite="star", sound="entity.firework_rocket.blast", launch="entity.firework_rocket.launch") -> Effect:
     """A rocket that climbs with a line of sparks behind it, opens into stars that each draw their own line and rain down. color: one or a list that the stars go through.
-    height: where it opens, in blocks. size: how wide it opens. Without height it opens at once: for a hit, a win, a birthday."""
+    height: where it opens, in blocks. size: how wide it opens. Without height it opens at once: for a hit, a win, a birthday. launch: the sound at the start."""
     colors = [color] if isinstance(color, str) else list(color)
     up = max(0.0, height / 13)
     drag = 2.0
@@ -511,7 +511,7 @@ def splash(color: str = "#8fc4e8", size: float = 1.0) -> Effect:
 def slash(color="#dff2ff", size: float = 2.5, angle: float = -25.0, seconds: float = 0.28, sprite="slash", ahead: float = 1.0, marks: int = 1) -> Effect:
     """The mark that a blade or a claw leaves in the air: a crescent that turns, square to the way of the effect. angle: how it leans, in degrees; 0 is level, 90 from top to bottom,
     -180 comes from below. marks: how many beside each other; 3 are claws. Two blows: `fx.slash(angle=-40) + fx.slash(angle=140).after(0.2)`. Start it in the clip at the
-    moment of the hit."""
+    moment of the hit. ahead: how many blocks in front it appears."""
     if not 1 <= marks <= 6:
         raise McfaError("fx.slash", f"marks={marks} is not possible", "use 1 to 6")
     colors = [color] if isinstance(color, str) else list(color)

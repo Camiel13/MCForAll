@@ -94,7 +94,7 @@ class Plan:
         return self
 
     def box(self, a, b, block, inside=None) -> "Plan":
-        """Everything between two corners. inside: another block for what is not on the outside, such as "air" for a room."""
+        """Everything between two corners. inside: another block for what is not on the outside, such as "air" for a room. a, b: two corners across from each other, (x, y, z) each."""
         where = "structure.Plan.box"
         a, b, name, core = _place(where, a), _place(where, b), _block(where, block), _block(where, inside)
         low, high = [min(p) for p in zip(a, b)], [max(p) for p in zip(a, b)]
@@ -104,7 +104,7 @@ class Plan:
         return self
 
     def walls(self, a, b, block) -> "Plan":
-        """Only the four sides between two corners, without a floor and a roof."""
+        """Only the four sides between two corners, without a floor and a roof. a, b: two corners across from each other, (x, y, z) each."""
         where = "structure.Plan.walls"
         a, b, name = _place(where, a), _place(where, b), _block(where, block)
         low, high = [min(p) for p in zip(a, b)], [max(p) for p in zip(a, b)]
@@ -130,7 +130,7 @@ class Plan:
         return self
 
     def pillar(self, bottom, height: int, block, radius: float = 0, top: "float | None" = None) -> "Plan":
-        """A round pillar that stands up, or a cone. radius: 0 is one block; top: the radius at the top (default: the same)."""
+        """A round pillar that stands up, or a cone. radius: 0 is one block; top: the radius at the top (default: the same). bottom: its lowest block, (x, y, z)."""
         where = "structure.Plan.pillar"
         x, y, z = _place(where, bottom)
         name, top = _block(where, block), radius if top is None else top
@@ -145,7 +145,8 @@ class Plan:
 
     def rows(self, at, *layers, **blocks) -> "Plan":
         """Draw it with letters: each layer is a list of rows, from north to south, and the letters go from west to east. The first layer is at `at`, the next one above it.
-        `plan.rows((0, 1, 0), ["#D#", "# #", "###"], ["###"] * 3, D="oak_door[half=lower]", **{"#": "bricks"})`. A space leaves what is there."""
+        `plan.rows((0, 1, 0), ["#D#", "# #", "###"], ["###"] * 3, D="oak_door[half=lower]", **{"#": "bricks"})`. A space leaves what is there.
+        layers: rows of characters, from the ground up."""
         where = "structure.Plan.rows"
         x, y, z = _place(where, at)
         names = {k: _block(where, v) for k, v in blocks.items()}
@@ -161,7 +162,8 @@ class Plan:
 
     def worn(self, seed: int = 0, **changes) -> "Plan":
         """Make it old: replace a share of a block by others. `plan.worn(stone_bricks={"mossy_stone_bricks": 0.3, "cracked_stone_bricks": 0.2, "air": 0.1})`. States stay when the new block is
-        of the same sort, such as stairs. What stands on nothing afterwards stays in the air, so do not take too much away below."""
+        of the same sort, such as stairs. What stands on nothing afterwards stays in the air, so do not take too much away below.
+        changes: what turns into what, `stone={"cobblestone": 0.3}`."""
         where, dice = "structure.Plan.worn", random.Random(seed)
         table = {_block(where, old): [(_block(where, new), share) for new, share in to.items()] for old, to in changes.items()}
         self.named |= {b for old, to in table.items() for b in (old, *(new for new, _ in to))}

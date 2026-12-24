@@ -237,6 +237,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     variant: from now on it looks like this one of its `variants`, so a player can dye it: `on("used", item="black_dye", use="consume", variant="black")`.
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
     another entity of this mod, which keeps its owner and name: a creature that grows, a chest that bites, a troll that turns to stone. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
+    stay: it stands still while its clip plays.
     """
     where = "behavior.on"
     if event not in EVENTS:
@@ -279,7 +280,8 @@ def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: 
 
     to: the page that comes next; shop=True: open its behavior.trade; without those two the conversation is over. cost: what the player pays for it, `("emerald", 3)` or "bread": the button names the
     price, and nothing happens for who does not have it. when: only there under a condition, also about this player: `when="player.gifts>=3"`.
-    All others do what they do in behavior.on: `choice("I will help", add="player.quest", to="thanks")`, `choice("A lens", cost=("amethyst_shard", 4), drop="lens")`."""
+    All others do what they do in behavior.on: `choice("I will help", add="player.quest", to="thanks")`, `choice("A lens", cost=("amethyst_shard", 4), drop="lens")`.
+    shop: True opens its behavior.trade."""
     where = "behavior.choice"
     if to is not None and shop:
         raise McfaError(where, f"it goes to the page {to!r} and to the shop", "use to= or shop=True")
@@ -346,7 +348,8 @@ def trade(*offers, title=None, again: float = 1200, sound=None, item=(), when: "
     """A shop, in the trading screen of the game: `trade(offer(("emerald", 2), "lamp"), offer("lamp", "emerald", most=4))`, with items of the game and of this mod.
 
     again: seconds after the first sale until the stock of `most` is full again; everybody buys from the same stock. title: above it (default: its name). sound: at every sale (default: that of a villager).
-    It opens for who uses it, with `item` in the hand and under the condition `when`, both as in talk(). When a talk() of the same creature has a choice with shop=True, that is the only door."""
+    It opens for who uses it, with `item` in the hand and under the condition `when`, both as in talk(). When a talk() of the same creature has a choice with shop=True, that is the only door.
+    offers: one behavior.offer(...) for each line."""
     where = "behavior.trade"
     if not offers or not all(isinstance(o, Behavior) and o.type == "mcforall:offer" for o in offers):
         raise McfaError(where, "it sells nothing" if not offers else f"{next(o for o in offers if getattr(o, 'type', None) != 'mcforall:offer')!r} is not an offer", 'use offer(("emerald", 2), "bread")')
@@ -595,7 +598,7 @@ def collide(damage: float = 1, above: float = 6, most: float = 20, push: float =
 
 
 def java(type: str, **params) -> Behavior:
-    """A behavior from your own Java code, registered with `Behaviors.register("my_mod:charge", ...)`."""
+    """A behavior from your own Java code, registered with `Behaviors.register("my_mod:charge", ...)`. type: the id that your Java registered. params: what your Java reads."""
     if ":" not in type:
         raise McfaError("behavior.java", f"{type!r} has no namespace", 'use "my_mod:name"')
     return Behavior(type, params)
@@ -617,7 +620,7 @@ def voice(ambient=None, hurt=None, death=None, step=None, every: float = 8, volu
     Each one is a name of `mod.sound`, a sound of the game such as "entity.wolf.growl", a sound from `mcforall.sound`, or a list of
     those to pick from. None: as in vanilla. False: silence, such as step=False for something that flies, rolls or has steps in its clip,
     and death=False when the clip `death` has the sound.
-    every: seconds between two calls, about. pitch: 0.5 is twice as low; every call differs a little by itself."""
+    every: seconds between two calls, about. pitch: 0.5 is twice as low; every call differs a little by itself. ambient: what it says now and then."""
     if not 0.5 <= pitch <= 2 or not 0 < volume <= 4 or every <= 0:
         raise McfaError("behavior.voice", f"every={every}, volume={volume}, pitch={pitch} is not possible", "pitch 0.5 to 2, volume up to 4")
     said = {"ambient": ambient, "hurt": hurt, "death": death, "step": step}
@@ -655,7 +658,7 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     """Let scenery stand in the world by itself, for `mod.scenery(wild=...)`: crystals, plants, statues, nests. It comes with new land; with
     old=True also where players were before, once, but not where they spent more than 20 minutes: there it could end up in somebody's house. biomes: such as `["plains", "#is_forest"]`. chunks: it is in one of so many chunks of 16 by 16 blocks; 12 is now and then, 1 is
     everywhere. group: how many stand there, a number or (least, most). height: (lowest, highest) block. place: "land", "cave" or "water" (on the bottom). It looks for a flat
-    place as wide as it is. `/mcfa wild <scenery>` in the game says where it stands."""
+    place as wide as it is. `/mcfa wild <scenery>` in the game says where it stands. old: also in land that was there before the mod."""
     where, (least, most) = "behavior.scatter", (group, group) if isinstance(group, int) else group
     if place not in ("land", "cave", "water"):
         raise McfaError(where, f"place={place!r} is not known", 'use "land", "cave" or "water"')

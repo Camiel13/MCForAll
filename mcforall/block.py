@@ -16,7 +16,7 @@ SOMEBODY = ("used", "stepped", "placed", "broken")
 
 
 def plant(picture, wide: float = 16):
-    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look."""
+    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look. picture: from item.draw(...)."""
     from .item import Picture
     from .model.builder import Model
     if not isinstance(picture, Picture) or not 4 <= wide <= 22:
@@ -78,7 +78,8 @@ def patch(biomes, count: float = 0.1, size: int = 24, on="#dirt") -> Vein:
 
 def makes(gives, *of, seconds: float = 10) -> Behavior:
     """What a machine makes out of what is in it, for `mod.block(holds=9, makes=[...])`: `block.makes("iron_ingot", "raw_iron", ("coal", 1), seconds=8)`. Names, or (name, how many), of the game and of
-    this mod. It goes on by itself as long as everything is there and the result fits; hoppers bring and take. With two looks the second one is for while it works."""
+    this mod. It goes on by itself as long as everything is there and the result fits; hoppers bring and take. With two looks the second one is for while it works.
+    gives: the item that comes out, or (item, how many)."""
     where = "block.makes"
 
     def pair(x):
@@ -141,7 +142,7 @@ def shapes(model) -> "tuple[list, bool]":
 
 
 def layer(models) -> str:
-    """How the game has to draw it: "solid", "cutout" with holes, or "translucent" as colored glass."""
+    """How the game has to draw it: "solid", "cutout" with holes, or "translucent" as colored glass. models: the looks of the block."""
     seen = set().union(*(_alphas(m) for m in models))
     return "translucent" if seen - {0, 255} else "cutout" if 0 in seen else "solid"
 

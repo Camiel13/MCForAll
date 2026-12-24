@@ -152,7 +152,7 @@ def scales(base, size: float = 4.0, shine: float = 0.5, shade: "float | None" = 
 
 
 def plates(base, size: float = 5.0, seam: float = 0.5, seed: int = 0, contrast: float = 1.0):
-    """Broad plates that overlap from front to back, for a belly or a throat. size: pixels per plate. contrast: see scales."""
+    """Broad plates that overlap from front to back, for a belly or a throat. size: pixels per plate. contrast: see scales. seam: the color between them."""
     base = rgb(base)
 
     def paint(p):
@@ -169,7 +169,7 @@ def plates(base, size: float = 5.0, seam: float = 0.5, seed: int = 0, contrast: 
 
 
 def membrane(base, vein=None, edge=None, axis: str = "x", veins: float = 7.0, seed: int = 0):
-    """Thin skin: cloudy, with veins that run along `axis` and thinner, lighter skin between them. `edge` colors the far side."""
+    """Thin skin: cloudy, with veins that run along `axis` and thinner, lighter skin between them. `edge` colors the far side. vein: the color of the veins."""
     base = rgb(base)
     vein = rgb(vein) if vein is not None else base * 0.6
     edge = rgb(edge) if edge is not None else base
@@ -649,7 +649,7 @@ def eye(iris="#ff9a1f", hot="#fff0a0", pupil="#140602", lid="#0c0a0b", glow: flo
     """One eye that fills a face: lid, glowing iris and a slit or round pupil. Put it on one face of a small box, or use shape.eyes.
 
     glow: how much light it gives; 0 for a calm animal or a person. An eye of three texels wide still has a pupil in the middle; with two it
-    is on the side of the nose. Example: mat.eye("#7a5a2a", hot="#b08a4a", glow=0, slit=False)
+    is on the side of the nose. Example: mat.eye("#7a5a2a", hot="#b08a4a", glow=0, slit=False) hot: the color in the middle of the iris.
     """
     iris, hot, pupil, lid = rgb(iris), rgb(hot), rgb(pupil), rgb(lid)
 

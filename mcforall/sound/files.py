@@ -175,7 +175,7 @@ class Sound:
 
     def only(self, low=0, high=22050) -> "Sound":
         """Keep what lies between two frequencies in Hz. `only(high=500)` is behind a wall or under water, `only(low=1500)` is thin and small. Keys open or close it on the
-        way: `only(high=[(0, 200), (0.4, 6000), (1, 300)])`."""
+        way: `only(high=[(0, 200), (0.4, 6000), (1, 300)])`. low, high: in Hz; None leaves that side as it is."""
         if isinstance(low, (int, float)) and isinstance(high, (int, float)):
             if not 0 <= low < high:
                 raise McfaError("sound.only", f"low={low}, high={high} is not possible", "low has to be below high, both in Hz")

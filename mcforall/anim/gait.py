@@ -183,7 +183,7 @@ def _tucked(leg, amount, back, up, toes):
 def body(clip, bone, bob: float = 0.8, sway: float = 0.9, roll: float = 2.0, yaw: float = 2.5, pitch: float = 1.2, phase: float = 0.0,
          lower: float = 0.0):
     """The body over walking feet: up and down twice per cycle, from side to side once. Pixels and degrees.
-    lower: how far it stands lower than at rest, which gives the legs room for longer steps."""
+    lower: how far it stands lower than at rest, which gives the legs room for longer steps. bob: up and down. sway: to the side. roll, yaw, pitch: turning."""
     once, twice = wave(clip.length, phase), wave(clip.length / 2, phase * 2 + 0.1)
     clip.add(bone, rotate=lambda t: (pitch * twice(t + clip.length / 8), yaw * once(t), roll * wave(clip.length, phase + 0.25)(t)),
              move=lambda t: (sway * wave(clip.length, phase + 0.2)(t), bob * twice(t) - bob - lower, 0))

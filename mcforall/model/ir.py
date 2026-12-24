@@ -27,7 +27,7 @@ class Detail(IntEnum):
         return {1: 1, 2: 2, 3: 4}[self.value]
 
     def pick(self, lite, standard, epic):
-        """The value that belongs to this level."""
+        """The value that belongs to this level. lite, standard, epic: the value for each level."""
         return (lite, standard, epic)[self.value - 1]
 
     @property

@@ -239,7 +239,7 @@ def step(ground: str = "earth", size: float = 1.0, claws: float = 0.0, seed: int
     """A foot that comes down on "stone", "wood", "metal", "earth", "grass", "gravel", "snow" or "mud".
 
     size: 1 is a person, 0.3 a cat, 4 a giant. claws: 0 to 1, how much its nails tick. Give several with other seeds, and
-    `gait.walk(..., step="step")` lets every foot sound when it lands.
+    `gait.walk(..., step="step")` lets every foot sound when it lands. ground: one of those words.
     """
     material, hard, loose, volume = _pick("sound.step", "ground", ground, GROUNDS)
     length, rate, low, high, grain = loose

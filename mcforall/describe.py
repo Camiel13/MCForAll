@@ -108,7 +108,8 @@ def subject(word: str, items: dict) -> dict:
     return found
 
 
-def describe(name: str) -> str:
+def named(name: str) -> dict[str, object]:
+    """What somebody means with a name such as "b.hunt", "mod.entity" or "fur": every entry that has it. Refuses one that is not there, with what comes close."""
     items = catalog()
     if name.startswith("mod."):
         name = "Mod." + name[4:]
@@ -118,26 +119,54 @@ def describe(name: str) -> str:
     if name not in items and inspect.isclass(items.get(owner)):      # rig.Leg.dress is that of rig.Limb
         above = (f"{owner.rpartition('.')[0]}.{c.__name__}.{part}".lstrip(".") for c in items[owner].__mro__)
         name = next((k for k in above if k in items), name)
-    found = [k for k in items if k == name] or [k for k in items if k.lower().split(".")[-1] == name.lower()]
+    found = {k: v for k, v in items.items() if k == name} or {k: v for k, v in items.items() if k.lower().split(".")[-1] == name.lower()}
     if not found:
         word = name.split(".")[-1]
         lacks = None if meant(word) else missing(word)
         close, told = [] if lacks else _close(name, items), [] if meant(word) else mentions(word, items)
         fix = f"did you mean {' or '.join(close)}? " if close else ""
         raise McfaError(f"describe {name!r}", "there is no such name" + (f", and {lacks}" if lacks else ""), fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list <word>` searches")
+    return found
+
+
+def _inside(key: str, thing) -> dict[str, str]:
+    """What is below a module or a class, each with its summary."""
+    if "." in key and not inspect.isclass(thing):
+        return {}
+    above = [key] + [key.rpartition(".")[0] + "." + c.__name__ for c in thing.__mro__[1:-1]] if inspect.isclass(thing) else [key]
+    return {k: summary(v) for a in above for k, v in catalog().items() if k.startswith(a + ".")}
+
+
+def _signature(thing) -> str:
+    try:
+        return str(inspect.signature(thing)) if callable(thing) else ""
+    except ValueError:
+        return ""
+
+
+def describe(name: str) -> str:
     out = []
-    for key in found:
-        thing = items[key]
-        try:
-            signature = str(inspect.signature(thing)) if callable(thing) else ""
-        except ValueError:
-            signature = ""
-        out.append(f"{key}{signature}\n\n{inspect.getdoc(thing)}")
-        if "." not in key or inspect.isclass(thing):
-            above = [key] + [key.rpartition(".")[0] + "." + c.__name__ for c in thing.__mro__[1:-1]] if inspect.isclass(thing) else [key]
-            parts = [f"  {k} - {summary(v)}" for a in above for k, v in items.items() if k.startswith(a + ".")]
-            out += ["\n".join(parts)] if parts else []
+    for key, thing in named(name).items():
+        out.append(f"{key}{_signature(thing)}\n\n{inspect.getdoc(thing)}")
+        out += ["\n".join(f"  {k} - {v}" for k, v in parts.items())] if (parts := _inside(key, thing)) else []
     return "\n\n".join(out)
+
+
+def described(name: str) -> dict[str, dict]:
+    """The same as data, per name: what kind of thing it is, what it does, everything that it takes, what it gives, and what is in it."""
+    from .signature import takes
+    out = {}
+    for key, thing in named(name).items():
+        kind = "class" if inspect.isclass(thing) else "module" if inspect.ismodule(thing) else "value" if isinstance(thing, property) else "function"
+        out[key] = {"kind": kind, "summary": summary(thing), "text": inspect.getdoc(thing), "words": sorted({w for k, words in WORDS.items() if k.partition("(")[0] == key for w in words.split()})}
+        if signature := _signature(thing):
+            gives = inspect.signature(thing).return_annotation
+            out[key] |= {"signature": key + signature, "takes": takes(thing)}
+            if gives is not inspect.Signature.empty and kind == "function":
+                out[key]["gives"] = gives if isinstance(gives, str) else getattr(gives, "__name__", str(gives))
+        if inside := _inside(key, thing):
+            out[key]["parts"] = inside
+    return out
 
 
 def pages() -> dict[str, str]:

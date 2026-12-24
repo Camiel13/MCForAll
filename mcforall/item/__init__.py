@@ -143,7 +143,8 @@ def _skin(where: str, slot: str, look, cover: "float | None", face: bool) -> np.
 
 def recipe(*rows, count: int = 1, **what) -> Recipe:
     """How players make it at a crafting table, for `mod.item(recipe=...)`. Rows of letters, a space is empty: `item.recipe(" E", "S ", E="ender_pearl", S="stick")`,
-    or without letters just what goes together: `item.recipe("honey_bottle", "blaze_powder")`. Names of the game, of other items of this mod (`"gem"`), or tags such as "#planks". count: how many come out."""
+    or without letters just what goes together: `item.recipe("honey_bottle", "blaze_powder")`. Names of the game, of other items of this mod (`"gem"`), or tags such as "#planks". count: how many come out.
+    rows: one to three rows of characters, a space for an empty place."""
     where = "item.recipe"
     if not rows or not all(isinstance(r, str) and r for r in rows) or not 1 <= count <= 64:
         raise McfaError(where, f"{rows!r}, count={count!r} is not a recipe", 'write for example item.recipe(" E", "S ", E="ender_pearl", S="stick")')

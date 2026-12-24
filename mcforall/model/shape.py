@@ -107,7 +107,7 @@ class Spot:
     way: "tuple | None" = None
 
     def out(self, distance: float) -> tuple:
-        """The point this many pixels above the surface; negative is below it."""
+        """The point this many pixels above the surface; negative is below it. distance: pixels away from the surface."""
         return tuple(p + n * distance for p, n in zip(self.point, self.normal))
 
 

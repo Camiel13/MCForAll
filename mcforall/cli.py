@@ -334,9 +334,9 @@ def _list(args):
 
 
 def _describe(args):
-    from .describe import describe
+    from .describe import describe, described
     text = ("\n\n" + "-" * 60 + "\n\n").join(describe(n) for n in args.names)
-    return {"text": text}, text, True
+    return {"names": {k: v for n in args.names for k, v in described(n).items()}} if args.json else {}, text, True
 
 
 def _docs(args):
