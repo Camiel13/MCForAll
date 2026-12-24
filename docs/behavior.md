@@ -54,6 +54,33 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 With attacks, the creature picks the first one that is ready and fits the distance: close ones when close, a breath from further away.
 It never hurts its own rider, or a player it trusts (the one who saddled it).
 
+## Trying its logic without the game
+
+Flags, numbers, conditions, clicks and conversations together decide what can ever happen. `mcfa logic` goes through all of it, in every order in which players and events can come, and prints the shortest way to each reaction, phase, page and answer:
+
+```text
+$ mcfa logic miller
+entity miller: 12 states
+  on('used') with gem, when fed<3   at once
+  on('when') fed>=3                 used with gem 3 times
+  melee, when angry                 NEVER
+  talk with empty                   at once
+    page 'hello'                    used with empty
+      choice('A favor?'), when full used with gem 3 times, when fed>=3, used with empty
+  warn: melee never happens: 'angry' is never on
+    fix: something has to turn it on first: flag="angry"
+```
+
+Read it as a script: is this the order in which a player should find it? The mistakes also come out of `mcfa look`, `mcfa check` and `mcfa build`:
+
+- a phase, an attack or a reaction whose condition can never be true, with how far a number does come;
+- a click that something before it in the list always takes;
+- a page where nobody can come, an answer that is never there, a page that can be left without any answer, and a conversation without an end;
+- two offers of shops in this mod that make something out of nothing together.
+
+It knows what *can* happen, and not whether it will. Seconds, chance, distance, who wins a fight, and whether a player understands it only show in the game: [tests of your own](lab.md#tests-of-your-own) are for that. What Java of another mod or
+somebody with `/mcfa flag` does it cannot know either, and about a creature with thousands of states, such as one that counts to a thousand, it says that it is too much.
+
 ## An attack of your own
 
 `b.attack(clip, *steps)` is an attack that you put together yourself. A step, `b.at(mark, ...)`, says what happens at a mark of the clip, with the same words as

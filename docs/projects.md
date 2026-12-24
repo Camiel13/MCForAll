@@ -32,7 +32,7 @@ Besides shapes it says what is easy to forget. Nothing of it has to be repaired:
 - an effect whose particles vanish at once, or that shines and lights nothing; a sound that is the same every time;
 - a fight in numbers: what every attack does and how long after its start, how soon a player who stands still is dead, without armor and in iron, and how many blows of an iron sword it takes itself.
 
-What can never work is another matter: an attack of a creature that never chooses an enemy, a condition with a flag that nothing turns on. `mcfa look`, `mcfa check`, `mcfa build` and `mcfa link` mark that with
+What can never work is another matter: an attack of a creature that never chooses an enemy, a phase or an answer that no order of events leads to (see [its logic](behavior.md#trying-its-logic-without-the-game)). `mcfa look`, `mcfa check`, `mcfa build` and `mcfa link` mark that with
 `never works`, and repeat it in their last lines.
 
 ### Names of the game

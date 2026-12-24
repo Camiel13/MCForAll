@@ -68,6 +68,8 @@ def _parser() -> argparse.ArgumentParser:
                    help="with --clip: the path of this bone or locator through the clip, in one picture; may be given more than once")
     add("review", _review, "what deserves a look: a sheet with the shape and every part up close, and numbers; of items, effects, sounds and fights what is easy to forget", project).add_argument(
         "name", nargs="?", help="one entity, item, effect or sound")
+    add("logic", _logic, "what a creature can come to, without the game: how each reaction, answer and phase is reached, and what never happens", project).add_argument(
+        "name", nargs="?", help="one entity")
     add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
     add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
@@ -226,6 +228,17 @@ def _look(args):
     plain = [i.to_dict() for i in r["issues"]]
     events.emit(args.root, "look", "ok" if ok else "error", images=[p for t in r["things"] for p in t["images"]], issues=plain, solved=r["solved"], fresh=r["fresh"])
     return {"things": [{**t, "issues": [i.to_dict() for i in t["issues"]]} for t in r["things"]], "same": r["same"], "issues": plain, "solved": r["solved"], "fresh": r["fresh"]}, "\n".join(text(r, args.root)), ok
+
+
+def _logic(args):
+    from .check import logic
+    mod = open_project(args)
+    if args.name and args.name not in mod.entities:
+        raise McfaError("name", f"there is no entity {args.name!r}", f"use one of: {', '.join(mod.entities) or 'none yet'}")
+    found = {n: logic.play(mod, mod.entities[n]) for n in ([args.name] if args.name else mod.entities)}
+    return ({"entities": {n: {"known": f.known, "states": f.states, "ways": [{"what": what.strip(), "way": way} for what, way in f.ways],
+                              "issues": [{"level": level, "cause": cause, "fix": fix, "never": never} for level, cause, fix, never in f.issues]} for n, f in found.items()}},
+            "\n".join(line for n, f in found.items() for line in logic.text(mod, mod.entities[n], f)) or "this project has no entities")
 
 
 def _known(mod, names) -> None:

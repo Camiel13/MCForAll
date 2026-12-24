@@ -12,7 +12,7 @@ from ..model.builder import swap_side
 from ..model.pose import Surface, bone_matrices, sample
 from ..project import Mod
 from ..sound import loudness
-from . import named, overlap
+from . import logic, named, overlap
 from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
 from ..model.planes import describe_box, flicker
 
@@ -45,7 +45,8 @@ def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
     if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
-    out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_attached(mod, e))]
+    out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
+    out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
     out += list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
     for name, effect in mod.effects.items():
@@ -305,6 +306,12 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("warn", where, f"on({event!r}) never happens: nothing makes it choose an enemy", "add behavior.hunt()", never=True)
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
+
+
+def _logic(mod: Mod, e: ir.Entity):
+    """What its flags, numbers, clicks and conversations can never come to. Names that nothing changes are told in _life."""
+    for level, cause, fix, never in logic.play(mod, e).issues:
+        yield Issue(level, f"entity {e.name!r}", cause, fix, never=never)
 
 
 def _possible(when: "str | None", changed: set, counted: set) -> bool:
