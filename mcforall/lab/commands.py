@@ -2,6 +2,7 @@
 import contextlib
 import json
 import math
+import time
 from pathlib import Path
 
 from .. import events, paths
@@ -14,7 +15,7 @@ def add_parser(sub, project) -> None:
 
     def add(name, run, help):
         s = actions.add_parser(name, help=help, description=help, parents=[project])
-        s.set_defaults(run=run)
+        s.set_defaults(run=lambda args: _with_note(run(args), args) if name in SHOWS else run(args))
         return s
 
     s = add("start", _start, "build the project and start the server and the client")
@@ -31,6 +32,8 @@ def add_parser(sub, project) -> None:
     s.add_argument("--raknet", action="store_true", help="also accept older Bedrock connections without login check, for `lab bot`; also does --bedrock")
     s = add("restart", _restart, "build again and start what was running again, with the same projects and options; the world stays")
     s.add_argument("--world", choices=["flat", "hall"], help="go to the other world; this one stays as it is")
+    s = add("reload", _reload, "bring what is running up to date with the project in a second or two, without starting anything again; says what needs a restart")
+    s.add_argument("--watch", action="store_true", help="go on, and do it again after every change of a file, until Ctrl+C")
     s = add("stand", _stand, "a platform in the hall with a name, to put things on without coordinates; without a name: what stands there")
     s.add_argument("name", nargs="?", help="a new one is made at the first free place; one that is there is used again")
     s.add_argument("--room", type=int, help="blocks from the middle to every side, 2 to 32 (default: what fits --of, or 5)")
@@ -118,18 +121,24 @@ def add_parser(sub, project) -> None:
     s.add_argument("--out", type=Path)
 
 
-def _build(args) -> tuple[list, list]:
-    """The project and those of --also, checked and built."""
+def _checked(args) -> list:
+    """The project and those of --also. Refuses them when there is a mistake in one."""
     from ..check.checks import check
     from ..cli import open_project
-    from ..export.build import DIST, LAB, build
     from ..project import find_root, load
     mods = [open_project(args), *(load(find_root(p.resolve()), args.detail, paths.VERSIONS["minecraft"]) for p in args.also)]
     for mod in mods:
         errors = [McfaError(i.where, i.cause, i.fix) for i in check(mod) if i.level == "error"]
         if errors:
             raise Mistakes(errors)
-    shipped = getattr(args, "shipped", False)
+    return mods
+
+
+def _build(args) -> tuple[list, list]:
+    """The project and those of --also, checked and built."""
+    from ..export.build import DIST, LAB, build
+    args.began = time.time()
+    mods, shipped = _checked(args), getattr(args, "shipped", False)
     return mods, [build(mod, DIST if shipped else LAB, whole=shipped) for mod in mods]
 
 
@@ -142,7 +151,7 @@ def _files(mod) -> dict:
 
 def _remember(args, world: str) -> None:
     from . import lab
-    more = {k: getattr(args, k, False) for k in ("bedrock", "raknet", "audio", "shipped")}
+    more = {"built": getattr(args, "began", 0)} | {k: getattr(args, k, False) for k in ("bedrock", "raknet", "audio", "shipped")}
     lab.remember({"project": str(args.root), "detail": args.detail, "minecraft": args.minecraft, "also": [str(p.resolve()) for p in args.also], **more, "world": world,
                   "phone_host": getattr(args, "phone_host", None), "others": [str(p.resolve()) for p in getattr(args, "others", [])]})
 
@@ -213,7 +222,7 @@ def _showcase(args):
             raise McfaError("showcase", f"the server runs without {', '.join(missing)}", "run `mcfa lab stop` first, and then this again")
         if args.world and args.world != lab.world():
             raise McfaError("showcase", f"the server runs with the world {lab.world()!r}", f"run `mcfa lab restart --world {args.world}` first, or leave out --world")
-        lines.append("the server was already running: restart it to see changes in the mod")
+        lines += _brought_up(args, mods)[1]
         if lab.world() == lab.HALL and (lost := [s.name for s in hall.stands() if s.name not in showcase.plan(mods, True).stands]):
             lines.append(f"taken away, because the showcase builds the hall again: {', '.join(lost)}. A scene in `showcase/` comes back every time")
     else:
@@ -285,9 +294,9 @@ def _stress(args):
 
 
 def _bot(args):
-    from . import bot
+    from . import bot, live
     mods = _loaded(args)
-    ok, text = bot.run(mods, [_files(m)["mcpack"] for m in mods])
+    ok, text = bot.run(mods, [live.bedrock_pack(m) or _files(m)["mcpack"] for m in mods])
     events.emit(args.root, "bot", "ok" if ok else "error")
     checks = [{"what": what.strip(), "ok": mark == "ok", "detail": detail} for x in text.splitlines() if (mark := x[:4].strip()) in ("ok", "FAIL") for what, _, detail in [x[5:].partition(": ")]]
     return {"ok": ok, "checks": checks, "lines": text.splitlines()}, text, ok
@@ -299,6 +308,7 @@ def _start(args):
     mods, built = _build(args)
     if lab.alive(lab.SERVER):
         args.world = lab.world()                       # only the client is new
+        args.began = (lab.remembered() or {}).get("built", 0)
     else:
         showcase.forget(mods, args.world)
     _remember(args, args.world)
@@ -316,6 +326,64 @@ def _start(args):
         lines.append("the hall: put things on a platform with `mcfa lab stand <name>`, and see them with `mcfa lab shot <file> --stand <name>`")
     lines.append(f"Minecraft {paths.VERSIONS['minecraft']}, Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
     return lab.status(), "\n".join(lines), True
+
+
+SHOWS = ("shot", "film", "compare", "stand", "test", "stress", "bench", "bot", "showcase")      # they show or try what is running
+
+
+def _with_note(result, args):
+    """Tell when the project is newer than what is running."""
+    from . import lab, live
+    data, text, ok = result
+    last = lab.remembered() or {}
+    if "project" not in last or not lab.alive(lab.SERVER) or live.newest([Path(last["project"]), *map(Path, last["also"])]) <= last.get("built", float("inf")):
+        return result
+    return {**data, "outdated": True} if isinstance(data, dict) else data, f"{text}\nnote: the project changed since then, and this is the old one: `mcfa lab reload`", ok
+
+
+def _reload(args):
+    from . import lab
+    last = lab.remembered()
+    if not last or not lab.alive(lab.SERVER):
+        raise McfaError("lab reload", "nothing is running", "run `mcfa lab start`")
+    args.project, args.detail, args.also, args.minecraft = Path(last["project"]), last["detail"], [Path(p) for p in last["also"]], last.get("minecraft")
+    if not args.watch:
+        return _reload_once(args)
+    from . import live
+    print("waiting for changes; Ctrl+C ends it", flush=True)
+    while lab.alive(lab.SERVER):
+        if live.newest([args.project, *args.also]) > lab.remembered()["built"]:
+            time.sleep(0.2)                            # an editor may still be writing
+            try:
+                print(_reload_once(args)[1], flush=True)
+            except McfaError as e:
+                print(e, flush=True)
+                lab.remember({**lab.remembered(), "built": live.newest([args.project, *args.also])})
+        time.sleep(0.3)
+    return {}, "the server stopped", True
+
+
+def _reload_once(args):
+    began = time.monotonic()
+    r, lines = _brought_up(args, _checked(args))
+    seconds = round(time.monotonic() - began, 1)
+    events.emit(args.root, "lab", "ok", reloaded=len(r["changed"]), seconds=seconds)
+    return {**r, "seconds": seconds}, "\n".join([*(lines or ["nothing changed"]), f"in {seconds} s"]), True
+
+
+def _brought_up(args, mods) -> tuple[dict, list[str]]:
+    """What runs becomes these mods. Returns what happened, as data and as lines."""
+    from . import lab, live
+    built = live.newest([m.root for m in mods])
+    r = live.reload(mods)
+    lab.remember({**lab.remembered(), "built": built})
+    lines = [f"changed: {'; '.join(r['changed'])}"] if r["changed"] else []
+    if r["creatures"]:
+        lines.append(f"{r['creatures']} of them in the world taken out and put back as they were; who rode one stands beside it")
+    lines += [f"only after `mcfa lab restart`: {x}" for x in r["restart"]]
+    if r["bedrock"] and r["changed"]:
+        lines.append("a Bedrock player sees new looks and hears new sounds after joining again; what creatures do is new at once")
+    return r, lines
 
 
 def _restart(args):

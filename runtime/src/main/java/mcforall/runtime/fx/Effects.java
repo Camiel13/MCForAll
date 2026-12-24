@@ -1,6 +1,7 @@
 package mcforall.runtime.fx;
 
 import com.google.gson.JsonParser;
+import mcforall.runtime.Live;
 import mcforall.runtime.McForAll;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -96,22 +97,34 @@ public final class Effects {
 
     private Effects() {}
 
-    public static void register() {
+    /** Reads all effects, sounds and fogs of the mods; they count when what it returns has run. */
+    public static Runnable read() {
+        Map<Identifier, EffectDefinition> all = new TreeMap<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/effects").orElse(null);
+            Path dir = Live.find(mod, "mcforall/effects").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                     try (Reader in = Files.newBufferedReader(file)) {
                         EffectDefinition d = EffectDefinition.parse(JsonParser.parseReader(in).getAsJsonObject());
-                        ALL.put(d.id(), d);
+                        all.put(d.id(), d);
                     }
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot read the MCForAll effects of mod " + mod.getMetadata().getId(), e);
             }
         }
-        Sounds.register();
+        Runnable sounds = Sounds.read(), fogs = FogZones.read();
+        return () -> {
+            ALL.clear();
+            ALL.putAll(all);
+            sounds.run();
+            fogs.run();
+        };
+    }
+
+    public static void register() {
+        read().run();
         Scenes.register();
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);

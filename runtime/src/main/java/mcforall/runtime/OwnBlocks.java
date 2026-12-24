@@ -80,6 +80,10 @@ public final class OwnBlocks {
             };
         }
 
+        Kind with(List<Make> makes, List<JsonObject> does) {
+            return new Kind(id, hardness, needsTool, like, light, turns, solid, friction, power, boxes, full, layer, ground, holds, makes, grows, files, biomes, patch, does);
+        }
+
         public int stages() {
             return boxes.size();
         }
@@ -127,10 +131,18 @@ public final class OwnBlocks {
         return o.getAsJsonArray(key).asList().stream().map(JsonElement::getAsString).toList();
     }
 
-    static void register() {
+    /** For {@link Live}: what blocks do and make can change while the game runs; all else of a block is part of the game from its start. */
+    static Runnable again() {
+        List<Kind> kinds = read();
+        return () -> {
+            for (Kind k : kinds) if (ALL.get(k.id()) instanceof OwnBlock b) b.now(k);
+        };
+    }
+
+    private static List<Kind> read() {
         List<Kind> kinds = new ArrayList<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/blocks").orElse(null);
+            Path dir = Live.find(mod, "mcforall/blocks").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
@@ -144,6 +156,11 @@ public final class OwnBlocks {
                 throw new IllegalStateException("[MCForAll] cannot read the blocks of " + mod.getMetadata().getId(), e);
             }
         }
+        return kinds;
+    }
+
+    static void register() {
+        List<Kind> kinds = read();
         if (kinds.isEmpty()) return;
         for (Kind k : kinds) ALL.put(k.id(), Registry.register(BuiltInRegistries.BLOCK, k.id(), OwnBlock.of(k, properties(k))));
         OwnBlock[] stores = ALL.values().stream().filter(b -> b.kind.holds() > 0).toArray(OwnBlock[]::new);

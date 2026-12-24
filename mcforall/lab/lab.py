@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .. import download, paths
 from ..errors import McfaError
-from . import screen
+from . import live, screen
 from .rcon import rcon
 
 def _which() -> int:
@@ -446,10 +446,11 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game, "world": world})
+    live.begin(mods)
     (folder / about).write_text(game)
     shutil.rmtree(folder / "tmp", ignore_errors=True)  # Geyser unpacks a library there at every start and leaves it; /tmp is often memory
     (folder / "tmp").mkdir()
-    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
+    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Dmcforall.live={live.folder()}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
     if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")
@@ -557,7 +558,7 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
             (folder / name).mkdir(exist_ok=True)
         shutil.copy(shaders, folder / "shaderpacks")
         (folder / "config" / "iris.properties").write_text(f"enableShaders=true\nshaderPack={shaders.name}\n")
-    (folder / "options.txt").write_text(_options(download.client_jar()))
+    (folder / "options.txt").write_text(_options(download.client_jar()) + live.options())
     _cleanup_state_audio_sink()
     sink = create_audio_sink(f"mcfa_lab_{os.getpid()}") if audio else None
     alsoft_cfg = "[general]\ndrivers = pulse\n\n[pulse]\nallow-moves = true\n" if sink else "[general]\ndrivers = null\n"
@@ -583,7 +584,7 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
         env["PULSE_PROP"] = "application.name=mcfa-lab-client state.restore-target=false state.restore-props=false"
         _save({**_state(), "audio_sink": sink})
     began = time.monotonic()
-    p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(version), f"-Dmcforall.lab={report()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
+    p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(version), f"-Dmcforall.lab={report()}", f"-Dmcforall.live={live.folder()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
                         f"-Dio.netty.native.workdir={folder}", f"-Djna.tmpdir={folder}", "-DFabricMcEmu= net.minecraft.client.main.Main ",
                         "-cp", ":".join(game["classpath"]), game["main"],
                         "--username", VIEWER, "--uuid", offline_id(VIEWER), "--accessToken", "0", "--version", paths.VERSIONS["minecraft"],

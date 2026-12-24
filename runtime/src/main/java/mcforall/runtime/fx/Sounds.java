@@ -2,6 +2,7 @@ package mcforall.runtime.fx;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import mcforall.runtime.Live;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.core.Holder;
@@ -42,22 +43,27 @@ public final class Sounds {
 
     private Sounds() {}
 
-    static void register() {
+    static Runnable read() {
+        Map<Identifier, Known> all = new HashMap<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/sounds").orElse(null);
+            Path dir = Live.find(mod, "mcforall/sounds").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).toList()) {
                     try (Reader in = Files.newBufferedReader(file)) {
                         JsonObject o = JsonParser.parseReader(in).getAsJsonObject();
                         Identifier id = Identifier.parse(o.get("id").getAsString());
-                        KNOWN.put(id, new Known(id, o.get("range").getAsFloat(), o.get("far").getAsFloat(), o.get("vary").getAsFloat()));
+                        all.put(id, new Known(id, o.get("range").getAsFloat(), o.get("far").getAsFloat(), o.get("vary").getAsFloat()));
                     }
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot read the MCForAll sounds of mod " + mod.getMetadata().getId(), e);
             }
         }
+        return () -> {
+            KNOWN.clear();
+            KNOWN.putAll(all);
+        };
     }
 
     /** A sound by its name, one of ours with how far it carries. */

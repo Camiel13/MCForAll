@@ -3,7 +3,7 @@ package mcforall.runtime.client;
 import mcforall.runtime.Carried;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
-import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.Live;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
@@ -24,18 +24,16 @@ import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CreativeModeTabs;
 
-import java.util.Map;
-
 public final class McForAllClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        for (Map.Entry<EntityType<?>, EntityDefinition> e : CarriedTypes.all().entrySet()) {
+        for (EntityType<?> each : CarriedTypes.all().keySet()) {
             @SuppressWarnings("unchecked")
-            EntityType<CarriedMob> type = (EntityType<CarriedMob>) e.getKey();
+            EntityType<CarriedMob> type = (EntityType<CarriedMob>) each;
             //? if >=26.4
-            //~ EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, type, context -> new CarriedRenderer(context, e.getValue()));
+            //~ EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, type, context -> new CarriedRenderer(context, CarriedTypes.definition(type)));
             //? else
-            EntityRendererRegistry.register(type, context -> new CarriedRenderer(context, e.getValue()));
+            EntityRendererRegistry.register(type, context -> new CarriedRenderer(context, CarriedTypes.definition(type)));
             //? end
         }
         // newer versions see by themselves that a texture has holes
@@ -76,6 +74,7 @@ public final class McForAllClient implements ClientModInitializer {
         //? if <1.21.4
         //~ ItemPictures.register();
         //? end
+        if (Live.on()) LiveClient.start();
         if (System.getProperty("mcforall.lab") != null) LabReport.start(System.getProperty("mcforall.lab"));
     }
 }

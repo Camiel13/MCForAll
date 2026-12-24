@@ -71,6 +71,28 @@ final class McfaCommand {
 
     private McfaCommand() {}
 
+    /** What the lab asks when the mod changed, see {@link Live}. Not there in a game of its own. */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> live() {
+        return literal("reload")
+                .then(literal("out").executes(c -> {
+                    int n;
+                    try {
+                        n = Live.out(c.getSource().getServer());
+                    } catch (RuntimeException e) {
+                        McForAll.LOGGER.error("[MCForAll] the mod cannot be read again", e);
+                        c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
+                        return 0;
+                    }
+                    c.getSource().sendSuccess(() -> Component.literal("Out: " + n), false);
+                    return n + 1;
+                }))
+                .then(literal("back").executes(c -> {
+                    int n = Live.back(c.getSource().getServer());
+                    c.getSource().sendSuccess(() -> Component.literal("Back: " + n), false);
+                    return n + 1;
+                }));
+    }
+
     private static SuggestionProvider<CommandSourceStack> names(Function<CommandSourceStack, Stream<String>> known) {
         //? if >=26.4
         //~ return SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(known.apply((CommandSourceStack) c.getSource()), b));
@@ -88,6 +110,7 @@ final class McfaCommand {
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        if (Live.on()) dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(live()));
         dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(literal("list").executes(McfaCommand::list))
                 .then(literal("play").then(argument("targets", EntityArgument.entities())

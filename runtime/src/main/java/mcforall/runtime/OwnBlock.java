@@ -54,7 +54,7 @@ public class OwnBlock extends Block implements BonemealableBlock {
     private static final int STEP = 10;                    // ticks before somebody who stands on it counts again
     private static OwnBlocks.Kind making;                  // the game asks for the states before our own fields are there
 
-    public final OwnBlocks.Kind kind;
+    public OwnBlocks.Kind kind;                            // changes only in the lab, see Live
     private final VoxelShape[][] shapes;                   // per stage, for each side that its front can look to
     private final Map<String, Long> ready = new HashMap<>();
     private List<OwnBlocks.Does> does;
@@ -105,6 +105,12 @@ public class OwnBlock extends Block implements BonemealableBlock {
     private List<OwnBlocks.Does> does() {
         if (does == null) does = kind.does().stream().map(OwnBlocks::does).toList();
         return does;
+    }
+
+    /** From now on it does and makes what this says. */
+    void now(OwnBlocks.Kind k) {
+        kind = kind.with(k.makes(), k.does());
+        does = null;
     }
 
     private static VoxelShape shape(double[][] boxes, int side) {

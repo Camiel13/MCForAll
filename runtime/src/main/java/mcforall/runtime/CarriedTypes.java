@@ -1,5 +1,6 @@
 package mcforall.runtime;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.event.registry.RegistryAttribute;
 import net.fabricmc.fabric.api.event.registry.RegistryAttributeHolder;
@@ -12,6 +13,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.EntityAttachments;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -25,9 +29,13 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 /**
@@ -70,13 +78,65 @@ public final class CarriedTypes {
     }
 
     static void registerAll() {
+        read((d, json) -> {
+            register(d);
+            if (Live.on()) SOURCES.put(d.id(), json);
+        });
+    }
+
+    /** For {@link Live}: what they were made of, and whose health or speed the last {@link #again} changed. */
+    private static final Map<Identifier, JsonObject> SOURCES = new HashMap<>();
+    private static final Set<EntityType<?>> STRONGER = new HashSet<>();
+
+    static Set<EntityType<?>> stronger() {
+        return STRONGER;
+    }
+
+    /** Reads the definitions of the types that there are again. Returns those that changed. */
+    static Set<EntityType<?>> again() {
+        Map<Identifier, EntityDefinition> now = new HashMap<>();
+        Map<Identifier, JsonObject> from = new HashMap<>();
+        read((d, json) -> {
+            now.put(d.id(), d);
+            from.put(d.id(), json);
+        });
+        Set<EntityType<?>> changed = new HashSet<>();
+        STRONGER.clear();
+        for (EntityType<?> type : List.copyOf(DEFINITIONS.keySet())) {
+            Identifier id = DEFINITIONS.get(type).id();
+            if (!now.containsKey(id) || from.get(id).equals(SOURCES.get(id))) continue;
+            @SuppressWarnings("unchecked")
+            EntityType<CarriedMob> ours = (EntityType<CarriedMob>) type;
+            changed.add(type);
+            DEFINITIONS.put(type, now.get(id));
+            FabricDefaultAttributeRegistry.register(ours, attributes(now.get(id)));
+            if (Live.stronger(SOURCES.get(id), from.get(id))) STRONGER.add(type);
+            SOURCES.put(id, from.get(id));
+        }
+        return changed;
+    }
+
+    /** How large one is, with its seats. The type itself says so too, but that cannot change while the game runs. */
+    static EntityDimensions size(EntityDefinition d) {
+        EntityAttachments.Builder at = EntityAttachments.builder();
+        for (Vec3 seat : seats(d)) at.attach(EntityAttachment.PASSENGER, (float) seat.x, (float) seat.y, (float) seat.z);
+        return EntityDimensions.scalable(d.width(), d.height()).withAttachments(at);
+    }
+
+    private static Vec3[] seats(EntityDefinition d) {
+        Pose rest = new Pose(d.rig());
+        return d.seats().stream().map(rest::locator).toArray(Vec3[]::new);
+    }
+
+    private static void read(BiConsumer<EntityDefinition, JsonObject> to) {
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/entities").orElse(null);
+            Path dir = Live.find(mod, "mcforall/entities").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                     try (Reader in = Files.newBufferedReader(file)) {
-                        register(EntityDefinition.parse(JsonParser.parseReader(in).getAsJsonObject()));
+                        JsonObject json = JsonParser.parseReader(in).getAsJsonObject();
+                        to.accept(EntityDefinition.parse(json), json);
                     } catch (RuntimeException e) {
                         throw new IllegalStateException("[MCForAll] " + mod.getMetadata().getId() + ": " + file + ": " + e.getMessage(), e);
                     }
@@ -91,12 +151,13 @@ public final class CarriedTypes {
         ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, d.id());
         EntityType.Builder<CarriedMob> builder = EntityType.Builder.<CarriedMob>of(CarriedMob::new, Spawns.category(d))
                 .sized(d.width(), d.height()).clientTrackingRange(10).updateInterval(2).noLootTable();
-        if (!d.seats().isEmpty()) {
-            Pose rest = new Pose(d.rig());
-            builder.passengerAttachments(d.seats().stream().map(rest::locator).toArray(Vec3[]::new));
-        }
+        if (!d.seats().isEmpty()) builder.passengerAttachments(seats(d));
         EntityType<CarriedMob> type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key, builder.build(key));
         DEFINITIONS.put(type, d);
+        FabricDefaultAttributeRegistry.register(type, attributes(d));
+    }
+
+    private static AttributeSupplier.Builder attributes(EntityDefinition d) {
         AttributeSupplier.Builder attributes = Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, d.health()).add(Attributes.MOVEMENT_SPEED, d.speed()).add(Attributes.FOLLOW_RANGE, 32)
                 .add(Attributes.STEP_HEIGHT, d.has("mcforall:body") ? 0 : d.width() >= 1.5f ? 1.05 : 0.6);
@@ -105,7 +166,7 @@ public final class CarriedTypes {
             if (a == null) throw new IllegalArgumentException(d.id() + ": this version of the game has no attribute " + name);
             attributes.add(BuiltInRegistries.ATTRIBUTE.wrapAsHolder(a), value);
         });
-        FabricDefaultAttributeRegistry.register(type, attributes);
+        return attributes;
     }
 
     /** By its name of today; older versions of the game have a word before it. */

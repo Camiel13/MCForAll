@@ -8,7 +8,8 @@ mcfa lab start                 # builds the project, starts server and client (-
                                #   --also ../other for more projects at once, --bedrock for Geyser, --minecraft 1.21.4)
 mcfa lab start --world hall    # an empty world with a corridor, to show things: see "The hall"
 mcfa lab stand den --of wolf   # there: a platform with a wolf on it, and then `mcfa lab shot den --stand den`
-mcfa lab restart               # after a change: builds again and starts the same things; the world stays
+mcfa lab reload                # after a change: what runs becomes the new one in two seconds (--watch: after every change of a file)
+mcfa lab restart               # for what reload cannot do: builds again and starts the same things; the world stays
 mcfa lab status                # what runs, and the free memory
 mcfa lab cmd "summon my_mod:wolf 0 -60 5" "mcfa play @e[type=my_mod:wolf] bite"
 mcfa lab shot front --at 0 -59 9 180 10     # photo from x y z, yaw, pitch
@@ -27,7 +28,8 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 ## What the commands do
 
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
-  Run it after every change. `mcfa lab test wolf` does one entity. The game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
+  Run it after every change, with `mcfa lab reload` before it. `mcfa lab test wolf` does one entity. The game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
+- `reload` changes the mod while the game goes on: see [below](#a-change-while-the-game-runs).
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog. It needs
   Node.js and `mcfa lab start --only server --raknet`, and downloads its library once.
@@ -61,6 +63,28 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
   and kills spawned entities afterward (unless `--keep`). It averages over all of `--seconds` and fails when the creatures did not come into the world. Use `--fly K` to command `K` entities airborne and `--budget MS` to fail if over budget.
 - Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
 - An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
+
+## A change while the game runs
+
+`mcfa lab reload` checks the project and gives the running game what is different. Creatures that changed leave the world for a moment and come back as the game had saved them: same place, health, name, owner, flags and
+numbers. With a change of their health or speed they get all of the new. With `mcfa lab reload --watch` in a second terminal it happens at every save.
+
+| What you changed | |
+|---|---|
+| models, textures, clips, hitboxes, seats, behavior, health, speed, voice, drops | at once |
+| effects, sounds, fogs, items, recipes, loot, names; new ones too | at once. What players carry becomes the new kind |
+| how a block looks, what it does, makes and drops | at once |
+| a plan of a structure | the next time that somebody puts it down |
+| a new creature or block, or one less; the hardness, shape, light and stages of a block; `solid` scenery; where something lives or lies in new land | after `mcfa lab restart` |
+
+It says itself what needs a restart, and a photo or test of a lab that is older than the project ends with a note about it. What is lost: who somebody was fighting, a clip that was playing, and who sat on whom.
+
+**Bedrock players** meet the new behavior at once. New looks and sounds come with the pack, which they get when they join again. Geyser learns only at its start how many clips, flags and variants a creature has and
+what items are, so a change in those needs a restart for them; the command says so.
+
+**Who plays along with a game of their own**, as in a showcase, has the files that they installed: the behavior is new, the looks are not until they install the new client file and start their game again.
+
+Only the lab can do this. A finished mod reads its file once, and has no command for it.
 
 ## A trial of your own
 

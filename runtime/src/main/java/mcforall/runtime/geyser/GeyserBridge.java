@@ -104,6 +104,7 @@ public final class GeyserBridge implements EventRegistrar {
         api.eventBus().subscribe(bridge, GeyserDefineCustomBlocksEvent.class, BlockBridge::define);
         api.eventBus().subscribe(bridge, GeyserDefineCustomItemsEvent.class, bridge::defineItems);
         api.eventBus().subscribe(bridge, GeyserDefineResourcePacksEvent.class, bridge::definePacks);
+        if (mcforall.runtime.Live.on()) api.eventBus().subscribe(bridge, org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent.class, bridge::packsNow);
         api.eventBus().subscribe(bridge, ServerSpawnEntityEvent.class, bridge::spawn);
         Effects.others(new BedrockEffects());
         // not ENTITY_LOAD: that comes after the spawn packet, and Geyser's own thread may be faster
@@ -238,6 +239,17 @@ public final class GeyserBridge implements EventRegistrar {
         }
     }
 
+    /** In the lab: who comes in gets the packs as they are now, and not as they were when the server began. */
+    private void packsNow(org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent event) {
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            Path now = mcforall.runtime.Live.find(mod, "mcforall/bedrock/" + mod.getMetadata().getId() + ".mcpack").orElse(null);
+            if (now == null || now.getFileSystem() != java.nio.file.FileSystems.getDefault()) continue;
+            ResourcePack pack = ResourcePack.create(PackCodec.path(now));
+            event.unregister(pack.manifest().header().uuid());
+            event.register(pack, new org.geysermc.geyser.api.pack.option.ResourcePackOption<?>[0]);
+        }
+    }
+
     /** A pack with rubble says which blocks it has a texture for. */
     private static void knowBlocks(Path pack) throws IOException {
         try (ZipFile zip = new ZipFile(pack.toFile())) {
@@ -354,6 +366,14 @@ public final class GeyserBridge implements EventRegistrar {
     private static void apply(GeyserEntity entity, Kind kind, Live e) {
         ClipState s = e.state();
         float[] turn = kind.turn() == null || e.turn() == null ? null : Pose.angles(e.turn());
+        try {
+            update(entity, kind, e, s, turn);
+        } catch (IllegalArgumentException wrong) {
+            if (!mcforall.runtime.Live.on()) throw wrong;      // a clip that came after the start: Geyser only knows how many there were then
+        }
+    }
+
+    private static void update(GeyserEntity entity, Kind kind, Live e, ClipState s, float[] turn) {
         entity.updatePropertiesBatched(b -> {
             b.update(kind.base(), s.base());
             b.update(kind.action(), s.action());

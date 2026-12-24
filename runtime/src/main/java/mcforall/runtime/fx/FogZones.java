@@ -3,6 +3,7 @@ package mcforall.runtime.fx;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import mcforall.runtime.Live;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -81,21 +82,29 @@ public final class FogZones {
 
     private FogZones() {}
 
-    public static void register() {
+    static Runnable read() {
+        Map<Identifier, FogDefinition> all = new TreeMap<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/fogs").orElse(null);
+            Path dir = Live.find(mod, "mcforall/fogs").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                     try (Reader in = Files.newBufferedReader(file)) {
                         FogDefinition d = FogDefinition.parse(JsonParser.parseReader(in).getAsJsonObject());
-                        ALL.put(d.id(), d);
+                        all.put(d.id(), d);
                     }
                 }
             } catch (Exception e) {
                 throw new IllegalStateException("Cannot read the MCForAll fogs of mod " + mod.getMetadata().getId(), e);
             }
         }
+        return () -> {
+            ALL.clear();
+            ALL.putAll(all);
+        };
+    }
+
+    public static void register() {
         PayloadTypeRegistry.clientboundPlay().register(FogPayload.TYPE, FogPayload.CODEC);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             INSIDE.remove(handler.getPlayer().getUUID());

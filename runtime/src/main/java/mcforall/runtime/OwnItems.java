@@ -100,15 +100,31 @@ public final class OwnItems {
         return all.size();
     }
 
-    static void load() {
+    private static final Map<Identifier, JsonObject> SOURCES = new HashMap<>();           // for Live, as in CarriedTypes
+    private static final java.util.Set<Identifier> CHANGED = new java.util.HashSet<>();
+
+    static boolean changed(Identifier id) {
+        return CHANGED.contains(id);
+    }
+
+    static void settled() {
+        CHANGED.clear();
+    }
+
+    /** Reads all items of the mods; they count when what it returns has run. */
+    static Runnable read() {
+        Map<Identifier, Kind> all = new LinkedHashMap<>();
+        Map<Identifier, JsonObject> from = new HashMap<>();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
-            Path dir = mod.findPath("mcforall/items").orElse(null);
+            Path dir = Live.find(mod, "mcforall/items").orElse(null);
             if (dir == null) continue;
             try (Stream<Path> files = Files.list(dir)) {
                 for (Path file : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
                     try (Reader in = Files.newBufferedReader(file)) {
-                        Kind k = parse(JsonParser.parseReader(in).getAsJsonObject());
-                        ALL.put(k.id(), k);
+                        JsonObject json = JsonParser.parseReader(in).getAsJsonObject();
+                        Kind k = parse(json);
+                        all.put(k.id(), k);
+                        if (Live.on()) from.put(k.id(), json);
                     } catch (RuntimeException e) {
                         throw new IllegalStateException("[MCForAll] " + mod.getMetadata().getId() + ": " + file + ": " + e.getMessage(), e);
                     }
@@ -117,6 +133,13 @@ public final class OwnItems {
                 throw new IllegalStateException("[MCForAll] cannot read the items of " + mod.getMetadata().getId(), e);
             }
         }
+        return () -> {
+            from.forEach((id, json) -> {
+                if (!json.equals(SOURCES.put(id, json))) CHANGED.add(id);
+            });
+            ALL.clear();
+            ALL.putAll(all);
+        };
     }
 
     static Kind parse(JsonObject o) {
@@ -141,8 +164,9 @@ public final class OwnItems {
     }
 
     static void register() {
-        load();
-        if (ALL.isEmpty()) return;
+        read().run();
+        settled();
+        if (ALL.isEmpty() && !Live.on()) return;
         //? if >=1.21.3
         UseItemCallback.EVENT.register((player, level, hand) -> used(player, hand) ? InteractionResult.SUCCESS : InteractionResult.PASS);
         //? else
@@ -155,7 +179,7 @@ public final class OwnItems {
             if (victim instanceof ServerPlayer p) struck(p, source);
         });
         ServerLivingEntityEvents.AFTER_DEATH.register(OwnItems::hit);
-        if (ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held") || a.event().equals("worn"))))
+        if (Live.on() || ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held") || a.event().equals("worn"))))
             ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(OwnItems::carried));
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> READY.clear());
     }

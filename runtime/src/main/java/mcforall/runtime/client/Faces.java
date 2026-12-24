@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import mcforall.runtime.EntityDefinition;
+import mcforall.runtime.Live;
 import mcforall.runtime.rig.Pose;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.model.geom.ModelPart;
@@ -52,7 +53,7 @@ final class Faces extends ModelPart.Cube {
     /** {@code light}: only the glowing bones, each as strong as its light is in the pose. */
     static Faces read(EntityDefinition d, EntityDefinition.Variant variant, boolean light) {
         String name = "mcforall/models/" + variant.file(d.id()) + ".json";
-        Path file = FabricLoader.getInstance().getModContainer(d.id().getNamespace()).flatMap(m -> m.findPath(name))
+        Path file = FabricLoader.getInstance().getModContainer(d.id().getNamespace()).flatMap(m -> Live.find(m, name))
                 .orElseThrow(() -> new IllegalStateException("[MCForAll] " + d.id() + ": " + name + " is missing, build the mod again"));
         try (Reader in = Files.newBufferedReader(file)) {
             List<JsonArray> faces = JsonParser.parseReader(in).getAsJsonObject().getAsJsonArray("faces").asList().stream()

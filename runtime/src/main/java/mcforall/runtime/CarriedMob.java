@@ -126,10 +126,16 @@ public class CarriedMob extends PathfinderMob {
     public CarriedMob(EntityType<? extends CarriedMob> type, Level level) {
         super(type, level);
         carries = definition().carries();
+        if (Live.on()) refreshDimensions();
         if (level.isClientSide()) return;
         EntityDefinition d = definition();                 // what it was before comes over this when it is loaded
         look();
         if (d.smallest() != 1 || d.largest() != 1) size(d.smallest() + getRandom().nextFloat() * (d.largest() - d.smallest()));
+    }
+
+    @Override
+    protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose) {
+        return Live.on() ? CarriedTypes.size(definition()) : super.getDefaultDimensions(pose);
     }
 
     /** Choose a variant when it has none. */
@@ -967,6 +973,9 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(ValueInput in) {
         super.readAdditionalSaveData(in);
+        ClipState s = getAttached(McForAll.CLIP);
+        int clips = definition().clips().size();
+        if (s != null && (s.base() >= clips || s.action() >= clips)) setAttached(McForAll.CLIP, new ClipState(definition().defaultClip(), -1, s.sequence(), -1f));     // saved by a version of the mod with more clips
         if (!level().isClientSide()) look();               // an older Fabric API takes away what it had when nothing was saved, as for /summon
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);

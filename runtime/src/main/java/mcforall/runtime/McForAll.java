@@ -58,6 +58,7 @@ public final class McForAll implements ModInitializer {
         PlacingItem.register();
         OwnItems.register();
         Effects.register();
+        Live.register();
         FogZones.register();
         LOGGER.info("[MCForAll] {} entities: {}, {} items: {}, {} effects: {}", CarriedTypes.all().size(),
                 CarriedTypes.all().values().stream().map(d -> d.id().toString()).toList(), OwnItems.all().size(), OwnItems.all().keySet(), Effects.all().size(), Effects.all().keySet());
