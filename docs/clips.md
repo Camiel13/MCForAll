@@ -82,6 +82,8 @@ tells which length of the clip, or which speed, does fit.
 - A folded wing (`wings.fold`) finds its own place beside the body, whatever its width; legs that swing past it need `chains.keep_clear(walk, wings)`.
 - For an overhead curved tail striking forward, base segments rotate `+X` while outer segments rotate `-X` to uncoil past the head instead of curling into the back.
 
+### A walk and a bite
+
 ```python
 from mcforall import Model, attack, chains, gait, mat, mod, rig
 
@@ -111,6 +113,8 @@ bite.add(head, rotate=strike((-20, 0, 0), (25, 0, 0)), move=strike((0, 0, 1), (0
 mod.entity("lizard", lizard, width=0.8, height=0.8, look=head)
 ```
 
+### A body that bends
+
 A body of several bones bends along its length. Its legs hang on the first and the last bone, and `gait` keeps the feet in place whatever the spine does:
 
 ```python
@@ -137,6 +141,8 @@ chains.wave(trot, spine, pitch=2.5, yaw=2)
 gait.walk(trot, legs, lift=2.5)
 mod.entity("hound", hound, width=0.8, height=1.4, speed=0.18, look=[*neck, head])
 ```
+
+### Arms and hands
 
 Arms reach for a point where the model stands, or for a place on one of its bones (`on=`). `amount` brings them there and back. What a hand holds turns along with the arm, so
 a staff would point backwards as soon as the arm goes up: `arms.hold` keeps it upright, or points it where you say.

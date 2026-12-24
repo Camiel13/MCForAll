@@ -77,6 +77,8 @@ mod.scenery("altar", altar, width=0.9, height=1.4, effects=[fx.loop("runes", "ge
             behavior=[b.on("used", effect="cast", sound="cast", at="gem", cooldown=3)])
 ```
 
+### The ready-made ones
+
 A color, a sprite, a palette, a block and numbers may come in any order: `fx.wave(3, "#59e0c8")` is `fx.wave("#59e0c8", 3)`.
 
 | Effect | Is |
@@ -95,6 +97,8 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.arc(color, length, branches, wild, strikes)`, `fx.ray(color, length, width, seconds)` | [from here to there](#from-here-to-there): electricity, a laser |
 | `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
 | `fx.warn(radius, seconds, color)`, with `lane=(8, 2)` or `cone=(6, 60)` | where a blow lands and when: a shape on the ground that fills up until then, readable on snow and in the dark |
+
+### Particles in detail
 
 - **A color** is one, or a list that every particle goes through: `["#ffffff", "#8fd8ff", "#1c4fb0"]`. White first and dark last looks like heat.
 - **Sprites**: `glow`, `flame`, `fire`, `smoke`, `puff`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `shaft`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`,

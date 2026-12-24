@@ -24,6 +24,8 @@ mcfa lab log client --errors
 mcfa lab stop                  # `--discard`: quicker, without saving the world, so the next start makes a new one
 ```
 
+## What the commands do
+
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
   Run it after every change. `mcfa lab test wolf` does one entity. The game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
@@ -57,7 +59,12 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 - `film` reports the peak of the sound. `(silent)` means that nothing made a sound, or that the client played it somewhere else.
 - `bench [entity] --count N` measures server tick time (mspt) before and after spawning `N` entities, writes JSON under `.mcfa/bench/`,
   and kills spawned entities afterward (unless `--keep`). It averages over all of `--seconds` and fails when the creatures did not come into the world. Use `--fly K` to command `K` entities airborne and `--budget MS` to fail if over budget.
-- For scripted in-game tests, use `mcforall.lab.trial` (see `mcfa describe trial`):
+- Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
+- An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
+
+## A trial of your own
+
+For scripted in-game tests, use `mcforall.lab.trial` (see `mcfa describe trial`):
 
 ```text
 from mcforall.lab import trial
@@ -71,15 +78,14 @@ t.check("one in overworld", trial.count_entities("my_mod:my_mob", "overworld") =
 raise SystemExit(t.finish())
 ```
 
-  Minecraft quirks that `trial` handles:
-  1. `@e` searches **all dimensions** unless scoped with `execute in minecraft:<dim>` and a location/distance (`trial.count_entities` / `trial.count_all_dimensions`).
-  2. Integer `tp` coordinates snap to the **block center (+0.5)** (`trial.tp` formats explicit floats; pass `block_center=True` only when wanted).
-  3. Real X11 key and mouse inputs arrive **at least one game tick later** (`trial.click` and `trial.hold` wait `settle_ticks=1` after acting).
-  4. A viewer in survival falls, so `trial.look` puts an invisible barrier under it and takes it away at the next `look`.
-  5. `data merge entity` loads the creature again and resets what it was doing (a landing, an attack). Do not use it halfway a test;
-     heal with `effect give ... minecraft:instant_health`.
-- Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
-- An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
+Minecraft quirks that `trial` handles:
+
+1. `@e` searches **all dimensions** unless scoped with `execute in minecraft:<dim>` and a location/distance (`trial.count_entities` / `trial.count_all_dimensions`).
+2. Integer `tp` coordinates snap to the **block center (+0.5)** (`trial.tp` formats explicit floats; pass `block_center=True` only when wanted).
+3. Real X11 key and mouse inputs arrive **at least one game tick later** (`trial.click` and `trial.hold` wait `settle_ticks=1` after acting).
+4. A viewer in survival falls, so `trial.look` puts an invisible barrier under it and takes it away at the next `look`.
+5. `data merge entity` loads the creature again and resets what it was doing (a landing, an attack). Do not use it halfway a test;
+   heal with `effect give ... minecraft:instant_health`.
 
 ## The hall
 

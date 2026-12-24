@@ -80,7 +80,9 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("subjects", nargs="*", metavar="subject", help="a part of the API, or any word: then everything that is about it")
     s.add_argument("--all", action="store_true", help="what every function does, of all subjects")
     add("describe", _describe, "explain parts of the API", common).add_argument("names", nargs="+", metavar="name")
-    add("docs", _docs, "show the pages that explain a subject with examples, or read them", common).add_argument("pages", nargs="*", metavar="page")
+    s = add("docs", _docs, "show the pages that explain a subject with examples, or read a page, or only the part about a word: `docs world talking`, `docs saddle`", common)
+    s.add_argument("pages", nargs="*", metavar="page or word")
+    s.add_argument("--all", action="store_true", help="the whole page, also when it is long")
     from .lab.commands import add_parser
     add_parser(sub, project)
     return p
@@ -338,12 +340,39 @@ def _describe(args):
 
 
 def _docs(args):
-    from .describe import page, pages
+    from .describe import LONG, about_word, contents, missing, near, page, pages, parts
+    titles = pages()
     if not args.pages:
-        found = pages()
-        return {"pages": found}, "\n".join([*(f"{k:10} {v}" for k, v in found.items()), "read one with `mcfa docs <page>`"]), True
-    text = "\n\n".join(page(n) for n in args.pages)
-    return {"text": text}, text, True
+        found = {k: {"title": v, "parts": [t for t in parts(k) if t != v]} for k, v in titles.items()}
+        return {"pages": found}, "\n".join([*(f"{k:10} {v['title']}: {'; '.join(v['parts'])}".rstrip(": ") for k, v in found.items()),
+                                            "read one with `mcfa docs <page>`, a part with `mcfa docs <page> <word>`, and `mcfa docs <word>` looks in all of them"]), True
+    words, last, given, lines = [w.removesuffix(".md") for w in args.pages], None, [], []
+    named = [w.lower() in titles for w in words]
+    for i, word in enumerate(words):
+        if named[i]:
+            last = word.lower()
+            if i + 1 < len(words) and not named[i + 1]:
+                continue                                                          # only the parts that are asked for
+            text = page(last)
+            if len(text) > LONG and not args.all:
+                first = next(iter(parts(last).items()))
+                given.append({"page": last, "title": first[0], "text": first[1]})
+                lines += [first[1], "", f"the parts of this page; read one with `mcfa docs {last} <word>`, everything with `mcfa docs {last} --all`:", *contents(last), ""]
+            else:
+                given.append({"page": last, "title": titles[last], "text": text})
+                lines += [text]
+            continue
+        found = (about_word(word, last) if last else []) or about_word(word)
+        if not found or not last and near(word, titles, 1) and word.lower() not in parts(found[0][0])[found[0][1]].lower():
+            if near(word, titles, 1) and not last:
+                page(word)                                                        # says which one was meant
+            raise McfaError(f"docs {word!r}", missing(word) or f"nothing in {f'the page {last!r}' if last else 'the pages'} is about that",
+                            f"the parts of {last!r} are: {'; '.join(parts(last))}" if last else "`mcfa docs` shows all pages and their parts, and `mcfa list <word>` searches the functions")
+        (name, title), others = found[0], found[1:6]
+        given.append({"page": name, "title": title, "text": parts(name)[title], "also": [{"page": p, "title": t} for p, t in others]})
+        lines += [parts(name)[title], "", f"this is a part of `{name}`. More about {word!r}: " + ("; ".join(f"{p}: {t}" for p, t in others) or "nothing"),
+                  f"the other parts of `{name}`: {'; '.join(t for t in parts(name) if t != title)}", ""]
+    return {"parts": given}, "\n".join(lines).rstrip("\n"), True
 
 
 if __name__ == "__main__":

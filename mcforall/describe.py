@@ -145,6 +145,40 @@ def pages() -> dict[str, str]:
     return {p.stem: p.read_text(encoding="utf-8").split("\n", 1)[0].lstrip("# ") for p in sorted((paths.TOOL_ROOT / "docs").glob("*.md"))}
 
 
+LONG = 8000                                            # characters: of a longer page `mcfa docs` first shows the parts
+
+
+def parts(name: str) -> dict[str, str]:
+    """The parts of a page by their heading, in order; what comes before the first one has the title of the page."""
+    out, title, fenced = {}, "", False
+    for line in page(name).splitlines(keepends=True):
+        fenced ^= line.startswith("```")
+        if not fenced and re.match(r"#+ ", line):
+            title = line.strip("# \n")
+            out[title] = ""
+        out[title] += line
+    return {k: v.strip("\n") for k, v in out.items() if v.strip("\n#").strip() != k}
+
+
+def contents(name: str) -> list[str]:
+    """A line for each part of a page: how long it is, and its heading."""
+    return [f"  {len(text) / 1000:4.1f} kB  {title}" for title, text in parts(name).items()]
+
+
+def about_word(word: str, within: "str | None" = None) -> list[tuple[str, str]]:
+    """(page, heading) of the parts that tell about a word, the best first: in the heading, under a function that the word means (words.py), or in the text."""
+    asked, calls = _stems(word), {k.partition("(")[0].split(".")[-1] for k in meant(word)[:3]}
+    found = []
+    for name in [within] if within else pages():
+        for title, text in parts(name).items():
+            heading = {s for w in re.findall(r"\w+", title) for s in _stems(w)}
+            score = 50 * bool(asked & heading or word.lower() in title.lower()) + min(30, len(re.findall(rf"\b{re.escape(min(asked, key=len))}\w{{0,3}}\b", text, re.I)))
+            score += sum(min(12, 3 * len(re.findall(rf"\b(?:\w+\.){c}\(", text))) for c in calls)
+            if score:
+                found.append((-score, name, title))
+    return [(name, title) for _, name, title in sorted(found, key=lambda f: f[0])]
+
+
 def page(name: str) -> str:
     """The text of one page."""
     name = name.removesuffix(".md").lower()
