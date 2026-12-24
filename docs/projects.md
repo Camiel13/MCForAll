@@ -6,6 +6,7 @@
 mcfa new my_mod && cd my_mod      # a small walking lantern to start from
 mcfa look                         # one round: mistakes, what deserves a look and pictures to open, of what changed since the last time
 mcfa check                        # only the mistakes, all of them at once, with place, cause and fix
+mcfa names growl                  # every item, block, creature, sound, biome, status effect and tag of the game with this in its name
 mcfa preview                      # only pictures, in .mcfa/preview/: every side, and a contact sheet per clip; with options for close-ups
 mcfa review                       # only what deserves a look: every part up close, and numbers about models, items, effects, sounds and fights
 mcfa build                        # dist/: client jar, server jar, .mcpack
@@ -29,6 +30,17 @@ Besides shapes it says what is easy to forget. Nothing of it has to be repaired:
 - an item that nobody can get, that is as strong as three iron swords, that does something without a sound, or that costs nothing and has no wait;
 - an effect whose particles vanish at once, or that shines and lights nothing; a sound that is the same every time;
 - a fight in numbers: what every attack does and how long after its start, how soon a player who stands still is dead, without armor and in iron, and how many blows of an iron sword it takes itself.
+
+What can never work is another matter: an attack of a creature that never chooses an enemy, a condition with a flag that nothing turns on. `mcfa look`, `mcfa check`, `mcfa build` and `mcfa link` mark that with
+`never works`, and repeat it in their last lines.
+
+### Names of the game
+
+Every item, block, creature, status effect, biome, sound and tag that you name is looked up, for each version that the project is made for. One that no version has stops the build, one that is missing in some
+of them is a warning. `minecraft:` in front is not needed. What belongs to another mod keeps the id of that mod, as in `other_mod:gem`, and is never doubted.
+
+A command in `run=` is read too, as the game would. A command that the game does not have is probably of another mod, so that is only mentioned, unless it looks like one of the game. When a server starts, it reads
+all of them once more, with the commands of the other mods there, and its log names each one that cannot work.
 
 A mistake in a content file does not hide the others: after it, the rest still runs, except what needs something that could not be made.
 

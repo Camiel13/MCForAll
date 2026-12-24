@@ -13,7 +13,7 @@ from ..project import Mod
 from ..sound import Sound
 from ..structure import Plan
 from . import weak
-from .checks import check
+from .checks import check, verdict
 from .review import lines, review
 
 KINDS = ("entity", "item", "block", "structure", "effect", "sound")
@@ -104,8 +104,8 @@ def words(mod: Mod, kind: str, name: str) -> list[str]:
     """What `mcfa review` says about one thing."""
     if kind == "entity":
         e = mod.entities[name]
-        return [*(x.removeprefix("  ") for x in lines(review(e))[1:]), *weak.behavior(mod, e)]
-    return {"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name)}[kind]()
+        return [*(x.removeprefix("  ") for x in lines(review(e))[1:]), *weak.behavior(mod, e), *weak.commands(mod, kind, name)]
+    return [*{"item": lambda: weak.item(mod, mod.items[name]), "block": lambda: weak.block(mod, mod.blocks[name]), "structure": lambda: weak.structure(mod, mod.structures[name]), "effect": lambda: weak.effect(mod, name), "sound": lambda: weak.sound(mod, name)}[kind](), *weak.commands(mod, kind, name)]
 
 
 def look(mod: Mod, root: Path, names=(), everything: bool = False) -> dict:
@@ -147,7 +147,5 @@ def text(r: dict, root: Path) -> list[str]:
     if r["elsewhere"]:
         out.append("in what did not change:")
         out += [f"  {i.level}: {i.where}: {i.cause}" for i in r["elsewhere"]]
-    errors = sum(i.level == "error" for i in r["issues"])
-    out.append(f"look: {len(r['things'])} changed, {len(r['same'])} the same" + (" (--all shows everything)" if r["same"] else "") + f"; {errors} errors, {len(r['issues']) - errors} warnings"
-               + (f"; since the last time {r['solved']} solved and {r['fresh']} new" if r["solved"] is not None else ""))
-    return out
+    out.append(f"{len(r['things'])} changed, {len(r['same'])} the same" + (" (--all shows everything)" if r["same"] else ""))
+    return out + verdict(r["issues"], "look", f"; since the last time {r['solved']} solved and {r['fresh']} new" if r["solved"] is not None else "")

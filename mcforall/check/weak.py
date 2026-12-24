@@ -12,6 +12,7 @@ from ..fx.parts import Glow
 from ..model import ir
 from ..project import Mod
 from ..sound import loudness
+from . import named
 
 HEARTS, IRON = 20.0, 15.0                              # points of a player, and the armor of a whole set of iron
 SWORD, SWINGS = 6.0, 1.6                               # damage and blows per second of an iron sword
@@ -226,6 +227,11 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
     return {"attacks": rows, "bare": lasts(0), "iron": lasts(IRON), "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}
 
 
+def commands(mod: Mod, kind: str, name: str) -> list[str]:
+    """What it runs that the game itself does not have."""
+    return [f"{where.partition(', ')[2]}: the game has no command {word!r}, so this needs the mod that brings it" for where, word in named.foreign(mod) if where.startswith(f"{kind} {name!r},")]
+
+
 def behavior(mod: Mod, e: ir.Entity) -> list[str]:
     """How it lives and fights."""
     out, types = [], {getattr(b, "type", None) for b in e.behavior}
@@ -265,8 +271,8 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
             out.append("it leaves nothing: drops= and xp= are what a fight is for")
         elif not e.xp:
             out.append("it gives no experience: xp=5 is an ordinary monster")
-        if "mcforall:hunt" not in types:
-            out.append("without behavior.hunt() it only fights who its owner fights" if "mcforall:tame" in types else "it has attacks but never chooses an enemy: add behavior.hunt()")
+        if "mcforall:hunt" not in types and "mcforall:tame" in types:
+            out.append("without behavior.hunt() it only fights who its owner fights")
     elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
         out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
     if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for p, _ in s.plans for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")

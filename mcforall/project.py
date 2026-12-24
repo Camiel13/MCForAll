@@ -72,6 +72,8 @@ class Mod:
         self.id, self.name, self.version, self.detail, self.root = id, name, version, detail, root
         self.about = About()
         self.minecraft = paths.PINNED["default"]
+        self.versions = [self.minecraft]               # all that the project is for
+        self.chooses = False                           # its content asked which version it is for, so it may differ
         self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
         self.items: dict = {}
@@ -649,6 +651,8 @@ class _ActiveMod:
     def __getattr__(self, name):
         if not _active:
             raise McfaError("mcforall.mod", "there is no project being loaded", "run your content through a command such as `mcfa build`")
+        if name == "minecraft":
+            _active[-1].chooses = True
         return getattr(_active[-1], name)
 
 
@@ -738,6 +742,7 @@ def _opened(root: Path, detail: str | None, minecraft: str | None) -> tuple[Mod,
         m = Mod(data["id"], data.get("name", data["id"]), data.get("version", "0.1.0"),
                 parse_detail(detail or data.get("detail", "standard")), root)
         m.minecraft = paths.use(minecraft or versions(root)[0])
+        m.versions = [minecraft] if minecraft else versions(root)
         m.bundle = data.get("bundle", True)
         writers = data.get("authors", [])
         m.about = About(authors=tuple([writers] if isinstance(writers, str) else map(str, writers)),

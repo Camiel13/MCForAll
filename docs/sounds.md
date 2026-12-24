@@ -25,7 +25,7 @@ life.idle(r.clip("idle", 4, loop=True), body, legs, neck=head, eyes=eyes)
 
 mod.entity("tinker", r, width=0.7, height=1.4, health=16, look=[head],
            voice=b.voice(ambient="whirr", hurt=sound.hit("metal", 1.5, 0.7), death="break", step=False),
-           behavior=[b.wander(), b.on("target", sound="alarm")])
+           behavior=[b.wander(), b.on("hurt", sound="alarm")])
 ```
 
 ## Parts

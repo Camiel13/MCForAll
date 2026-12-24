@@ -16,7 +16,7 @@ mcfa = "mcforall.cli:main"
 
 [tool.setuptools]
 packages = { find = { include = ["mcforall*"] } }
-package-data = { mcforall = ["VERSION", "versions.json", "lab/bot.js", "export/GPL-3.0.txt"] }
+package-data = { mcforall = ["VERSION", "versions.json", "names.json", "lab/bot.js", "export/GPL-3.0.txt"] }
 
 [tool.setuptools.dynamic]
 version = { file = "mcforall/VERSION" }

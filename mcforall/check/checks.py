@@ -1,4 +1,5 @@
 """Finds mistakes in a loaded mod before they show up in the game."""
+import re
 from dataclasses import asdict, dataclass, replace
 
 import numpy as np
@@ -11,7 +12,7 @@ from ..model.builder import swap_side
 from ..model.pose import Surface, bone_matrices, sample
 from ..project import Mod
 from ..sound import loudness
-from . import overlap
+from . import named, overlap
 from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
 from ..model.planes import describe_box, flicker
 
@@ -31,6 +32,7 @@ class Issue:
     where: str
     cause: str
     fix: str
+    never: bool = False                                # a warning about something that can never work, whatever a player does
 
     def __post_init__(self):
         self.fix = meant(self.cause, self.fix)
@@ -44,15 +46,22 @@ def check(mod: Mod) -> list[Issue]:
     if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_attached(mod, e))]
+    out += [Issue(*found) for found in named.find(mod)]
     out += list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
     for name, effect in mod.effects.items():
-        out += [Issue("error", f"effect {name!r}", *problem) for s in effect.sounds if (problem := _sound(mod, s[1]))]
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
         live, most = effect.most(), PARTICLES * mod.detail.pick(1, 1, 1.5)
         if live > most:
             out.append(Issue("warn", f"effect {name!r}", f"it has about {live:.0f} particles at once", f"stay under {most:.0f}: fewer, larger ones look the same"))
-    return sorted(out, key=lambda i: i.level != "error")
+    return sorted(out, key=lambda i: (i.level != "error", not i.never))
+
+
+def verdict(issues: list[Issue], command: str, more: str = "") -> list[str]:
+    """The last lines of a command: how much is wrong, and by name what can never work, so that nobody overlooks it between matters of less weight."""
+    errors, never = sum(i.level == "error" for i in issues), [i for i in issues if i.never and i.level != "error"]
+    out = [f"{command}: {errors} error{'s' * (errors != 1)}, {len(issues) - errors} warning{'s' * (len(issues) - errors != 1)}{more}"]
+    return out + ([f"{len(never)} of these say that something in this mod NEVER WORKS as it is now:"] + [f"  {i.where}: {i.cause}" for i in never] if never else [])
 
 
 def _sounds(mod: Mod):
@@ -97,20 +106,10 @@ def _sounds(mod: Mod):
                             "normalize the sound towards -3 to -1 dBFS peak (about -18 to -12 dBFS RMS) and lower it in-game with volume=...")
 
 
-def _sound(mod: Mod, name: str):
-    """What is wrong with the name of a sound, or None."""
-    if name in mod.sounds or ":" in name or "." in name:
-        return None
-    return f"there is no sound {name!r}", f'add it with mod.sound({name!r}, ...), or use a vanilla one such as "entity.wolf.growl"'
-
-
 def _cues(mod: Mod, e: ir.Entity):
     locators = {n for b in e.model.bones for n in b.locators}
     for c in e.model.clips.values():
         where = f"entity {e.name!r}, clip {c.name!r}"
-        for s in c.sounds:
-            if problem := _sound(mod, s[1]):
-                yield Issue("error", where, *problem)
         for _, _, name, locator in c.effects:
             if name not in mod.effects:
                 yield Issue("error", where, f"there is no effect {name!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
@@ -119,17 +118,11 @@ def _cues(mod: Mod, e: ir.Entity):
 
 
 def _structures(mod: Mod):
-    """Who and what is in a structure has to be there."""
+    """Whoever is in a structure needs room."""
     for s in mod.structures.values():
         where = f"structure {s.name!r}"
         for plan, _ in s.plans:
-            for c in plan.chests.values():
-                for d in c.loot:
-                    yield from _known(mod, where, d.item)
             for name, at, _ in plan.entities:
-                owner, _, short = name.partition(":")
-                if owner == mod.id and short not in mod.entities:
-                    yield Issue("error", where, f"there is no entity {short!r}", f"use one of: {', '.join(mod.entities) or 'none yet'}")
                 cell = tuple(int(v // 1) for v in at)
                 if plan.blocks.get(cell, "minecraft:air").partition("[")[0].removeprefix("minecraft:") in SOLID:
                     yield Issue("warn", where, f"{name!r} stands inside {plan.blocks[cell]} at {cell}", "let it stand one block higher, or make room with \"air\"")
@@ -141,36 +134,16 @@ def _blocks(mod: Mod):
     from ..export.items import VERSIONS, _since
     for b in mod.blocks.values():
         where = f"block {b.name!r}"
-        for d in b.drops or ():
-            yield from _known(mod, f"{where}, drops", d.item)
-        for m in b.makes:
-            for name in (m.params["gives"], *m.params["of"]):
-                yield from _known(mod, f"{where}, makes", name)
-        for name in (*b.ground, *(b.wild.inside if b.wild else ())):
-            yield from _placed(mod, where, name)
         for d in b.does:
             p, what = d.params, f"{where}, on({d.params['event']!r})"
             yield from _deed(mod, what, d, 0)
-            for name in (*p["item"], *(p["drop"] or ())[:1]):
-                yield from _known(mod, what, name)
-            if p["become"]:
-                yield from _placed(mod, what, p["become"])
             if p["event"] == "grown" and b.grows is None:
                 yield Issue("error", what, "this never happens: it does not grow", "give grows=block.grows() and a look for every stage")
         if b.hardness < 0 and b.drops:
-            yield Issue("warn", where, "nobody can break it, so its drops never fall", "give it a hardness, or leave drops out")
+            yield Issue("warn", where, "nobody can break it, so its drops never fall", "give it a hardness, or leave drops out", never=True)
         if n := sum(straightened(m, _since) for m in b.looks):
             yield Issue("warn", where, f"Minecraft {VERSIONS['minecraft']} cannot turn {n} of its boxes that way, so they stand straight there",
                         "turn a box around one axis by 22.5 or 45 degrees" + ("" if _since("1.21.11") else ", or build for 1.21.11 or newer"))
-
-
-def _placed(mod: Mod, where: str, name: str):
-    """A block that is named as one of this mod has to be there. Without a namespace it is one of the game, when this mod has none of that name."""
-    owner, _, short = name.rpartition(":")
-    if owner == mod.id and short not in mod.blocks:
-        yield Issue("error", where, f"there is no block {short!r}", f"use one of: {', '.join(mod.blocks)}" if mod.blocks else "add it with mod.block")
-    elif not owner and short in mod.items and short not in mod.blocks:
-        yield Issue("error", where, f"{short!r} is an item, not a block", "make it with mod.block")
 
 
 SOLID = {"stone", "cobblestone", "stone_bricks", "bricks", "dirt", "grass_block", "oak_planks", "spruce_planks", "deepslate_bricks", "sandstone", "obsidian"}
@@ -182,17 +155,8 @@ def _items(mod: Mod):
         where = f"item {it.name!r}"
         if (it.picture[..., 3] > 127).mean() < 0.05:
             yield Issue("warn", where, "its picture is nearly empty", "draw it larger: from edge to edge, as the items of the game")
-        for name in it.recipe.what.values() if it.recipe else ():
-            yield from _known(mod, f"{where}, recipe", name)
         for b in it.does:
             yield from _deed(mod, f"{where}, on({b.params['event']!r})", b, b.params["reach"])
-
-
-def _known(mod: Mod, where: str, name: str):
-    """An item that somebody asks for or gives has to be there, when it says that it is one of this mod."""
-    owner, _, short = name.partition(":")
-    if owner == mod.id and short not in mod.items:
-        yield Issue("error", where, f"there is no item {short!r}", f"use one of: {', '.join(mod.items)}" if mod.items else "add it with mod.item")
 
 
 def _deed(mod: Mod, where: str, b, reach: float):
@@ -204,12 +168,6 @@ def _deed(mod: Mod, where: str, b, reach: float):
             yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
         elif key == "ray" and owner == mod.id and not mod.effects[short].reach() and (live := mod.effects[short].most() * reach / RAY) > PARTICLES:
             yield Issue("warn", where, f"a ray of {reach:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / reach)} or fewer, or a shorter reach")
-    if p["sound"] and (problem := _sound(mod, p["sound"])):
-        yield Issue("error", where, *problem)
-    for key in b.kinds:
-        owner, _, short = (p[key] or "").partition(":")
-        if owner == mod.id and short not in mod.entities:
-            yield Issue("error", where, f"{key}: {short!r} is not a creature of this mod", f"use one of: {', '.join(mod.entities) or 'none yet'}")
 
 
 def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None"):
@@ -307,16 +265,9 @@ def _behavior(mod: Mod, e: ir.Entity):
 def _life(mod: Mod, e: ir.Entity):
     """Its voice, moods and place in the world."""
     where, behaviors = f"entity {e.name!r}", [b for b in _all(e) if hasattr(b, "params")]
-    names = [("voice", n) for n in (e.voice.ambient, e.voice.hurt, e.voice.death, e.voice.step)] if e.voice else []
-    for what, name in names + [(b.type, b.params[k]) for b in behaviors for k in b.sounds]:
-        if name and (problem := _sound(mod, name)):
-            yield Issue("error", f"{where}, {what}", *problem)
     types = {b.type for b in behaviors}
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
-    for what, name in [("drops", d.item) for d in e.drops] + [(b.type, b.params["drop"][0]) for b in behaviors if b.params.get("drop")] \
-            + [(b.type, n) for b in behaviors for k in b.items for n in ([b.params[k]] if isinstance(b.params[k], str) else b.params[k] or ())]:
-        yield from _known(mod, f"{where}, {what}", name)
     changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
     counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()}
     for b in behaviors:
@@ -324,12 +275,13 @@ def _life(mod: Mod, e: ir.Entity):
         flags, numbers = ir.asked(when)
         if p.get("variant") and p["variant"] not in (names := [v.name for v in e.variants]):
             yield Issue("error", where, f"{b.type}: there is no variant {p['variant']!r}", f"use one of: {', '.join(names)}" if names else "give mod.entity variants={...}")
+        lost = not _possible(when, changed, counted)
         for n in (n for n in flags if n not in changed):
-            yield Issue("warn", where, f"{b.type} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}), or do it with `/mcfa flag`")
+            yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}), or do it with `/mcfa flag`", never=lost)
         for n in (n for n in numbers if n not in counted):
-            yield Issue("warn", where, f"{b.type} waits for the number {n!r}, and nothing here changes it", f"add behavior.on(..., add={n!r}), or do it with `/mcfa number`")
+            yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing here changes it", f"add behavior.on(..., add={n!r}), or do it with `/mcfa number`", never=lost)
         if b.type == "mcforall:guard" and not any(o.type in ATTACKS for o in behaviors):
-            yield Issue("warn", where, "it guards others but cannot fight", "give it an attack, such as behavior.melee(...)")
+            yield Issue("warn", where, "it guards others but cannot fight", "give it an attack, such as behavior.melee(...)", never=True)
         if b.type == "mcforall:herd" and p["leader"]:
             leader = mod.entities.get(p["leader"].removeprefix(f"{mod.id}:"))
             if leader is None:
@@ -345,8 +297,39 @@ def _life(mod: Mod, e: ir.Entity):
             if other not in mod.entities:
                 yield Issue("error", where, f"it becomes {other!r}, which is not in this mod", f"use one of: {', '.join(n for n in mod.entities if n != e.name) or 'none yet'}")
     attacks = [b for b in behaviors if b.type in ATTACKS]
+    if not _enemies(mod, e, behaviors):
+        if attacks:
+            yield Issue("warn", where, f"it never uses its attack{'s' * (len(attacks) > 1)} ({', '.join(b.params['clip'] for b in attacks)}): nothing makes it choose an enemy",
+                        'add behavior.hunt(), which fights back, or behavior.hunt(players="always")', never=True)
+        for event in dict.fromkeys(b.params["event"] for b in behaviors if b.type == "mcforall:on" and b.params["event"] in ("target", "calm")):
+            yield Issue("warn", where, f"on({event!r}) never happens: nothing makes it choose an enemy", "add behavior.hunt()", never=True)
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
+
+
+def _possible(when: "str | None", changed: set, counted: set) -> bool:
+    """Whether a condition can ever hold: a flag that nothing turns on stays off, and a number that nothing changes stays 0."""
+    for part in when.split("&") if when else ():
+        flags, numbers = ir.asked(part)
+        if flags and part[0] != "!" and flags[0] not in changed:
+            return False
+        if numbers and numbers[0] not in counted:
+            how, n = re.search(r"(>=|<=|==|!=|>|<)(-?\d+)$", part).groups()
+            if not {">=": 0 >= int(n), "<=": 0 <= int(n), "==": int(n) == 0, "!=": int(n) != 0, ">": 0 > int(n), "<": 0 < int(n)}[how]:
+                return False
+    return True
+
+
+def _enemies(mod: Mod, e: ir.Entity, behaviors: list) -> bool:
+    """Whether anything can give it an enemy, or lets a rider use its attacks."""
+    for b in behaviors:
+        name, p = b.type.split(":")[1], b.params
+        if not b.type.startswith("mcforall:") or name == "guard" or name == "hunt" and (p["players"] != "never" or p["also"]) or name == "tame" and p["defend"] or name == "ride" and p["attack"]:
+            return True
+        if name == "herd" and p["help"]:
+            return True
+    own = (e.name, f"{mod.id}:{e.name}")                   # who is called by somebody that fights gets the same enemy, and who changes keeps it
+    return any(b.params.get("summon") in own and b.type != "mcforall:on" or b.params.get("become") in own for o in mod.entities.values() if o is not e for x in o.behavior if hasattr(x, "parts") for b in x.parts())
 
 
 def _attached(mod: Mod, e: ir.Entity):
@@ -412,7 +395,7 @@ def _entity(e: ir.Entity):
     if e.health is not None and not 0 < e.health <= 1024:
         yield Issue("error", where, f"health {e.health} is not possible", "use 1 to 1024 (20 is a player)")
     if e.health is None and not e.scenery and (e.drops or e.xp or e.on_death and not any(getattr(b, "type", None) == "mcforall:body" for b in e.behavior)):
-        yield Issue("warn", where, "nothing can break this thing, so its drops, xp and on_death never come", "give it health=..., such as 6, or say alive=True when it is a creature")
+        yield Issue("warn", where, "nothing can break this thing, so its drops, xp and on_death never come", "give it health=..., such as 6, or say alive=True when it is a creature", never=True)
     if e.default_clip is not None and e.default_clip not in m.clips:
         yield Issue("error", where, f"default clip {e.default_clip!r} does not exist", f"use one of: {', '.join(m.clips) or 'no clips yet'}")
     locators = {n for b in m.bones for n in b.locators}

@@ -35,7 +35,7 @@ mod.entity("box", box, width=0.7, height=0.7, health=10)
 - **Physics**: things that fall, tumble, stack, float, swing from a chain and roll over who stands in their way; blows, whirlwinds and black holes that move everything near them.
 - **Inside your own mod**: `mcfa link` puts what you made into any Fabric mod that uses Gradle, still as one jar. Its Java then says
   `Mcfa.effect(EventFx.Effect.KILL).by(killer).play(victim)`.
-- **Checking**: `mcfa look` explains all mistakes at once, draws what you changed without starting the game, and says what deserves another look: bare parts, stiff
+- **Checking**: `mcfa look` explains all mistakes at once, also misspelled items, creatures, sounds and commands of the game, draws what you changed without starting the game, and says what deserves another look: bare parts, stiff
   clips, a fight that is over in a second, an item that nobody can get.
 - **A test lab**: a local server and a hidden client that you control from the command line, for photos, films and automatic tests.
 

@@ -447,7 +447,9 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game, "world": world})
     (folder / about).write_text(game)
-    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
+    shutil.rmtree(folder / "tmp", ignore_errors=True)  # Geyser unpacks a library there at every start and leaves it; /tmp is often memory
+    (folder / "tmp").mkdir()
+    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
     if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")

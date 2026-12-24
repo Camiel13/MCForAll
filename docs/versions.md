@@ -9,6 +9,15 @@ minecraft = "1.21.4"                  # or a list: ["26.2", "1.21.4"]
 With a list, `mcfa build` makes jars for every one, and the other commands use the first. `--minecraft 1.21.4` on any command wins from the file. The content stays the
 same for all of them: you write it once.
 
+Older versions have fewer items, blocks, creatures and biomes. `mcfa check` knows them all, and says which version lacks something that you name. Ask in the content for which version it is:
+
+```python
+from mcforall import item, mod
+
+gem = item.draw(".RR.", "RRRR", ".RR.", R="#d03018")
+mod.item("ember", gem, recipe=item.recipe("CC", "CC", C="copper_ingot" if mod.minecraft.startswith("1.21") else "copper_nugget"))
+```
+
 Each version needs the runtime once, a Java mod that travels inside yours: `cd runtime && ./gradlew build -Pminecraft=1.21.4`.
 
 ## What players get

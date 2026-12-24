@@ -208,4 +208,4 @@ A building block in Java is a class with `tick`, `mark` (a clip mark passed) and
 Behaviors.register("my_mod:dig", (mob, params) -> new Dig(mob, params.number("speed", 1)));
 ```
 
-In Python it is `b.java("my_mod:dig", speed=2)`. `mcfa check` reports unknown clips, locators and marks of the built-in ones.
+In Python it is `b.java("my_mod:dig", speed=2)`. `mcfa check` reports unknown clips, locators, marks and names of the built-in ones, and wrong commands in `run=`.

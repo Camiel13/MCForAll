@@ -68,6 +68,7 @@ class Plan:
         self.blocks: dict[tuple, str] = {}
         self.chests: dict[tuple, Chest] = {}
         self.entities: list[tuple] = []                                  # (name, (x, y, z), yaw)
+        self.named: set[str] = set()                                     # blocks that were asked for and may be nowhere
 
     def __repr__(self) -> str:
         return f"Plan({' x '.join(map(str, self.size()))}, {len(self.blocks)} blocks)"
@@ -163,6 +164,7 @@ class Plan:
         of the same sort, such as stairs. What stands on nothing afterwards stays in the air, so do not take too much away below."""
         where, dice = "structure.Plan.worn", random.Random(seed)
         table = {_block(where, old): [(_block(where, new), share) for new, share in to.items()] for old, to in changes.items()}
+        self.named |= {b for old, to in table.items() for b in (old, *(new for new, _ in to))}
         for old, to in table.items():
             if not all(s > 0 for _, s in to) or sum(s for _, s in to) > 1:
                 raise McfaError(where, f"the shares of {old!r} are not possible", "use numbers above 0 that are 1 together at most")
@@ -217,6 +219,7 @@ class Plan:
             self._put(q, _moved(block, names))
             if p in other.chests:
                 self.chests[q] = Chest(self.blocks[q], other.chests[p].loot)
+        self.named |= other.named
         for name, (px, py, pz), yaw in other.entities:                   # a block goes from its corner, so what stands in it turns around the middle of block 0
             i, k = moved(px - 0.5, pz - 0.5)
             self.entities.append((name, (x + i + 0.5, y + py, z + k + 0.5), ((-yaw if mirror else yaw) + 90 * turn) % 360))

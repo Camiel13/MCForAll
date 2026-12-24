@@ -72,6 +72,9 @@ def _parser() -> argparse.ArgumentParser:
         "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
     add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
         "folder", type=Path, help="the folder of that mod, with its build.gradle")
+    s = add("names", _names, "find a name of the game: items, blocks, creatures, status effects, sounds, biomes and tags with this word in them", common)
+    s.add_argument("words", nargs="+", metavar="word")
+    s.add_argument("--minecraft", metavar="VERSION", help="in this version (default: the newest that mods are made for by default)")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     s = add("list", _list, "show the API: the names of everything, or with a subject such as `mat` or `behavior` what each of its functions does", common)
     s.add_argument("subjects", nargs="*", metavar="subject", help="a part of the API, or any word: then everything that is about it")
@@ -125,18 +128,18 @@ def _issues(mod, args):
 
 
 def _issue_lines(issues):
-    return [f"{i.level}: {i.where}: {i.cause}\n  fix: {i.fix}" for i in issues]
+    return [f"{i.level}{', never works' if i.never and i.level == 'warn' else ''}: {i.where}: {i.cause}\n  fix: {i.fix}" for i in issues]
 
 
 def _check(args):
-    from .check.checks import budget
+    from .check.checks import budget, verdict
     mod = open_project(args)
     issues, errors = _issues(mod, args)
     counts = {e.name: {"boxes": e.model.cube_count, "budget": budget(e.model)[0], "bones": len(e.model.bones),
                        "clips": list(e.model.clips), "texture": list(e.model.texture.shape[1::-1])} for e in mod.entities.values()}
     lines = _issue_lines(issues) + [f"{n}: {c['boxes']}/{c['budget']} boxes, {c['bones']} bones, {len(c['clips'])} clips, "
                                     f"texture {c['texture'][0]}x{c['texture'][1]}" for n, c in counts.items()]
-    lines.append(f"check: {len(errors)} errors, {len(issues) - len(errors)} warnings ({mod.detail.name.lower()})")
+    lines += verdict(issues, "check", f" ({mod.detail.name.lower()})")
     return {"issues": [i.to_dict() for i in issues], "entities": counts}, "\n".join(lines), not errors
 
 
@@ -251,6 +254,7 @@ def _review(args):
 
 
 def _build(args):
+    from .check.checks import verdict
     from .export.build import build
     mod = open_project(args)
     issues, errors = _issues(mod, args)
@@ -268,12 +272,15 @@ def _build(args):
     lines.append(f"Bedrock pack:  {out['mcpack']} (version {'.'.join(map(str, out['pack_version']))}, also inside the server file)")
     lines.append("Everything is inside: only Fabric Loader has to be installed. The list is in included-mods.txt in each file" if whole
                  else "Fabric API must be installed too, and on a server for Bedrock players also Geyser")
+    if issues:                                         # the last thing that somebody reads
+        lines += verdict(issues, "build")
     result = {**out, "bundle": whole, "minecraft": {v: {"client": o["client"], "server": o["server"]} for v, o in games.items()}}
     events.emit(args.root, "build", "ok", **result)
     return {**result, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
 
 
 def _link(args):
+    from .check.checks import verdict
     from .export.link import class_name, example, game_of, link, target
     from .project import load, versions
     folder = args.folder.resolve()
@@ -290,7 +297,7 @@ def _link(args):
     lines = [*_issue_lines(issues), f"{mod.name} is in {out['folder']}, for Minecraft {', '.join(games)}",
              f"added to {out['build_file'].name}: {out['added']}" if out["added"] else f"{out['build_file'].name} reads it already",
              "in your Java, with `import mcforall.api.Mcfa;` and" + f" `import mcfa.{class_name(mod.id)};`:", *(f"  {x}" for x in example(mod).splitlines()),
-             f"more in {out['about']}"]
+             f"more in {out['about']}", *(verdict(issues, "link") if issues else [])]
     return {**out, "minecraft": list(games), "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
 
 
@@ -299,6 +306,17 @@ def _versions(args):
     lines = [f"{v:8} Java {x['java']}, " + ("Java and Bedrock players" if x["bedrock"] else "Java players only") + (" (default)" if x["default"] else "")
              for v, x in items.items()]
     return {"versions": items}, "\n".join([*lines, 'choose with minecraft = "..." in mcfa.toml, or for one command with --minecraft']), True
+
+
+def _names(args):
+    from . import names
+    version = paths.use(args.minecraft)
+    found = {w: names.find(w, version) for w in args.words}
+    lines = []
+    for word, kinds in found.items():
+        lines += [f"{names.WORDS[k.lstrip('#')]}{' tag' if k[0] == '#' else ''}: " + ", ".join((("#" if k[0] == "#" else "") + n) for n in some[:40]) + (f" and {len(some) - 40} more" if len(some) > 40 else "")
+                  for k, some in kinds.items()] or [f"Minecraft {version} has nothing that looks like {word!r}"]
+    return {"minecraft": version, "names": found}, "\n".join(lines), any(found.values())
 
 
 def _list(args):

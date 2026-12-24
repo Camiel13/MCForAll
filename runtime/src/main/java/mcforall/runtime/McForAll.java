@@ -68,6 +68,7 @@ public final class McForAll implements ModInitializer {
             Spawns.check(server);
             if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) startGeyser();
         });
+        ServerLifecycleEvents.SERVER_STARTED.register(Runs::check);
     }
 
     private static void startGeyser() {
