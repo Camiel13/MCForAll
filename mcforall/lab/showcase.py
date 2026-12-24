@@ -421,9 +421,10 @@ def try_all() -> list[str]:
     if not folder.is_dir():
         raise McfaError("showcase", "there is none in the lab's world", "make one with `mcfa lab showcase`")
     for f in sorted(folder.glob("*.mcfunction")):
-        commands = [c for c in f.read_text().splitlines() if not c.startswith(("give", "kill", "tellraw"))]
+        commands = [c for c in f.read_text().splitlines() if c and not c.startswith(("give", "kill", "tellraw"))]
         for command, answer in zip(commands, lab.command(*commands) if commands else []):
-            harmless = "within" in answer or command.startswith(("mcfa remove", "mcfa fog remove", "damage"))
+            # a block that is there already cannot be set again
+            harmless = "within" in answer or "Could not set the block" in answer or command.startswith(("mcfa remove", "mcfa fog remove", "damage"))
             if any(b in answer for b in (*hall.BAD, *hall.MISSING)) and not harmless:
                 wrong.append(f"{f.stem}: {command[:100]}: {answer[:160]}")
     return wrong

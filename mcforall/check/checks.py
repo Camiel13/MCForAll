@@ -48,6 +48,10 @@ def check(mod: Mod) -> list[Issue]:
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
+    for where, what, names in mod._late():
+        kind = where.partition(" ")[0]
+        out.append(Issue("error", where, f"{what}{'s' * (len(names) > 1)} {', '.join(map(repr, names[:4]))}{' and more' if len(names) > 4 else ''} came or changed after mod.{kind}(...), so the game does not have that",
+                         f"put mod.{kind}(...) below everything that is done to its model"))
     out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_music(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_menus(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")

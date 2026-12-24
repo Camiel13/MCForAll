@@ -46,6 +46,10 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
         self._ground = None                            # what they fall on, when that is not flat
 
+    def _so_far(self) -> tuple:
+        return (self.length, self.loop, self.speed, self.look, self.blend, sum(map(len, self._tracks.values())), sum(map(len, self._layers.values())),
+                *(len(x) for x in (self._solvers, self._lights, self._marks, self._sounds, self._effects)))
+
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
         """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, a function seconds -> (x, y, z), or one (x, y, z) for the whole clip. ease: see poses."""
         return self._track(bone, "rotation", keys, ease)

@@ -406,6 +406,11 @@ def _geyser_config(phone_host: str | None, raknet: bool) -> dict:
             "advanced": {"bedrock": {"validate-bedrock-login": not raknet}}, "config-version": 8}
 
 
+def _ready(log: str, bedrock: bool) -> bool:
+    """It says that it is done a moment before it listens to commands."""
+    return "RCON running on" in log and ("Run /geyser help" if bedrock else 'For help, type "help"') in log
+
+
 def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False,
                  shipped: bool = False, world: str = FLAT_WORLD) -> float:
     """Start the server with these server jars; returns the seconds it took.
@@ -461,7 +466,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     shutil.rmtree(folder / "tmp", ignore_errors=True)  # Geyser unpacks a library there at every start and leaves it; /tmp is often memory
     (folder / "tmp").mkdir()
     p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Dmcforall.live={live.folder()}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
-    if not _until(lambda: ("Run /geyser help" if bedrock else 'For help, type "help"') in _log(SERVER) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
+    if not _until(lambda: _ready(_log(SERVER), bedrock) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")
     refused = re.search(r"signaling will not start! (.*)", _log(SERVER))

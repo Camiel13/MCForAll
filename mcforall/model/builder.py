@@ -348,6 +348,10 @@ class Model:
         self._light += [(clip, float(t)) for t in times or (0.0,)] + ([(None, 0.0)] if rest else [])
         return self
 
+    def _so_far(self) -> "tuple[dict, dict]":
+        """What bones and clips hold now, to see later whether something came after it was used: name -> numbers that change with it."""
+        return {b.name: (len(b.cubes), len(b.locators)) for b in self._bones}, {c.name: c._so_far() for c in self._clips}
+
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
         made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)

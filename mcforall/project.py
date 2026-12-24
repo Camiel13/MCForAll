@@ -76,6 +76,7 @@ class Mod:
         self.chooses = False                           # its content asked which version it is for, so it may differ
         self.bundle = True                             # `mcfa build` puts Fabric API, Geyser and so on inside
         self.entities: dict[str, Entity] = {}
+        self._models: dict[int, dict] = {}             # each model that was used -> what it held then
         self.items: dict = {}
         self.structures: dict = {}
         self.blocks: dict = {}
@@ -290,6 +291,22 @@ class Mod:
         if name in taken:
             raise McfaError(where, "it exists twice", "give every one its own name")
 
+    def _used(self, where: str, model, clips: bool = False) -> None:
+        """The mod holds a copy of the model as it is now. What comes after this gets lost, and `_late` tells it."""
+        if hasattr(model, "_so_far"):
+            bones, moves = model._so_far()
+            self._models.setdefault(id(model), {"model": model}).update({"bone": (where, bones)} | ({"clip": (where, moves)} if clips else {}))
+
+    def _late(self) -> "list[tuple[str, str, list[str]]]":
+        """(where a model was used for the last time, "bone" or "clip", the names of those that were made or changed after it)."""
+        out = []
+        for used in self._models.values():
+            for what, now in zip(("bone", "clip"), used["model"]._so_far()):
+                where, then = used.get(what, (None, now))
+                if names := [n for n, v in now.items() if then.get(n) != v]:
+                    out.append((where, what, names))
+        return out
+
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
                on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None) -> Entity:
@@ -325,6 +342,9 @@ class Mod:
         where = f"entity {name!r}"
         self._name(where, name, {**self.entities, **self.items})
         baked = model.bake()
+        self._used(where, model, clips=True)
+        for other in variants.values() if isinstance(variants, dict) else ():
+            self._used(where, other[0] if isinstance(other, (tuple, list)) and other else other)
         self._cues(where, name, baked)
         moves = self._moves(where, baked, moves)
         if default_clip is None:
@@ -458,6 +478,7 @@ class Mod:
         if leaves is not None:
             leaves = _names(where, leaves, own=True)[0]
         art, model = _picture(where, picture, tool, self.root)
+        self._used(where, getattr(picture, "model", picture))
         self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear or disc and stack == 64 else int(stack), int(lasts),
                                 damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
                                 [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow), enchants=enchants, enchanted=enchanted, disc=disc)
@@ -606,6 +627,8 @@ class Mod:
             models.append(one)
         from .model import pieces
         baked = [m.bake() for m in models]
+        for m in models:
+            self._used(where, m)
         flips = next((m.flips for m in models if hasattr(m, "flips")), False) or bool(bends and bends.flips) if flips is None else bool(flips)
         high = bool(joins and joins.high) if high is None else bool(high)
         corners = []
