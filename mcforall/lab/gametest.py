@@ -182,8 +182,8 @@ def _use_item(t, mod: Mod, it):
         t.check("can be eaten", trial.until(lambda: not _hand(f"count={it.stack}"), 2) is not None)
     if it.wear:
         _wear(t, mod, it, name)
-    if it.recipe and not any(n[0] == "#" for n in it.recipe.what.values()):
-        _made(t, mod, it, name)
+    for r in it.recipe:
+        _made(t, mod, it.name, r)
     trial.clear()
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule mob_drops true", "gamerule natural_health_regeneration true")
 
@@ -317,24 +317,80 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
         "teleport": p["teleport"] and (lambda: math.dist(trial.place(doer), start) > 0.7)}.items() if test}
 
 
-def _made(t, mod: Mod, it, name: str):
-    """In a real crafter: the game itself reads the recipe. One that asks for an item of the mod may not be fooled by another item of the mod."""
+def _made(t, mod: Mod, gives: str, r):
+    """Where players make it: the game itself reads the recipe. One that asks for an item of the mod may not be fooled by another item of the mod."""
+    from ..export.items import ticks
+    if any(n[0] == "#" for n in r.what.values()):
+        print(f"not checked: a recipe for {gives}, which asks for a tag", flush=True)
+        return
+    want, at = _as_item(mod, item_id(mod, gives)), f"6 {G} 6"
+
     def one(n, note=None):
         return f'id:"{BASE}",count:1,components:{{"minecraft:custom_data":{{mcforall_item:"{note or item_id(mod, n)}"}}}}' if _own(mod, n) else f'id:"{item_id(mod, n)}",count:1'
 
+    def named(n, note=None):
+        return f'{BASE}[custom_data={{mcforall_item:"{note}"}}]' if note and _own(mod, n) else _thing_of(mod, n)
+
     def craft(note=None):
-        trial.cmd("kill @e[type=item]", f"setblock 6 {G} 6 minecraft:crafter[orientation=up_north]{{Items:[{','.join(f'{{Slot:{s}b,{one(n, note)}}}' for s, n in slots)}]}}")
+        trial.cmd("kill @e[type=item]", f"setblock {at} minecraft:crafter[orientation=up_north]{{Items:[{','.join(f'{{Slot:{s}b,{one(n, note)}}}' for s, n in slots)}]}}")
         time.sleep(0.3)
         trial.cmd(f"setblock 7 {G} 6 minecraft:redstone_block")
-        came = trial.until(lambda: trial.passed(f"execute if entity @e[type=item,nbt={want}]"), 2 if note else 5) is not None
-        trial.cmd(f"setblock 7 {G} 6 minecraft:air", f"setblock 6 {G} 6 minecraft:air", "kill @e[type=item]")
+        came = trial.until(lambda: _fell(mod, gives, r.count), 2 if note else 5) is not None
+        trial.cmd(f"setblock 7 {G} 6 minecraft:air", f"setblock {at} minecraft:air", "kill @e[type=item]")
         return came
-    width = max(map(len, it.recipe.rows), default=3)
-    slots = [(y * 3 + x, it.recipe.what[c]) for y, row in enumerate(it.recipe.rows) for x, c in enumerate(row) if c != " "] or list(enumerate(it.recipe.what.values()))
-    want = f'{{Item:{{count:{it.recipe.count},components:{{"minecraft:custom_data":{{mcforall_item:"{name.split(chr(34))[1]}"}}}}}}}}'
-    t.check("can be made", craft(), f"{len(slots)} things in {width} columns")
-    if any(_own(mod, n) for n in it.recipe.what.values()):
-        t.check("  not from another item of a mod", not craft("other:thing"))
+
+    def cook(station, note=None):
+        need, fire = ticks(r, station), station == "campfire"
+        lies = f"{{Items:[{{Slot:0b,{one(r.what['0'], note)}}}],CookingTimes:[I;0,0,0,0],CookingTotalTimes:[I;{need},{need},{need},{need}]}}" if fire else ""
+        trial.cmd("kill @e[type=item]", f"setblock {at} air", f"setblock {at} minecraft:{station}{lies}",
+                  *([] if fire else [f"item replace block {at} container.1 with minecraft:coal 64", f"item replace block {at} container.0 with {named(r.what['0'], note)}"]), f"tick sprint {need + 20}")
+        came = trial.until(lambda: _fell(mod, gives) if fire else trial.passed(f"execute if items block {at} container.2 {want}"), 1.5 if note else 8) is not None
+        trial.cmd(f"setblock {at} air", "kill @e[type=item]")
+        return came
+
+    def bench(station, note=None):
+        """With the mouse of a real player: from their hands into the places, and what is made back to them."""
+        v = lab.VIEWER
+        trial.cmd(f"clear {v}", f"gamemode survival {v}", f"setblock 0 {G + 1} 2 minecraft:{station}",
+                  *(f"item replace entity {v} hotbar.{i} with " + named(n, note) for i, n in enumerate(r.what.values(), 1)))
+        trial.look(0.5, G + 1.62, 0.5, (0.5, G + 1.5, 2.0), floor=False)
+        time.sleep(0.5)
+        trial.click(3)
+        came = False
+        if trial.until(lambda: len(trial.screen()["slots"]) > 30, 3):
+            for i in range(len(r.what)):
+                trial.push(slot=len(trial.screen()["slots"]) - 8 + i)
+                trial.push(slot=i)
+            slots = trial.screen()["slots"]
+            scale = (slots[-1][1] - slots[-2][1]) / 18
+            choices = [(slots[0][1] + (32 + 16 * x) * scale, slots[0][2] + (18 * y - 18) * scale) for y in range(3) for x in range(4)] if station == "stonecutter" else [None]
+            for choice in choices:
+                if choice:                                         # one of the pictures in the middle, which the game does not tell the places of
+                    trial.point(*choice)
+                if not trial.until(lambda: trial.screen()["slots"][len(r.what)][0], 0.6):
+                    break
+                trial.push(slot=len(r.what), key="shift")
+                if came := trial.until(lambda: re.search(rf"(?i)count: {r.count}\b", trial.cmd(f"execute if items entity {v} container.* {want}")[0]), 0.8) is not None:
+                    break
+                trial.cmd(f"clear {v}", f"item replace entity {v} hotbar.1 with {_thing_of(mod, next(iter(r.what.values())))}")
+                trial.push(slot=len(slots) - 8, key="shift")
+        trial.close()
+        trial.cmd(f"setblock 0 {G + 1} 2 air", "kill @e[type=item]", f"clear {v}")
+        return came
+
+    asks = any(_own(mod, n) for n in r.what.values())
+    if r.how == "craft":
+        width = max(map(len, r.rows), default=3)
+        slots = [(y * 3 + x, r.what[c]) for y, row in enumerate(r.rows) for x, c in enumerate(row) if c != " "] or list(enumerate(r.what.values()))
+        ways = [("can be made", craft, f"{len(slots)} things in {width} columns")]
+    elif r.how == "cook":
+        ways = [(f"comes out of a {s}", lambda note=None, s=s: cook(s, note), "") for s in r.at]
+    else:
+        ways = [("comes out of a stonecutter", lambda note=None: bench("stonecutter", note), "")] if r.how == "cut" else [("comes out of a smithing table", lambda note=None: bench("smithing_table", note), "")]
+    for said, way, more in ways:
+        t.check(f"{said}: {gives}" if r.how != "craft" else said, way(), more)
+        if asks:
+            t.check("  not from another item of a mod", not way("other:thing"))
 
 
 def _reacts(t, mod, kind, e, at):
@@ -1142,10 +1198,12 @@ def _thing_of(mod: Mod, name: str) -> str:
     return f'{BASE}[custom_data={{mcforall_item:"{item_id(mod, name)}"}}]' if _own(mod, name) else item_id(mod, name)
 
 
-def _fell(mod: Mod, name: str) -> bool:
+def _fell(mod: Mod, name: str, count: int = 0) -> bool:
+    """Whether it lies somewhere, and if asked: so many of it."""
+    n = f"count:{count}," if count else ""
     if _own(mod, name):
-        return trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{components:{{"minecraft:custom_data":{{mcforall_item:"{item_id(mod, name)}"}}}}}}}}]')
-    return trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{id:"{item_id(mod, name)}"}}}}]')
+        return trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{{n}components:{{"minecraft:custom_data":{{mcforall_item:"{item_id(mod, name)}"}}}}}}}}]')
+    return trial.passed(f'execute if entity @e[type=item,nbt={{Item:{{{n}id:"{item_id(mod, name)}"}}}}]')
 
 
 def _block(t, mod: Mod, b):
@@ -1491,6 +1549,7 @@ def _rules(t, mod: Mod):
     _boards(t, mod)
     _advancements(t, mod)
     _found(t, mod)
+    _recipes(t, mod)
     _stalls(t, mod)
 
 
@@ -1524,6 +1583,12 @@ def _found(t, mod: Mod):
                 trial.cmd(f"clear {v}", "kill @e[type=minecraft:item]")
             trial.cmd(f"setblock 3 {G} 6 air", "tp @e[tag=mcfa_dies] 0 -200 0", "kill @e[tag=mcfa_dies]")
             t.check(f"loot of {short}: {', '.join(d.item for d in f.drops)}", not left, f"{', '.join(sorted(left))} was not in {tries} of them" if left else "")
+
+
+def _recipes(t, mod: Mod):
+    for gives, r in mod.recipes:
+        _made(t, mod, gives, r)
+    trial.cmd(f"gamemode spectator {lab.VIEWER}")
 
 
 def _stalls(t, mod: Mod):
@@ -1629,7 +1694,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
-        if (mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls) and (not only or "rules" in only):
+        if (mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:
             _effects(t, mod)

@@ -36,6 +36,8 @@
   Without our mod, a player on 1.21.3 or older sees a potato.
 - In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
   armor for the chest, legs and feet does protect.
+- Bedrock players cannot cut an item of a mod in a stonecutter, or use a recipe of a mod in a smithing table. Geyser 2.12.2 tells their game that the first asks for a poisonous potato, which our items are underneath, and does not tell
+  about the second at all. Whether an item of a mod can be put in a furnace there was not checked.
 - Advancements reach Bedrock players as a message with the title and as lists of text (`/geyser advancements`): Geyser passes on no pictures. The bot gets those messages; how they look was not checked.
 - The creative menu of Bedrock does not have the items: what a player takes from it reaches the server as an ordinary poisonous potato, because Geyser passes on only the kind and the number of what is
   taken there. `/mcfa items` opens a chest with all of them.

@@ -26,7 +26,7 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from _behaviors(where, e.behavior)
     for it in mod.items.values():
         where = f"{'block' if it.block else 'item'} {it.name!r}"
-        yield from ((f"{where}, recipe", "item", n) for n in (it.recipe.what.values() if it.recipe else ()))
+        yield from ((f"{where}, recipe", "item", n) for r in it.recipe for n in r.what.values())
         yield from _behaviors(where, it.does)
     for b in mod.blocks.values():
         where = f"block {b.name!r}"
@@ -43,6 +43,8 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
         yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
         yield from ((f"{where}, {said(b)}, of", "advancement", n) for n in (p["of"] if p["event"] == "earned" else ()))
+    for i, (gives, r) in enumerate(mod.recipes):
+        yield from ((f"recipe {i + 1}, {gives}", "item", n) for n in (gives, *r.what.values()))
     for i, f in enumerate(mod.found):
         yield from ((f"loot {i + 1}, where", "loot", t) for t in f.tables)
         yield from ((f"loot {i + 1}, drops", "item", d.item) for d in f.drops)

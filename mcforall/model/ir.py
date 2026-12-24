@@ -290,7 +290,7 @@ class Item:
     damage: "float | None" = None
     swings: "float | None" = None
     food: "tuple[int, float, bool] | None" = None
-    recipe: object = None
+    recipe: list = field(default_factory=list)
     does: list = field(default_factory=list)
     model: "Model | None" = None                       # its real shape, when the picture was made of a model
     held: float = 0                                    # how long that is in a hand, in pixels; 0: flat, as its picture

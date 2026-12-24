@@ -63,11 +63,23 @@ def _used(mod: Mod) -> dict[str, set[str]]:
     for s in mod.structures.values():
         out["item"] |= {x.partition("[")[0].split(":")[-1] for p, _ in s.plans for x in p.blocks.values()} & {*mod.blocks}
         out["item"] |= {d.item for p, _ in s.plans for c in p.chests.values() for d in c.loot}
+    out["item"] |= {d.item for f in mod.found for d in f.drops} | {o.params["gives"] for x in mod.stalls for o in x.offers}
+    out["given"] = {n.removeprefix(f"{mod.id}:") for n in out["item"]}        # without a recipe
+    out["item"] = out["given"] | out["item"] | {gives.removeprefix(f"{mod.id}:") for gives, _ in mod.recipes}
     for f in mod.fogs.values():
         out["effect"].add(f.mist)
     for x in mod.effects.values():
         out["sound"] |= {s[1] for s in x.sounds}
     return out
+
+
+def _only_java(mod: Mod, name: str) -> list[str]:
+    """What Bedrock players have no way to make, while others do."""
+    ways = [r for _, gives, r in mod._made() if gives.removeprefix(f"{mod.id}:") == name]
+    own = lambda n: n.removeprefix(f"{mod.id}:") in mod.items                                             # noqa: E731
+    if not ways or name in _used(mod)["given"] or any(r.how not in ("cut", "smith") or r.how == "cut" and not own(r.what["0"]) for r in ways):
+        return []
+    return [f"Bedrock players cannot make it: their {'stonecutter' if ways[0].how == 'cut' else 'smithing table'} does not know the recipe. An item.recipe beside it is for them"]
 
 
 def structure(mod: Mod, s: ir.Structure) -> list[str]:
@@ -83,8 +95,9 @@ def structure(mod: Mod, s: ir.Structure) -> list[str]:
 
 def block(mod: Mod, b: ir.Block) -> list[str]:
     out, m = [], b.looks[-1]
-    if mod.items[b.name].recipe is None and b.name not in _used(mod)["item"]:
+    if not mod.items[b.name].recipe and b.name not in _used(mod)["item"]:
         out.append("nobody can get it in a normal game: it has no recipe, no place in new land, and nothing gives it")
+    out += _only_java(mod, b.name)
     if all(b.full) and m.texture[m.texture[..., 3] > 0][:, :3].astype(float).std(0).max() < 3:
         out.append("it is one flat color, which looks unfinished between blocks of the game: a material such as mat.stone() or mat.spots(...) gives it grain")
     if b.hardness == 0 and all(b.full):
@@ -104,8 +117,9 @@ def block(mod: Mod, b: ir.Block) -> list[str]:
 def item(mod: Mod, it: ir.Item) -> list[str]:
     out, there = [], it.picture[..., 3] > 127
     deeds = [b.params for b in it.does]
-    if it.recipe is None and it.name not in _used(mod)["item"]:
+    if not it.recipe and it.name not in _used(mod)["item"]:
         out.append("nobody can get it in a normal game: it has no recipe, and no creature drops it")
+    out += _only_java(mod, it.name)
     if there.any():
         colors = it.picture[there][:, :3].astype(float)
         bright = colors @ (0.299, 0.587, 0.114)

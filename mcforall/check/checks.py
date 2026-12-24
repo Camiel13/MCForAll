@@ -43,7 +43,7 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]

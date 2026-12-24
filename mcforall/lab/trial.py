@@ -324,9 +324,14 @@ def push(text: "str | None" = None, number: int = 0, slot: "int | None" = None, 
     there = button(text) if text is not None else s["slots"][slot] if slot is not None else s["buttons"][number] if number < len(s["buttons"]) else None
     if there is None:
         raise McfaError("trial.push", f"{text if text is not None else number!r} is not on the screen", f"there are: {', '.join(b[0] for b in (*s['buttons'], *s['slots']) if b[0]) or 'none'}")
+    point(there[1], there[2], key)
+
+
+def point(x: float, y: float, key: "str | None" = None) -> None:
+    """Click with the mouse on a place of the window, in pixels."""
     lab.wake()
     held = lambda what: [what, key] if key else []                                  # noqa: E731
-    subprocess.run(["xdotool", "mousemove", str(round(there[1])), str(round(there[2])), "sleep", "0.2", *held("keydown"), "click", "1", *held("keyup")], env={**os.environ, "DISPLAY": lab.DISPLAY}, check=True, capture_output=True)
+    subprocess.run(["xdotool", "mousemove", str(round(x)), str(round(y)), "sleep", "0.2", *held("keydown"), "click", "1", *held("keyup")], env={**os.environ, "DISPLAY": lab.DISPLAY}, check=True, capture_output=True)
     wait_ticks(2, 5)
 
 

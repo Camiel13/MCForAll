@@ -18,14 +18,19 @@ EVENTS = ("used", "hit", "eaten", "held", "worn", "struck")
 SLOTS = ("head", "chest", "legs", "feet")
 PLACES = ("hand", "spot", "feet")
 SIZES = (8, 64)
+STATIONS = ("furnace", "blast_furnace", "smoker", "campfire")
 
 
 @dataclass
 class Recipe:
-    """How players make it: rows of letters and what they stand for, or without rows the things to put together."""
+    """How players make it: rows of letters and what they stand for, or without rows the things to put together. how: "craft", "cook" (at each of `at`, `seconds` in a furnace), "cut" or "smith"."""
     rows: list
     what: dict
     count: int = 1
+    how: str = "craft"
+    at: tuple = ()
+    seconds: float = 10
+    xp: float = 0
 
 
 @dataclass
@@ -162,6 +167,50 @@ def recipe(*rows, count: int = 1, **what) -> Recipe:
     return Recipe([r.ljust(width) for r in rows], {k: _names(where, v, own=True)[0] for k, v in sorted(what.items())}, count)
 
 
+def cooked(what: str, at="furnace", seconds: float = 10, xp: float = 0.35) -> Recipe:
+    """A recipe with fire, for `mod.item(recipe=...)` and `mod.recipe`: `item.cooked("raw_ham", at=["furnace", "smoker", "campfire"])`. For Bedrock players too.
+
+    what: goes in, one thing at a time: an item of the game or of this mod, or a tag such as "#logs". at: one or more of "furnace", "blast_furnace", "smoker" and "campfire"; the game has ores in the first two and food in all but the
+    second. seconds: in a furnace; a blast furnace and a smoker take half of it, a campfire three times as long. xp: experience for each."""
+    where, places = "item.cooked", (at,) if isinstance(at, str) else tuple(at)
+    if not places or set(places) - set(STATIONS) or len(set(places)) != len(places):
+        raise McfaError(where, f"at={at!r} is not possible", f"use one or more of {', '.join(STATIONS)}")
+    return Recipe([], {"0": _one(where, what)}, how="cook", at=places, seconds=_within(where, "seconds", seconds, 0.1, 1600), xp=_within(where, "xp", xp, 0, 100))
+
+
+def cut(what: str, count: int = 1) -> Recipe:
+    """A recipe for the stonecutter: `mod.block("marble_tile", ..., recipe=item.cut("marble", count=2))`. what: goes in, one at a time: a name or a tag. count: how many come out.
+
+    Bedrock players can cut what is of the game, but nothing that is of this mod: their game is told that it is another item. Give those an `item.recipe` beside it."""
+    if not isinstance(count, int) or not 1 <= count <= 64:
+        raise McfaError("item.cut", f"count={count!r} is not possible", "use 1 to 64")
+    return Recipe([], {"0": _one("item.cut", what)}, count, "cut")
+
+
+def smithed(what: str, add: str, template: str = "netherite_upgrade_smithing_template") -> Recipe:
+    """A recipe for the smithing table, which makes something better and keeps its enchantments and its name: `item.smithed("ember_sword", "netherite_ingot")`.
+
+    what: becomes the new item. add: goes with it. template: lies in the first place and is used up. All three are a name of the game or of this mod, or a tag.
+
+    Bedrock players cannot do this: their game never hears of the recipe. Give them an `item.recipe` beside it, which does not keep enchantments."""
+    where = "item.smithed"
+    return Recipe([], {"template": _one(where, template), "base": _one(where, what), "addition": _one(where, add)}, how="smith")
+
+
+def _one(where: str, name) -> str:
+    if not isinstance(name, str):
+        raise McfaError(where, f"{name!r} is not one item", "give one name, or a tag such as \"#logs\"; for something else write another recipe")
+    return _names(where, name, own=True)[0]
+
+
+def _recipes(where: str, given) -> list:
+    """What recipe= was given: one or more."""
+    all_ = [] if given is None else [given] if isinstance(given, Recipe) else list(given) if isinstance(given, (list, tuple)) else [given]
+    if wrong := next((x for x in all_ if not isinstance(x, Recipe)), None):
+        raise McfaError(where, f"recipe={wrong!r} is not a recipe", 'use item.recipe(" E", "S ", E="ender_pearl", S="stick"), item.cooked(...), item.cut(...) or item.smithed(...), or a list of them')
+    return all_
+
+
 def draw(*rows, light: float = 0.35, edge: float = 0.4, grain: float = 0.08, **colors) -> Picture:
     """A picture from rows of characters, with the light of the pictures of the game: `item.draw("..RR", ".RR.", "S...", S="#8a6038", R="#d03018")`.
 
@@ -237,4 +286,4 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> tuple:
     raise McfaError(where, f"{picture!r} is not a picture", "use item.draw(...), a Model, or the path of a .png")
 
 
-__all__ = ["Picture", "Recipe", "draw", "on", "recipe", "wear"]
+__all__ = ["Picture", "Recipe", "cooked", "cut", "draw", "on", "recipe", "smithed", "wear"]

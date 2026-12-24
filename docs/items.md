@@ -108,6 +108,32 @@ mod.item("whistle", item.draw("..WW....", ".WWWW...", "WWWWWWWW", "WWWWWWWW", "W
 `b.on("used", item="whistle", toggle="open")` on scenery makes a door with a key. A recipe takes items of the game, tags, and items of your own by their name,
 as the whistle here does with the bone that the hound leaves behind. Trading goes with a creature or a thing: `b.on("used", cost=("shard", 4), drop="ember_staff")`, as the altar in [living in the world](world.md).
 
+## Other ways to make it
+
+`recipe=` takes one or a list. Besides the crafting table there are the furnace, the blast furnace, the smoker, the campfire, the stonecutter and the smithing table.
+
+```python
+from mcforall import behavior as b, block, item, mat, mod
+
+mod.block("silver_ore", mat.spots(mat.stone("#7f7f7f"), "#dfe6f2", amount=0.25), hardness=3, tool=("pickaxe", "stone"), drops=["raw_silver"], wild=block.vein(size=6, count=5, height=(-32, 40)))
+mod.item("raw_silver", item.draw(".SSS..", "SDDSS.", "SDSSDS", ".SSDDS", "..SSS.", S="#aeb8c8", D="#7e889c"))
+mod.item("silver_ingot", item.draw("......LL", "....LLLS", "..LLLSSD", "LLLSSSD.", "LSSSD...", "DDD.....", L="#f4f8ff", S="#c8d2e2", D="#8a94a8"),
+         recipe=[item.cooked("raw_silver", at=["furnace", "blast_furnace"], xp=0.8), item.recipe("silver_block", count=9)])
+mod.block("silver_block", mat.metal("#c8d2e2"), hardness=4, tool=("pickaxe", "stone"), recipe=item.recipe("SSS", "SSS", "SSS", S="silver_ingot"))
+mod.block("silver_tile", mat.spots("#c8d2e2", "#9aa6ba", size=4, amount=0.5), hardness=4, tool=("pickaxe", "stone"), recipe=[item.cut("silver_block", count=4), item.recipe("SS", "SS", S="silver_block", count=16)])
+
+mod.item("raw_ham", item.draw("..PPP...", ".PPPPP..", "PPWPPPP.", "PPPPWPP.", ".PPPPP..", "...PPWW.", ".....WW.", P="#e88a94", W="#f4e4d8"), food=(2, 1))
+mod.item("ham", item.draw("..BBB...", ".BBBBB..", "BBOBBBB.", "BBBBOBB.", ".BBBBB..", "...BBWW.", ".....WW.", B="#a85a34", O="#d08a50", W="#f4e4d8"), food=(8, 10),
+         recipe=item.cooked("raw_ham", at=["furnace", "smoker", "campfire"]))
+
+mod.item("silver_sword", item.draw("......SS", ".....SSS", "....SSS.", "H..SSS..", "HHSSS...", ".HHS....", "BHHH....", "B..HH...", S="#dfe6f2", H="#7a5230", B="#5a3a20"), tool=True, damage=7, swings=1.6, lasts=700,
+         recipe=[item.smithed("iron_sword", "silver_ingot", template="amethyst_shard"), item.recipe(" I", "SI", I="silver_ingot", S="iron_sword")])
+
+mod.recipe("leather", item.cooked("rotten_flesh", at="smoker", seconds=20))              # for something of the game
+```
+
+A smithing table keeps the enchantments of the old one. **Bedrock players** cook as everybody does, but cannot cut an item of a mod or use these recipes of a smithing table: give those an `item.recipe` beside it, as here. A tag such as `"#logs"` lets any of them in. `seconds` is for a furnace: a blast furnace and a smoker take half, a campfire three times as long.
+
 ## Where players find it
 
 Besides a recipe and what your own creatures leave behind, an item can turn up in what the game already has.

@@ -27,9 +27,7 @@ def item_files(mod: Mod) -> dict[str, bytes]:
             files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes({"parent": f"{mod.id}:block/{mod.blocks[it.name].file(0)}"})
             del files[f"assets/{mod.id}/textures/item/{it.name}.png"]
         files[f"mcforall/items/{it.name}.json"] = json_bytes(definition(mod, it), compact=True)
-        if it.recipe:
-            files[f"data/{mod.id}/recipe/{it.name}.json"] = json_bytes(recipe(mod, it))
-    return files
+    return files | recipe_files(mod)
 
 
 def picture_files(mod: Mod, name: str, art, tool: bool = False) -> dict[str, bytes]:
@@ -128,13 +126,44 @@ def stack(mod: Mod, it: ir.Item) -> dict:
     return {"id": BASE, "components": out}
 
 
-def recipe(mod: Mod, it: ir.Item) -> dict:
+COOKS = {"furnace": "smelting", "blast_furnace": "blasting", "smoker": "smoking", "campfire": "campfire_cooking"}
+
+
+def recipe_files(mod: Mod) -> dict[str, bytes]:
+    out = {}
+    for name, gives, r in mod._made():
+        for i, made in enumerate(recipes(mod, gives, r)):
+            out[f"data/{mod.id}/recipe/{name}{f'_{r.at[i]}' if i else ''}.json"] = json_bytes(made)
+    return out
+
+
+def recipes(mod: Mod, gives: str, r) -> list[dict]:
+    """One recipe as the game wants it. Cooking is one for each station."""
     def thing(name):
         name = item_id(mod, name)
         if name.partition(":")[0] == mod.id:           # to the game all of ours are the same item, so Fabric looks at the note in it
             return {"fabric:type": "fabric:custom_data", "base": thing(BASE), "nbt": {"mcforall_item": name}}
         return name if _since("1.21.3") else {"tag": name[1:]} if name[0] == "#" else {"item": name}
-    r, out = it.recipe, {**stack(mod, it), "count": it.recipe.count}
+    whole = item_id(mod, gives)
+    own = mod.items.get(whole.partition(":")[2]) if whole.startswith(f"{mod.id}:") else None
+    out = stack(mod, own) if own else {"id": whole}
+    if r.how == "cook":
+        first = {"category": "food" if own and own.food else "misc", "ingredient": thing(r.what["0"]), "result": out, "experience": number(r.xp)}
+        return [{"type": f"minecraft:{COOKS[at]}", **first, "cookingtime": ticks(r, at)} for at in r.at]
+    out = {**out, "count": r.count}
+    if r.how == "cut":
+        return [{"type": "minecraft:stonecutting", "ingredient": thing(r.what["0"]), "result": out}]
+    if r.how == "smith":
+        base = mod.items.get(r.what["base"].removeprefix(f"{mod.id}:"))
+        if base:                                       # the game keeps what the old one had, also what only the old one should have
+            mine = out.get("components", {})
+            out = {**out, "components": {**mine, **{f"!{k}": {} for k in stack(mod, base)["components"] if k[0] != "!" and k not in mine}}}
+        return [{"type": "minecraft:smithing_transform", **{k: thing(n) for k, n in r.what.items()}, "result": out}]
     if not r.rows:
-        return {"type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": [thing(n) for n in r.what.values()], "result": out}
-    return {"type": "minecraft:crafting_shaped", "category": "misc", "pattern": r.rows, "key": {k: thing(n) for k, n in r.what.items()}, "result": out}
+        return [{"type": "minecraft:crafting_shapeless", "category": "misc", "ingredients": [thing(n) for n in r.what.values()], "result": out}]
+    return [{"type": "minecraft:crafting_shaped", "category": "misc", "pattern": r.rows, "key": {k: thing(n) for k, n in r.what.items()}, "result": out}]
+
+
+def ticks(r, at: str) -> int:
+    """How long the game has to be told: since 26.3 a blast furnace and a smoker are twice as fast by themselves."""
+    return max(1, round(r.seconds * 20 * (3 if at == "campfire" else 1 if at == "furnace" or _since("26.3") else 0.5)))

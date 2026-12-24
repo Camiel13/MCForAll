@@ -85,6 +85,7 @@ class Mod:
         self.fogs: dict[str, Fog] = {}
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
+        self.recipes: list = []                        # (what comes out, its recipe), of recipe()
         self.found: list = []                          # what loot() and trades() were given
         self.stalls: list = []
         self.boards: list = []                         # the boards and bars among it
@@ -177,6 +178,21 @@ class Mod:
             raise McfaError(where, f"icon={icon!r} is not a name", 'use an item, such as "diamond", or an item or creature of this mod')
         self.advancements[name] = Advancement(name, _words(where, "title", title, 60), _words(where, "text", text, 200), icon, _shared(where, when, None, None, True)["when"], parent, frame, bool(hidden), bool(quiet), background)
         return name
+
+    def recipe(self, gives: str, *ways) -> None:
+        """Add recipes for something that is not of this mod, or one more for what is: `mod.recipe("leather", item.cooked("rotten_flesh", at="smoker"))`. Bedrock players get it as each of the ways says.
+
+        gives: what comes out, an item or block of the game or of this mod. ways: one or more of `item.recipe`, `item.cooked`, `item.cut` and `item.smithed`; for an item of your own they can go in its `recipe=`. Recipes that the game has stay."""
+        from .behavior import _names
+        from .item import _recipes
+        if not isinstance(gives, str) or gives[:1] == "#" or not ways:
+            raise McfaError("recipe", f"{gives!r} with {ways!r} is not possible", 'use mod.recipe("leather", item.cooked("rotten_flesh", at="smoker"))')
+        self.recipes += [(_names("recipe", gives, own=True)[0], w) for w in _recipes("recipe", ways)]
+
+    def _made(self) -> list:
+        """Every recipe as (its name, what comes out, the recipe). Not for content files."""
+        out = [(n if i == 0 else f"{n}_{i + 1}", n, r) for n, it in self.items.items() for i, r in enumerate(it.recipe)]
+        return out + [(f"more_{i + 1}_{gives.rpartition(':')[2]}", gives, r) for i, (gives, r) in enumerate(self.recipes)]
 
     def loot(self, where, *drops, instead: "bool | None" = None) -> None:
         """Put something in loot that the game already has: `mod.loot("chests/simple_dungeon", behavior.drop("gem", (1, 3), chance=0.4))`. For Bedrock players too.
@@ -352,12 +368,12 @@ class Mod:
         picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
         handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
         together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
-        blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`.
+        blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`, `item.cooked(...)`, `item.cut(...)` or `item.smithed(...)`, or a list of them.
         wear: `item.wear("chest", mat.metal("#8a93a0"), armor=6)` to put it on. held: how long an item that is a model is in a hand, in pixels (16 for a block);
         default 22 for a tool and 9 for the rest, 0 for flat. It has its real shape there from 1.21.11 on, and before that when its boxes turn around one axis at most by 45 degrees.
         does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
         """
-        from .item import Recipe, _picture
+        from .item import _picture, _recipes
         from .model.ir import Item, Wear
         where = f"item {name!r}"
         self._name(where, name, {**self.items, **self.entities})
@@ -366,8 +382,7 @@ class Mod:
             raise McfaError(where, f"food={food!r} is not possible", "use (points, saturation), such as (5, 6) for bread, and up to 20 points")
         if not 1 <= stack <= 99 or not 0 <= lasts <= 100000 or damage is not None and not 0 <= damage <= 1000 or swings is not None and not 0.1 <= swings <= 20:
             raise McfaError(where, f"stack={stack}, lasts={lasts}, damage={damage}, swings={swings} is not possible", "use a stack of 1 to 99, and 0.1 to 20 swings per second")
-        if recipe is not None and not isinstance(recipe, Recipe):
-            raise McfaError(where, f"recipe={recipe!r} is not a recipe", 'use item.recipe(" E", "S ", E="ender_pearl", S="stick")')
+        recipe = _recipes(where, recipe)
         if wear is not None and not isinstance(wear, Wear):
             raise McfaError(where, f"wear={wear!r} is not possible", 'use item.wear("head", armor=2)')
         if held is not None and not (held == 0 or isinstance(held, (int, float)) and 2 <= held <= 64):
@@ -396,10 +411,10 @@ class Mod:
         of names and `behavior.drop(...)`; without it itself, and [] for nothing. light: 0 to 15, or a list with one for each look. turns: its front looks at who puts it down. solid: False lets everybody walk
         through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
         holds: 9 to 54 places for items, in a screen as that of a chest. makes: a list of `block.makes(...)`. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
-        does: a list of `block.on(...)`. recipe: `item.recipe(...)`. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
+        does: a list of `block.on(...)`. recipe: `item.recipe(...)`, `item.cut(...)` or another, or a list of them. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
         from .block import plant, shapes
         from .export.icon import still
-        from .item import Picture, Recipe
+        from .item import Picture, _recipes
         from .model.builder import Model
         from .model.ir import Block, Drop, Grows, Item, Vein
         from .behavior import _names, drop
@@ -440,8 +455,7 @@ class Mod:
             raise McfaError(where, f"hardness={hardness!r}, slide={slide!r}, stack={stack!r} is not possible", "use a hardness from 0, a slide of 0 to 1 and a stack of 1 to 99")
         if holds not in (0, 9, 18, 27, 36, 45, 54) or makes and not holds:
             raise McfaError(where, "a machine needs a place for its things" if makes and not holds else f"holds={holds!r} is not possible", "use holds=9, 18, 27, 36, 45 or 54")
-        if recipe is not None and not isinstance(recipe, Recipe):
-            raise McfaError(where, f"recipe={recipe!r} is not a recipe", 'use item.recipe("SS", "SS", S="stone")')
+        recipe = _recipes(where, recipe)
         if wild is not None and not isinstance(wild, Vein):
             raise McfaError(where, f"wild={wild!r} is not possible", "use block.vein(...) or block.patch(...)")
         if drops is not None:
