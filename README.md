@@ -90,7 +90,7 @@ Everything is in `content/*.py`. `mcfa list` shows the names of all functions, `
 
 `mcfa docs` shows these pages on the command line too: `mcfa docs world talking` only the part of one that is about talking, `mcfa docs saddle` whatever is about saddles. The examples in them are complete, and work as they are.
 
-- **Start**: [projects](docs/projects.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [versions](docs/versions.md), [limits](docs/limits.md)
+- **Start**: [projects](docs/projects.md), [from an idea to a whole mod](docs/whole_mod.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [versions](docs/versions.md), [limits](docs/limits.md)
 - **Look and movement**: [models and materials](docs/models.md), [animation clips](docs/clips.md), [effects](docs/effects.md), [the camera and the screen](docs/screen.md),
   [light](docs/light.md), [fog](docs/fog.md), [sounds](docs/sounds.md), [physics](docs/physics.md)
 - **What it does**: [behavior](docs/behavior.md), [living in the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [commands](docs/commands.md)

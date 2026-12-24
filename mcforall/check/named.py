@@ -97,7 +97,7 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
     word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds}.get(kind, {})
-    if name in ("empty", "players") or owner in ("", mod.id) and short in own or owner not in ("", "minecraft", mod.id):
+    if name in ("empty", "players") or (owner in ("", mod.id) or kind == "block" and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:
         more = ', or use one of the game such as "entity.wolf.growl"' if kind == "sound" else ""

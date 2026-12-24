@@ -221,7 +221,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
        add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
-    event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything), "hurt", "kill",
+    event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything; the first in the list that fits is the only one that a click gets), "hurt", "kill",
     "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
     comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day", "night",
     "hit" (something with `body` hits anything faster than `over` blocks per second, or something with `collide` runs into somebody), and "when" (what `when` says becomes true: `on("when", when="fed>=3", become="big_slime")`).

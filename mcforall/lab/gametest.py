@@ -339,6 +339,8 @@ def _reacts(t, mod, kind, e, at):
         when = p["when"]
         if when:
             _meet(when, event != "when")
+            for n, more in _before(e, b).items():
+                trial.cmd(f"execute as {lab.VIEWER} run mcfa number {ME} {n} {_count(n) - more}")
         for f in (p["flag"],) if p["flag"] and p["flag"].lstrip("!") not in ir.asked(when)[0] and event != "spawn" else ():
             trial.cmd(f"mcfa flag {ME} {f.lstrip('!')} {str(f.startswith('!')).lower()}")
         flags, counts = {f: _flag(f) for f in b.sets}, {n: _count(n) for n in (*(p["add"] or ()), *(p["set"] or ()))}
@@ -363,6 +365,18 @@ def _reacts(t, mod, kind, e, at):
             if test:
                 t.check(f"on {event}: {what} {'' if p[what] is True else p[what] if isinstance(p[what], str) else p[what][0]}", bool(trial.until(test, 6 + (p["every"] if event == "every" else 0), 0.05)))
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "time set noon")
+
+
+def _before(e, b) -> dict[str, int]:
+    """What the same event adds, a moment earlier, to the numbers that this reaction asks for: with `add="hits"` before `when="hits==3"` it has to be 2. A click only gets the first that fits."""
+    out, asked = {}, ir.asked(b.params["when"])[1]
+    for other in e.behavior[:next(i for i, x in enumerate(e.behavior) if x is b)]:
+        q = other.params
+        if other.type == b.type and q["event"] == b.params["event"] != "used" and not q["when"] and q["chance"] >= 1 and (not q["item"] or set(q["item"]) & set(b.params["item"])):
+            for n, more in (q["add"] or {}).items():
+                if n in asked:
+                    out[n] = out.get(n, 0) + more
+    return out
 
 
 def _scattered(t, kind: str, e):
@@ -1302,6 +1316,7 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
 
 def _structure(t, mod, s):
     """Put every plan down as it is and look whether the game knows its blocks, its loot and who lives there; then let the game place it by itself."""
+    from ..export.structures import own_block
     own = f"{mod.id}:{s.name}"
     t.section(own)
     for i, (plan, _) in enumerate(s.plans):
@@ -1315,7 +1330,7 @@ def _structure(t, mod, s):
             first = {}
             for p in sorted(plan.blocks):
                 first.setdefault(plan.blocks[p], p)
-            wrong = [b for b, p in first.items() if not trial.passed(f"execute if block {x + p[0] - low[0]} {y + p[1] - low[1]} {z + p[2] - low[2]} {b}")]
+            wrong = [b for b, p in first.items() if not trial.passed(f"execute if block {x + p[0] - low[0]} {y + p[1] - low[1]} {z + p[2] - low[2]} {own_block(mod, b)}")]
             t.check(f"  with its {len(first)} kinds of blocks", not wrong, wrong[:5])
             for k, p in enumerate(sorted(plan.chests)):
                 got = trial.cmd(f"execute if data block {x + p[0] - low[0]} {y + p[1] - low[1]} {z + p[2] - low[2]} LootTable")[0]

@@ -74,6 +74,7 @@ mod.entity(
   so many seconds, `day` and `night`, `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, and `when`: what `when=` says becomes true.
 - **What it does**: `clip`, `effect`, `sound`, `flag` or `toggle`, `add` or `set` a [number](#what-it-remembers), `drop`, `heal`, `summon` with `count` and `most`, `variant` to look like another of its [variants](#not-all-the-same-and-young-ones), `become` another entity of the mod (a chest that bites, a troll that turns to stone), `gone=True` to
   disappear, or `run` a command such as `"effect give @p speed 10"`. For `used`, `use="consume"` takes the item and `"wear"` wears it down, by `cost`.
+- **A click gets one reaction**: the first `b.on("used", ...)` that fits what is in the hand and its `when`. So put the special ones, such as the third gift, before the usual one. Of every other event all reactions happen.
 - **Whether**: `chance`, `cooldown` in seconds, and `when` a flag is on (`"angry"`) or off (`"!angry"`), or a number is right (`"fed>=3"`); `"tame & fed<3"` asks for both.
 
 Flags hold it together. A bone can show with one (`visible_when="angry"`), a light or effect can wait for one (`fx.light("eyes", when="angry")`), and
