@@ -70,7 +70,8 @@ mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always
 - **Try numbers in the game**: `/mcfa physics @e[type=my_mod:stone] bounce 0.5` changes those that are there, and without a number it shows what they have.
   `/mcfa push @e[type=my_mod:stone] 0 8 0` gives a blow in blocks per second. Put what you like in the Python source.
 - `on_hit` plays an effect, with its damage, when it hits a block or a creature faster than `hit_speed`. The body is gone then.
-- `hurt=6` hurts whoever is in its way when it goes faster than `hit_speed`, and throws them aside. It goes on, a little slower.
+- `hurt=6` hurts whoever is in its way when it goes faster than `hit_speed`, and throws them aside. It goes on, a little slower. For damage that grows with the speed, with a limit, an effect and more, add
+  [`b.collide(...)`](behavior.md#running-into-somebody) instead: `behavior=[b.body(...), b.collide(damage=1, above=6)]`.
 - `b.on("hit", over=8, ...)` does anything else when it hits something faster than 8 blocks per second: drop something, turn into another entity, run a command.
 - A blow can be heard, louder when it is harder: the sound of the material, or your own with `knock`.
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws one in an arc that ends at the target, at the clip's mark `throw`.

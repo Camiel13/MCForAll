@@ -275,10 +275,10 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield from _steps(mod, where, b, clips.get(p["clip"]))
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
-        if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on"}:
-            yield Issue("error", where, "body() leaves no room for other behaviors but on()", "use only body(), and let another creature throw it")
-        if b.type == "mcforall:on" and p["event"] == "hit" and "mcforall:body" not in types:
-            yield Issue("error", where, 'on("hit", ...) never happens: only something with body() hits things', 'add behavior.body(...), or use on("hurt", ...)')
+        if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on", "mcforall:collide"}:
+            yield Issue("error", where, "body() leaves no room for other behaviors but on() and collide()", "use only body(), and let another creature throw it")
+        if b.type == "mcforall:on" and p["event"] == "hit" and not {"mcforall:body", "mcforall:collide"} & {*types}:
+            yield Issue("error", where, 'on("hit", ...) never happens: only something with body() or collide() hits things', 'add behavior.body(...) or behavior.collide(...), or use on("hurt", ...)')
         if b.type == "mcforall:on" and p["event"] == "low" and e.health is None:
             yield Issue("error", where, 'on("low", ...) never happens: nothing can break this thing', "give it health=..., or use on(\"hurt\", ...)")
         if b.type == "mcforall:body" and p["shape"] and p["shape"] != "model" and not p["hang"] and e.model.bones:
@@ -287,6 +287,13 @@ def _behavior(mod: Mod, e: ir.Entity):
             if abs(middle - (0, e.height / 2, 0)).max() > off:
                 yield Issue("warn", where, f"physics turn it around the middle of its hitbox (0, {e.height * 8:g}, 0), but the middle of the model is "
                             f"({', '.join(f'{v * 16:.1f}' for v in middle)})", "move the boxes, or change width and height, so that they are the same")
+        if b.type == "mcforall:collide":
+            for n in (n for n in p["hitboxes"] if n not in (known := list(dict.fromkeys(x.name for x in e.parts)))):
+                yield Issue("error", where, f"collide: there is no hitbox {n!r}", f"use one of: {', '.join(known)}" if known else f"add hitboxes=[behavior.hitbox({n!r}, bone)]")
+            if e.scenery:
+                yield Issue("error", where, "scenery stands still, so collide() never happens", "make it with mod.entity")
+            if any(x.type == "mcforall:body" and x.params["hurt"] for x in e.behavior if isinstance(x, Behavior)):
+                yield Issue("warn", where, "body(hurt=...) and collide() both hurt whoever is in its way", "leave out hurt=")
         if b.type == "mcforall:ride" and not e.seats:
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:

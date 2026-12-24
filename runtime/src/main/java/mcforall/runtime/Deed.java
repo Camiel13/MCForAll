@@ -151,7 +151,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     }
 
     /** Whether it does nobody harm: a friend, a rider, somebody of its own kind that it is not fighting. */
-    private static boolean spares(LivingEntity doer, LivingEntity e) {
+    public static boolean spares(LivingEntity doer, LivingEntity e) {
         if (doer instanceof CarriedMob m) return m.hasPassenger(e) || m.trusts(e) || kin(m, e) && m.getTarget() != e;
         if (!(doer instanceof Player p)) return false;
         return e instanceof CarriedMob m ? m.trusts(p) : e instanceof Player other && !p.canHarmPlayer(other);

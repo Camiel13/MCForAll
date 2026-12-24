@@ -224,7 +224,7 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything), "hurt", "kill",
     "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
     comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day", "night",
-    "hit" (something with `body` hits anything faster than `over` blocks per second), and "when" (what `when` says becomes true: `on("when", when="fed>=3", become="big_slime")`).
+    "hit" (something with `body` hits anything faster than `over` blocks per second, or something with `collide` runs into somebody), and "when" (what `when` says becomes true: `on("when", when="fed>=3", become="big_slime")`).
     chance, cooldown in seconds, and when decide whether it goes on: a flag ("angry", "!angry"), a number that it remembers ("fed>=3"), or some of those ("tame & fed<3"). use: "consume" takes the item, "wear" wears it
     down, `cost` of them or of its uses: `on("used", item="shard", use="consume", cost=4, drop="lens")` is a trade,
     and `cost=("shard", 4)` says the same in short.
@@ -536,7 +536,7 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
     `speed` says) and "fly" have to show that it rolls. material: a name from physics.MATERIALS, such as stone, metal, wood, ice or rubber. bounce,
     friction, density, drag: change one number of the material, see physics.Material. gravity: blocks per second per second.
     life: seconds until it is gone (0: it stays). hurt: damage to whoever is in its way when it goes faster than hit_speed blocks per second; it throws them aside and goes
-    on. on_hit: an effect (a name, or fx.explosion(...)) when it hits a block or a creature that fast; it is gone then. For anything else there is `on("hit", ...)`.
+    on; for damage that grows with the speed, and more to choose, give it collide() as well. on_hit: an effect (a name, or fx.explosion(...)) when it hits a block or a creature that fast; it is gone then. For anything else there is `on("hit", ...)`.
     knock: the sound of a blow, a name or `sound...`; None is that of the material, False is silent.
     hang: a locator that stays where it is while the rest swings: a lamp on its chain, a bell, a wrecking ball, a sign. axis: "x", "y" or "z", or a line such as (1, 0, 0): it
     turns only around that, as a door ("y"), a wheel or a swing ("x"). spring: how many times per second it wants to go back to how it was, for a post that sways or a door that
@@ -567,6 +567,31 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
         "bounce": m.bounce, "friction": m.friction, "gravity": gravity, "life": life, "on_hit": on_hit, "hit_speed": hit_speed, "shape": shape, "size": size, "density": m.density,
         "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping, "knockback": knockback, "pushed": bool(pushed), "carries": bool(carries)},
         locators=(hang,) if hang else (), effects=("on_hit",), sounds=("knock",))
+
+
+def collide(damage: float = 1, above: float = 6, most: float = 20, push: float = 0.6, who: str = "all", hitbox=(), cooldown: float = 1, burn: float = 0, inflict=(), effect=None, sound=None,
+            when: "str | None" = None) -> Behavior:
+    """Whoever it runs into, or falls on, gets hurt, more when it goes faster. Only what has this does so: a rock that a golem throws, a bull that charges, a wrecking ball.
+
+    damage: points for every block per second above `above`, up to `most`: with damage=1 and above=6 a rock at 16 blocks per second takes 10 points, five hearts. What counts is how fast the
+    two come together: running away from it helps, and running into it is worse. It has to go faster than `above` itself, 1 to 100: a player walks 4.3 blocks per second and sprints 5.6. Below that
+    nothing happens, and it takes the server no time. push: how much of that speed they get, 0 to 5. Something light with body() gives less, and bounces off.
+    who: "all", "players" or "creatures". hitbox: the names of the hitboxes that count, such as "horns" or ["claw", "tail"]: then it is how fast that bone goes that counts, so a tail that sweeps
+    around hits as well. Default: its whole body. cooldown: seconds before the same one can be hit again. burn, inflict: as in at(). effect, sound: where they touch, such as `fx.burst(...)`.
+    when: only while this holds, such as a flag that is on during a charge.
+    `on("hit", over=8, ...)` does anything else at such a moment. It leaves alone who threw it, riders, friends, and creatures of its own mod that it does not fight. The same on Bedrock.
+    """
+    where = "behavior.collide"
+    for name, value, low, high in (("damage", damage, 0, 100), ("above", above, 1, 100), ("most", most, 0, 1000), ("push", push, 0, 5), ("cooldown", cooldown, 0, 60)):
+        _within(where, name, value, low, high)
+    if who not in ("all", "players", "creatures"):
+        raise McfaError(where, f"who={who!r} is not known", 'use "all", "players" or "creatures"')
+    _something(where, "to whom it hits", damage, push, burn, inflict, effect, sound, ways="damage, push, burn, inflict, effect or sound")
+    names = [hitbox] if isinstance(hitbox, str) else list(hitbox)
+    if not all(isinstance(n, str) for n in names):
+        raise McfaError(where, f"hitbox={hitbox!r} is not possible", 'use the name that you gave it: hitbox="horns" for behavior.hitbox("horns", bone)')
+    params = {"per": damage, "above": above, "limit": most, "throws": push, "who": who, "hitboxes": names, "again": cooldown, "when": _when(where, when)}
+    return _deed(where, "mcforall:collide", params, effect, "spot", None, sound, 0, 0, burn, inflict, 0, 0, None, 0, 0, None, 1, 1, False, None, 0)
 
 
 def java(type: str, **params) -> Behavior:
@@ -639,4 +664,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "breed", "choice", "drop", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]

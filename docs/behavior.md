@@ -44,6 +44,7 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.ride(...)`: a saddle and keys, see [riding.md](riding.md).
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws another entity at the mark `throw`, and `b.body(...)` gives such a thing
   physics instead of a will: see [physics](physics.md).
+- `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
 - `b.attack(clip, b.at(mark, ...), ...)`: an attack of your own, made of steps: [below](#an-attack-of-your-own).
 - `inflict=("poison", 5, 2)` on `b.melee` and `b.breath`: an effect of the game for who it hits, with seconds and level.
 - `b.on(event, ...)`: when something happens, do that. With a clip that belongs in one place, such as waking up or a roar, `stay=True` keeps it there until the clip ends. `b.flee`, `b.lure`, `b.tame`, `b.breed`, `b.talk`, `b.trade` and `b.boss`: see [world.md](world.md).
@@ -130,6 +131,65 @@ Some that work:
 | blink and stab | `at("gone", teleport=True, effect=...)`, `at("stab", radius=2, damage=6)` |
 
 What the clip shows, such as smoke from a mouth, stays in the clip: `clip.effect(...)`.
+
+## Running into somebody
+
+`b.collide(...)` makes a collision hurt: a rock that a golem throws, a ram that charges, a ball on a chain. Only what has it does so. Walking creatures and crates that lie around do nothing to anybody.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+STONE, WOOL, HORN = mat.stone("#7a7d80"), mat.color("#d8cfbd", grain=0.2), mat.color("#5b4a36")
+
+# A rock: at 16 blocks per second it takes (16 - 6) x 1 = 10 points, and a tap takes nothing
+rock = Model("rock")
+rock.bone("rock", pivot=(0, 5, 0)).box((10, 10, 10), STONE, center=(0, 5, 0))
+mod.entity("rock", rock, width=0.62, height=0.62, behavior=[
+    b.body(shape="ball", material="stone", life=10), b.collide(damage=1, above=6, most=16, push=0.8, effect=fx.burst("smoke", "#8a8d90", 8))])
+
+golem = Model("golem")
+body = golem.bone("body", pivot=(0, 12, 0))
+body.box((14, 16, 10), STONE, center=(0, 20, 0))
+arm = body.bone("arm", pivot=(0, 27, 0))
+arm.box((22, 5, 5), STONE, center=(0, 27, 0))
+arm.box((5, 14, 5), STONE, center=(9, 20, 0)).box((5, 14, 5), STONE, center=(-9, 20, 0))
+arm.locator("hands", (0, 12, -4))
+for side, x in (("left", 4), ("right", -4)):
+    golem.bone(f"{side}_leg", pivot=(x, 12, 0)).box((5, 12, 6), STONE, center=(x, 6, 0)).touches("body")
+walk = golem.clip("walk", 1.2, loop=True, speed=1)
+for leg, swing in zip(("left_leg", "right_leg"), (22, -22)):
+    walk.rotate(leg, {0: (swing, 0, 0), 0.6: (-swing, 0, 0), 1.2: (swing, 0, 0)}, ease="smooth")
+golem.clip("toss", 1.4).rotate("arm", {0: (0, 0, 0), 0.6: (-170, 0, 0), 0.8: (-60, 0, 0), 1.4: (0, 0, 0)}, ease="smooth").mark("throw", at=0.7)
+mod.entity("golem", golem, width=1.2, height=1.9, health=50, speed=0.2, behavior=[
+    b.wander(), b.hunt(), b.throw("toss", "rock", at="hands", speed=20, range=18)])
+
+# A ram: only its horns, and only while it charges
+ram = Model("ram")
+trunk = ram.bone("trunk", pivot=(0, 9, 0))
+trunk.box((9, 9, 15), WOOL, center=(0, 11, 0))
+head = trunk.bone("head", pivot=(0, 13, -7))
+head.box((6, 6, 6), WOOL, center=(0, 14, -10))
+horns = head.bone("horns", pivot=(0, 16, -12))
+horns.box((12, 4, 4), HORN, center=(0, 15, -13))
+for side, x in (("left", 3), ("right", -3)):
+    for end, z in (("front", -5), ("back", 5)):
+        ram.bone(f"{end}_{side}_leg", pivot=(x, 7, z)).box((3, 7, 3), HORN, center=(x, 3.5, z))
+ram.clip("charge", 2).mark("aim", 0.1).mark("go", 0.9).mark("stop", 1.7).rotate("head", {0: (0, 0, 0), 0.6: (35, 0, 0), 1.7: (35, 0, 0), 2: (0, 0, 0)}, ease="smooth")
+mod.entity("ram", ram, width=0.9, height=1.1, health=20, behavior=[
+    b.wander(), b.hunt(),
+    b.attack("charge", b.at("aim", to="self", effect=fx.warn(seconds=0.8, lane=(9, 2))), b.at("go", until="stop", dash=13, flag="charging"), b.at("stop", flag="!charging"), range=(3, 9), cooldown=4),
+    b.collide(damage=0.8, above=7, most=12, push=1, hitbox="horns", when="charging")], hitboxes=[b.hitbox("horns", horns)])
+```
+
+- **How much**: `damage` points for every block per second above `above`, up to `most`. The speed is that of the two together: running away helps, and running into it is worse. As with any
+  blow of a creature, a player takes less on easy and more on hard, and armor and a shield help.
+- **When**: only while it goes faster than `above` itself. Somebody who runs into a thing that stands still is not hurt. A player walks 4.3 blocks per second and sprints 5.6, so with `above=6` nobody is hurt by what
+  only walks. `when="charging"` asks for a flag as well.
+- **What counts**: its whole body, or with `hitbox="horns"` only those hitboxes. Then the speed of that bone counts, so a tail that sweeps around hits while the creature stands still.
+- **For whom**: `who="players"` or `"creatures"`, or everybody. Not who threw it, riders, friends, and creatures of its own mod that it does not fight. The same one is hit again after `cooldown` seconds.
+- `push` is the share of the speed that they get. A light body gives less of it and is stopped, a heavy one goes on. `burn`, `inflict`, `effect` and `sound` as in an attack; `b.on("hit", over=8, ...)` for anything else.
+- **What it costs**: a server looks for others only in the ticks in which it is that fast, and only close around it. However fast it goes, it does not pass through somebody without hitting.
+- It is not a wall: nobody stands on it or is stopped by it. For that there is `b.body(carries=True)`, see [physics](physics.md#bodies).
 
 ## Hitboxes
 

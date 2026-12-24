@@ -40,6 +40,8 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "rubble": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(isinstance(p, Rubble) for p in x.parts)][:2],
         "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() and not e.spots for e in x.emitters)],
         "ahead": [{"id": f"{m.id}:{n}", "far": max(a for e in x.emitters for a, _ in e.spots)} for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.spots for e in x.emitters)],
+        "collides": [{"id": f"{m.id}:{n}", "speed": b.params["above"] + 10, "away": 1.2 + e.width / 2} for m in mods for n, e in m.entities.items() for b in e.behavior
+                     if b.type == "mcforall:collide" and b.params["who"] != "creatures" and b.params["per"] and not b.params["when"] and not b.params["hitboxes"]],
         "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width, e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],

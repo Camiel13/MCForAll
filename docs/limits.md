@@ -46,6 +46,7 @@
   still goes through the pieces.
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
   checked.
+- `b.collide` works on the server, so a Bedrock player loses health and is pushed as a Java player is: a program that joins as one got both. How that push feels in that game was not checked.
 - Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
 - Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).

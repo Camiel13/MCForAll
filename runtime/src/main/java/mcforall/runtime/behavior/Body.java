@@ -168,7 +168,7 @@ public final class Body implements Behavior, Bodies.Mover {
         if (onHit != null && v.length() >= hitSpeed) {
             Entity met = meets(mob, v);
             if (met != null) {
-                burst(mob, level, mob.position().add(v.scale(0.5)));
+                burst(mob, level, mob.position().add(v.scale(0.5)), v);
                 return;
             }
         }
@@ -179,7 +179,7 @@ public final class Body implements Behavior, Bodies.Mover {
         boolean wet = mob.isInWater();
         Bodies.Step step = Bodies.step(mob, wet ? gravity * 0.25 : gravity, bounce, friction, wet ? 0.9 : Math.exp(-drag / 20));
         if (onHit != null && step.speed() >= hitSpeed) {
-            burst(mob, level, mob.position());
+            burst(mob, level, mob.position(), Vec3.ZERO);
             return;
         }
         if (step.speed() > gravity * 3) mob.needsSync = true;
@@ -267,7 +267,7 @@ public final class Body implements Behavior, Bodies.Mover {
             Sounds.play(level, knock, mob.position(), SoundSource.NEUTRAL, (float) Math.clamp(hit * 0.1, 0.1, 1), (float) Math.clamp(1.4 - 0.45 * size, 0.55, 1.4), p -> true);
         }
         if (hit > 1) mob.hit(hit);
-        if (onHit != null && hit >= hitSpeed * 20 && !mob.isRemoved()) burst(mob, level, mob.position());
+        if (onHit != null && hit >= hitSpeed * 20 && !mob.isRemoved()) burst(mob, level, mob.position(), Vec3.ZERO);
     }
 
     @Override
@@ -316,6 +316,63 @@ public final class Body implements Behavior, Bodies.Mover {
         else rigid.strike(new Vector3d(way.x, way.y, way.z).mul(fast), rigid.meets(new Vector3d(from.x, from.y, from.z), new Vector3d(look.x, look.y, look.z), REACH));
     }
 
+    // ---- for Collide ----
+
+    /** Who threw it, or null. */
+    LivingEntity thrower() {
+        return thrower instanceof LivingEntity l && !l.isRemoved() ? l : null;
+    }
+
+    /** Whether it only just left the hand of this one. */
+    boolean leaves(Entity e) {
+        return e == thrower && age < LEAVES_THROWER;
+    }
+
+    boolean hangs() {
+        return rigid != null && rigid.hook != null;
+    }
+
+    /** Blocks per tick that no part of it exceeds. */
+    double fastest() {
+        return slept ? 0 : (rigid.velocity.length() + rigid.spin.length() * rigid.radius()) / 20;
+    }
+
+    /** How far what hangs goes in a tick at the place where it is nearest to this box: the end of a beam goes faster than its middle. */
+    Vec3 speedAt(AABB b) {
+        Vector3d r = new Vector3d(Math.clamp(rigid.at.x, b.minX, b.maxX), Math.clamp(rigid.at.y, b.minY, b.maxY), Math.clamp(rigid.at.z, b.minZ, b.maxZ)).sub(rigid.at);
+        if (r.length() > rigid.radius()) r.normalize(rigid.radius());
+        Vector3d v = new Vector3d(rigid.spin).cross(r).add(rigid.velocity);
+        return new Vec3(v.x, v.y, v.z).scale(0.05);
+    }
+
+    /** The room that it takes, however it is turned. */
+    AABB around() {
+        if (rigid == null) return mob.getBoundingBox();
+        double r = rigid.radius();
+        return new AABB(rigid.at.x - r, rigid.at.y - r, rigid.at.z - r, rigid.at.x + r, rigid.at.y + r, rigid.at.z + r);
+    }
+
+    /** Whether its real shape touches this box somewhere on a way that ends {@code ahead} of where it is now. */
+    boolean sweeps(AABB box, Vec3 way, Vec3 ahead) {
+        if (rigid == null) return true;
+        int steps = Math.clamp((int) Math.ceil(way.length() / 0.3), 1, 16);
+        for (int i = 0; i <= steps; i++) if (rigid.in(box.move(way.scale(1 - (double) i / steps).subtract(ahead)), 0.05)) return true;
+        return false;
+    }
+
+    /** What is left of its speed after it ran into somebody, and how much of it they get: a pebble bounces off, a rock goes on. */
+    double share() {
+        double mass = rigid != null ? rigid.mass() : density * mob.getBbWidth() * mob.getBbWidth() * mob.getBbHeight();
+        return mass / (mass + SOMEBODY);
+    }
+
+    void slow(double share) {
+        mob.setDeltaMovement(mob.getDeltaMovement().scale(share));
+        if (rigid == null) return;
+        rigid.velocity.mul(share);
+        left = mob.getDeltaMovement();
+    }
+
     /** Whoever walks into it takes it along, as far as they are strong enough. */
     private void walkedInto(ServerLevel level) {
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, mob.getBoundingBox().inflate(0.4), e -> e != mob && e.isAlive() && !e.isSpectator())) {
@@ -359,7 +416,9 @@ public final class Body implements Behavior, Bodies.Mover {
         return null;
     }
 
-    private void burst(CarriedMob mob, ServerLevel level, Vec3 at) {
+    /** {@code ahead}: how much further it would have gone in this tick, into whoever is there. */
+    private void burst(CarriedMob mob, ServerLevel level, Vec3 at, Vec3 ahead) {
+        for (Collide c : mob.behaviors(Collide.class)) c.last(mob, level, ahead);
         mob.discard();
         Entity source = thrower != null && !thrower.isRemoved() ? thrower : null;
         Effects.play(level, onHit, at.add(0, mob.getBbHeight() * 0.3, 0), new Vec3(0, 1, 0), 1f, source);

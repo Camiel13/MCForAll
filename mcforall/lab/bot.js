@@ -174,6 +174,19 @@ async function main () {
     cmd('mcfa remove @e[tag=bot]')
     await comes('  and goes away', gone)
   }
+  // What runs into a Bedrock player: they lose health, and are told to move
+  for (const { id, speed, away } of spec.collides) {
+    cmd(`gamemode survival ${ME}`, `effect give ${ME} minecraft:instant_health 1 5 true`, `tp ${ME} 0.5 ${G} 0.5`)
+    await wait(1500)
+    const less = until('update_attributes', 'loss of health', p => p.runtime_entity_id === world.runtime_entity_id && p.attributes.some(a => a.name === 'minecraft:health' && a.current < 20), 6000)
+    const moved = until('set_entity_motion', 'push', p => p.runtime_entity_id === world.runtime_entity_id, 6000)
+    moved.catch(() => {})
+    cmd(`summon ${id} 0.5 ${G + 0.02} ${0.5 - away} {Motion:[0.0,0.0,${Math.min(9.5, speed / 20)}],Tags:["bot"]}`)
+    await comes(`${id} hurts a Bedrock player whom it runs into`, less, p => `${p.attributes.find(a => a.name === 'minecraft:health').current} of 20 left`)
+    const push = await moved.catch(() => null)
+    show('  and pushes them the way that it went', push?.velocity.z > 0.05 && push.velocity.y > 0.05, plain(push?.velocity ?? null))
+    cmd('mcfa remove @e[tag=bot]', `gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
+  }
   const things = [...spec.entities, ...spec.items]
   const items = things.length ? plain((await registry)?.itemstates || []) : ''
   for (const e of things) {

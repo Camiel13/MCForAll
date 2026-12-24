@@ -14,7 +14,7 @@ import net.minecraft.world.level.storage.ValueOutput;
  * When something happens it does an {@link Act}. {@code event}: "used" (a player uses {@code item} on it), "hurt", "kill",
  * "target" and "calm" (it gets an enemy, and has none any more), "low" (less than the share {@code below} of its health),
  * "near" and "away" (a player comes within {@code within} blocks, and the last one leaves), "spawn" (once in its life),
- * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), and "hit" (a body hits something faster than {@code over} blocks per second).
+ * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), and "hit" (a body hits something faster than {@code over} blocks per second, or a creature somebody with {@link Collide}).
  */
 final class On implements Behavior {
     private final String event, when, use, key;

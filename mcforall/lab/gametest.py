@@ -71,6 +71,7 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         t.check(f"flag {flag} changes", ("true" in trial.cmd(f"mcfa flag {ME} {flag}")[0].lower()) != old)
     _item(t, kind, e)
     _reacts(t, mod, kind, e, middle)
+    _collides(t, mod, kind, e)
     if e.scenery:
         _summon(kind, at=middle)
         _scenery(t, e, middle)
@@ -321,7 +322,7 @@ def _reacts(t, mod, kind, e, at):
     """Everything in behavior.on that always happens: let it happen, and see whether it does what it says."""
     for b in (b for b in e.behavior if b.type == "mcforall:on" and b.params["chance"] >= 1):
         p, event = b.params, b.params["event"]
-        if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20 or event == "hit" and _physics(e)["hang"]:
+        if event in ("kill", "calm") or event == "target" and e.scenery or event == "every" and p["every"] > 20 or event == "hit" and ("mcforall:body" not in {x.type for x in e.behavior} or _physics(e)["hang"]):
             continue
         trial.clear()
         mode = "survival" if event == "used" and p["use"] or event == "target" else "creative" if event in ("used", "near", "away") else "spectator"        # nobody comes near as a spectator, or gets attacked
@@ -793,6 +794,44 @@ def _scenery(t, e, middle):
     time.sleep(0.5)
     t.check("and takes them with it", barriers() == 0)
     trial.cmd(f"fill -4 {G} -4 4 {G + 8} 4 minecraft:air replace minecraft:barrier")
+
+
+def _collides(t, mod, kind, e):
+    """behavior.collide: it hurts whoever it runs into when it is fast, more when it is faster, and nobody when it is slow."""
+    for p in (b.params for b in e.behavior if b.type == "mcforall:collide"):
+        body = "mcforall:body" in {b.type for b in e.behavior}
+        mine = [x for x in e.parts if x.name in p["hitboxes"]]
+        if body and (p["when"] or _physics(e)["hang"]) or mine and all(x.center[1] / 16 - x.height / 2 > 1.3 for x in mine):
+            print("not checked: collide() of a body with a condition or a hook, or of a hitbox that is higher than a cow", flush=True)
+            continue
+        players, took = p["who"] == "players", {}
+        who = lab.VIEWER if players else OTHER
+        slow, fast, faster = max(0.4, p["above"] * 0.5), p["above"] + 6, p["above"] + 12
+        for speed in (slow, fast, faster):
+            trial.clear()
+            away = 1.25 + max([e.width / 2, *(x.width / 2 - x.center[2] / 16 for x in mine)])          # it looks south, and its model north
+            if players:
+                trial.cmd(f"gamemode survival {who}", f"effect give {who} minecraft:instant_health 1 5 true", f"tp {who} 0.5 {G} {0.5 + away:.2f}")
+            else:
+                trial.cmd(f"summon minecraft:cow 0.5 {G} {0.5 + away:.2f} {{Tags:[\"mcfa_other\"]}}", f"attribute {OTHER} minecraft:movement_speed base set 0", f"attribute {OTHER} minecraft:max_health base set 400",
+                          f"data merge entity {OTHER} {{Health:300f}}")
+            time.sleep(0.6)
+            before, at = trial.number(who, "Health"), trial.place(who)
+            _summon(kind, f",Motion:[0.0,0.0,{min(9.5, speed / 20):.3f}]" if body else "", (0.5, G + 0.02, 0.5))
+            if not body:
+                trial.until(_there, 3)
+                _meet(p["when"])
+                trial.cmd(f"tp {ME} 0.5 {G} 0.5 0 0", f"mcfa push {ME} 0 0 {speed}")
+            trial.until(lambda: trial.number(who, "Health") < before, 1.5, 0.05)
+            _rest(0.5)
+            took[speed] = before - trial.number(who, "Health"), trial.place(who)[2] - at[2]
+        said = ", ".join(f"{v:g} blocks/s takes {hurt:.1f} and moves them {far:.1f}" for v, (hurt, far) in took.items())
+        t.check("leaves alone whom it touches slowly", took[slow][0] == 0, said)
+        if p["per"]:
+            t.check("hurts whom it runs into, more when it is faster", 0 < took[fast][0] and (took[fast][0] < took[faster][0] or took[fast][0] >= p["limit"] * 0.7) and took[faster][0] <= p["limit"] + 0.01, said)
+        if p["throws"] >= 0.3:
+            t.check("and pushes them the way that it went", took[faster][1] > 0.2, said)
+    trial.cmd(f"gamemode spectator {lab.VIEWER}")
 
 
 def _body(t, mod, kind, e):
