@@ -61,6 +61,7 @@ public final class McForAll implements ModInitializer {
         Rules.register();
         Boards.register();
         Menus.register();
+        Music.register();
         Advances.register();
         Loot.register();
         mcforall.runtime.behavior.Market.read().run();

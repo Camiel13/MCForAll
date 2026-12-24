@@ -54,7 +54,7 @@ public final class Rules {
     private static final int LOOK = 10, NUMBERS = 5;      // ticks between two looks at where players are and what they carry, and at the numbers
 
     /** Where something has to happen. Empty lists: anywhere. {@code area}: two corners, or null. */
-    private record Where(List<String> dimensions, List<String> biomes, List<String> structures, int[] area) {
+    record Where(List<String> dimensions, List<String> biomes, List<String> structures, int[] area) {
         static Where of(JsonObject o) {
             int[] area = null;
             if (o.has("area") && !o.get("area").isJsonNull()) {

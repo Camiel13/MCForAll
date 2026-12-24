@@ -4,6 +4,7 @@ import mcforall.runtime.CarriedMob;
 import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.Menus;
+import mcforall.runtime.Music;
 import mcforall.runtime.OwnBlocks;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
@@ -247,6 +248,19 @@ public final class Mcfa {
         Identifier name = Identifier.parse(id);
         known(Menus.all().contains(name) ? name : null, "screen", id, Menus.all());
         Menus.ask(player, name);
+    }
+
+    // ---- music
+
+    /** Plays music of a mod made with MCForAll for a player, above all other music, until this is called with null. */
+    public static void music(String id, ServerPlayer player) {
+        if (id == null) {
+            Music.play(player, null);
+            return;
+        }
+        Identifier name = Identifier.parse(id);
+        known(Music.all().contains(name) ? name : null, "music", id, Music.all());
+        Music.play(player, name);
     }
 
     // ---- blocks

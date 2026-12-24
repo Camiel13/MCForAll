@@ -35,6 +35,10 @@ WORDS = {
     "Mod.enchantment": "enchantment enchantments enchant enchanting enchanted_book enchanting_table curse_of anvil",
     "Mod.item(enchants=)": "enchantable",
     "Mod.item(enchanted=)": "pre_enchanted sharpness unbreaking looting_sword",
+    "Mod.music": "music soundtrack background_music theme battle_music boss_music ambience silence playlist",
+    "Mod.item(disc=)": "record disc jukebox music_disc",
+    "sound.song": "melody composition chords bass drums bpm tempo beat",
+    "behavior.music": "fight_music combat_music boss_theme",
     "Mod.menu": "gui screen menu interface window hud_menu custom_gui chest_gui container_screen shop_menu inventory_screen",
     "Mod.menu(keeps=)": "bag backpack ender_chest personal_storage",
     "menu.slot": "slot input_slot output_slot fuel_slot",
@@ -324,7 +328,6 @@ WORDS = {
 }
 
 MISSING = {
-    "music soundtrack record disc jukebox background_music": "music that plays by itself, or a record. `mod.sound` with `sound.tune` or `sound.from_file` is a piece of music that behavior.on, an effect or /mcfa sound starts",
     "dimension dimensions world portal_world nether end": "a dimension of its own. A structure, fog and a scene make a place in the world that is there",
     "own_biome new_biome biome_source": "a biome of its own. behavior.wild, block.patch and mod.structure use those of the game",
     "brewing brew brewing_stand": "something to make in a brewing stand. A drink is `mod.item(drink=True)`, made with recipe=",

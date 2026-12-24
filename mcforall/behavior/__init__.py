@@ -230,6 +230,14 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
     return Behavior("mcforall:boss", {"color": color, "within": within, "parts": parts, "when": _when("behavior.boss", when)})
 
 
+def music(name: str, within: float = 40, fight: bool = True, when: "str | None" = None) -> Behavior:
+    """Music of `mod.music` for everyone within so many blocks, above all other music: of a boss, a dancer, a parade. fight: only while it has an enemy; False: as long as it lives and `when` holds. It goes on for a few seconds after
+    that. The music of a place comes back when it stops. name: of the music."""
+    if not 1 <= within <= 256:
+        raise McfaError("behavior.music", f"within={within!r} is not possible", "use 1 to 256 blocks")
+    return Behavior("mcforall:music", {"name": name, "within": within, "fight": bool(fight), "when": _when("behavior.music", when)})
+
+
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
        item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
@@ -733,4 +741,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]

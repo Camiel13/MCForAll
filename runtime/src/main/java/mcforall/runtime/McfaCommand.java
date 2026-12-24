@@ -150,6 +150,9 @@ final class McfaCommand {
                         .then(argument("status", IdentifierArgument.id()).suggests(names(c -> Statuses.all().stream().map(Identifier::toString))).executes(c -> status(c, 30, 1))
                                 .then(argument("seconds", FloatArgumentType.floatArg(0, 3600)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), 1))
                                         .then(argument("level", FloatArgumentType.floatArg(1, 10)).executes(c -> status(c, FloatArgumentType.getFloat(c, "seconds"), Math.round(FloatArgumentType.getFloat(c, "level")))))))))
+                .then(literal("music").then(literal("stop").executes(c -> music(c, null, List.of(c.getSource().getPlayerOrException()))).then(argument("players", EntityArgument.players()).executes(c -> music(c, null, EntityArgument.getPlayers(c, "players")))))
+                        .then(argument("music", IdentifierArgument.id()).suggests(names(c -> Music.all().stream().map(Identifier::toString))).executes(c -> music(c, IdentifierArgument.getId(c, "music"), List.of(c.getSource().getPlayerOrException())))
+                                .then(argument("players", EntityArgument.players()).executes(c -> music(c, IdentifierArgument.getId(c, "music"), EntityArgument.getPlayers(c, "players"))))))
                 .then(literal("menu").then(argument("menu", IdentifierArgument.id()).suggests(names(c -> Menus.all().stream().map(Identifier::toString))).executes(c -> menu(c, List.of(c.getSource().getPlayerOrException())))
                         .then(argument("players", EntityArgument.players()).executes(c -> menu(c, EntityArgument.getPlayers(c, "players"))))))
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
@@ -233,6 +236,16 @@ final class McfaCommand {
                                 .then(literal("to").then(argument("there", Vec3Argument.vec3()).executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), 1f))))
                                 .then(argument("scale", FloatArgumentType.floatArg(0.05f, 20f))
                                         .executes(c -> effect(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "scale"))))))));
+    }
+
+    private static int music(CommandContext<CommandSourceStack> c, Identifier id, java.util.Collection<ServerPlayer> players) {
+        if (id != null && !Music.all().contains(id)) {
+            c.getSource().sendFailure(Component.literal("There is no music " + id + "; there is: " + Music.all()));
+            return 0;
+        }
+        players.forEach(p -> Music.play(p, id));
+        c.getSource().sendSuccess(() -> Component.literal(id == null ? "Music goes on as usual for " + players.size() + " players" : "Plays " + id + " for " + players.size() + " players, until /mcfa music stop"), true);
+        return players.size();
     }
 
     private static int menu(CommandContext<CommandSourceStack> c, java.util.Collection<ServerPlayer> players) {

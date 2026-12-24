@@ -71,6 +71,9 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for m in mod.menus.values():
         for language, text in m.title.items():
             words.setdefault(language, {})[f"menu.{mod.id}.{m.name}"] = text
+    for m in mod.pieces.values():
+        for language, text in m.title.items():
+            words.setdefault(language, {})[f"music.{mod.id}.{m.name}"] = text
     for a in mod.advancements.values():
         for what, text in (("title", a.title), ("text", a.text)):
             for language, line in text.items() if isinstance(text, dict) else ():
@@ -156,7 +159,7 @@ def params(mod: Mod, b) -> dict:
     if out.get("steps"):
         out["steps"] = [params(mod, s) for s in out["steps"]]
     if out.get("when"):
-        out["when"] = "&".join(whole(mod, p) for p in out["when"].split("&"))
+        out["when"] = condition(mod, out["when"])
     for key in ("add", "set"):
         if isinstance(out.get(key), dict):
             out[key] = {whole(mod, n): v for n, v in out[key].items()}
@@ -169,6 +172,8 @@ def params(mod: Mod, b) -> dict:
         out["earn"] = advancement_id(mod, out["earn"])
     if out.get("opens"):
         out["opens"] = out["opens"] if ":" in out["opens"] else f"{mod.id}:{out['opens']}"
+    if b.type == "mcforall:music":
+        out["name"] = out["name"] if ":" in out["name"] else f"{mod.id}:{out['name']}"
     for key in ("say", "text", "title", "label"):
         if out.get(key):
             out[key] = _filled(mod, out[key])
@@ -247,12 +252,21 @@ def _rule(mod: Mod, b) -> dict:
     if out["event"] in ("broken", "placed"):
         out["of"] = [n if n[0] == "#" else block_id(mod, n) for n in out["of"]]
     if out["to"] not in ("self", "team", "all"):
-        out["to"] = "&".join(whole(mod, p) for p in out["to"].split("&"))
+        out["to"] = condition(mod, out["to"])
     out["team"] = [t if t == "none" else f"{mod.id}.{t}" for t in out["team"]]
     if out["event"] == "earned":
         out["of"] = [advancement_id(mod, n) for n in out["of"]]
-    out["structure"] = [n if ":" in n else f"{mod.id}:{n}" if n in mod.structures else f"minecraft:{n}" for n in out["structure"]]
+    out["structure"] = [structure_id(mod, n) for n in out["structure"]]
     return out
+
+
+def structure_id(mod: Mod, name: str) -> str:
+    return name if ":" in name else f"{mod.id}:{name}" if name in mod.structures else f"minecraft:{name}"
+
+
+def condition(mod: Mod, when: "str | None") -> "str | None":
+    """With the names of its numbers whole."""
+    return when and "&".join(whole(mod, p) for p in when.split("&"))
 
 
 def whole(mod: Mod, name: str) -> str:

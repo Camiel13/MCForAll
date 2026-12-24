@@ -67,6 +67,7 @@ public final class Live {
         blocks.run();
         rules.run();
         Menus.read().run();
+        Music.read().run();
         boards.run();
         advances.run();
         loot.run();

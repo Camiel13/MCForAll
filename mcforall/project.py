@@ -87,6 +87,7 @@ class Mod:
         self.advancements: dict = {}
         self.statuses: dict = {}
         self.menus: dict = {}
+        self.pieces: dict = {}
         self.enchantments: dict = {}
         self.recipes: list = []                        # (what comes out, its recipe), of recipe()
         self.found: list = []                          # what loot() and trades() were given
@@ -158,6 +159,35 @@ class Mod:
         if mist is not None and not isinstance(mist, str):
             mist = self._inner_effect(f"{name}_mist", mist)
         self.fogs[name] = Fog(color, float(start), float(end), float(blend), mist)
+        return name
+
+    def music(self, name: str, *tracks, title=None, when: "str | None" = None, time: "str | None" = None, dimension=(), biome=(), structure=(), area=None, always: bool = False, volume: float = 0.5,
+              fade: float = 2, pause: float = 0) -> str:
+        """Add music of a place, a time of day or a moment: `mod.music("mines", sound.song(...), structure="mine")`. For who hears it the music of the game is still.
+
+        tracks: `sound.song(...)`, other sounds, or `sound.from_file("music/theme.ogg")`, which may have two channels. More than one play one after another; none is silence, where the music of the game stops too.
+        When it plays, and with more than one of these all of them have to fit: dimension, biome, structure and area as in rule.on; time: "day" or "night"; when: numbers, `when="score.playing==1"`. always: everywhere, when nothing
+        above it in the content files fits: of all music that fits, the first one plays. Without any of these it only plays where something asks for it: `behavior.music` for a fight, `mod.item(..., disc=name)`, or `/mcfa music <mod id>:<name>`.
+        volume: 0 to 1. fade: seconds in which it comes up, and goes over into other music. pause: seconds of silence before the next track, or before it begins again. title: what a jukebox says, a text or one per language.
+
+        Bedrock players and Java players without the mod hear it too, but it begins and ends at once, without fade. Returns the name."""
+        from .model.ir import Music
+        from .rule import _corners
+        from .behavior import _names, _shared
+        from .sound import Sound
+        where = f"music {name!r}"
+        self._name(where, name, self.pieces)
+        tracks = [t for one in tracks for t in (one if isinstance(one, (list, tuple)) else (one,))]
+        if not all(isinstance(t, Sound) for t in tracks):
+            raise McfaError(where, "a track is a sound", 'write for example mod.music("mines", sound.song(0.25, ("bell", "c5 e5 g5 e5")), structure="mine")')
+        if time not in (None, "day", "night"):
+            raise McfaError(where, f"time={time!r} is not known", 'use "day" or "night"')
+        if not 0 < volume <= 1 or not 0 <= fade <= 30 or not 0 <= pause <= 3600:
+            raise McfaError(where, f"volume={volume}, fade={fade}, pause={pause} is not possible", "use a volume above 0 and up to 1, a fade of 0 to 30 seconds and a pause of 0 to 3600")
+        places = {"dimension": _names(where, dimension), "biome": _names(where, biome), "structure": _names(where, structure, own=True), "area": None if area is None else _corners(where, area)}
+        if area is not None:
+            places["dimension"] = places["dimension"] or ["minecraft:overworld"]
+        self.pieces[name] = Music(name, _title(where, name, title), tracks, places, _shared(where, when, None, None, True)["when"], time, bool(always), float(volume), float(fade), float(pause))
         return name
 
     def advancement(self, name: str, title, text, icon: str, when: "str | None" = None, parent: "str | None" = None, frame: str = "task", hidden: bool = False, quiet: bool = False,
@@ -250,7 +280,7 @@ class Mod:
         """Everything that something in this mod does: what creatures, items and blocks have and the rules, with the steps of an attack and the answers of a conversation. Not for content files."""
         from .behavior import Behavior
         all_ = [*(b for e in self.entities.values() for b in e.behavior), *(b for i in self.items.values() for b in i.does), *(b for k in self.blocks.values() for b in k.does), *(b for s in self.statuses.values() for b in s.does), *(b for e in self.enchantments.values() for b in e.does), *self.all_rules, *self.boards, *(b for m in self.menus.values() for p in m.parts for b in p.does),
-                *(Behavior("mcforall:part", {"title": p.title, "lore": p.lore, "when": p.when, "value": p.value, "most": p.most}) for m in self.menus.values() for p in m.parts if p.kind != "slot")]
+                *(Behavior("mcforall:playing", {"when": m.when}) for m in self.pieces.values() if m.when), *(Behavior("mcforall:part", {"title": p.title, "lore": p.lore, "when": p.when, "value": p.value, "most": p.most}) for m in self.menus.values() for p in m.parts if p.kind != "slot")]
         return [p for b in all_ if hasattr(b, "parts") for p in b.parts()]
 
     @staticmethod
@@ -370,7 +400,7 @@ class Mod:
 
     def item(self, name: str, picture, title=None, tool: bool = False, lore=(), glint: bool = False, stack: int = 64, lasts: int = 0, damage: "float | None" = None,
              swings: "float | None" = None, food=None, recipe=None, does=(), wear=None, held: "float | None" = None, press=None, drink: bool = False,
-             leaves: "str | None" = None, arrow: bool = False, enchants: "str | None" = None, enchanted=None):
+             leaves: "str | None" = None, arrow: bool = False, enchants: "str | None" = None, enchanted=None, disc: "str | None" = None):
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
         picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
@@ -382,6 +412,7 @@ class Mod:
         drink: it is drunk and not eaten; without food= also when somebody is not hungry, and `item.on("eaten", ...)` says what comes of it. leaves: the item that is left when one is used up, such as "glass_bottle".
         arrow: bows and crossbows of the game shoot it as an arrow, and `item.on("landed", ...)` says what happens where it hits. The game of Bedrock players draws a bow only for who has an ordinary arrow as well.
         enchants: an item of the game, "iron_sword": it takes the enchantments that this one takes, at the table and in an anvil. enchanted: what it has from the start: `{"sharpness": 3}`, also of `mod.enchantment`.
+        disc: music that a jukebox plays with it, of `mod.music` (its first track) or a record of the game, "cat".
         does: a list of `item.on(...)`. Creatures drop it with `drops=[name]`, and it works by its name in behavior.tame, lure, ride and on("used", item=...).
         """
         from .behavior import _names
@@ -422,12 +453,14 @@ class Mod:
         enchanted = {_names(where, n, own=True)[0]: level for n, level in dict(enchanted or {}).items()}
         if any(not isinstance(level, int) or not 1 <= level <= 255 for level in enchanted.values()):
             raise McfaError(where, f"enchanted={enchanted!r} is not possible", 'use a level from 1 to 255: {"sharpness": 3}')
+        if disc is not None and not isinstance(disc, str):
+            raise McfaError(where, f"disc={disc!r} is not possible", 'use the name of mod.music, or a record of the game: "cat"')
         if leaves is not None:
             leaves = _names(where, leaves, own=True)[0]
         art, model = _picture(where, picture, tool, self.root)
-        self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear else int(stack), int(lasts),
+        self.items[name] = Item(name, _title(where, name, title), art, bool(tool), lore, bool(glint), 1 if lasts or wear or disc and stack == 64 else int(stack), int(lasts),
                                 damage, swings, (int(food[0]), float(food[1]), len(food) == 3 and bool(food[2])) if food else None, recipe,
-                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow), enchants=enchants, enchanted=enchanted)
+                                [self._behavior(name, i, b, "item") for i, b in enumerate(does)], model, (22 if tool else 9) if held is None else float(held), wear, press, drink=bool(drink), leaves=leaves, arrow=bool(arrow), enchants=enchants, enchanted=enchanted, disc=disc)
         return name
 
     def enchantment(self, name: str, fits, title=None, levels: int = 1, changes=None, does=(), rarity: str = "common", found=("table", "loot", "trades"), curse: bool = False, without=()) -> str:

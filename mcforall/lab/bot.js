@@ -209,6 +209,16 @@ async function main () {
     }
     cmd(`clear ${ME}`)
   }
+  // Music goes along with the player
+  for (const m of spec.music) {
+    const starts = until('play_sound', 'music', p => p.name === m.sound, 8000), ends = until('stop_sound', 'end', p => p.name === m.sound, 20000)
+    ends.catch(() => {})
+    cmd(`mcfa music ${m.id} ${ME}`)
+    const here = await comes(`the music ${m.id} plays`, starts, p => `loudness ${p.volume}`)
+    if (here) show('  and goes along with the player', here.attach_options != null)
+    cmd(`mcfa music stop ${ME}`)
+    if (here) await comes('  and stops', ends)
+  }
   // A screen is a chest whose pictures are items; a player taps one, and the server does something
   const kinds = spec.menus.length ? new Map(((await registry)?.itemstates || []).map(i => [i.name, i.runtime_id])) : null
   for (const m of spec.menus) {

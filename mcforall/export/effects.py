@@ -9,6 +9,7 @@ from ..fx.sprites import Sheet, cover
 from ..project import Mod
 from .files import covering, json_bytes, png_bytes
 from .geometry import number, numbers
+from .music import bedrock_music, java_music
 
 NODES = 8           # straight pieces in a Bedrock curve
 FOG_STEPS = 12      # the same number as in FogZones.java
@@ -45,8 +46,9 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
         files[f"assets/{mod.id}/textures/effect/sheet_plain.png"] = png_bytes(covering(art.java, opacity=True))
     for name, effect in mod.effects.items():
         files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art), compact=True)
-    if mod.sounds:
-        entries = {}
+    more, entries = java_music(mod)
+    files |= more
+    if mod.sounds or entries:
         for name, s in mod.heard().items():
             entries[name] = {"subtitle": f"subtitles.{mod.id}.{name.removesuffix('_far') if name not in mod.sounds else name}", "sounds": [{"name": f"{mod.id}:{name}_{i}", "attenuation_distance": s.distance, "volume": number(s.volume)}
                                         for i in range(len(s.variants))]}
@@ -138,8 +140,9 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
     if any(effect.of(Flash) for effect in mod.effects.values()):
         files[f"{texture}_white.png"] = png_bytes(np.full((4, 4, 4), 255, np.uint8))
         files["particles/screen_flash.particle.json"] = json_bytes(_screen_flash(mod.id, f"{texture}_white"))
-    if mod.sounds:
-        entries = {}
+    more, entries = bedrock_music(mod)
+    files |= more
+    if mod.sounds or entries:
         for name, s in mod.heard().items():
             entries[f"{mod.id}:{name}"] = {"category": "neutral", "max_distance": number(s.distance * 1.5),
                                            "sounds": [{"name": f"sounds/{mod.id}/{name}_{i}", "volume": number(s.volume)} for i in range(len(s.variants))]}

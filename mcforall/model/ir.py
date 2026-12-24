@@ -311,6 +311,7 @@ class Item:
     arrow: bool = False                                # bows of the game shoot it
     enchants: "str | None" = None                      # an item of the game: it takes the same enchantments
     enchanted: dict = field(default_factory=dict)      # enchantment -> level, from the start
+    disc: "str | None" = None                          # music of the mod or a record of the game
 
 
 @dataclass
@@ -334,6 +335,27 @@ class MenuPart:
     high: int = 1
     full: "np.ndarray | None" = None
     empty: "np.ndarray | None" = None
+
+
+@dataclass
+class Music:
+    """tracks: Sounds, that play one after another; none is silence. title: per language. places: dimension, biome, structure as lists, and area. time: day, night or None. always: also without a place, a time or when.
+    fade: seconds. pause: seconds between two tracks."""
+    name: str
+    title: dict
+    tracks: list
+    places: dict
+    when: "str | None"
+    time: "str | None"
+    always: bool
+    volume: float
+    fade: float
+    pause: float
+
+    @property
+    def by_itself(self) -> bool:
+        """Whether it plays without something that asks for it."""
+        return bool(self.always or self.when or self.time or any(self.places.values()))
 
 
 @dataclass

@@ -64,6 +64,14 @@ def draw(sound: Sound) -> Image.Image:
     return image
 
 
+def preview_music(piece, root: Path, cache: "Path | None" = None) -> list[Path]:
+    """As of a sound: the picture of all tracks, and every one as a file."""
+    if not piece.tracks:
+        return []
+    from ..project import SoundEntry
+    return preview_sound(f"music_{piece.name}", SoundEntry(piece.tracks, 1, piece.volume, piece.title, 0, 0), root, cache)
+
+
 def preview_sound(name: str, entry, root: Path, cache: "Path | None" = None) -> list[Path]:
     """The picture of all variants of a sound, and every variant as a file to listen to."""
     out = root / ".mcfa" / "preview"

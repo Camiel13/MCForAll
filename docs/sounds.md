@@ -45,6 +45,8 @@ mod.entity("tinker", r, width=0.7, height=1.4, health=16, look=[head],
 
 Anything that can change during the sound is a number or a list of keys from 0 to 1: `pitch=[(0, 230), (0.2, 480), (1, 260)]`. `seed` gives another one of the same kind.
 
+`sound.song` makes [music](music.md) of more voices.
+
 ## Change and mix
 
 - `a + b` is both at once, `a + b.after(0.2)` one after the other, and `b.volume(0.3)` is how loud it is in the mix.

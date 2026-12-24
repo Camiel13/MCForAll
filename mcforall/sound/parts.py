@@ -8,8 +8,8 @@ import math
 import numpy as np
 
 from ..errors import McfaError
-from .files import RATE, Sound, _at, _keys, _swept, level
-from .synth import _band, _later, _slow, _time
+from .files import RATE, Sound, _at, _hz, _keys, _swept, level
+from .synth import _SELF, _band, _later, _slow, _time
 
 KINDS = {   # overtones as (times the pitch, loudness, how much sooner it dies), and whether it goes on for as long as you blow
     "pure": (((1, 1, 1),), True),
@@ -249,16 +249,98 @@ def step(ground: str = "earth", size: float = 1.0, claws: float = 0.0, seed: int
     return out + grains(0.05, 70, 2200, 5200, 0.004, seed=seed).volume(0.5 * claws) if claws else out
 
 
+def _notes(where: str, notes) -> tuple[list, int]:
+    """([when, how long, the notes at that moment], how long all of it is), in steps."""
+    out, at = [], 0
+    for word in notes.split() if isinstance(notes, str) else notes:
+        what, _, steps = str(word).partition(":")
+        if not (steps or "1").isdigit() or not 1 <= int(steps or 1) <= 256:
+            raise McfaError(where, f"{word!r} is not possible", 'after a note comes for how many steps it is: "c5:4"')
+        if what != "-":
+            out.append((at, int(steps or 1), what.split("+")))
+        at += int(steps or 1)
+    if not out:
+        raise McfaError(where, "there are no notes in it", 'write them with spaces: "c5 e5 g5"')
+    return out, at
+
+
 def tune(notes: str, every: float = 0.14, kind: str = "bell", length: "float | None" = None) -> Sound:
-    """A row of notes: a reward, a warning, a spell. notes: such as "c5 e5 g5 c6", or a list; "-" is a rest and "c4+e4+g4" a chord. every: seconds from one to the
-    next. length: seconds that each lasts (default: until the next one, and longer for a kind that rings out)."""
-    if length is None:
-        length = every if _pick("sound.tune", "kind", kind, KINDS)[1] else max(0.5, every * 3)
+    """A row of notes: a reward, a warning, a spell. notes: such as "c5 e5 g5 c6", or a list; "-" is a rest, "c4+e4+g4" a chord and "c5:4" a note of four steps. every: seconds from one to the
+    next. length: seconds that each lasts (default: until the next one, and longer for a kind that rings out). Music of more voices, that goes on, is sound.song."""
+    goes_on = _pick("sound.tune", "kind", kind, KINDS)[1]
     out = None
-    for i, group in enumerate(notes.split() if isinstance(notes, str) else notes):
-        for note in group.split("+") if group != "-" else ():
-            one = tone(note, length, kind).after(i * every)
+    for at, steps, together in _notes("sound.tune", notes)[0]:
+        for note in together:
+            one = tone(note, length or (every * steps if goes_on else max(0.5, every * (steps + 2))), kind).after(at * every)
             out = one if out is None else out + one
-    if out is None:
-        raise McfaError("sound.tune", "there are no notes in it", 'write them with spaces: "c5 e5 g5"')
     return out
+
+
+def song(every: float, *voices, loop: bool = True, echo: float = 0.2, seed: int = 1) -> Sound:
+    """Music of more voices, for `mod.music`: `sound.song(0.25, ("string", "c3:4 g3:4", 0.6), ("bell", "c5 e5 g5 - e5 - c5 -"), (sound.hit("drum"), "x - - x", 0.5))`.
+
+    every: seconds of one step. voices: each is (what plays, its notes) or (what plays, its notes, how loud). What plays is a kind of sound.tone, or any sound: that one plays as it is with "x", and higher or lower with a note,
+    where it is "c4" itself. notes: as in sound.tune, "c5 e5:2 - c4+e4+g4". A voice that is shorter than the longest begins again, until all are done. loop: it goes on without a seam when it begins again; False lets
+    the last notes ring out, for a piece that ends. echo: 0 to 1, the hall that it is played in. seed: which small differences there are between notes, as with who plays by hand."""
+    where = "sound.song"
+    if not 0.03 <= every <= 5 or not 0 <= echo <= 1:
+        raise McfaError(where, f"every={every}, echo={echo} is not possible", "use 0.03 to 5 seconds for a step, and an echo of 0 to 1")
+    read = []
+    for v in voices:
+        if not isinstance(v, (tuple, list)) or len(v) not in (2, 3) or not isinstance(v[0], (str, Sound)) or len(v) == 3 and not 0 < v[2] <= 4:
+            raise McfaError(where, f"{v!r} is not a voice", 'use (what plays, notes, how loud): ("bell", "c5 e5 g5", 0.8)')
+        if isinstance(v[0], str):
+            _pick(where, "what plays", v[0], KINDS)
+        notes, long = _notes(where, v[1])
+        for n in (n for _, _, together in notes for n in together if n != "x"):
+            _hz(where, n)
+        if isinstance(v[0], str) and any("x" in together for _, _, together in notes):
+            raise McfaError(where, f'"x" is not a note for {v[0]!r}', 'write "c4", or give a sound: (sound.hit("drum"), "x - x -")')
+        read.append((v[0], notes, long, float(v[2]) if len(v) == 3 else 1.0))
+    if not read:
+        raise McfaError(where, "nothing plays", 'give a voice: sound.song(0.25, ("bell", "c5 e5 g5 e5"))')
+    steps = max(long for _, _, long, _ in read)
+    if steps * every > 600:
+        raise McfaError(where, f"it takes {steps * every:.0f} seconds", "make it at most 600: give mod.music more than one piece")
+
+    def make():
+        rng, total, known = np.random.default_rng(seed), int(round(steps * every * RATE)), {}
+        out = np.zeros(total + 14 * RATE)
+
+        def one(plays, note, lasts):
+            if not isinstance(plays, str):
+                x = plays.samples if note == "x" else plays.pitch(_hz(where, note) / _hz(where, "c4")).samples
+                return x[:12 * RATE]
+            goes_on = KINDS[plays][1]
+            x = tone(note, min(12.0, max(0.12, every * lasts * 0.97) if goes_on else max(1.2, every * (lasts + 3))), plays).samples
+            return x * (1 if goes_on else 1.2)
+        for plays, notes, long, loud in read:
+            for again in range(0, steps, long):
+                for at, lasts, together in notes:
+                    if again + at >= steps:
+                        break
+                    hand = loud * (1 + 0.12 * rng.uniform(-1, 1)) * (1 if at % 4 == 0 else 0.86) / len(together) ** 0.6
+                    begin = int((again + at) * every * RATE)
+                    for note in together:
+                        key = (id(plays), note, lasts)
+                        if key not in known:
+                            known[key] = one(plays, note, lasts)
+                        x = known[key]
+                        out[begin:begin + len(x)] += x * hand
+        if echo:
+            out = Sound(out, key="a song").echo(echo * 0.6, 1.4).samples
+        if loop:                                       # what still sounds at the end goes on over the beginning
+            rest = out[total:]
+            out = out[:total].copy()
+            for k in range(0, len(rest), total):
+                part = rest[k:k + total]
+                out[:len(part)] += part
+        else:
+            loudest = np.abs(out).max()
+            out = out[:np.flatnonzero(np.abs(out) > loudest * 0.002)[-1] + 1]
+        return level(out)
+    return Sound(make=make, key=f"{_SELF} song {every} {[(p if isinstance(p, str) else _key(p), notes, loud) for p, notes, _, loud in read]} {loop} {echo} {seed}")
+
+
+def _key(sound: Sound) -> str:
+    return sound._changed("", lambda x: x).key

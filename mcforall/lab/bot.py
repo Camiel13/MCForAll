@@ -46,6 +46,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
+        "music": [{"id": f"{m.id}:{n}", "sound": f"{m.id}:music.{n}.0"} for m in mods for n, x in m.pieces.items() if x.tracks],
         "menus": [x for m in mods for x in _menus(m)],
         "words": [w for m in mods for w in _words(m)],
     }

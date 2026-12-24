@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from ..behavior import ATTACKS, SHARED, _asked
+from ..behavior import ATTACKS, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
 from ..fx.parts import Glow, Haze
 from ..model import ir
@@ -43,12 +43,12 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes or mod.statuses or mod.enchantments or mod.menus):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.pieces or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes or mod.statuses or mod.enchantments or mod.menus):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
-    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_menus(mod))
+    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_music(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_menus(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -67,11 +67,10 @@ def verdict(issues: list[Issue], command: str, more: str = "") -> list[str]:
 
 def _sounds(mod: Mod):
     """Check every packaged sound variant for validity, mono layout, clipping and loudness."""
-    cache = mod.cache("sounds")
-    for name, entry in mod.heard().items():
-        multi = len(entry.variants) > 1
-        for i, variant in enumerate(entry.variants):
-            where = f"sound {name!r} variant {i}" if multi else f"sound {name!r}"
+    cache, records = mod.cache("sounds"), {i.disc for i in mod.items.values() if i.disc}
+    for kind, name, all_ in [*(("sound", n, s.variants) for n, s in mod.heard().items()), *(("music", n, m.tracks) for n, m in mod.pieces.items())]:
+        for i, variant in enumerate(all_):
+            where = f"{kind} {name!r}" + (f" {'variant' if kind == 'sound' else 'track'} {i}" if len(all_) > 1 else "")
             try:
                 stats = loudness.measure(variant, cache=cache)
             except McfaError as e:
@@ -84,7 +83,7 @@ def _sounds(mod: Mod):
             if stats.duration == 0.0:
                 yield Issue("error", where, "it has no audio samples", "provide a non-empty mono Ogg Vorbis file or synthesis function")
                 continue
-            if stats.channels != 1:
+            if stats.channels != 1 and (kind == "sound" or name in records and i == 0):
                 yield Issue("warn", where, f"it has {stats.channels} channels (expected mono)",
                             "mix down to one channel so the game places the sound in 3D, for example: ffmpeg -i in.ogg -ac 1 -c:a libvorbis out.ogg")
             if stats.peak < loudness.SILENT_PEAK:
@@ -105,6 +104,26 @@ def _sounds(mod: Mod):
                 yield Issue("warn", where,
                             f"it is too quiet (peak {stats.peak_dbfs:.1f} dBFS, RMS {stats.rms_dbfs:.1f} dBFS)",
                             "normalize the sound towards -3 to -1 dBFS peak (about -18 to -12 dBFS RMS) and lower it in-game with volume=...")
+
+
+def _music(mod: Mod):
+    asked = {b.params["name"].removeprefix(f"{mod.id}:") for e in mod.entities.values() for b in e.behavior if getattr(b, "type", None) == "mcforall:music"} | {i.disc.removeprefix(f"{mod.id}:") for i in mod.items.values() if i.disc}
+    ran = " ".join(b.params["run"] for b in mod._deeds() if isinstance(b.params.get("run"), str))
+    above = None
+    for m in mod.pieces.values():
+        where = f"music {m.name!r}"
+        if not m.by_itself and m.name not in asked and f"{mod.id}:{m.name}" not in ran:
+            yield Issue("warn", where, "nothing plays it, only /mcfa music", f'give it a place, time= or when=, or always=True; or name it in behavior.music({m.name!r}) or mod.item(..., disc={m.name!r})', never=True)
+        if m.by_itself and above:
+            yield Issue("warn", where, f"it never plays by itself: {above!r} plays everywhere and comes first", f"put mod.music({above!r}, always=True) below it in the content files", never=True)
+        if m.always and not (m.when or m.time or any(m.places.values())):
+            above = above or m.name
+        if not m.tracks and m.name in {i.disc for i in mod.items.values()}:
+            yield Issue("error", where, "it is on a disc, and it has no track", "give it one: sound.song(...)")
+        yield from _waits(mod, where, [Behavior("mcforall:playing", {"when": m.when})])
+        for t in m.tracks:
+            if t.length > 900:
+                yield Issue("warn", where, f"a track takes {t.length / 60:.0f} minutes, and every player downloads it", "make it shorter, or let it begin again")
 
 
 def _cues(mod: Mod, e: ir.Entity):

@@ -9,6 +9,7 @@ import mcforall.runtime.PlacingItem;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.StatusPayload;
 import mcforall.runtime.fx.FogPayload;
+import mcforall.runtime.fx.MusicPayload;
 import mcforall.runtime.fx.PartPayload;
 import mcforall.runtime.fx.PlacesPayload;
 import net.fabricmc.api.ClientModInitializer;
@@ -55,8 +56,10 @@ public final class McForAllClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(PartPayload.TYPE, (payload, context) -> Director.receive(payload));
         ClientPlayNetworking.registerGlobalReceiver(StatusPayload.TYPE, (payload, context) -> StatusHud.set(payload.all()));
         ClientPlayNetworking.registerGlobalReceiver(FogPayload.TYPE, (payload, context) -> Haze.set(payload.fog().orElse(null)));
+        ClientPlayNetworking.registerGlobalReceiver(MusicPayload.TYPE, (payload, context) -> Tunes.receive(payload));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
             Haze.clear();
+            Tunes.clear();
             StatusHud.set(java.util.List.of());
             Director.clear();
         }));
@@ -68,6 +71,7 @@ public final class McForAllClient implements ClientModInitializer {
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.SPAWN_EGGS).register(tab -> CarriedTypes.all().values().forEach(d -> tab.accept(PlacingItem.of(d))));
         CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(tab -> OwnItems.open().forEach(id -> tab.accept(OwnItems.stack(id, 1, tab.getContext().holders()))));
         Cover.register();
+        Tunes.register();
         StatusHud.register();
         //? if >=1.21.6
         HudParts.register();

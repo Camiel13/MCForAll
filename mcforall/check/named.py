@@ -32,6 +32,11 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from _behaviors(where, it.does)
         yield from ((f"{where}, enchants", "item", n) for n in [it.enchants] if n)
         yield from ((f"{where}, enchanted", "enchantment", n) for n in it.enchanted)
+        if it.disc and it.disc not in mod.pieces:          # the game has no list of its songs, but an item for each
+            song = it.disc.removeprefix("minecraft:")
+            yield (f"{where}, disc", "item", f"music_disc_{song}") if ":" not in song and f"music_disc_{song}" in names.table("item") else (f"{where}, disc", "music", it.disc)
+    for m in mod.pieces.values():
+        yield from ((f"music {m.name!r}, {kind}", kind, n) for kind in ("biome", "structure") for n in m.places[kind])
     for e in mod.enchantments.values():
         where = f"enchantment {e.name!r}"
         yield from ((f"{where}, fits", "item", n) for n in e.fits if n not in FITS)
@@ -112,6 +117,8 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
             yield f"{where}, {what}, take", "item", b.params["take"][0]
         if b.params.get("opens"):
             yield f"{where}, {what}, opens", "menu", b.params["opens"]
+        if b.type == "mcforall:music":
+            yield f"{where}, {what}", "music", b.params["name"]
         if b.params.get("earn"):
             yield f"{where}, {what}, earn", "advancement", b.params["earn"]
         yield from ((f"{where}, {what}, inflict", "effect", one[0]) for one in b.params.get("inflict") or ())
@@ -147,14 +154,14 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     name, _, state = name.partition("[") if kind == "state" else (name, "", "")
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
-    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses, "enchantment": mod.enchantments, "menu": mod.menus}.get(kind, {})
+    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements, "effect": mod.statuses, "enchantment": mod.enchantments, "menu": mod.menus, "music": mod.pieces}.get(kind, {})
     if name in ("empty", "players") or (owner in ("", mod.id) or kind in ("block", "effect") and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:
         more = ', or use one of the game such as "entity.wolf.growl"' if kind == "sound" else ""
         return Problem(f"there is no {word} {short!r} in this mod{HERE}", f"use one of: {', '.join(own)}{more}" if own else f"add it with mod.{kind}{more}")
-    if kind == "menu":                                     # the game has none by a name
-        return Problem(f"there is no {word} {short!r} in this mod{HERE}", f"use one of: {', '.join(own)}" if own else "add it with mod.menu")
+    if kind in ("menu", "music"):                                     # the game has none by a name
+        return Problem(f"there is no {word} {short!r} in this mod{HERE}", f"use one of: {', '.join(own)}" if own else f"add it with mod.{kind}")
     if kind == "block" and not owner and short in mod.items:
         return Problem(f"{short!r} is an item, not a block", "make it with mod.block")
     there = names.table(("#" if tag else "") + kind)

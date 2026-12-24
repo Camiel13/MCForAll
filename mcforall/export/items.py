@@ -127,6 +127,9 @@ def stack(mod: Mod, it: ir.Item) -> dict:
         out["minecraft:enchantable"] = {"value": 14}      # as iron
     if it.glint:
         out["minecraft:enchantment_glint_override"] = True
+    if it.disc:
+        from .music import disc
+        out["minecraft:jukebox_playable"] = disc(mod, it.disc)
     if it.lasts:
         out |= {"minecraft:max_damage": it.lasts, "minecraft:damage": 0}
     if it.damage is not None or it.swings is not None:

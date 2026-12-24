@@ -195,12 +195,13 @@ def _preview(args):
             return {"images": items}, "\n".join(map(str, items)), True
     if args.effect and args.effect not in mod.effects:
         raise McfaError("preview", f"there is no effect {args.effect!r}", f"use one of: {', '.join(mod.effects) or 'none yet'}")
-    if args.sound and args.sound not in mod.sounds:
-        raise McfaError("preview", f"there is no sound {args.sound!r}", f"use one of: {', '.join(mod.sounds) or 'none yet'}")
+    if args.sound and args.sound not in mod.sounds and args.sound not in mod.pieces:
+        raise McfaError("preview", f"there is no sound {args.sound!r}", f"use one of: {', '.join([*mod.sounds, *mod.pieces]) or 'none yet'}")
     written = items
     if args.sound or not (args.entity or args.clip or args.effect or shot.name):
-        from .preview.sounds import preview_sound
+        from .preview.sounds import preview_music, preview_sound
         written += [w for n, s in mod.heard().items() if args.sound in ("", None, n, n.removesuffix("_far")) for w in preview_sound(n, s, args.root, mod.cache("sounds"))]
+        written += [w for n, m in mod.pieces.items() if args.sound in ("", None, n) for w in preview_music(m, args.root, mod.cache("sounds"))]
     if not (args.entity or args.clip or args.sound or shot.name):
         from .preview.make import preview_effect
         carried = {e for m in mod.entities.values() for e in [*(a.effect for a in m.attached), *(c[2] for clip in m.model.clips.values() for c in clip.effects)]}

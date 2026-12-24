@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from ..export.items import BASE, item_id
-from ..export.java import kind as kind_of
+from ..export.java import condition, kind as kind_of
 from ..fx import Rubble
 from ..fx.parts import VIEWS, Force
 from ..model import hull, ir
@@ -686,7 +686,7 @@ def whole_name(mod, name: str) -> str:
 
 def _allow(mod, p: dict):
     """Make the condition of an item, a block or a rule true."""
-    trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&")) if p["when"] else None))
+    trial.cmd(*trial.meet(None, condition(mod, p["when"])))
 
 
 def _meet(when: "str | None", yes: bool = True):
@@ -1651,7 +1651,7 @@ def _menu(t, mod: Mod, m):
         return
     seen = {}
     for i, p in enumerate(p for p in m.parts if p.kind != "slot"):
-        when = "&".join(whole_name(mod, w) for w in p.when.split("&")) if p.when else None
+        when = condition(mod, p.when)
         for other in seen.get(p.cells[0], ()):                                          # one that comes first at the same place
             trial.cmd(*trial.meet(None, other, False))
         trial.cmd(*trial.meet(None, when))
@@ -1721,6 +1721,59 @@ def _menu(t, mod: Mod, m):
                 trial.push(slot=y * 9 + x, key="shift")
     trial.close()
     trial.cmd(f"clear {lab.VIEWER}")
+
+
+def _music(t, mod: Mod, m):
+    """Music as the client of a real player plays it: when it is asked for, when its moment comes, by a creature and out of a jukebox."""
+    from ..export.items import item_id
+    me, track = f"{mod.id}:{m.name}", f"{mod.id}:music.{m.name}.0" if m.tracks else None
+
+    def now() -> dict:
+        return lab.client_view()["music"]
+
+    def plays() -> bool:
+        return now()["still"] and now()["now"] == track
+    t.section(f"{me} (music)")
+    trial.clear()
+    trial.cmd(f"gamemode creative {lab.VIEWER}", f"clear {lab.VIEWER}", f"mcfa music stop {lab.VIEWER}", "time set noon")
+    trial.tp(lab.VIEWER, 0.5, G, 0.5)
+    trial.cmd(f"mcfa music {me} {lab.VIEWER}")
+    t.check("it plays when somebody asks for it" if track else "it makes everything still", trial.until(plays, 6) is not None, now())
+    if track:
+        t.check("  and comes up", trial.until(lambda: now().get(track, 0) > 0.98, m.fade / SPEED + 4) is not None, now())
+    trial.cmd(f"mcfa music stop {lab.VIEWER}")
+    first = next((x for x in mod.pieces.values() if x.by_itself), None)
+    far = m.places["structure"] or m.places["biome"] or m.places["area"] or m.places["dimension"] and "minecraft:overworld" not in m.places["dimension"]
+    if m.by_itself and far:
+        print(f"not checked: whether {me} plays by itself, because it asks for another place", flush=True)
+    elif m.by_itself and first is m:
+        trial.cmd(f"time set {'midnight' if m.time == 'night' else 'noon'}", *trial.meet(None, condition(mod, m.when)))
+        t.check("it plays by itself when its moment is there", trial.until(plays, 8) is not None, now())
+        if m.time or m.when:
+            trial.cmd(f"time set {'noon' if m.time == 'night' else 'midnight'}" if m.time else "time set noon", *(trial.meet(None, condition(mod, m.when), False) if m.when else []))
+            t.check("  and stops when that is over", trial.until(lambda: not plays(), 10) is not None, now())
+    for e in mod.entities.values():
+        b = next((b for b in e.behavior if b.type == "mcforall:music" and b.params["name"].removeprefix(f"{mod.id}:") == m.name), None)
+        if b is None or b.params["when"]:
+            continue
+        trial.cmd("time set noon", f"gamemode survival {lab.VIEWER}", f"effect give {lab.VIEWER} minecraft:resistance 60 4 true")
+        time.sleep((100 if first else 90) / 20 / SPEED)
+        _summon(f"{mod.id}:{e.name}", at=(0.5, G, min(8.0, b.params["within"] - 2)))
+        if b.params["fight"]:
+            trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
+        if t.check(f"{e.name} brings it", trial.until(plays, 8) is not None, now()):
+            trial.cmd(f"mcfa remove {ME}")
+            t.check("  and it stops a moment after it is gone", trial.until(lambda: not plays(), 10) is not None, now())
+        trial.cmd(f"mcfa remove {ME}", f"gamemode creative {lab.VIEWER}", f"effect clear {lab.VIEWER}")
+    for it in (i for i in mod.items.values() if i.disc and i.disc.removeprefix(f"{mod.id}:") == m.name):
+        trial.cmd("time set noon", f"setblock {AT} minecraft:jukebox")
+        trial.look(0.5, G + 1.62, -1.0, (0.5, G + 0.5, 1.5), floor=False)
+        _hold(mod, it.name)
+        time.sleep(0.4)
+        trial.click(3)
+        t.check(f"a jukebox takes {it.name}", trial.until(lambda: trial.passed(f"execute if block {AT} minecraft:jukebox[has_record=true]"), 3) is not None)
+        trial.cmd(f"setblock {AT} minecraft:air", "kill @e[type=item]", f"clear {lab.VIEWER}")
+    trial.cmd("time set noon", f"mcfa music stop {lab.VIEWER}")
 
 
 def _give(mod: Mod, name: str, count: int):
@@ -1861,7 +1914,7 @@ def _rules(t, mod: Mod):
         if event == "day":
             trial.cmd("time set midnight")
         if event == "when":
-            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&")), False))
+            trial.cmd(*trial.meet(None, condition(mod, p["when"]), False))
         victim = kind_of(mod, of) if event == "kill" and of and of != "players" else "minecraft:cow"
         if event == "kill":
             trial.cmd(f'summon {victim} {x + 0.5} {y} {z + 2.5} {{Tags:["mcfa_other"],NoAI:1b}}')
@@ -1874,7 +1927,7 @@ def _rules(t, mod: Mod):
         if p["best"]:
             trial.cmd(f"execute as {lab.VIEWER} run mcfa score {whole_name(mod, p['best']).lstrip('-')} 1")
         if p["to"] not in ("self", "team", "all"):
-            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["to"].split("&"))))
+            trial.cmd(*trial.meet(None, condition(mod, p["to"])))
         said = _outcomes(mod, p, lab.VIEWER)
         if p["go"] and p["go"] != "back":
             said[f"go to {p['go'][1:]}"] = lambda p=p: math.dist(trial.place(lab.VIEWER)[::2], p["go"][1::2]) < 3
@@ -1914,7 +1967,7 @@ def _rules(t, mod: Mod):
             it = advancement_id(mod, of or "story/mine_stone")
             trial.cmd(f"advancement revoke {lab.VIEWER} only {it}", f"advancement grant {lab.VIEWER} only {it}")
         elif event == "when":
-            trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&"))))
+            trial.cmd(*trial.meet(None, condition(mod, p["when"])))
         late, end = dict(said), time.time() + 5 * bool(said) + (p["every"] if event == "every" else 0)
         while late and time.time() < end:
             late = {what: test for what, test in late.items() if not test()}
@@ -2000,7 +2053,7 @@ def _advancements(t, mod: Mod):
     for a in mod.advancements.values():
         me = advancement_id(mod, a.name)
         if a.when:
-            whole = "&".join(whole_name(mod, x) for x in a.when.split("&"))
+            whole = condition(mod, a.when)
             trial.cmd(*trial.meet(None, whole, False), f"advancement revoke {lab.VIEWER} only {me}")
             before = bool(trial.until(lambda: _earned(mod, a.name), 0.8))
             trial.cmd(*trial.meet(None, whole))
@@ -2077,6 +2130,9 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for m in mod.menus.values():
             if not only or m.name in only:
                 _menu(t, mod, m)
+        for m in mod.pieces.values():
+            if not only or m.name in only:
+                _music(t, mod, m)
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
