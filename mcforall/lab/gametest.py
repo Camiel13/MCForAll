@@ -284,8 +284,16 @@ def _attacks(t, mod: Mod, kind: str, e):
     trial.clear()
 
 
+def _earned(mod: Mod, name: str) -> bool:
+    from ..export.java import advancement_id
+    return trial.passed(f"execute if entity @a[name={lab.VIEWER},advancements={{{advancement_id(mod, name)}=true}}]")
+
+
 def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
     """What has to be true a moment later, for everything that an item or an attack does and that the server can tell."""
+    if p.get("earn"):
+        from ..export.java import advancement_id
+        trial.cmd(f"advancement revoke {lab.VIEWER} only {advancement_id(mod, p['earn'])}")
     health, at = trial.number(who, "Health"), trial.place(who)
     start = trial.place(doer)
     from ..export.java import whole
@@ -297,6 +305,7 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
         f"say {text!r}": text and (lambda: any(text in x for x in lab.client_view()["words"]["chat"][-20:]) and lab.client_view()["words"]["chat"].count(text) >= chat),
         **{f"{n} {v:+d}": (lambda n=n, v=v: (_score(n) - was[n]) * v > 0) for n, v in more.items()},
         **{f"{n} = {v}": (lambda n=n, v=v: _score(n) == v) for n, v in now.items()},
+        f"earn {p.get('earn')}": p.get("earn") and (lambda: _earned(mod, p["earn"])),
         "damage": p["damage"] and (lambda: trial.number(who, "Health") < health),
         "heal": p["heal"] and (lambda: trial.number(who, "Health") > health),
         "burn": p["burn"] and (lambda: trial.number(who, "Fire") > 0),
@@ -1465,6 +1474,10 @@ def _rules(t, mod: Mod):
             trial.tp(lab.VIEWER, *((x + 0.5, y, z + 0.5) if event == "enter" else (p["area"][3] + 40, y + 1, z)))
         elif event in ("day", "night"):
             trial.cmd("time set noon" if event == "day" else "time set midnight")
+        elif event == "earned":
+            from ..export.java import advancement_id
+            it = advancement_id(mod, of or "story/mine_stone")
+            trial.cmd(f"advancement revoke {lab.VIEWER} only {it}", f"advancement grant {lab.VIEWER} only {it}")
         elif event == "when":
             trial.cmd(*trial.meet(None, "&".join(whole_name(mod, x) for x in p["when"].split("&"))))
         late, end = dict(said), time.time() + 5 * bool(said) + (p["every"] if event == "every" else 0)
@@ -1476,6 +1489,25 @@ def _rules(t, mod: Mod):
             print(f"not checked: rule {i + 1}, on {event}: what it does cannot be measured here", flush=True)
         trial.cmd(f"kill {OTHER}", f"setblock {x} {y} {z + 1} minecraft:air", "time set noon")
     _boards(t, mod)
+    _advancements(t, mod)
+
+
+def _advancements(t, mod: Mod):
+    """Those that somebody has from the start, and those for a number. What gives the others is tried where it stands."""
+    from ..export.java import advancement_id, given
+    gives = given(mod)
+    for a in mod.advancements.values():
+        me = advancement_id(mod, a.name)
+        if a.when:
+            whole = "&".join(whole_name(mod, x) for x in a.when.split("&"))
+            trial.cmd(*trial.meet(None, whole, False), f"advancement revoke {lab.VIEWER} only {me}")
+            before = bool(trial.until(lambda: _earned(mod, a.name), 0.8))
+            trial.cmd(*trial.meet(None, whole))
+            t.check(f"advancement {a.name}: for {a.when}", not before and trial.until(lambda: _earned(mod, a.name), 4) is not None, "it was there before that" if before else "")
+        elif a.parent is None and me not in gives:
+            t.check(f"advancement {a.name}: everybody has it", trial.until(lambda: _earned(mod, a.name), 4) is not None)
+        else:
+            t.check(f"advancement {a.name}: the game knows it", "granted" in (said := trial.cmd(f"advancement revoke {lab.VIEWER} only {me}", f"advancement grant {lab.VIEWER} only {me}")[1].lower()), said)
 
 
 def _boards(t, mod: Mod):
@@ -1538,7 +1570,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         for s in mod.structures.values():
             if not only or s.name in only:
                 _structure(t, mod, s)
-        if (mod.all_rules or mod.boards) and (not only or "rules" in only):
+        if (mod.all_rules or mod.boards or mod.advancements) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:
             _effects(t, mod)

@@ -43,12 +43,12 @@ class Issue:
 
 def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
-    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards):
+    if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.all_rules or mod.boards or mod.advancements):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
-    out += list(_rules(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
+    out += list(_rules(mod)) + list(_advancements(mod)) + list(_sounds(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -163,6 +163,23 @@ def _rules(mod: Mod):
     if any(b.params["go"] == "back" for b in mod.all_rules) and not any(b.params["go"] and b.params["go"] != "back" for b in mod.all_rules):
         yield Issue("warn", "the rules", 'go="back" goes to where somebody was before go=(x, y, z), and nothing brings them anywhere', "add rule.on(..., go=(x, y, z))", never=True)
     yield from _waits(mod, "the rules", [*mod.all_rules, *(p for b in mod.boards for p in b.parts())])
+
+
+def _advancements(mod: Mod):
+    """Whether somebody can get them, and find them."""
+    from ..export.java import given
+    gives, counted = given(mod), _shared(mod)
+    for a in mod.advancements.values():
+        where = f"advancement {a.name!r}"
+        if not a.when and a.parent is not None and f"{mod.id}:{a.name}" not in gives:
+            yield Issue("warn", where, "nobody can get it: nothing says when", f'give it when="score.trolls>=10", or let something give it: rule.on("kill", of="troll", earn={a.name!r})', never=True)
+        for n in (n for n in ir.asked(a.when)[1] if n not in counted and n.count(".") < 2):
+            yield Issue("warn", where, f"it waits for the number {n!r}, and nothing in this mod changes it", _change(n), never=not _possible(a.when, set(), counted))
+        seen, at = [a.name], a
+        while (at := mod.advancements.get((at.parent or "").removeprefix(f"{mod.id}:"))) and at.name not in seen:
+            seen.append(at.name)
+        if at is not None:
+            yield Issue("error", where, f"its parents go round in a circle: {' -> '.join([*seen, at.name])}", "let one of them have no parent, or one of the game")
 
 
 def _items(mod: Mod):

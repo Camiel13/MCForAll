@@ -298,6 +298,11 @@ class Play:
         trial.until(lambda: trial.button(text), 4)
         trial.push(text)
 
+    def earned(self, name: str) -> bool:
+        """Whether the player has this advancement, of the mod or of the game."""
+        from ..export.java import advancement_id
+        return trial.passed(f"execute if entity @a[name={lab.VIEWER},advancements={{{advancement_id(self.mod, self._known('advancement', name))}=true}}]")
+
     def reads(self, text: str) -> bool:
         """Whether this text is somewhere on the screen: in a menu or conversation that is open, in a list at the side, above a bar, or among the last twenty lines of the chat."""
         seen = lab.client_view()
@@ -388,7 +393,8 @@ def _empty(play: Play) -> None:
     trial.close()
     v = lab.VIEWER
     trial.cmd(f"gamemode creative {v}", f"tp {v} 0.5 {G} 0.5 0 0", "kill @e[type=!minecraft:player]", f"fill -16 {G - 1} -16 16 {G - 1} 16 minecraft:grass_block", f"fill -16 {G} -16 16 {G + 20} 16 minecraft:air",
-              f"clear {v}", f"effect clear {v}", "time set noon", f"scoreboard players reset {v}", "scoreboard players reset world", f"team leave {v}")
+              f"clear {v}", f"effect clear {v}", "time set noon", f"scoreboard players reset {v}", "scoreboard players reset world", f"team leave {v}", f"advancement revoke {v} everything",
+              *(f"tag {v} remove {x}" for x in re.findall(r"mcforall\.from[^\s,]+", trial.cmd(f"tag {v} list")[0])))
     trial.clear()
     trial.cmd(f"gamemode survival {v}", f"effect give {v} minecraft:instant_health 1 5 true", f"effect give {v} minecraft:saturation 1 20 true")
     play.stand()

@@ -15,7 +15,7 @@ from .files import covering, json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files
-from .items import item_files, item_id, picture_files
+from .items import BASE, _since as since, item_files, item_id, picture_files, stack
 from .structures import structure_files
 
 CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
@@ -38,6 +38,10 @@ def java_files(mod: Mod) -> dict[str, bytes]:
         files["mcforall/rules.json"] = json_bytes([_rule(mod, b) for b in mod.all_rules], compact=True)
     if mod.boards:
         files["mcforall/boards.json"] = json_bytes([params(mod, b) for b in mod.boards], compact=True)
+    for a in mod.advancements.values():
+        files[f"data/{mod.id}/advancement/{a.name}.json"] = json_bytes(_advancement(mod, a))
+    if counted := [_counted(mod, a) for a in mod.advancements.values() if a.when]:
+        files["mcforall/advancements.json"] = json_bytes(counted, compact=True)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
     if icon := mod_icon(mod):
@@ -49,6 +53,10 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for name, s in mod.sounds.items():
         for language, text in s.subtitle.items():
             words.setdefault(language, {})[f"subtitles.{mod.id}.{name}"] = text
+    for a in mod.advancements.values():
+        for what, text in (("title", a.title), ("text", a.text)):
+            for language, line in text.items() if isinstance(text, dict) else ():
+                words.setdefault(language, {})[f"advancement.{mod.id}.{a.name}.{what}"] = line
     for language, lines in sorted(words.items()):
         files[f"{assets}/lang/{language}.json"] = json_bytes(lines)
     return files
@@ -137,6 +145,8 @@ def params(mod: Mod, b) -> dict:
     for key in ("drop", "take"):
         if out.get(key):
             out[key] = [item_id(mod, out[key][0]), *out[key][1:]]
+    if out.get("earn"):
+        out["earn"] = advancement_id(mod, out["earn"])
     for key in ("say", "text", "title", "label"):
         if out.get(key):
             out[key] = _filled(mod, out[key])
@@ -155,6 +165,45 @@ def _filled(mod: Mod, text):
     return re.sub(FILLED, lambda m: m[0].replace(m[1], whole(mod, m[1])), text)
 
 
+def advancement_id(mod: Mod, name: str) -> str:
+    return name if ":" in name else f"{mod.id}:{name}" if name in mod.advancements else f"minecraft:{name}"
+
+
+def given(mod: Mod) -> set[str]:
+    """The advancements that something in the mod gives with earn=, by their whole names."""
+    return {advancement_id(mod, b.params["earn"]) for b in mod._deeds() if b.params.get("earn")}
+
+
+def _advancement(mod: Mod, a: ir.Advancement) -> dict:
+    """As the game writes them down. Nothing of the game gives it, only the runtime; but who opens a page has its first one, or there would be no page."""
+    def text(what, given):
+        return given if isinstance(given, str) else {"translate": f"advancement.{mod.id}.{a.name}.{what}", "fallback": given["en_us"]}
+    free = a.parent is None and not a.when and f"{mod.id}:{a.name}" not in given(mod)
+    names = ["there"] if free else [f"n{i:03}" for i in range(a.goal()[1])] if a.goal() else ["done"]
+    background = f"minecraft:block/{a.background.removeprefix('minecraft:')}"
+    shown = {"icon": _icon(mod, a.icon), "title": text("title", a.title), "description": text("text", a.text), "frame": a.frame, "hidden": a.hidden, "show_toast": not (a.quiet or free), "announce_to_chat": not (a.quiet or free)}
+    if a.parent is None:
+        shown["background"] = background if since("1.21.5") else f"minecraft:textures/{background.partition(':')[2]}.png"
+    return {**({"parent": advancement_id(mod, a.parent)} if a.parent else {}), "display": shown,
+            "criteria": {n: {"trigger": "minecraft:tick" if free else "minecraft:impossible"} for n in names}, "requirements": [[n] for n in names]}
+
+
+def _icon(mod: Mod, name: str) -> dict:
+    """An item, with the picture of one of ours or of a creature."""
+    if name in mod.items:
+        made = stack(mod, mod.items[name])["components"]
+        return {"id": BASE, "components": {k: made[k] for k in ("minecraft:custom_data", "minecraft:item_model", "minecraft:enchantment_glint_override") if k in made}}
+    if name in mod.entities:
+        own = f"{mod.id}:{name}"
+        return {"id": BASE, "components": {"minecraft:custom_data": {"mcforall_item": own}, **({"minecraft:item_model": own} if since("1.21.3") else {})}}
+    return {"id": item_id(mod, name)}
+
+
+def _counted(mod: Mod, a: ir.Advancement) -> dict:
+    goal = a.goal()
+    return {"id": f"{mod.id}:{a.name}", "when": "&".join(whole(mod, p) for p in a.when.split("&")), "counts": goal and whole(mod, goal[0])}
+
+
 def _rule(mod: Mod, b) -> dict:
     from .blocks import block_id
     out = params(mod, b)
@@ -163,6 +212,8 @@ def _rule(mod: Mod, b) -> dict:
     if out["to"] not in ("self", "team", "all"):
         out["to"] = "&".join(whole(mod, p) for p in out["to"].split("&"))
     out["team"] = [t if t == "none" else f"{mod.id}.{t}" for t in out["team"]]
+    if out["event"] == "earned":
+        out["of"] = [advancement_id(mod, n) for n in out["of"]]
     out["structure"] = [n if ":" in n else f"{mod.id}:{n}" if n in mod.structures else f"minecraft:{n}" for n in out["structure"]]
     return out
 
@@ -174,7 +225,7 @@ def whole(mod: Mod, name: str) -> str:
 
 def scores(mod: Mod) -> list[str]:
     """Every such number that something in the mod asks for or changes."""
-    return sorted({whole(mod, n) for b in mod._deeds() for all_ in _asked(b) for n in all_})
+    return sorted({whole(mod, n) for all_ in (*(x for b in mod._deeds() for x in _asked(b)), *(ir.asked(a.when)[1] for a in mod.advancements.values())) for n in all_})
 
 
 def kind(mod: Mod, name: str) -> str:

@@ -307,6 +307,26 @@ class Grows:
 
 
 @dataclass
+class Advancement:
+    """Something to be proud of. icon: an item or a creature, by name. when: a condition of the player, or None when something gives it with earn=. parent: the one before it, or None for the first of a page of its own."""
+    name: str
+    title: "dict | str"
+    text: "dict | str"
+    icon: str
+    when: "str | None"
+    parent: "str | None"
+    frame: str
+    hidden: bool
+    quiet: bool
+    background: str
+
+    def goal(self) -> "tuple[str, int] | None":
+        """The number that is counted, and up to where, when that is all that it asks: players then see how far they are."""
+        m = re.fullmatch(r"([a-z0-9_.-]+)>=(\d+)", self.when or "")
+        return (m[1], int(m[2])) if m and 2 <= int(m[2]) <= 100 else None
+
+
+@dataclass
 class Vein:
     """Where a block lies in new land. inside: the blocks and tags that it takes the place of, or, when it is a patch, that it stands on."""
     biomes: list

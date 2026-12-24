@@ -27,7 +27,7 @@ final class Act {
 
     private final String clip, at, flag, toggle, run, variant;
     private final boolean stay;
-    private final Identifier effect, summon, become;
+    private final Identifier effect, summon, become, earn;
     private final SoundEvent sound;
     private final Life.Drop drop;
     private final double heal;
@@ -48,6 +48,7 @@ final class Act {
         effect = id(p, "effect");
         summon = id(p, "summon");
         become = id(p, "become");
+        earn = id(p, "earn");
         sound = Life.sound(json.get("sound"));
         drop = json.has("drop") && json.get("drop").isJsonArray() ? Life.drop(json.getAsJsonArray("drop")) : null;
         heal = Behaviors.clampFinite(p.number("heal", 0), 0, 0, 1024);
@@ -73,6 +74,7 @@ final class Act {
         set.forEach((name, n) -> mob.number(name, n, who));
         add.forEach((name, n) -> mob.number(name, (int) Math.clamp((long) mob.number(name, who) + n, -1_000_000_000L, 1_000_000_000L), who));
         Words.tell(say, who, who);
+        mcforall.runtime.Advances.earn(who, earn);
         if (clip != null && mob.play(clip) && stay) mob.stay(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);

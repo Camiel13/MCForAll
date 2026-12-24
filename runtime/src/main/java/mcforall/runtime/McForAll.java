@@ -59,6 +59,7 @@ public final class McForAll implements ModInitializer {
         OwnItems.register();
         Rules.register();
         Boards.register();
+        Advances.register();
         Effects.register();
         Live.register();
         FogZones.register();

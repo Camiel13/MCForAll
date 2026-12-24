@@ -8,6 +8,7 @@ import mcforall.runtime.behavior.Words;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.scores.Objective;
@@ -31,10 +32,10 @@ import java.util.TreeMap;
 public final class Scores {
     private static final String WORLD = "world";
 
-    /** When something may happen, what it adds to and sets, all of it with names as above, and what it says then. {@code when}: or null for always. */
-    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add, JsonElement say) {
+    /** When something may happen, what it adds to and sets, all of it with names as above, what it says then, and the advancement that it gives. {@code when}: or null for always. */
+    public record Change(String when, Map<String, Integer> set, Map<String, Integer> add, JsonElement say, Identifier earn) {
         static Change of(JsonObject o) {
-            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"), o.get("say"));
+            return new Change(Deed.text(o, "when"), numbers(o, "set"), numbers(o, "add"), o.get("say"), Deed.id(o, "earn"));
         }
 
         boolean may(MinecraftServer server, Player who) {
@@ -45,6 +46,7 @@ public final class Scores {
             world(server);
             player(server, who);
             Words.tell(say, who, who);
+            Advances.earn(who, earn);
         }
 
         /** Only those of the world, once for whatever number of players. */

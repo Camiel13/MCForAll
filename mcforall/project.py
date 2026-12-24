@@ -84,6 +84,7 @@ class Mod:
         self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
         self.fogs: dict[str, Fog] = {}
         self.all_rules: list = []                      # what rules() was given, in that order
+        self.advancements: dict = {}
         self.boards: list = []                         # the boards and bars among it
         self.inner: set[str] = set()                   # effects that belong to something else, such as the halo of a light
         self.inner_sounds: set[str] = set()
@@ -151,6 +152,28 @@ class Mod:
         if mist is not None and not isinstance(mist, str):
             mist = self._inner_effect(f"{name}_mist", mist)
         self.fogs[name] = Fog(color, float(start), float(end), float(blend), mist)
+        return name
+
+    def advancement(self, name: str, title, text, icon: str, when: "str | None" = None, parent: "str | None" = None, frame: str = "task", hidden: bool = False, quiet: bool = False,
+                    background: str = "stone") -> str:
+        """Add an advancement. Players find it on the page of advancements (L), with a line from the one before it, and get a message when they earn it.
+
+        title, text: its name and what somebody has to do, a text or one per language. icon: an item or a block of this mod or of the game, or a creature of this mod.
+        when: what has to be true of a player, with numbers such as `rule.on(add=...)` changes: `when="score.trolls>=10"`; up to 100, players see 3/10. Without it, somebody gets it by `earn="its_name"`
+        in rule.on, behavior.on, behavior.choice, item.on or block.on: `rule.on("kill", of="troll", earn="troll_slayer")`.
+        parent: the one before it, of this mod or of the game ("story/mine_diamond"). Without a parent it is the first of a page of its own, and everybody has it from the start when nothing else gives it.
+        frame: "task", "goal" (round) or "challenge" (spiked, with a sound and in purple). hidden: nobody sees it before they have it. quiet: no message, for nobody. background: of a page, a block of the game.
+
+        On Bedrock a player gets the message at the top of the screen with its title, and `/geyser advancements` shows the pages as lists, without pictures. Returns the name."""
+        from .behavior import _shared, _words
+        from .model.ir import Advancement
+        where = f"advancement {name!r}"
+        self._name(where, name, self.advancements)
+        if frame not in ("task", "goal", "challenge"):
+            raise McfaError(where, f"frame={frame!r} is not known", "use task, goal or challenge")
+        if not isinstance(icon, str):
+            raise McfaError(where, f"icon={icon!r} is not a name", 'use an item, such as "diamond", or an item or creature of this mod')
+        self.advancements[name] = Advancement(name, _words(where, "title", title, 60), _words(where, "text", text, 200), icon, _shared(where, when, None, None, True)["when"], parent, frame, bool(hidden), bool(quiet), background)
         return name
 
     def rules(self, *rules) -> None:

@@ -344,11 +344,11 @@ async function main () {
   for (const { kind, text, before, when } of spec.words) {
     if (before.length) cmd(...before)
     await wait(600)
-    const there = kind === 'bar' ? until('boss_event', 'bar', p => String(p.title).includes(text), 5000)
+    const there = kind === 'toast' ? until('toast_request', 'message', p => plain(p).includes(text), 5000) : kind === 'bar' ? until('boss_event', 'bar', p => String(p.title).includes(text), 5000)
       : until('set_score', 'line', p => p.entries.some(l => String(l.custom_name).includes(text)), 5000)
     there.catch(() => {})
     if (when.length) cmd(...when)
-    await comes(`${kind} with "${text}"`, there, p => kind === 'bar' ? p.title : p.entries.map(l => l.custom_name).join(' | '))
+    await comes(`${kind} with "${text}"`, there, p => kind === 'toast' ? `${p.title} / ${p.message}` : kind === 'bar' ? p.title : p.entries.map(l => l.custom_name).join(' | '))
   }
   if (spec.words.length) cmd('tick unfreeze')
   for (const id of spec.fogs) {

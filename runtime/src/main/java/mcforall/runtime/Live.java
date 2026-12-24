@@ -59,13 +59,14 @@ public final class Live {
 
     /** Reads everything again. Returns the types of entities that are not as they were. A mistake in a file leaves all as it is. */
     public static Set<EntityType<?>> read() {
-        Runnable effects = Effects.read(), items = OwnItems.read(), blocks = OwnBlocks.again(), rules = Rules.read(), boards = Boards.read();
+        Runnable effects = Effects.read(), items = OwnItems.read(), blocks = OwnBlocks.again(), rules = Rules.read(), boards = Boards.read(), advances = Advances.read();
         Set<EntityType<?>> changed = CarriedTypes.again();
         effects.run();
         items.run();
         blocks.run();
         rules.run();
         boards.run();
+        advances.run();
         return changed;
     }
 

@@ -36,6 +36,7 @@
   Without our mod, a player on 1.21.3 or older sees a potato.
 - In the hand an item is flat on Bedrock, and on Java before 1.21.11 when a box of its model turns around two axes or by more than 45 degrees. On 1.21.1 only what is worn on the head is seen;
   armor for the chest, legs and feet does protect.
+- Advancements reach Bedrock players as a message with the title and as lists of text (`/geyser advancements`): Geyser passes on no pictures. The bot gets those messages; how they look was not checked.
 - The creative menu of Bedrock does not have the items: what a player takes from it reaches the server as an ordinary poisonous potato, because Geyser passes on only the kind and the number of what is
   taken there. `/mcfa items` opens a chest with all of them.
 - A mod with blocks (`mod.block`) asks every Java player to have the mod; without it they are told so and do not get in. Bedrock players need nothing.

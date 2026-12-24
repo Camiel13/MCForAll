@@ -29,6 +29,7 @@ WORDS = {
     "rule.on(best=)": "winner highest ranking",
     "rule.on(go=)": "tp warp arena lobby return",
     "rule.on(team=)": "team teams faction squad",
+    "Mod.advancement": "advancement advancements achievement achievements goal challenge trophy milestone",
     "Mod.rules": "global_event listener server_event world_event game_rule hook callback event",
     "rule.on": "join login first_join welcome death respawn kill craft mine break place enter_region region zone area day night schedule advancement_trigger on_event",
     "rule.on(first=)": "once first_time starter_kit",
@@ -297,7 +298,6 @@ WORDS = {
 MISSING = {
     "music soundtrack record disc jukebox background_music": "music that plays by itself, or a record. `mod.sound` with `sound.tune` or `sound.from_file` is a piece of music that behavior.on, an effect or /mcfa sound starts",
     "enchantment enchantments enchant enchanting anvil": "enchantments. An item can do the same by itself: see item.on, and `glint=True` for the look",
-    "advancement advancements achievement achievements": "advancements. fx.toast shows a message that looks like one",
     "dimension dimensions world portal_world nether end": "a dimension of its own. A structure, fog and a scene make a place in the world that is there",
     "own_biome new_biome biome_source": "a biome of its own. behavior.wild, block.patch and mod.structure use those of the game",
     "status_effects_own new_effect own_effect custom_effect brewing brew": "a status effect or a potion of its own. inflict= gives those of the game",
@@ -352,6 +352,7 @@ USUAL = {   # what a parameter means wherever its docstring does not say
     "item": 'a name such as "wheat" or one of this mod, a tag such as "#planks", or a list of those',
     "biomes": 'names of biomes such as "plains" and tags such as "#is_forest"',
     "sound": 'a name of mod.sound, a sound of the game such as "entity.wolf.growl", or a sound from mcforall.sound',
+    "earn": "an advancement that this player gets, of mod.advancement or of the game",
     "say": "a line in the chat of the player that it is about, with numbers in it when you like: \"{score.tasks} done\", see rule.board",
     "effect": "a name of mod.effect, or an effect from fx",
     "block": "a block, of this mod or of the game",

@@ -60,6 +60,9 @@ def _words(m) -> list[dict]:
             commands = trial.meet(None, "&".join(w for w in (p["when"], when) if w))
             out.append({"kind": "list" if b in boards else "bar", "text": trial.plain(text), "when": [c.replace(f"as {lab.VIEWER} ", "as @a[tag=bot_player] ") for c in commands],
                         "before": [f"execute as @a[tag=bot_player] run mcfa score {n} 0" for n in scores(m)]})
+    for a in [a for a in m.advancements.values() if not a.quiet and (a.parent or a.when)][:3]:          # each comes as a message at the top of the screen
+        who, me = "@a[tag=bot_player]", f"{m.id}:{a.name}"
+        out.append({"kind": "toast", "text": a.title if isinstance(a.title, str) else a.title["en_us"], "before": [f"advancement revoke {who} only {me}"], "when": [f"advancement grant {who} only {me}"]})
     return out
 
 

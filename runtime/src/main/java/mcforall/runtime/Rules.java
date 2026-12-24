@@ -82,7 +82,7 @@ public final class Rules {
         }
     }
 
-    /** {@code key}: the same rule after a change of others. {@code to}: "self", "team", "all", or a condition that who it is for has to meet. {@code best}: only who has the most of this number, or the least with a "-" before it.
+    /** {@code key}: the same rule after a change of others. {@code blocks}: names of blocks, or of advancements for "earned". {@code to}: "self", "team", "all", or a condition that who it is for has to meet. {@code best}: only who has the most of this number, or the least with a "-" before it.
      * {@code go}: a dimension with a place, "back", or null. {@code take}: an item and how many, 0 for all. {@code somebody}: whether its numbers are about a player. */
     private record Rule(String key, String event, String to, int every, double chance, int cooldown, Names.Items items, Names.Kinds kinds, List<String> blocks, Where where, Scores.Change numbers,
                         boolean somebody, JsonArray drop, String run, Deed deed, String best, JsonElement go, List<String> team, JsonArray take) {}
@@ -118,7 +118,7 @@ public final class Rules {
 
     private static Rule rule(String key, JsonObject o) {
         String event = Deed.text(o, "event");
-        boolean blocks = event.equals("broken") || event.equals("placed"), kinds = event.equals("kill") || event.equals("die");
+        boolean blocks = event.equals("broken") || event.equals("placed") || event.equals("earned"), kinds = event.equals("kill") || event.equals("die");
         JsonObject none = new JsonObject();
         Scores.Change numbers = Scores.Change.of(o);
         String run = Deed.text(o, "run");
@@ -166,6 +166,11 @@ public final class Rules {
         if (all.isEmpty()) return;
         Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         happens(event, p, Vec3.atCenterOf(pos), r -> r.blocks.isEmpty() || r.blocks.stream().anyMatch(n -> n.startsWith("#") ? state.is(TagKey.create(Registries.BLOCK, Identifier.parse(n.substring(1)))) : n.equals(id.toString())));
+    }
+
+    /** A player has an advancement. */
+    public static void earned(ServerPlayer p, Identifier id) {
+        if (!all.isEmpty() && p.connection != null) happens("earned", p, p.position(), r -> r.blocks.isEmpty() || r.blocks.contains(id.toString()));
     }
 
     /** A player made ("made") or used ("used") an item. */
@@ -286,6 +291,7 @@ public final class Rules {
             boolean moved = !r.go.isJsonNull() && Journey.go(server, p, r.go);
             deed(r, (ServerLevel) p.level(), p, p == by && !moved ? plan.at : p.position());
             Words.tell(r.numbers.say(), p, by == null ? p : by);
+            Advances.earn(p, r.numbers.earn());
         }
         if (r.run == null) return;
         CommandSourceStack as = server.createCommandSourceStack().withSuppressedOutput().withLevel(by == null ? server.overworld() : (ServerLevel) by.level());

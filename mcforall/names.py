@@ -7,7 +7,7 @@ from . import paths
 
 # How a kind is called in a message. With "#" in front of the kind: its tags
 WORDS = {"item": "item", "block": "block", "entity": "creature", "effect": "status effect", "sound": "sound", "biome": "biome", "damage": "kind of damage", "attribute": "attribute",
-         "enchantment": "enchantment", "particle": "particle", "structure": "structure"}
+         "enchantment": "enchantment", "particle": "particle", "structure": "structure", "advancement": "advancement", "loot": "loot table", "profession": "profession of a villager"}
 
 
 @lru_cache(1)

@@ -14,7 +14,7 @@ import java.util.Set;
 
 /** Bringing players somewhere, and back to where they came from: {@code rule.on(go=...)}. */
 final class Journey {
-    private static final String FROM = "mcforall.from ";  // a tag of the player, which the game saves and keeps after dying
+    private static final String FROM = "mcforall.from+"; // a tag of the player, which the game saves and keeps after dying
 
     private Journey() {}
 
@@ -24,11 +24,11 @@ final class Journey {
         if (!(to instanceof JsonArray a)) {
             if (from == null) return false;
             p.removeTag(from);
-            String[] s = from.substring(FROM.length()).split(" ");
-            return move(server, p, s[0], Double.parseDouble(s[1]), Double.parseDouble(s[2]), Double.parseDouble(s[3]));
+            String[] s = from.substring(FROM.length()).split("\\+");
+            return move(server, p, s[0] + ":" + s[1], Double.parseDouble(s[2]), Double.parseDouble(s[3]), Double.parseDouble(s[4]));
         }
         // From one place in a game to the next: "back" is where it all began
-        if (from == null) p.addTag(FROM + String.format(Locale.ROOT, "%s %.2f %.2f %.2f", p.level().dimension().identifier(), p.getX(), p.getY(), p.getZ()));
+        if (from == null) p.addTag(FROM + String.format(Locale.ROOT, "%s+%.2f+%.2f+%.2f", p.level().dimension().identifier().toString().replace(':', '+'), p.getX(), p.getY(), p.getZ()));
         return move(server, p, a.get(0).getAsString(), a.get(1).getAsDouble(), a.get(2).getAsDouble(), a.get(3).getAsDouble());
     }
 

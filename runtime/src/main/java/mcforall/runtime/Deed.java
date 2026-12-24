@@ -61,7 +61,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return !o.has(key) || o.get(key).isJsonNull() ? null : o.get(key).getAsString();
     }
 
-    private static Identifier id(JsonObject o, String key) {
+    static Identifier id(JsonObject o, String key) {
         String s = text(o, key);
         return s == null ? null : Identifier.parse(s);
     }

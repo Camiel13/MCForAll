@@ -42,6 +42,15 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
         yield from ((f"{where}, {said(b)}, take", "item", n) for n in (p["take"] or ())[:1])
         yield from ((f"{where}, {said(b)}, {kind}", kind, n) for kind in ("biome", "structure") for n in p[kind])
         yield from ((f"{where}, {said(b)}, of", "block", n) for n in (p["of"] if p["event"] in ("broken", "placed") else ()))
+        yield from ((f"{where}, {said(b)}, of", "advancement", n) for n in (p["of"] if p["event"] == "earned" else ()))
+    for a in mod.advancements.values():
+        where = f"advancement {a.name!r}"
+        if a.parent:
+            yield f"{where}, parent", "advancement", a.parent
+        if a.icon not in mod.entities:
+            yield f"{where}, icon", "item", a.icon
+        if a.parent is None:
+            yield f"{where}, background", "block", a.background
     for s in mod.structures.values():
         where = f"structure {s.name!r}"
         yield from ((f"{where}, wild", "biome", n) for n in (s.wild.biomes if s.wild else ()))
@@ -69,6 +78,8 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
             yield f"{where}, {what}, become", "block", b.params["become"]
         if b.params.get("drop"):
             yield f"{where}, {what}, drop", "item", b.params["drop"][0]
+        if b.params.get("earn"):
+            yield f"{where}, {what}, earn", "advancement", b.params["earn"]
         yield from ((f"{where}, {what}, inflict", "effect", one[0]) for one in b.params.get("inflict") or ())
         if isinstance(b.params.get("run"), str):
             yield f"{where}, {what}, run", "command", b.params["run"]
@@ -102,7 +113,7 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     name, _, state = name.partition("[") if kind == "state" else (name, "", "")
     kind = "block" if kind == "state" else kind
     tag, (owner, _, short) = name[:1] == "#", name.lstrip("#").rpartition(":")
-    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds}.get(kind, {})
+    word, own = names.WORDS[kind] + (" tag" if tag else ""), {} if tag else {"item": mod.items, "block": mod.blocks, "entity": mod.entities, "sound": mod.sounds, "advancement": mod.advancements}.get(kind, {})
     if name in ("empty", "players") or (owner in ("", mod.id) or kind == "block" and owner == "minecraft") and short in own or owner not in ("", "minecraft", mod.id):
         return None
     if owner == mod.id and not tag or kind == "sound" and not owner and "." not in short:

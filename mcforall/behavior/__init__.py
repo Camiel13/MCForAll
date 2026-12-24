@@ -96,9 +96,9 @@ def _numbers(where: str, what: str, given, event: str) -> "dict | None":
     return out
 
 
-def _shared(where: str, when, add, set, player: bool, say=None) -> dict:
+def _shared(where: str, when, add, set, player: bool, say=None, earn: "str | None" = None) -> dict:
     """The condition and the numbers of what is no creature: it remembers nothing itself. player: whether there is one it can be about."""
-    out = {"when": _when(where, when, True), "add": _numbers(where, "add", add, "used"), "set": _numbers(where, "set", set, "used"), "say": _say(where, say, player)}
+    out = {"when": _when(where, when, True), "add": _numbers(where, "add", add, "used"), "set": _numbers(where, "set", set, "used"), "say": _say(where, say, player), "earn": _earn(where, earn, player)}
     names = [re.match(r"!?[a-z0-9_.-]+", p)[0] for p in out["when"].split("&")] if out["when"] else []
     for n in (*names, *(out["add"] or ()), *(out["set"] or ())):
         if not player and n.startswith(OF_SOMEBODY):
@@ -233,7 +233,7 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
        item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
-       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False, say=None) -> Behavior:
+       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False, say=None, earn: "str | None" = None) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything; the first in the list that fits is the only one that a click gets), "hurt", "kill",
@@ -253,21 +253,22 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
     another entity of this mod, which keeps its owner and name: a creature that grows, a chest that bites, a troll that turns to stone. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
     stay: it stands still while its clip plays. say: a line in the chat of the player that it is about, with numbers in it when you like: `say="{score.tasks} tasks done"`, see `rule.board`.
+    earn: that player gets an advancement, one of `mod.advancement` or of the game.
     """
     where = "behavior.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant, say)) and not heal and not gone:
-        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, say, drop, heal, summon, become, gone or run")
+    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant, say, earn)) and not heal and not gone:
+        raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, say, earn, drop, heal, summon, become, gone or run")
     if event == "when" and not when:
         raise McfaError(where, "it does not say when", 'give what has to become true: on("when", when="fed>=3", ...)')
     if stay and not clip:
         raise McfaError(where, "it stays, but there is no clip to stay for", 'give the clip as well: on("spawn", clip="wake", stay=True)')
     return _reaction(where, "mcforall:on", {"stay": bool(stay), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
-                     most, become, run, item, use, cost, gone, add, set, variant, when, say)
+                     most, become, run, item, use, cost, gone, add, set, variant, when, say, earn)
 
 
-def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when, say) -> Behavior:
+def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when, say, earn) -> Behavior:
     """What `on` and a choice in a conversation have in common: things that a creature does at once. Not for content files."""
     if use not in (None, "consume", "wear"):
         raise McfaError(where, f"use={use!r} is not known", 'use "consume" or "wear", or leave it out')
@@ -285,12 +286,12 @@ def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, a
         "drop": _drop(where, drop), "heal": heal,
         "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
         "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone),
-        "add": add, "set": set, "variant": variant, "when": _when(where, when, event in ABOUT), "say": _say(where, say, event in ABOUT)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
+        "add": add, "set": set, "variant": variant, "when": _when(where, when, event in ABOUT), "say": _say(where, say, event in ABOUT), "earn": _earn(where, earn, event in ABOUT)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
 def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None,
            toggle: "str | None" = None, drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
-           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None, say=None) -> Behavior:
+           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None, say=None, earn: "str | None" = None) -> Behavior:
     """One answer that a player can give in behavior.talk. label: what stands on the button, a text or one per language, `{"en_us": "Yes", "nl_nl": "Ja"}`.
 
     to: the page that comes next; shop=True: open its behavior.trade; without those two the conversation is over. cost: what the player pays for it, `("emerald", 3)` or "bread": the button names the
@@ -304,7 +305,7 @@ def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: 
     if pays is None or pays and (not isinstance(pays["item"], str) or pays["item"][:1] == "#"):
         raise McfaError(where, f"cost={cost!r} is not possible", 'use one item with how many, such as ("emerald", 3)')
     return _reaction(where, "mcforall:choice", {"label": _words(where, "label", label, 60), "to": to, "shop": bool(shop)}, "used", clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run,
-                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when, say)
+                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when, say, earn)
 
 
 def talk(pages, *choices, title=None, item=(), when: "str | None" = None) -> Behavior:
@@ -388,6 +389,17 @@ def _say(where: str, say, somebody: bool = True):
     if not somebody:
         raise McfaError(where, "say: there is no player here to say it to", 'use rule.on("when", when="world.x>=1", say=...) for everybody')
     return _filled(where, "say", say, 400)
+
+
+def _earn(where: str, earn, somebody: bool = True):
+    """An advancement of this mod by its name, or of the game or another mod by its folder and name."""
+    if earn is None:
+        return None
+    if not somebody:
+        raise McfaError(where, "earn: there is no player here who could get it", 'use rule.on("when", when="world.x>=1", earn=...) for everybody')
+    if not isinstance(earn, str) or not re.fullmatch(r"([a-z0-9_.-]+:)?[a-z0-9_./-]+", earn):
+        raise McfaError(where, f"earn={earn!r} is not an advancement", 'use the name of a mod.advancement, or one of the game such as "story/mine_diamond"')
+    return earn
 
 
 def _filled(where: str, what: str, text, most: int):
