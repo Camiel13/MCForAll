@@ -320,13 +320,14 @@ def _names(args):
 
 
 def _list(args):
-    from .describe import catalog, overview, subject, summary
+    from .describe import about, catalog, meant, overview, subject
     items = catalog()
     if args.subjects:
-        items = {k: v for word in args.subjects for k, v in subject(word, items).items()}
+        whole = "_".join(args.subjects)                # "boss bar" is one thing
+        items = {k: v for word in ([whole] if len(args.subjects) > 1 and meant(whole) else args.subjects) for k, v in subject(word, items).items()}
     elif not args.all and not args.json:
         return {}, "\n".join([*overview(items), "what they do: `mcfa list <subject or word> ...`; one of them in full: `mcfa describe <name>`; a subject with examples: `mcfa docs`"]), True
-    items = {k: summary(v) for k, v in items.items()}
+    items = {k: about(k, v) for k, v in items.items()}
     return {"items": items}, "\n".join(f"{k} - {v}" for k, v in items.items()), True
 
 

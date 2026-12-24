@@ -9,6 +9,7 @@ import mcforall
 
 from . import paths
 from .errors import McfaError
+from .words import MISSING, WORDS
 
 
 def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
@@ -54,6 +55,14 @@ def summary(thing) -> str:
     return " ".join(text)[:max([e for e in ends if e <= len(text[0])], default=min(ends, default=len(text[0])))]
 
 
+def about(name: str, thing) -> str:
+    """What a name does, in a line. Of name(parameter=) what its docstring says of that parameter."""
+    parameter = name.partition("(")[2].rstrip("=)")
+    text = " ".join((inspect.getdoc(thing) or "").split())
+    found = parameter and (re.search(rf"(?:^|(?<=[.;] ))(?:\w+, )*{parameter}(?:, \w+)*(?: [^:.]{{0,40}})?: .*?(?=\. |\.$|$)", text))
+    return found[0].strip()[:300] if found else summary(thing)
+
+
 def overview(items: dict) -> list[str]:
     """Every subject in one line, with the names of what is in it."""
     inside = {}
@@ -63,15 +72,39 @@ def overview(items: dict) -> list[str]:
     return [f"{top}: {', '.join(names) or summary(items[top])}" for top, names in inside.items()]
 
 
+def _stems(word: str) -> set[str]:
+    """A word as it may be written: spawning is spawn, enemies is enemy."""
+    word = word.lower().replace(" ", "_").replace("-", "_")
+    cut = {word} | {word.removesuffix(end) + more for end, more in (("s", ""), ("es", ""), ("ies", "y"), ("ing", ""), ("ing", "e"), ("ed", ""), ("ed", "e"), ("er", ""), ("er", "e")) if word.endswith(end) and len(word) - len(end) > 2}
+    return cut | {w[:-1] for w in cut if len(w) > 4 and w[-1] == w[-2]}           # running, hitting
+
+
+def meant(word: str, within: str = "") -> list[str]:
+    """The names that somebody may mean with a word of their own, such as "projectile": behavior.throw. within: those of this module first."""
+    asked = _stems(word)
+    found = sorted((k for k, words in WORDS.items() if word.lower().replace(" ", "_") in words.split()), key=lambda k: "(" in k)      # a whole function before a parameter
+    found += [k for k, words in WORDS.items() if k not in found and any(asked & _stems(w) for w in (*words.split(), re.split(r"[.(]", k.rstrip("=)"))[-1]))]
+    return sorted(found, key=lambda k: not within or k.split(".")[0] != within)
+
+
+def missing(word: str) -> "str | None":
+    """What to say of something that the tool cannot make, or None."""
+    asked = _stems(word)
+    return next((f"MCForAll cannot make {text}" for words, text in MISSING.items() if any(asked & _stems(w) for w in words.split())), None)
+
+
 def subject(word: str, items: dict) -> dict:
-    """What belongs to a part of the API, such as "mat", "rig.Chain" or "mod.entity"; of another word everything that has it in its name or its docstring."""
+    """What belongs to a part of the API, such as "mat", "rig.Chain" or "mod.entity"; of another word first what it means here (words.py), then everything that has it in its name or its docstring.
+    A parameter is written as name(parameter=)."""
     word = "Mod" + word[3:] if word == "mod" or word.startswith("mod.") else word
     found = {k: v for k, v in items.items() if k == word or k.startswith(word + ".")} or {k: v for k, v in items.items() if k.lower() == word.lower() or k.lower().startswith(word.lower() + ".")}
     if not found:
         about = set(mentions(word, items, len(items)))
-        found = {k: v for k, v in items.items() if word.lower() in k.lower() or k in about}
-    if not found:
-        raise McfaError(f"list {word!r}", "nothing in the API is about that", f"use a subject: {', '.join(k for k in items if '.' not in k)}")
+        found = {k: items[k.partition("(")[0]] for k in meant(word)} | {k: v for k, v in items.items() if word.lower() in k.lower() or k in about}
+    if not found or missing(word) and not meant(word):
+        if missing(word):
+            raise McfaError(f"list {word!r}", missing(word), "use what comes closest, or make this part in Java: `mcfa docs integrate`" + (f". The word is also in {', '.join(list(found)[:6])}" if found else ""))
+        raise McfaError(f"list {word!r}", "nothing in the API is about that", f"try another word, or use a subject: {', '.join(k for k in items if '.' not in k)}")
     return found
 
 
@@ -87,9 +120,11 @@ def describe(name: str) -> str:
         name = next((k for k in above if k in items), name)
     found = [k for k in items if k == name] or [k for k in items if k.lower().split(".")[-1] == name.lower()]
     if not found:
-        close, told = near(name, items), mentions(name.split(".")[-1], items)
+        word = name.split(".")[-1]
+        lacks = None if meant(word) else missing(word)
+        close, told = [] if lacks else _close(name, items), [] if meant(word) else mentions(word, items)
         fix = f"did you mean {' or '.join(close)}? " if close else ""
-        raise McfaError(f"describe {name!r}", "there is no such name", fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list <word>` searches")
+        raise McfaError(f"describe {name!r}", "there is no such name" + (f", and {lacks}" if lacks else ""), fix + (f"it is mentioned in {', '.join(told)}. " if told else "") + "`mcfa list <word>` searches")
     out = []
     for key in found:
         thing = items[key]
@@ -132,6 +167,16 @@ def near(name: str, names, most: int = 3) -> list[str]:
     return list(dict.fromkeys(found))[:most]
 
 
+def _close(name: str, names, most: int = 3) -> list[str]:
+    """What somebody may have meant with a name that is not there: one that is written nearly the same, what the word means here, and then what looks a bit like it."""
+    top, _, word = name.rpartition(".")
+    top = {"b": "behavior", "mod": "Mod"}.get(top, top)
+    typed = [n for n in near(name, names, most) if difflib.SequenceMatcher(None, word.lower(), n.split(".")[-1].lower()).ratio() >= 0.8]
+    known = [k for k in meant(word, top) if k.partition("(")[0] in names]
+    found = list(dict.fromkeys(typed + known + ([] if known else near(name, names, most))))
+    return sorted(found, key=lambda k: k.split(".")[0] != top)[:most] if known else found[:most]
+
+
 def mentions(word: str, items: dict, most: int = 4) -> list[str]:
     """What tells about a word, such as "tornado", the shortest names first."""
     found = [k for k, v in items.items() if re.search(rf"\b{re.escape(word)}(s|es)?\b", inspect.getdoc(v) or "", re.I)]
@@ -159,6 +204,12 @@ def advice(e: Exception) -> tuple[str, str]:
     elif isinstance(e, AttributeError) and e.name and e.obj is not None:
         items, of = catalog(), getattr(e.obj, "__name__", type(e.obj).__name__).split(".")[-1]
         inside = {k: v for k, v in items.items() if k.rpartition(".")[0].split(".")[-1] == of}
+        typed = difflib.get_close_matches(e.name, [k.split(".")[-1] for k in inside], 1, 0.8) or [k for k in inside if e.name in k.split(".")[-1].split("_")]
+        if str(getattr(e.obj, "__name__", type(e.obj).__module__)).startswith("mcforall") and not typed and (other := meant(e.name, of) or missing(e.name)):
+            if isinstance(other, str):
+                return cause, other
+            name = "mod" + other[0][3:] if other[0].startswith("Mod.") else other[0]
+            return cause, f"use {name}" + (f", or {other[1]}" if len(other) > 1 else "") + f". See `mcfa describe {name.partition('(')[0]}`"
         there = [k.split(".")[-1] for k in inside] or [n for n in dir(e.obj) if not n.startswith("_")]
         close = near(e.name, there) or [k.split(".")[-1] for k in mentions(e.name, inside, 2)]
         known = [k for k in items if k.split(".")[-1] == e.name]                  # it exists, but somewhere else
