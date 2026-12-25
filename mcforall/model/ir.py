@@ -220,12 +220,19 @@ def leaving(e: Entity, c: Clip) -> float:
 
 
 def roams(e: Entity) -> list[str]:
-    """The actions that leave its legs alone, so that it can go on walking meanwhile. Legs are the bones with a foot, or else what walking moves and standing does not."""
+    """The actions that leave its legs alone, so that it can go on walking meanwhile. Legs are the bones with a foot, or else what walking moves and standing does not. An attack that does something
+    at its own feet stands still: its warning on the ground would stay behind while the blow goes along."""
     clips, still = e.model.clips, e.moves.get("idle")
     legs = {b.name for b in e.model.bones if b.foot}
     if not legs and e.moves.get("walk") in clips:
         legs = set(clips[e.moves["walk"]].tracks) - set(clips[still].tracks if still in clips else ())
-    return [n for n, c in clips.items() if c.loop != "loop" and not legs & set(c.tracks)] if legs else []
+    stands = {b.params["clip"] for b in e.behavior if getattr(b, "type", None) == "mcforall:attack" for s in b.params["steps"] if _holds(s.params)}
+    return [n for n, c in clips.items() if c.loop != "loop" and n not in stands and not legs & set(c.tracks)] if legs else []
+
+
+def _holds(step: dict) -> bool:
+    """Whether this step of an attack is about the place where the creature stands: an effect or a blow at its feet, or a command that counts from there."""
+    return step["to"] == "self" and bool(step["effect"] and step["at"] == "feet" or step["radius"] or step["run"] and re.search(r"[~^]", step["run"]))
 
 
 def sway(e: Entity) -> "dict | None":

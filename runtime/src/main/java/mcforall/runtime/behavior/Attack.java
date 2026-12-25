@@ -83,9 +83,19 @@ public abstract class Attack implements Behavior {
         return true;
     }
 
+    /** It showed on the ground where the blow comes, from its own feet: from then on it stays there and does not turn along, or who gets out of the way is hit all the same. */
+    boolean holds() {
+        return false;
+    }
+
+    /** Whether it will do that: then it has to look at its enemy before it begins. */
+    boolean warns() {
+        return false;
+    }
+
     /** Whether its body has to point at them now: until a blow from near lands, and all the time for what reaches far. */
     boolean aims(CarriedMob mob) {
-        return turnsAlong() && (far() >= 5 || before(mob) > 0);
+        return turnsAlong() && !holds() && (far() >= 5 || before(mob) > 0);
     }
 
     /** Blocks from where it comes out to the target. */

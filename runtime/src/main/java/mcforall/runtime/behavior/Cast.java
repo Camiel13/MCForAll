@@ -26,7 +26,7 @@ final class Cast extends Attack {
     private static final double MOST = 4, FASTEST = 2.4;   // blocks per tick that a leap may go at, and a stoop through the air
 
     /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. */
-    private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, double climb, String flag, String fly, Deed deed) {}
+    private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, double climb, String flag, String fly, boolean holds, Deed deed) {}
 
     /** A step that goes on. {@code way}: where a dash goes. */
     private static final class Going {
@@ -40,6 +40,8 @@ final class Cast extends Attack {
     private final double near, far;
     private final List<Step> steps = new ArrayList<>();
     private final Going[] going;
+    private final boolean warns;                       // some of it is shown at its own feet
+    private boolean held;
     private final boolean aims;                        // some of it is for its enemy, or goes there
     private Vec3 spot;
 
@@ -53,9 +55,11 @@ final class Cast extends Attack {
             List<String> marks = new ArrayList<>();
             for (JsonElement m : o.getAsJsonArray("marks")) marks.add(m.getAsString());
             steps.add(new Step(marks, Deed.text(o, "until"), (int) Math.round(Deed.number(o, "every") * 20), Deed.text(o, "to"), Deed.text(o, "from"), o.get("leap").getAsBoolean(),
-                    Deed.number(o, "dash") / 20, o.has("climb") ? Deed.number(o, "climb") : 0, Deed.text(o, "flag"), Deed.text(o, "fly"), Deed.of(o)));
+                    Deed.number(o, "dash") / 20, o.has("climb") ? Deed.number(o, "climb") : 0, Deed.text(o, "flag"), Deed.text(o, "fly"),
+                    "self".equals(Deed.text(o, "to")) && Deed.text(o, "effect") != null && "feet".equals(Deed.text(o, "at")), Deed.of(o)));
         }
         going = new Going[steps.size()];
+        warns = steps.stream().anyMatch(Step::holds);
         aims = steps.stream().anyMatch(s -> !s.to().equals("self") || s.dash() != 0 || s.from() != null) || at != null;
     }
 
@@ -80,6 +84,16 @@ final class Cast extends Attack {
     }
 
     @Override
+    boolean holds() {
+        return held;
+    }
+
+    @Override
+    boolean warns() {
+        return warns;
+    }
+
+    @Override
     boolean drives(CarriedMob mob) {
         for (int i = 0; i < going.length; i++) if (going[i] != null && (steps.get(i).leap() || steps.get(i).dash() != 0 || steps.get(i).climb() != 0)) return true;
         return false;
@@ -88,6 +102,7 @@ final class Cast extends Attack {
     @Override
     public void start(CarriedMob mob) {
         super.start(mob);
+        held = false;
         spot = ground(mob);
     }
 
@@ -103,6 +118,7 @@ final class Cast extends Attack {
 
     private void begin(CarriedMob mob, ServerLevel level, Rig.Clip c, String name, int i) {
         Step s = steps.get(i);
+        held |= s.holds();
         if (s.flag() != null) mob.setFlag(s.flag().replace("!", ""), !s.flag().startsWith("!"));
         Deed.Aim aim = aim(mob, s), hand = hand(mob, s, aim);
         Going g = s.until() == null ? null : new Going();
@@ -146,7 +162,10 @@ final class Cast extends Attack {
                 s.deed().touch(mob, level, aim, hand(mob, s, aim).way(), g.done);
             }
         }
-        if (!on) spot = null;
+        if (!on) {
+            spot = null;
+            held = false;
+        }
     }
 
     private void end(CarriedMob mob, int i) {

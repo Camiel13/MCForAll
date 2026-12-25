@@ -61,7 +61,8 @@ and moves around its enemy in the meantime. Somebody small is quick and circles,
 further it goes around, jumps, or flies.
 
 A blow begins out of its walk, and it steps in until that lands. A shot goes on while it walks around its enemy, when the clip leaves its legs alone; give the clip legs, with `gait.stand` for example, and it
-stands still for it.
+stands still for it. An attack that shows something at its own feet (`to="self"`, `at="feet"`), such as a cone or a ring that warns, stays there and
+no longer turns along from that mark on: who steps out of what is drawn, is safe. It looks straight at its enemy before it begins.
 
 `b.fight(...)` changes that. Everything that you leave out stays as fits its body.
 

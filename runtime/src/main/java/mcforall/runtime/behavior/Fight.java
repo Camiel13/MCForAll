@@ -197,7 +197,7 @@ public final class Fight extends Goal {
             }
         }
         if (go == null) return false;
-        if (off(target) > (go.turnsAlong() ? 55 : 150)) {  // first it looks at whom it is for
+        if (off(target) > (go.warns() ? 15 : go.turnsAlong() ? 55 : 150)) {  // first it looks at whom it is for
             face(target);
             return true;
         }
@@ -222,6 +222,16 @@ public final class Fight extends Goal {
         on = goes;
         legs.here();
         if (goes.drives(mob)) return;
+        if (goes.holds()) {                                // where it warned, there the blow comes
+            if (up()) {
+                mob.flight().watchAt(mob.position().add(Vec3.directionFromRotation(0, mob.getYRot()).scale(8)));
+                if (mob.flight().state() == Flight.State.AIR) mob.flight().hover();
+            } else if (!mob.swimming()) {
+                mob.getNavigation().stop();
+                mob.steps().still();
+            }
+            return;
+        }
         if (up()) {                                        // what flies does not hang still in the air: it glides on, and looks at its enemy
             boolean aims = goes.aims(mob);
             mob.flight().watch(aims ? target : null);
