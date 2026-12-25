@@ -31,6 +31,8 @@ def _parts(when: "str | None") -> list[tuple]:
     """(name, how, with) of every part: how is "on", "off", or a comparison."""
     out = []
     for p in when.split("&") if when else ():
+        if p.strip().startswith(("is.", "!is.")):          # what it is doing can always be either way
+            continue
         m = re.fullmatch(r"\s*([a-z0-9_.-]+)\s*(>=|<=|==|!=|>|<)\s*(-?\d+)\s*", p)
         out.append((m[1], m[2], int(m[3])) if m else (p.strip().lstrip("!"), "off" if p.strip()[0] == "!" else "on", 0))
     return out

@@ -87,6 +87,15 @@ def add_parser(sub, project) -> None:
     audio_group = s.add_mutually_exclusive_group()
     audio_group.add_argument("--audio", action="store_true", help="require sound capture from the lab's virtual audio sink")
     audio_group.add_argument("--no-audio", action="store_true", help="record video only, without audio")
+    s = add("behave", _behave, "let a creature live or fight, and say in numbers what a player would notice: standing about, getting stuck, jerky turns, the same attack again")
+    s.add_argument("entity", nargs="?", help="its name")
+    s.add_argument("--land", choices=["flat", "rough", "water", "both"], help="the ground: grass, hills with cliffs, trees and rocks, or a basin of water (default: both flat and rough, or water for what only swims)")
+    s.add_argument("--seconds", type=float, default=60, help="how long it lives there, in seconds of the game (default: 60)")
+    s.add_argument("--seed", type=int, default=1, help="another number is another land, and a player who does something else")
+    s.add_argument("--calm", action="store_true", help="without an enemy: how it wanders")
+    s.add_argument("--count", type=int, default=1, help="so many at the same time; the numbers are of the first")
+    s.add_argument("--speed", type=float, default=8, help="how many times as fast the game runs meanwhile (default: 8)")
+    s.add_argument("--film", action="store_true", help="also film it from behind, at the usual speed; needs the client")
     s = add("bench", _bench, "measure server tick time (mspt) with N spawned entities")
     s.add_argument("entity", nargs="?", help="its name, or its full id such as my_mod:wolf")
     s.add_argument("--count", type=int, default=5, help="number of entities to spawn (default: 5)")
@@ -338,7 +347,7 @@ def _start(args):
     return lab.status(), "\n".join(lines), True
 
 
-SHOWS = ("shot", "film", "compare", "stand", "test", "stress", "bench", "bot", "showcase")      # they show or try what is running
+SHOWS = ("shot", "film", "compare", "stand", "test", "stress", "bench", "behave", "bot", "showcase")      # they show or try what is running
 
 
 def _with_note(result, args):
@@ -504,6 +513,37 @@ def _film(args):
     peak = r["audio_peak_db"]
     heard = "no sound track" if not r["audio"] else f"sound: peak {peak:g} dB" + (" (silent)" if peak < SILENT else "") if peak is not None else "sound: could not be measured"
     return r, "\n".join([str(r["film"]), str(r["sheet"]), heard, *(a for a in r["answers"] if a)]), True
+
+
+def _behave(args):
+    from . import behave, lab
+    lab.needs_flat("lab behave")
+    from ..behavior import ATTACKS
+    from ..cli import open_project, pick_entity
+    mod = open_project(args)
+    e = pick_entity(mod, args.entity)
+    if not 5 <= args.seconds <= 600 or not 1 <= args.count <= 60 or not 1 <= args.speed <= 20:
+        raise McfaError("lab behave", "that is not possible", "use --seconds from 5 to 600, --count from 1 to 60 and --speed from 1 to 20")
+    has = [b for b in e.behavior if hasattr(b, "params")]
+    clips = list(dict.fromkeys(b.params["clip"] for b in has if b.type in ATTACKS))
+    fight = bool(clips) and not args.calm
+    swims = any(b.type == "mcforall:swim" and b.params["land"] != "walk" for b in has)
+    lands = [args.land] if args.land in behave.LANDS else ["water"] if swims and not args.land else ["flat", "rough"]
+    lines, all_, good = [], {}, True
+    folder = args.root / ".mcfa" / "behave"
+    try:
+        for land in lands:
+            name = f"{e.name}_{land}" + ("" if fight else "_calm")
+            film = folder / f"{name}.mp4" if args.film else None
+            folder.mkdir(parents=True, exist_ok=True)
+            ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, film=film)
+            m = behave.measure(ticks, clips if fight else (), fight)
+            all_[land], good = m, good and not behave.wrong(m) and not m.get("never")
+            lines += [*behave.tell(f"{e.name}, {land}" + ("" if fight else ", calm"), m), f"  {behave.chart(ticks, m, folder / f'{name}.png', name)}", *([f"  {film}"] if film else [])]
+    finally:
+        behave.tidy()
+    lines.append("nothing that a player would complain about" if good else "a line with > is worth a look: the map shows where, --film shows how")
+    return all_, "\n".join(lines), True
 
 
 def _bench(args):

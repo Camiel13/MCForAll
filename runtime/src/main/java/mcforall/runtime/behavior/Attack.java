@@ -27,12 +27,14 @@ public abstract class Attack implements Behavior {
     protected final float damage;
     private final int cooldown;
     private int ready;
-    private int startedAt = -1;
+    private int startedAt = -1, used = -1;
+    private final double weight;
 
     protected Attack(CarriedMob mob, Behaviors.Params p) {
         clip = p.text("clip", null);
         at = p.text("at", null);
         when = p.text("when", null);
+        weight = Behaviors.clampFinite(p.number("weight", 1), 1, 0.01, 100);
         inflict = Deed.Inflict.of(p.json());
         damage = (float) Behaviors.clampFinite(p.number("damage", 4), 4, 0, 1000);
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 2), 2, 0, MAX_COOLDOWN_TICKS / 20.0) * 20);
@@ -42,10 +44,59 @@ public abstract class Attack implements Behavior {
         return clip;
     }
 
+    /** How often it comes against the others. */
+    double weight() {
+        return weight;
+    }
+
+    /** The tick in which it last began, or -1. */
+    int used() {
+        return used;
+    }
+
+    /** Ticks until the moment that it is all about, the first mark of its clip, or 0 when that is past. */
+    int before(CarriedMob mob) {
+        int i = clip == null || used < 0 ? -1 : mob.definition().clip(clip);
+        if (i < 0) return 0;
+        Rig.Clip c = mob.definition().clips().get(i);
+        Float at = c.marks().containsKey("hit") ? c.marks().get("hit") : c.marks().values().stream().min(Float::compare).orElse(null);
+        return at == null ? 0 : Math.max(0, used + Math.round(at * 20) - mob.tickCount);
+    }
+
+    /** Ticks before it may begin again. */
+    int waits(CarriedMob mob) {
+        return Math.max(0, ready - mob.tickCount);
+    }
+
+    /** Whether it could do this where it is now: on the ground, in the air or in the water. */
+    boolean possible(CarriedMob mob) {
+        return clip != null;
+    }
+
+    /** Whether it moves the creature by itself at this moment. */
+    boolean drives(CarriedMob mob) {
+        return false;
+    }
+
+    /** Whether it is for somebody in front of it, so that the body turns to them. */
+    boolean turnsAlong() {
+        return true;
+    }
+
+    /** Blocks from where it comes out to the target. */
+    double distance(CarriedMob mob, LivingEntity target) {
+        return Math.sqrt(target.getBoundingBox().distanceToSqr(origin(mob)));
+    }
+
     /** Distances in blocks from the locator to a target at which it may start. */
     public abstract double near();
 
     public abstract double far();
+
+    /** Whether its condition holds. */
+    public boolean open(CarriedMob mob) {
+        return mob.holds(when);
+    }
 
     public boolean ready(CarriedMob mob) {
         return clip != null
@@ -78,7 +129,7 @@ public abstract class Attack implements Behavior {
         mob.striking(this);
         Rig.Clip c = mob.definition().clips().get(idx);
         int lengthTicks = Math.max(1, Math.round(c.length() * 20));
-        startedAt = mob.tickCount;
+        startedAt = used = mob.tickCount;
         ready = mob.tickCount + lengthTicks + cooldown;
     }
 
@@ -148,11 +199,11 @@ public abstract class Attack implements Behavior {
         return Behaviors.finite(view) && view.lengthSqr() > 1e-6 ? view.normalize() : new Vec3(0, 0, 1);
     }
 
-    /** Living things near a place that this creature may hurt: not itself, its riders or whom it trusts. */
+    /** Living things near a place that this creature may hurt: not itself, its riders, whom it trusts, or its own kind when it does not fight that. */
     protected static List<LivingEntity> victims(CarriedMob mob, Vec3 at, double radius) {
         if (!Behaviors.finite(at) || !Behaviors.finite(radius) || radius <= 0) return List.of();
         return mob.level().getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(at, at).inflate(radius),
-                e -> e != mob && e.isAlive() && !mob.hasPassenger(e) && !mob.trusts(e) && !e.isSpectator());
+                e -> e != mob && e.isAlive() && !mcforall.runtime.Deed.spares(mob, e) && !e.isSpectator());
     }
 
     protected static boolean clear(CarriedMob mob, Vec3 from, Vec3 to) {

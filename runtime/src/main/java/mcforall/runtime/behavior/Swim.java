@@ -39,6 +39,9 @@ public final class Swim implements Behavior {
     private double pace;
     private int dry, hop, stalled;
     private boolean in;
+    private net.minecraft.world.entity.LivingEntity watched;
+    private int watches;
+    private Vec3 driven;
 
     Swim(CarriedMob mob, Behaviors.Params p) {
         this.mob = mob;
@@ -75,6 +78,17 @@ public final class Swim implements Behavior {
         if (goal == null || goal.distanceToSqr(at) > 1) stalled = 0;
         goal = at;
         pace = speed * Behaviors.clampFinite(share, 0.5, 0.05, 2);
+    }
+
+    /** Look at this one for a moment, instead of where it goes. */
+    void look(net.minecraft.world.entity.LivingEntity who) {
+        watched = who;
+        watches = 3;
+    }
+
+    /** For this tick something else says how it moves. */
+    void drive(Vec3 v) {
+        driven = v;
     }
 
     /** Lie still in the water. */
@@ -204,6 +218,17 @@ public final class Swim implements Behavior {
 
     /** Move one tick through the water. Called by the creature instead of walking. */
     public void travel() {
+        if (driven != null) {
+            Vec3 by = driven;
+            driven = null;
+            double most = top(mob.position().add(0, by.y, 0));   // not out of the water, unless that is where it goes to
+            if (Double.isNaN(most) && by.y > 0) by = by.multiply(1, 0, 1);
+            mob.setDeltaMovement(by);
+            mob.move(MoverType.SELF, by);
+            mob.resetFallDistance();
+            face(mob, Math.toDegrees(Math.atan2(-by.x, by.z)), turn);
+            return;
+        }
         Vec3 want = Vec3.ZERO;
         if (goal != null) {
             Vec3 to = next().subtract(mob.position());
@@ -212,7 +237,8 @@ public final class Swim implements Behavior {
             if (Behaviors.finite(d) && d > 0.05) want = to.scale(Math.min(pace, way.size() > 1 ? pace : d * 0.12) / d);
         }
         move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)));
-        face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
+        if (watches > 0 && --watches >= 0 && watched != null) face(mob, Math.toDegrees(Math.atan2(-(watched.getX() - mob.getX()), watched.getZ() - mob.getZ())), turn);
+        else face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
     }
 
     /** Swim as a rider steers: where the rider looks, jump to rise. On the surface it stays there. */
@@ -243,7 +269,7 @@ public final class Swim implements Behavior {
 
     static void face(CarriedMob mob, double yaw, float turn) {
         if (!Behaviors.finite(yaw)) return;
-        float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : (float) yaw, to = Mth.approachDegrees(now, (float) yaw, turn);
+        float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : (float) yaw, to = mob.steer(now, (float) yaw, turn);
         mob.setYRot(to);
         mob.setYBodyRot(to);
     }

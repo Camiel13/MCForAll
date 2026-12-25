@@ -111,7 +111,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 12,
+        "format": 13,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -119,7 +119,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "default_clip": e.default_clip,
         "moves": e.moves,
         "look": {"bones": look.bones, "yaw": look.yaw, "pitch": look.pitch},
-        "reach": reach(e),
+        "reach": reach(e), "span": span(e),
         "glowing": glowing_bones(e.model),
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
@@ -317,6 +317,16 @@ def reach(e: ir.Entity) -> float:
     p = np.concatenate([surface.points(c, t).reshape(-1, 3) for c, t in moments]) / 16
     side = float(np.hypot(p[:, 0], p[:, 2]).max()) - e.width / 2
     return round(max(0.0, side, float(p[:, 1].max()) - e.height, -float(p[:, 1].min())), 2)
+
+
+def span(e: ir.Entity) -> float:
+    """How many blocks its wings stick out of the hitbox to one side while it is in the air."""
+    clips = [e.model.clips[c] for c in dict.fromkeys(e.moves[k] for k in ("fly", "hover") if k in e.moves) if c in e.model.clips]
+    if not clips:
+        return 0.0
+    surface = Surface(e.model)
+    side = max(float(np.abs(surface.points(c, float(t))[..., 0]).max()) for c in clips for t in np.linspace(0, c.length, 9)) / 16
+    return round(max(0.0, side - e.width / 2), 2)
 
 
 def rig(mod: Mod, m: ir.Model) -> dict:

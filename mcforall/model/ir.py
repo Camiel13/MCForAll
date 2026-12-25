@@ -212,7 +212,7 @@ def flags(entity: Entity) -> list[str]:
 
 def asked(when: "str | None") -> tuple[list[str], list[str]]:
     """The flags and the numbers in a condition such as "tame & fed>=3"."""
-    parts = [p.strip() for p in when.split("&")] if when else []
+    parts = [p.strip() for p in when.split("&") if not p.strip().startswith(("is.", "!is."))] if when else []           # what it is doing is no flag of its own
     compared = {p: re.match(r"[a-z0-9_.-]+(?=\s*[<>=!])", p) for p in parts}
     return [p.lstrip("!") for p in parts if not compared[p]], [m[0] for m in compared.values() if m]
 

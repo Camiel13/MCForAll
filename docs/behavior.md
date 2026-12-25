@@ -51,8 +51,63 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.home`, `b.herd` and `b.guard`: a place or a round of its own, a group with a leader, and others that it protects: see [world.md](world.md#a-home-a-herd-and-a-guard).
 - Clips named `hurt` and `death` play by themselves; with `death_2`, `death_3` and so on it is one of them, see [baked physics](physics.md#baked-physics). `on_death="blast"` plays an effect when the body is gone.
 
-With attacks, the creature picks the first one that is ready and fits the distance: close ones when close, a breath from further away.
+With attacks, the creature chooses which one it wants to do next and goes to where that works: closer, further away, or up in the air. See [how it fights](#how-it-fights).
 It never hurts its own rider, or a player it trusts (the one who saddled it).
+
+## How it fights
+
+A creature with attacks and `b.hunt()` fights well without any setting. It chooses its next attack by what suits the moment and by what it did not do for a while, walks or flies to where that one works, does it, takes a breath,
+and moves around its enemy in the meantime. Somebody small is quick and circles, somebody large takes its time, who only reaches far keeps its distance, and who can fly spends part of the fight in the air. When it gets no
+further it goes around, jumps, or flies.
+
+`b.fight(...)` changes that. Everything that you leave out stays as fits its body.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+m = Model("harrier")
+body = m.bone("body", pivot=(0, 8, 0))
+body.box((6, 6, 12), mat.color("#7a4b2a"), center=(0, 8, 0))
+head = body.bone("head", pivot=(0, 10, -6))
+head.box((5, 5, 5), mat.color("#e8d8b0"), center=(0, 11, -8))
+head.locator("beak", (0, 10, -11))
+for side, x in (("left", 1), ("right", -1)):
+    wing = body.bone(f"{side}_wing", pivot=(3 * x, 10, 0))
+    wing.box((12, 1, 8), mat.color("#5c3820"), center=(9 * x, 10, 0))
+    leg = body.bone(f"{side}_leg", pivot=(2 * x, 5, 1))
+    leg.box((1, 5, 1), mat.color("#d9a441"), center=(2 * x, 2.5, 1))
+
+m.clip("idle", 2, loop=True).rotate("head", {0: (0, 0, 0), 1: (5, 0, 0), 2: (0, 0, 0)}, ease="smooth")
+walk, fly = m.clip("walk", 0.6, loop=True), m.clip("fly", 0.6, loop=True)
+for side, x in (("left", 1), ("right", -1)):
+    walk.rotate(f"{side}_leg", {0: (25 * x, 0, 0), 0.3: (-25 * x, 0, 0), 0.6: (25 * x, 0, 0)}, ease="smooth")
+    fly.rotate(f"{side}_wing", {0: (0, 0, 30 * x), 0.3: (0, 0, -30 * x), 0.6: (0, 0, 30 * x)}, ease="smooth")
+m.clip("peck", 0.7).rotate("head", {0: (0, 0, 0), 0.25: (-25, 0, 0), 0.35: (35, 0, 0), 0.7: (0, 0, 0)}, ease="smooth").mark("hit", 0.35)
+m.clip("stoop", 1.6).rotate("body", {0: (0, 0, 0), 0.4: (-20, 0, 0), 0.7: (35, 0, 0), 1.2: (0, 0, 0)}, ease="smooth").mark("go", 0.5).mark("land", 1.1)
+m.clip("feathers", 1).rotate("body", {0: (0, 0, 0), 0.4: (-20, 0, 0), 1: (0, 0, 0)}, ease="smooth").mark("hit", 0.5)
+
+mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=[
+    b.wander(fly=0.4), b.hunt(), b.fly(speed=11, low=4, high=9),
+    b.fight("swoop", when="angry"), b.fight("skirmish", air=0.5, area=24),
+    b.on("low", flag="angry"), b.on("calm", flag="!angry"),
+    b.melee("peck", damage=3, reach=1.5, at="beak", weight=2),
+    b.attack("stoop", b.at("go", leap=True, until="land"), b.at("land", radius=2, damage=6, push=6, effect=fx.wave(2)), range=(5, 18), cooldown=6, when="is.flying"),
+    b.attack("feathers", b.at("hit", throw="arrow", count=3, spread=6, speed=30), range=(6, 20), cooldown=5)])
+```
+
+- **A style** is a set to begin with, and every part of it can be changed: `"brute"` comes straight at you, `"skirmish"` circles close by and jumps in and out, `"shoot"` stays at a distance, `"swoop"` stays in the air, and
+  with `"pack"` one attacks while the others circle.
+- **Where it is between two attacks**: `keep=(3, 6)` blocks from its enemy, `circle=0.8` stepping around it instead of standing, `area=24` blocks from its `b.home()`, or from where the fight began, that it does not leave by itself.
+  `range=` of an attack is only about that attack.
+- **In the air**: `air=0.6` is the part of the fight that it flies, `height=(5, 9)` how high. `0` only takes off when there is no other way, `1` does not land.
+- **Which attack**: `pick="mix"` is the usual way, and `weight=2` on an attack makes that one come twice as often. `"turns"` goes through the list in order, for a fight that players can learn. `"first"` takes the first of the list that is ready.
+- **How fast**: `rest=(0.4, 1.2)` seconds between two attacks.
+- **Phases**: more than one `b.fight`, the one with `when=` first.
+
+A condition can also ask what it is doing, and nothing has to turn that on: `is.flying`, `is.swimming`, `is.fighting` and `is.busy` (an attack or another clip of its own plays). `when="is.flying"` makes an attack for the air, `"!is.flying"` one for the ground.
+In a step, `fly="up"` takes it into the air in the middle of an attack and `fly="down"` lets it come down.
+
+See what it does with `mcfa lab behave`: [lab.md](lab.md#how-it-behaves).
 
 ## Trying its logic without the game
 
@@ -139,7 +194,7 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 - **For whom**: `to="target"` is its enemy, when there is no wall in between; `"self"` is itself; `"spot"` is where its enemy stood when the clip began, so who keeps
   moving gets away. With `radius` it is for everyone around that place.
 - **How long**: `until="off"` goes on up to that mark. With `every=0.2` all of it happens again and again; without it, whoever comes within `radius` in the meantime is touched once.
-- **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; `teleport=True` appears behind
+- **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; in the air and in the water both go straight through it, so a leap from above is a dive, after which it sweeps on past its enemy and up again; `teleport=True` appears behind
   its enemy.
 
 **Warn first.** A blow that nobody can see coming is not fair. `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow

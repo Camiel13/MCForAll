@@ -8,6 +8,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -30,6 +31,8 @@ public final class Flight implements Behavior {
     private static final int UNRIDDEN_AIR_LIMIT = 20 * 35;
     /** Ticks between two calls of {@link #descend}. */
     static final int DESCEND_INTERVAL = 40;
+    private static final int SWEEP = 18;                   // ticks that it goes on after a stoop
+    private static final int ROOM = 32;                    // blocks down that it looks for a floor when it is under something
     private static final int MAX_RETURNS = 10;
 
     private final CarriedMob mob;
@@ -45,7 +48,10 @@ public final class Flight implements Behavior {
     private double bestGoalDistSq = Double.MAX_VALUE;
     private int waited, descending, landingClipTicks, landingNoProgressTicks, landRetries;
     private int unriddenAirTicks, returns;
-    private boolean landing, warnedNonFinite;
+    private boolean landing, warnedNonFinite, goesOn;
+    private net.minecraft.world.entity.LivingEntity watched;
+    private Vec3 driven;
+    private int sweeps;                                    // ticks that it still sweeps on
 
     Flight(CarriedMob mob, Behaviors.Params p) {
         this.mob = mob;
@@ -67,6 +73,56 @@ public final class Flight implements Behavior {
         return state == State.AIR || state == State.LANDING;
     }
 
+    /** How high above the ground it was sent. */
+    double above() {
+        return height;
+    }
+
+    /** Look at this one instead of where it goes, or at nobody. */
+    void watch(net.minecraft.world.entity.LivingEntity who) {
+        watched = who;
+    }
+
+    /** For this tick something else says how it moves, such as a stoop. */
+    void drive(Vec3 v) {
+        driven = v;
+    }
+
+    /** After a stoop: on the way that it went, up out of it, before it listens to where it has to go again. */
+    void sweep(Vec3 by) {
+        Vec3 flat = by.multiply(1, 0, 1);
+        double fast = flat.length();
+        if (state != State.AIR || !Behaviors.finite(by) || fast < 1e-3) return;
+        mob.setDeltaMovement(flat.scale(Math.clamp(fast, speed * 0.8, speed * 1.6) / fast).add(0, 0.12, 0));
+        goTo(mob.position().add(flat.scale(24 * speed / fast)), 1, (low + high) / 2);
+        sweeps = SWEEP;
+    }
+
+    /** No further on after a stoop. */
+    void settle() {
+        sweeps = 0;
+    }
+
+    /** Into the air at once, without a clip: something else plays. */
+    public void up() {
+        if (state == State.GROUND && !mob.isDeadOrDying() && !mob.isRemoved()) lift();
+    }
+
+    /** Down where it is, without a clip. */
+    public void down() {
+        if (state == State.AIR) land();
+    }
+
+    private boolean strikes() {
+        for (Attack a : mob.attacks()) if (a.running(mob)) return true;
+        return false;
+    }
+
+    /** Whether it still has some way to go. */
+    public boolean goes() {
+        return goal != null && goal.distanceToSqr(mob.position()) > 4;
+    }
+
     public double low() {
         return low;
     }
@@ -82,7 +138,7 @@ public final class Flight implements Behavior {
     public void takeOff() {
         if (state != State.GROUND || mob.isDeadOrDying() || mob.isRemoved()) return;
         reset();
-        if (takeoff != null && mob.play(takeoff)) state = State.RISING;
+        if (takeoff != null && !strikes() && mob.play(takeoff)) state = State.RISING;
         else lift();
     }
 
@@ -95,11 +151,11 @@ public final class Flight implements Behavior {
 
     /** Fly to a place, {@code above} blocks over the ground there, at a share of its top speed. */
     public void goTo(Vec3 at, double share, double above) {
-        if (state == State.LANDING || !Behaviors.finite(at)) return;
+        if (state == State.LANDING || sweeps > 0 || !Behaviors.finite(at)) return;
         double safeAbove = Behaviors.clampFinite(above, low, 0, 128);
         double safeShare = Behaviors.clampFinite(share, 0.5, 0.05, 1.5);
         height = safeAbove;
-        goal = new Vec3(at.x, Math.max(at.y, ground(at.x, at.z) + safeAbove), at.z);
+        goal = new Vec3(at.x, Math.max(at.y, ground(at.x, at.z, at.y) + safeAbove), at.z);
         pace = speed * safeShare;
     }
 
@@ -297,6 +353,14 @@ public final class Flight implements Behavior {
         Vec3 at = safePosition();
         Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
         if (goal == null || !Behaviors.finite(goal)) hover();
+        if (driven != null) {
+            Vec3 by = driven;
+            driven = null;
+            move(by);
+            if (by.horizontalDistance() > 0.05) face(Math.toDegrees(Math.atan2(-by.x, by.z)));
+            return;
+        }
+        if (sweeps > 0 && (--sweeps == 0 || mob.horizontalCollision || state != State.AIR)) sweeps = 0;
         double floor = ground(at.x, at.z);
         Vec3 want;
         if (state == State.LANDING) {
@@ -310,7 +374,7 @@ public final class Flight implements Behavior {
             if (!landing && at.y - floor < 1.8 && side < 3) {
                 landing = true;
                 landingClipTicks = 0;
-                if (land == null || !mob.play(land)) touchDown();
+                if (land == null || strikes() || !mob.play(land)) touchDown();
             }
             if (mob.onGround() || at.y - floor < 0.05) {
                 if (!landing || land == null) touchDown();
@@ -323,13 +387,29 @@ public final class Flight implements Behavior {
         }
         // Keep clear of the ground ahead, and climb over walls
         Vec3 ahead = at.add(v.multiply(15, 0, 15));
-        double rise = ground(ahead.x, ahead.z) + (state == State.LANDING ? 0.5 : Math.min(low, height) * 0.6) - at.y;
+        double rise = below(ahead, v) + (state == State.LANDING ? 0.5 : Math.min(low, height) * 0.6) - at.y;
         if (state != State.LANDING && rise > 0) want = new Vec3(want.x, Math.max(want.y, Math.min(rise * 0.1, speed * 0.6)), want.z);
         if (mob.horizontalCollision) want = new Vec3(want.x * 0.5, Math.max(want.y, speed * 0.6), want.z * 0.5);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
         move(v.add(want.subtract(v).scale(0.12)));
-        face(want.horizontalDistance() > 0.04 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
+        // It looks where it goes, until it hardly goes anywhere. Two borders, or it would turn to and fro around one
+        double flat = want.horizontalDistance();
+        goesOn = flat > (goesOn ? 0.04 : 0.1);
+        if (watched != null && (watched.isRemoved() || !watched.isAlive())) watched = null;
+        if (sweeps > 0) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
+        else if (watched != null && watched.position().subtract(at).horizontalDistance() < 0.8) face(mob.getYRot());        // right under it: any way is right
+        else if (watched != null) face(Math.toDegrees(Math.atan2(-(watched.getX() - at.x), watched.getZ() - at.z)));
+        else face(goesOn ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
+    }
+
+    /** The highest ground under its body and under both wings. */
+    private double below(Vec3 at, Vec3 way) {
+        double most = ground(at.x, at.z), wide = mob.getBbWidth() / 2 + mob.definition().span(), flat = way.horizontalDistance();
+        if (wide < 1) return most;
+        double x = flat < 1e-3 ? Math.cos(Math.toRadians(mob.getYRot())) : -way.z / flat, z = flat < 1e-3 ? Math.sin(Math.toRadians(mob.getYRot())) : way.x / flat;
+        for (double s : new double[]{-1, -0.5, 0.5, 1}) most = Math.max(most, ground(at.x + x * wide * s, at.z + z * wide * s));
+        return most;
     }
 
     /** Fly as a rider steers: forward where the rider looks, jump to climb, back to sink and land. */
@@ -385,18 +465,29 @@ public final class Flight implements Behavior {
     private void face(double yaw) {
         if (!Behaviors.finite(yaw)) return;
         float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : (float) yaw;
-        float to = Mth.approachDegrees(now, (float) yaw, turn);
+        float to = mob.steer(now, (float) yaw, turn);
         mob.setYRot(to);
         mob.setYBodyRot(to);
     }
 
     private double ground(double x, double z) {
+        return ground(x, z, mob.getY());
+    }
+
+    /** The floor for something that is at this height: what is above it, such as a tree or a roof, is none. Something massive at this height is: it has to go over that. */
+    private double ground(double x, double z, double y) {
         if (!Behaviors.finite(x) || !Behaviors.finite(z)) return mob.level().getMinY();
         int bx = Mth.floor(x), bz = Mth.floor(z);
         if (!mob.level().hasChunkAt(BlockPos.containing(bx, mob.level().getMinY(), bz))) return mob.getY();
-        return mob.level().getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+        int top = mob.level().getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+        if (top <= y + 1) return top;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(bx, Mth.floor(y + mob.getBbHeight() * 0.5), bz);
+        for (int i = 0; i < ROOM && p.getY() >= mob.level().getMinY(); i++, p.move(0, -1, 0)) {
+            BlockState s = mob.level().getBlockState(p);
+            if (!s.getFluidState().isEmpty() || !s.getCollisionShape(mob.level(), p).isEmpty()) return i == 0 ? top : p.getY() + 1;
+        }
+        return p.getY();
     }
-
     private void rememberDry(Vec3 at) {
         if (dry(at.x, at.z)) lastDry = at;
     }

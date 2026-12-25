@@ -113,6 +113,8 @@ public class CarriedMob extends PathfinderMob {
     private PlacesPayload.Place before, now;
     private int silent;                                    // ticks since a place came
     private boolean hangs = true;                          // it waits for a place to spare, so that one that comes late does not stop it
+    private float steering;                                // degrees that it turned in the last tick, to the right
+    private int steered;                                   // the tick in which that was
     private float lean, leanO;                             // degrees that it leans up now, and a tick ago
     private Quaternionfc sent;                             // how it lay when the game last told where it was
 
@@ -126,6 +128,7 @@ public class CarriedMob extends PathfinderMob {
     public CarriedMob(EntityType<? extends CarriedMob> type, Level level) {
         super(type, level);
         carries = definition().carries();
+        moveControl = new mcforall.runtime.behavior.Steps(this);
         if (Live.on()) refreshDimensions();
         if (level.isClientSide()) return;
         EntityDefinition d = definition();                 // what it was before comes over this when it is loaded
@@ -612,6 +615,56 @@ public class CarriedMob extends PathfinderMob {
         return ride != null;
     }
 
+    /** How it puts its feet. */
+    public mcforall.runtime.behavior.Steps steps() {
+        return (mcforall.runtime.behavior.Steps) moveControl;
+    }
+
+    /** Degrees that its body turns in one tick at most: something small is quick, something large takes its time. */
+    public float turning() {
+        double w = definition().width() * getScale(), h = definition().height() * getScale();
+        return (float) Math.clamp(22 / Math.sqrt(w * h + 0.3), 5, 24);
+    }
+
+    /**
+     * The way that it looks after this tick when it turns from {@code from} to {@code to}, at most so many degrees. It gets up to that speed in a few ticks, and something behind it does
+     * not make it doubt about left or right: it goes on the way that it was turning.
+     */
+    public float steer(float from, float to, float most) {
+        steering = mcforall.runtime.behavior.Steps.turn(Mth.wrapDegrees(to - from), tickCount - steered > 5 ? 0 : steering, most);
+        steered = tickCount;
+        return from + steering;
+    }
+
+    /** What it is doing, as a word for a condition: "is.busy" while an attack or another clip of its own plays, "is.flying", "is.swimming" and "is.fighting". */
+    private boolean is(String what) {
+        return switch (what) {
+            case "is.busy" -> action() != null;
+            case "is.flying" -> flight != null && flight.airborne();
+            case "is.swimming" -> swimming();
+            case "is.fighting" -> getTarget() != null;
+            default -> flag(what);
+        };
+    }
+
+    /** Its attacks. Only on the server. */
+    public List<Attack> attacks() {
+        return attacks == null ? List.of() : attacks;
+    }
+
+    /** Where every bone turns, in the world. */
+    public List<Vec3> bones() {
+        Pose pose = pose();
+        org.joml.Matrix4f[] all = pose.matrices();
+        List<Vec3> out = new ArrayList<>(all.length);
+        for (int i = 0; i < all.length; i++) {
+            Rig.Bone b = pose.rig.bones.get(i);
+            Vector3f p = all[i].transformPosition(new Vector3f(b.px(), b.py(), b.pz()));
+            out.add(toWorld(new Vec3(p.x / 16.0, p.y / 16.0, -p.z / 16.0)).add(position()));
+        }
+        return out;
+    }
+
     /** Whether it has attacks. */
     public boolean fights() {
         return attacks != null && !attacks.isEmpty();
@@ -624,7 +677,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** The same while a player does something, for what it remembers of them ("player.visits>=3"). */
     public boolean holds(String when, Player player) {
-        return when == null || mcforall.runtime.behavior.Memory.holds(when, this::flag, name -> number(name, player));
+        return when == null || mcforall.runtime.behavior.Memory.holds(when, this::is, name -> number(name, player));
     }
 
     /** A number that it remembers, of itself or of a player, or one of a player, a team or the world, see {@link Scores}. */
@@ -1185,6 +1238,10 @@ public class CarriedMob extends PathfinderMob {
             yBodyRot = yHeadRot = getYRot();
             if (scenery == null) scenery = new Scenery();
             scenery.tick(this, level);
+        }
+        // The game lets a body jump to where it looks. Not when something put it there: then it looks that way at once
+        if (!thing() && !still() && body == null && !isVehicle() && tickCount > 3 && Math.abs(Mth.wrapDegrees(yBodyRot - yBodyRotO)) > turning() && position().distanceToSqr(xo, yo, zo) < LEAP) {
+            yBodyRot = Mth.approachDegrees(yBodyRotO, yBodyRot, turning());
         }
         leanO = lean;
         if (definition().leans()) lean = leanOf(getAttached(McForAll.TURN));

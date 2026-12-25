@@ -22,6 +22,7 @@ import mcforall.runtime.fx.LightSpots;
 import mcforall.runtime.fx.Scenes;
 import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
+import mcforall.runtime.lab.Watch;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -94,6 +95,36 @@ final class McfaCommand {
                 }));
     }
 
+    /** What the lab uses to see how creatures behave, see {@link Watch}. */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> watch() {
+        return literal("watch")
+                .then(literal("end").executes(c -> {
+                    String said = Watch.end(c.getSource().getServer());
+                    c.getSource().sendSuccess(() -> Component.literal("Watched: " + said), false);
+                    return 1;
+                }))
+                .then(literal("land").then(argument("kind", StringArgumentType.word()).then(argument("radius", FloatArgumentType.floatArg(8, 60)).then(argument("seed", FloatArgumentType.floatArg(0)).executes(c -> {
+                    Watch.land(c.getSource().getLevel(), StringArgumentType.getString(c, "kind"), (int) Math.floor(c.getSource().getPosition().y), (int) FloatArgumentType.getFloat(c, "radius"),
+                            (int) FloatArgumentType.getFloat(c, "seed"));
+                    c.getSource().sendSuccess(() -> Component.literal("Made the land"), false);
+                    return 1;
+                })))))
+                .then(literal("begin").then(argument("targets", EntityArgument.entities()).then(argument("radius", FloatArgumentType.floatArg(8, 60)).then(argument("seed", FloatArgumentType.floatArg(0))
+                        .then(argument("kind", StringArgumentType.word()).executes(c -> {
+                            List<CarriedMob> all = EntityArgument.getEntities(c, "targets").stream().filter(CarriedMob.class::isInstance).map(CarriedMob.class::cast).toList();
+                            if (all.isEmpty()) return 0;
+                            try {
+                                Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), (int) FloatArgumentType.getFloat(c, "radius"), (int) FloatArgumentType.getFloat(c, "seed"),
+                                        StringArgumentType.getString(c, "kind").equals("fight"));
+                            } catch (java.io.IOException e) {
+                                c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
+                                return 0;
+                            }
+                            c.getSource().sendSuccess(() -> Component.literal("Watching " + all.size()), false);
+                            return all.size();
+                        }))))));
+    }
+
     private static SuggestionProvider<CommandSourceStack> names(Function<CommandSourceStack, Stream<String>> known) {
         //? if >=26.4
         //~ return SuggestionProviders.serverOnly((server, c, b) -> SuggestionContext.suggest(known.apply((CommandSourceStack) c.getSource()), b));
@@ -111,7 +142,7 @@ final class McfaCommand {
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        if (Live.on()) dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(live()));
+        if (Live.on()) dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(live()).then(watch()));
         dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(literal("list").executes(McfaCommand::list))
                 .then(literal("play").then(argument("targets", EntityArgument.entities())

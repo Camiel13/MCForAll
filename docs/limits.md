@@ -18,6 +18,9 @@
 - `mcfa check` leaves out thin plates (under two pixels) that cross at a flat angle, as the feathers of a wing do. What lies in each other at rest is no warning but a line of `mcfa review`.
   It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for less than a twentieth of a second can escape it.
 - `chains.keep_clear` lets go when there is no room: it leaves the part where the clip had it, without a jump, and `mcfa check` still says so.
+- What flies does not search for a way as a walker does: it goes in a straight line, over what is in front of it, and under trees and roofs when it is lower than those. Out of a closed room or a long tunnel it does not find its way.
+- Only the hitbox collides. In the air a creature keeps the ground under its whole wingspan in mind; beside a wall, or on the ground among trees, a wing, tail or neck still goes into blocks. `mcfa lab behave` says how much of the time.
+- `mcfa lab behave` measures one player who does not fight back. Fights with several players at once were not measured, and how a fight feels only somebody who plays can say.
 - `wings.fold` finds room for a wing that is all the way in. For the way there, give the clip `chains.keep_clear` as well.
 - The shading is in the texture, which cannot change while something moves. It belongs to the pose at rest, or to the moments that `model.light_from` names. Parts that are not joined do not shade
   each other. On faces of one or two texels it hardly shows.

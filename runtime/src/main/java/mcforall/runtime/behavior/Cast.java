@@ -23,22 +23,22 @@ import java.util.Set;
  * its enemy, for itself, or for the spot where its enemy stood when the clip began, which gives them a chance to get away.
  */
 final class Cast extends Attack {
-    private static final double MOST = 4;                  // blocks per tick that a leap may go at
+    private static final double MOST = 4, FASTEST = 1.4;   // blocks per tick that a leap may go at, and a stoop through the air
 
     /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. */
-    private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, String flag, Deed deed) {}
+    private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, String flag, String fly, Deed deed) {}
 
     /** A step that goes on. {@code way}: where a dash goes. */
     private static final class Going {
         private final Set<LivingEntity> done = new HashSet<>();
         private Vec3 way = Vec3.ZERO;
-        private int age;
+        private int age, lasts;                            // lasts: ticks that a leap takes
     }
 
     private final double near, far;
     private final List<Step> steps = new ArrayList<>();
     private final Going[] going;
-    private final boolean moves;                       // it leaps or dashes, which needs ground under it
+    private final boolean aims;                        // some of it is for its enemy, or goes there
     private Vec3 spot;
 
     Cast(CarriedMob mob, Behaviors.Params p) {
@@ -51,10 +51,10 @@ final class Cast extends Attack {
             List<String> marks = new ArrayList<>();
             for (JsonElement m : o.getAsJsonArray("marks")) marks.add(m.getAsString());
             steps.add(new Step(marks, Deed.text(o, "until"), (int) Math.round(Deed.number(o, "every") * 20), Deed.text(o, "to"), Deed.text(o, "from"), o.get("leap").getAsBoolean(),
-                    Deed.number(o, "dash") / 20, Deed.text(o, "flag"), Deed.of(o)));
+                    Deed.number(o, "dash") / 20, Deed.text(o, "flag"), Deed.text(o, "fly"), Deed.of(o)));
         }
         going = new Going[steps.size()];
-        moves = steps.stream().anyMatch(s -> s.leap() || s.dash() != 0);
+        aims = steps.stream().anyMatch(s -> !s.to().equals("self") || s.dash() != 0 || s.from() != null) || at != null;
     }
 
     @Override
@@ -69,7 +69,18 @@ final class Cast extends Attack {
 
     @Override
     public boolean ready(CarriedMob mob) {
-        return super.ready(mob) && (!moves || !(mob.flight() != null && mob.flight().airborne()) && !mob.swimming());
+        return super.ready(mob) && (mob.flight() == null || mob.flight().state() != Flight.State.LANDING);
+    }
+
+    @Override
+    boolean turnsAlong() {
+        return aims;
+    }
+
+    @Override
+    boolean drives(CarriedMob mob) {
+        for (int i = 0; i < going.length; i++) if (going[i] != null && (steps.get(i).leap() || steps.get(i).dash() != 0)) return true;
+        return false;
     }
 
     @Override
@@ -94,10 +105,15 @@ final class Cast extends Attack {
         Deed.Aim aim = aim(mob, s), hand = hand(mob, s, aim);
         Going g = s.until() == null ? null : new Going();
         s.deed().run(mob, level, aim, hand, g == null ? null : g.done);
+        if (s.fly() != null && mob.flight() != null) {
+            if (s.fly().equals("up")) mob.flight().up();
+            else mob.flight().down();
+        }
         going[i] = g;
         if (g == null) return;
-        g.way = hand.way().multiply(1, 0, 1).normalize();
-        if (s.leap()) leap(mob, aim, Math.max(2, Math.round((c.marks().get(s.until()) - c.marks().get(name)) * 20)));
+        g.way = free(mob) ? hand.way().normalize() : hand.way().multiply(1, 0, 1).normalize();
+        g.lasts = Math.max(2, Math.round((c.marks().get(s.until()) - c.marks().get(name)) * 20));
+        if (s.leap() && !free(mob)) leap(mob, aim, g.lasts);
         else if (s.dash() != 0) dash(mob, s, g);
     }
 
@@ -113,7 +129,10 @@ final class Cast extends Attack {
                 continue;
             }
             Step s = steps.get(i);
-            if (s.leap()) mob.resetFallDistance();
+            if (s.leap()) {
+                mob.resetFallDistance();
+                if (free(mob)) stoop(mob, aim(mob, s), Math.max(1, g.lasts - g.age));
+            }
             else if (s.dash() != 0) dash(mob, s, g);
             if (s.every() > 0 && g.age % s.every() == 0) {
                 Deed.Aim aim = aim(mob, s);
@@ -130,17 +149,40 @@ final class Cast extends Attack {
         Step s = steps.get(i);
         going[i] = null;
         if (!s.leap() && s.dash() == 0) return;
-        mob.setDeltaMovement(mob.getDeltaMovement().multiply(0, 1, 0));
+        if (mob.flight() != null && mob.flight().airborne()) mob.flight().sweep(mob.getDeltaMovement());        // on past its enemy and up again
+        else mob.setDeltaMovement(free(mob) ? mob.getDeltaMovement().scale(0.8) : mob.getDeltaMovement().multiply(0, 1, 0));
         mob.resetFallDistance();
     }
 
+    /** In the air or in the water, where it goes in every direction. */
+    private static boolean free(CarriedMob mob) {
+        return mob.flight() != null && mob.flight().airborne() || mob.swimming();
+    }
+
+    private static void drive(CarriedMob mob, Vec3 v) {
+        if (mob.swimming()) mob.swim().drive(v);
+        else mob.flight().drive(v);
+    }
+
+    /** Down on its target, or up to it, so that it is there in so many ticks. */
+    private static void stoop(CarriedMob mob, Deed.Aim to, int left) {
+        Vec3 way = (to.who() == null ? to.at() : to.who().position().add(0, to.who().getBbHeight() * 0.3, 0)).subtract(mob.position());
+        double room = to.who() == null ? 0 : (to.who().getBbWidth() + mob.getBbWidth()) * 0.4, far = way.length();
+        Vec3 v = far < 1e-3 ? Vec3.ZERO : way.scale(Math.max(0, far - room) / far / left);
+        if (v.length() > FASTEST) v = v.normalize().scale(FASTEST);
+        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? 1 : 0.5)));
+    }
+
     private static void dash(CarriedMob mob, Step s, Going g) {
+        if (free(mob)) {
+            drive(mob, g.way.scale(s.dash()));
+            return;
+        }
         mob.setDeltaMovement(g.way.x * s.dash(), mob.getDeltaMovement().y, g.way.z * s.dash());
     }
 
     /** Off the ground, so that it comes down at that place after so many ticks. */
     private static void leap(CarriedMob mob, Deed.Aim to, int ticks) {
-        if (mob.flight() != null && mob.flight().airborne() || mob.swimming()) return;
         Vec3 way = (to.who() == null ? to.at() : to.who().position()).subtract(mob.position());
         double flat = way.horizontalDistance(), room = to.who() == null ? 0 : (to.who().getBbWidth() + mob.getBbWidth()) * 0.4;
         double[] v = speeds(Math.max(0, flat - room), way.y, ticks, mob.getGravity());

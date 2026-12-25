@@ -18,6 +18,7 @@ public final class Behaviors {
     static {
         register("mcforall:wander", Wander::new);
         register("mcforall:hunt", Hunt::new);
+        register("mcforall:fight", Style::new);
         register("mcforall:melee", Melee::new);
         register("mcforall:breath", Breath::new);
         register("mcforall:fly", Flight::new);

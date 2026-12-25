@@ -79,6 +79,7 @@ public final class Live {
 
     static void register() {
         if (FOLDER == null) return;
+        mcforall.runtime.lab.Watch.register();
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (!KEPT.isEmpty() && ++waited > PATIENCE) back(server);
         });

@@ -17,6 +17,7 @@ mcfa lab shot bite --of wolf --clip bite --times 0.2 0.4    # portrait of one en
 mcfa lab press w --seconds 2                # hold a key; mcfa lab click left|right for the mouse
 mcfa lab compare wolf --clip walk --times 0 0.3 0.6     # preview above, game below, from the same camera
 mcfa lab film fight --seconds 4 --slow 2 --do "0.5:mcfa play @e[type=my_mod:wolf] bite"     # .mp4 + contact sheet; sound after `start --audio`
+mcfa lab behave wolf                                   # lets it fight on flat and rough land, and says what a player would notice
 mcfa lab bench wolf --count 5 --seconds 10             # server mspt before/after spawning N entities
 mcfa lab test                  # tries everything in the mod and reports what is wrong
 mcfa lab showcase --op NAME    # a world to walk through, with signs to click for everything in the mod
@@ -64,6 +65,26 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
   and kills spawned entities afterward (unless `--keep`). It averages over all of `--seconds` and fails when the creatures did not come into the world. Use `--fly K` to command `K` entities airborne and `--budget MS` to fail if over budget.
 - Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
 - An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
+
+## How it behaves
+
+`mcfa lab behave wolf` lets a creature fight for a minute with a player who walks, circles, stands still and runs off, the same way every time. The server writes down where it is and what it does, and the command says in
+numbers what somebody who plays would notice. What is worth a look has a `>` in front, with what usually causes it.
+
+```text
+$ mcfa lab behave wolf --land rough
+wolf, rough: 60 s, 3.4 blocks per second, at most 17 from the middle
+    22 attacks per minute (bite 11, pounce 11), 13 hits, usually 4.2 blocks from the player, 2.4 s from one to the next, at most 6.5
+  > a wing, tail or neck in a block: 14% (at most 12)
+        it is much wider than its hitbox
+  .mcfa/behave/wolf_rough.png
+```
+
+- The picture is a map of its way: blue on the ground, orange in the air, red where it stood still while the player was out of reach.
+- `--land flat|rough|water|both` is the ground, `--seed 2` another land and another player, `--count 5` a group, `--calm` no enemy, `--seconds 120` longer.
+- `--film` also films it from behind, at the usual speed. It needs the client.
+- Compare before and after a change with the same `--seed`. One minute says little about something rare: try a few seeds.
+- It cannot see whether a fight is fun, or whether an animation looks right.
 
 ## A change while the game runs
 

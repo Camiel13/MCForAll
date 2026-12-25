@@ -365,6 +365,13 @@ def _behavior(mod: Mod, e: ir.Entity):
                 yield Issue("error", where, "scenery stands still, so collide() never happens", "make it with mod.entity")
             if any(x.type == "mcforall:body" and x.params["hurt"] for x in e.behavior if isinstance(x, Behavior)):
                 yield Issue("warn", where, "body(hurt=...) and collide() both hurt whoever is in its way", "leave out hurt=")
+        if b.type == "mcforall:attack" and p["range"][0] >= (sees := next((x.params["within"] for x in e.behavior if getattr(x, "type", None) == "mcforall:hunt" and x.params["within"]), 32)):
+            yield Issue("warn", where, f"{p['clip']!r} begins at {p['range'][0]:g} blocks or more, and it forgets who is further than {sees:g}",
+                        "make its range smaller, or behavior.hunt(within=...) larger", never=True)
+        if b.type == "mcforall:fight":
+            yield from _fights(where, b, e, types)
+        if b.type == "mcforall:attack" and "mcforall:fly" not in types and any(s.params["fly"] for s in p["steps"]):
+            yield Issue("error", where, f"{p['clip']!r} has a step with fly=, and it cannot fly", "add behavior.fly(...)")
         if b.type == "mcforall:ride" and not e.seats:
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
@@ -373,6 +380,21 @@ def _behavior(mod: Mod, e: ir.Entity):
         yield Issue("error", where, "it appears in water but cannot swim", "add behavior.swim(...)")
     if e.on_death and e.on_death not in mod.effects:
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
+
+
+def _fights(where: str, b: Behavior, e: ir.Entity, types):
+    """What a way to fight asks for and this creature cannot do."""
+    p, all_ = b.params, [x for x in e.behavior if isinstance(x, Behavior)]
+    ways, attacks = [x for x in all_ if x.type == "mcforall:fight"], [x for x in all_ if x.type in ATTACKS]
+    if not attacks:
+        yield Issue("warn", where, "fight() says how it fights, and it has no attack", "give it an attack, such as behavior.melee(...)", never=True)
+    if "mcforall:fly" not in types and (p["air"] or p["height"]):
+        yield Issue("error", where, "fight() keeps it in the air, and it cannot fly", "add behavior.fly(...), or leave out air= and height=")
+    if any(not x.params["when"] for x in ways[:ways.index(b)]):
+        yield Issue("warn", where, "a fight() before this one always holds, so this one never does", "put the one without when= last", never=True)
+    sees = next((x.params["within"] for x in all_ if x.type == "mcforall:hunt" and x.params["within"]), 32)
+    if p["keep"] and p["keep"][0] >= sees:
+        yield Issue("warn", where, f"fight() keeps {p['keep'][0]:g} blocks away, and it forgets who is further than {sees:g}", "make keep= smaller, or behavior.hunt(within=...) larger")
 
 
 def _life(mod: Mod, e: ir.Entity):

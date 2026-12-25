@@ -321,12 +321,13 @@ def _attacks(t, mod: Mod, kind: str, e):
             t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
             continue
         said, start, late = {}, trial.place(ME), {}
+        floor = G + (2.0 if start[1] > G + 1 else 0.1)                      # who dives out of the air comes to its enemy, and stays in the air
         for s in (s.params for s in p["steps"]):
             for to, test in _outcomes(mod, s | {"heal": s["heal"] and not s["radius"]}, ME if s["to"] == "self" and not s["radius"] else OTHER, ME).items():
                 said.setdefault(f"{s['marks'][0]}: {to}", test)
             if s["leap"]:
                 said[f"{s['marks'][0]}: leaps"] = lambda: trial.place(ME)[1] > G + 0.25
-                said[f"{s['until']}: lands there"] = lambda up=f"{s['marks'][0]}: leaps": up not in late and (q := trial.place(ME))[1] < G + 0.1 and math.dist(q[::2], trial.place(OTHER)[::2]) < e.width + 1.5
+                said[f"{s['until']}: lands there"] = lambda up=f"{s['marks'][0]}: leaps": up not in late and (q := trial.place(ME))[1] < floor and math.dist(q[::2], trial.place(OTHER)[::2]) < e.width + 1.5
             if s["dash"]:
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
@@ -1478,7 +1479,10 @@ def _block(t, mod: Mod, b):
         if not b.wild.patch and b.wild.inside[0][0] == "#":
             print("not checked: how it lies in the ground, because that is a tag", flush=True)
         else:
-            said = trial.cmd(f"place feature {me} {spot}")[0]
+            for _ in range(5):                                              # a small vein may come to nothing by chance
+                said = trial.cmd(f"place feature {me} {spot}")[0]
+                if "Failed" not in said:
+                    break
             n = re.search(r"\d+", trial.cmd(f"fill -8 {G} -8 8 {G + 15} 8 air replace {me}")[0])
             t.check("the land can have it", bool(n) and int(n[0]) > 0, said)
         trial.cmd(f"fill -8 {G + 3} -8 8 {G + 15} 8 air")

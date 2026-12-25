@@ -106,6 +106,7 @@ WORDS = {
     "behavior.choice": "answer option reply button dialog",
     "behavior.trade": "shop trader merchant buy sell villager vendor economy currency",
     "behavior.offer": "trade price deal sell",
+    "behavior.fight": "ai fighting style combat tactics strafe circle kite boss_ai swoop aerial skirmish aggressive smart distance",
     "behavior.melee": "bite punch claw hit strike slash attack stab",
     "behavior.throw": "projectile shoot arrow missile launch ranged bullet cannon fireball toss",
     "behavior.melee(inflict=)": "potion status_effect effect poison wither slowness debuff buff curse",

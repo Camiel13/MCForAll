@@ -243,6 +243,12 @@ def blows(e: ir.Entity, b) -> list[tuple[float, float]]:
     return sorted(out)
 
 
+def _rest(e: ir.Entity) -> float:
+    """Seconds between two attacks, about: what its fight() says, or what fits its size, as in Style.java."""
+    given = next((b.params["rest"] for b in e.behavior if getattr(b, "type", None) == "mcforall:fight" and b.params["rest"]), None)
+    return sum(given) / 2 if given else 0.5 + 0.7 * min(1.0, max(0.0, (e.width - 0.6) / 2))
+
+
 def fight(mod: Mod, e: ir.Entity) -> "dict | None":
     """How a fight goes with a player who stands still: what it does with every attack, how long the player lasts, and how long it lasts itself."""
     attacks = [b for b in e.behavior if getattr(b, "type", None) in ATTACKS]
@@ -255,22 +261,26 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
         rows.append({"clip": b.params["clip"], "damage": sum(d for _, d in hits), "hardest": max((d for _, d in hits), default=0.0), "warning": hits[0][0] if hits else None, "again": (clip.length if clip else 0) + b.params["cooldown"],
                      "throws": thrown, "when": b.params["when"]})
 
+    rest = _rest(e)
+
     def lasts(armor):
-        """The first attack that is ready goes first, as in the game; the player heals nothing."""
-        left, now, ready, felt = HEARTS, 0.0, [0.0] * len(attacks), -1.0
+        """What it did longest ago goes first, as it does about in the game, and it breathes in between; the player heals nothing."""
+        left, now, ready, last, felt = HEARTS, 0.0, [0.0] * len(attacks), [-1.0] * len(attacks), -1.0
         while now < LONG:
-            i = next((i for i in range(len(attacks)) if ready[i] <= now + 1e-9), None)
-            if i is None:
+            able = [i for i in range(len(attacks)) if ready[i] <= now + 1e-9]
+            if not able:
                 now = min(ready)
                 continue
+            i = min(able, key=lambda i: last[i])
             for t, damage in blows(e, attacks[i]):
                 if now + t >= felt + BLOW - 1e-6:
                     left, felt = left - after_armor(damage, armor), now + t
                     if left <= 0:
                         return felt
-            clip = e.model.clips.get(attacks[i].params["clip"])
+            clip, last[i] = e.model.clips.get(attacks[i].params["clip"]), now
             now += max(clip.length if clip else 0.0, 0.05)
             ready[i] = now + attacks[i].params["cooldown"]
+            now += rest
         return None
     count = None if e.health is None else math.ceil(e.health / max(after_armor(SWORD, e.attributes.get("armor", 0), e.attributes.get("armor_toughness", 0)), 1e-6))
     return {"attacks": rows, "bare": lasts(0), "iron": lasts(IRON), "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}

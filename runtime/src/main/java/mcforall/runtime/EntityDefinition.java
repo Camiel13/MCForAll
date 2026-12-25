@@ -28,8 +28,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
-                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch) {
-    public static final int FORMAT = 12;
+                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span) {
+    public static final int FORMAT = 13;
 
     /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
     public record Variant(String name, float weight, Set<String> glowing) {
@@ -75,7 +75,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 takes(json, "hurt_clips", rig), takes(json, "death_clips", rig),
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
                 json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")),
-                variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat(), json.has("flinch") ? json.get("flinch").getAsFloat() : 0);
+                variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat(), json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
+                json.has("span") ? json.get("span").getAsFloat() : 0);
     }
 
     private static List<Variant> variants(JsonObject json) {
