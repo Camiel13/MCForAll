@@ -15,7 +15,7 @@ from .enchantments import enchantment_files
 from .files import covering, json_bytes, png_bytes
 from .geometry import glowing_bones, number, numbers
 from .icon import mod_icon, picture
-from .blocks import block_files
+from .blocks import block_files, block_id
 from .items import BASE, _since as since, item_files, item_id, picture_files, stack
 from .menus import menu_files
 from .status import status_files
@@ -111,7 +111,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 13,
+        "format": 14,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -170,6 +170,9 @@ def params(mod: Mod, b) -> dict:
         out["inflict"] = [[status_id(mod, n), *more] for n, *more in out["inflict"]]
     if out.get("earn"):
         out["earn"] = advancement_id(mod, out["earn"])
+    if b.type == "mcforall:mind":
+        out["whole"] = {n: whole(mod, n) for n in out["numbers"]}
+        out["named"], out["blocks"] = out["blocks"], [block_id(mod, n) for n in out["blocks"]]
     if out.get("opens"):
         out["opens"] = out["opens"] if ":" in out["opens"] else f"{mod.id}:{out['opens']}"
     if b.type == "mcforall:music":
@@ -247,7 +250,6 @@ def _counted(mod: Mod, a: ir.Advancement) -> dict:
 
 
 def _rule(mod: Mod, b) -> dict:
-    from .blocks import block_id
     out = params(mod, b)
     if out["event"] in ("broken", "placed"):
         out["of"] = [n if n[0] == "#" else block_id(mod, n) for n in out["of"]]

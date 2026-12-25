@@ -6,12 +6,15 @@ clip, wherever the clip puts the locator `at`, so what you see is what hits. Mos
 
 Lists of items, creatures and biomes take names of the game with or without "minecraft:", and tags with "#".
 """
+import inspect as _inspect
 import re
 from dataclasses import dataclass, field
 
 from ..errors import McfaError
 from ..materials import material as _material
 from ..model.ir import Drop, Voice, Wild
+from . import program as _mind
+from .me import Me, Someone
 
 PLAYERS = ("always", "hurt", "never")
 SHAPES = ("box", "ball", "model", None)
@@ -490,6 +493,43 @@ def fight(style: "str | None" = None, keep=None, circle: "float | None" = None, 
     return Behavior("mcforall:fight", {**p, "area": _within(where, "area", area, 0, 128), "pack": int(_within(where, "pack", p["pack"], 0, 16)), "when": _when(where, when)})
 
 
+def _act(what: dict, somebody: bool) -> Behavior:
+    """What me.do(...) in a mind does. Not for content files."""
+    known = list(_inspect.signature(Me.do).parameters)[2:]
+    if not set(what) <= set(known):
+        raise McfaError("me.do", f"it does not know {', '.join(sorted(set(what) - set(known)))}", f"use {', '.join(known)}")
+    if not somebody and (what.get("say") or what.get("earn") or what.get("opens")):
+        raise McfaError("me.do", "say, earn and opens are for a player, and it does not know which", "give that player first: me.do(me.enemy, say=...)")
+    b = on("used", **what)
+    return Behavior("mcforall:act", {k: v for k, v in b.params.items() if k not in ("event", "within", "below", "every", "over", "chance", "cooldown", "item", "use", "cost", "when")}, b.clips, b.locators, b.effects, b.entities, b.sounds, b.kinds, (), b.sets)
+
+
+def mind(think, every: float = 0, when: "str | None" = None, **remembers) -> Behavior:
+    """A will of its own, that you write yourself: a function in Python that says what it does. It runs in the game, for Java and Bedrock players, without any Java.
+
+    think: a function that gets the creature, `def think(me)`. `mcfa describe behavior.Me` shows all that it can ask and do, and `mcfa describe behavior.Someone` what it can ask about others. It runs 20 times
+    per second, and the last thing that it was told holds: `if me.enemy: me.circle(me.enemy, 6)`, and else it stands still. With `yield` in it, it is a plan with steps instead: `yield 1.5` waits so many
+    seconds, `yield` waits for the next moment, `yield from sneak(me)` does another function that waits, and at its end it begins again.
+    `me.usual()` leaves it to the rest of its behavior, so you only write what is special: `if me.health < 0.3: me.away(me.enemy)` and `else: me.usual()`.
+
+    It can use if, for, while, numbers, texts, lists, places, min, max, sorted, len and the like, math, other functions of the file, and names outside of it that do not change. Mistakes are told with
+    their line while the mod is built. What only shows in the game is in the log with its line, and in `mcfa lab behave`; that creature then does what is usual for a moment.
+    every: seconds between two thoughts, for something heavy. when: it only thinks for itself while that holds; give more than one for phases, the first that holds is used.
+    remembers: names with what they begin with, such as `mind(think, mood="calm", count=0)`: it reads and changes them as `me.mood`, and they are kept with the creature. A creature in such a name is forgotten when the world
+    is loaded again. Attacks, hunt(), fly(), swim() and all others work beside it."""
+    where = "behavior.mind"
+    if not _inspect.isfunction(think):
+        raise McfaError(where, f"{think!r} is not a function", "write def think(me): ... and give behavior.mind(think)")
+    for name, v in remembers.items():
+        if not re.fullmatch(NAME, name) or name in _mind.MINE or name in _mind.METHODS:
+            raise McfaError(where, f"it cannot remember {name!r}: " + ("that is something it already has" if name in _mind.MINE or name in _mind.METHODS else "use small letters"), f"use another name, such as my_{name.lower().strip('_')}")
+        if not _mind.constant(v):
+            raise McfaError(where, f"{name}={v!r} cannot be remembered", "begin with a number, a text, True, False, None or a list of those")
+    p, waits = _mind.program(think, remembers)
+    return Behavior("mcforall:mind", {"every": _within(where, "every", every, 0, 60), "when": _when(where, when), "remembers": remembers, "waits": waits, "functions": p.functions, "attacks": p.attacks, "kinds": p.kinds,
+                                      "blocks": p.blocks, "flags": p.flags, "numbers": p.numbers, "does": sorted(p.does), "steps": p.acts}, kinds=("kinds",))
+
+
 def melee(clip: str, damage: float = 6, reach: float = 2.0, at: "str | None" = None, cooldown: float = 1.5, knockback: float = 0.5, inflict=(),
           weight: float = 1, when: "str | None" = None) -> Behavior:
     """A bite or blow with its own clip. At the clip's mark "hit" everything within `reach` blocks of the locator `at`
@@ -793,4 +833,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "mind", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]

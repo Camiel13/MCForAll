@@ -1,0 +1,519 @@
+package mcforall.runtime.behavior;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import mcforall.runtime.CarriedMob;
+import mcforall.runtime.McForAll;
+import mcforall.runtime.OwnItems;
+import mcforall.runtime.Rules;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Predicate;
+
+/**
+ * A will of its own, written in Python: {@link Script} runs it, here is what it can ask and do, and {@link Orders} moves the creature. What there is stands in {@code mcforall/behavior/me.py}; a test keeps
+ * the two equal.
+ */
+public final class Mind implements Behavior, Script.World {
+    private static final int MOST_NEAR = 32, AGAIN = 40;   // creatures in a list; ticks after a mistake before it tries again
+    private static final double LONG_AGO = 1000;
+    private static final Set<String> TOLD = new HashSet<>();
+
+    private record Heard(LivingEntity who, long at) {}
+
+    private record Found(Vec3 place, int at) {}
+
+    private final CarriedMob mob;
+    private final Script script;
+    private final Map<String, Object> memory = new TreeMap<>();
+    private final Map<String, Heard> heard = new HashMap<>();
+    private final Map<String, Found> found = new HashMap<>();
+    private final List<Names.Kinds> kinds = new ArrayList<>();
+    private final Map<String, Predicate<BlockPos>> blocks = new HashMap<>();
+    private final List<Act> acts = new ArrayList<>();
+    private final Map<String, String> numbers = new HashMap<>();
+    private final String when, key;
+    private final int every;
+    private final boolean waits;
+    private Orders orders;
+    private int next;
+    private boolean on, told;                              // whether this is the mind that it uses now; whether it said how to move since it woke up
+    private Vec3 born;
+    private long hurtAt = Long.MIN_VALUE;
+    private LivingEntity hurtBy;
+    private String note;
+
+    Mind(CarriedMob mob, Behaviors.Params p) {
+        this.mob = mob;
+        JsonObject json = p.json();
+        when = p.text("when", null);
+        key = "mcforall_mind_" + p.index();
+        every = Math.max(1, (int) Math.round(Behaviors.clampFinite(p.number("every", 0), 0, 0, 60) * 20));
+        waits = p.flag("waits", false);
+        json.getAsJsonObject("remembers").entrySet().forEach(e -> memory.put(e.getKey(), Script.value(e.getValue())));
+        if (json.has("whole")) json.getAsJsonObject("whole").entrySet().forEach(e -> numbers.put(e.getKey(), e.getValue().getAsString()));
+        for (String k : Names.strings(json, "kinds")) {
+            JsonObject one = new JsonObject();
+            JsonArray list = new JsonArray();
+            list.add(k);
+            one.add("of", list);
+            kinds.add(Names.kinds(one, "of"));
+        }
+        List<String> written = Names.strings(json, "named"), names = Names.strings(json, "blocks");
+        for (int i = 0; i < names.size(); i++) blocks.put(written.get(i), block(names.get(i)));
+        JsonArray steps = json.has("steps") && json.get("steps").isJsonArray() ? json.getAsJsonArray("steps") : new JsonArray();
+        for (int i = 0; i < steps.size(); i++) acts.add(new Act(new Behaviors.Params(steps.get(i).getAsJsonObject(), i)));
+        script = new Script(json.getAsJsonArray("functions"), memory, this);
+    }
+
+    private Predicate<BlockPos> block(String name) {
+        if (name.startsWith("#")) {
+            TagKey<Block> tag = TagKey.create(Registries.BLOCK, Identifier.parse(name.substring(1)));
+            return p -> mob.level().getBlockState(p).is(tag);
+        }
+        Block b = Names.value(BuiltInRegistries.BLOCK, Identifier.parse(name), "block");
+        return p -> b != null && mob.level().getBlockState(p).getBlock() == b;
+    }
+
+    @Override
+    public void attach(CarriedMob mob) {
+        for (Mind m : mob.behaviors(Mind.class)) if (m.orders != null) orders = m.orders;
+        if (orders != null) return;
+        orders = new Orders(mob);
+        mob.goal(1, orders);
+    }
+
+    /** What it says that it is doing, or null. For who makes it. */
+    public static String note(CarriedMob mob) {
+        for (Mind m : mob.behaviors(Mind.class)) if (m.on) return m.note;
+        return null;
+    }
+
+    // ---- thinking ----
+
+    @Override
+    public void tick(CarriedMob mob) {
+        if (born == null) born = mob.position();
+        if (mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle()) return;
+        Mind now = null;
+        for (Mind m : mob.behaviors(Mind.class)) if (now == null && mob.holds(m.when)) now = m;
+        if (now != this) {
+            if (on) script.restart();
+            on = false;
+            if (now == null) orders.usual();
+            return;
+        }
+        if (!on) next = 0;
+        on = true;
+        if (mob.tickCount < next) return;
+        LivingEntity target = mob.getTarget();
+        if (target != null && (!target.isAlive() || target.isRemoved() || target.isSpectator())) mob.setTarget(null);
+        memory.replaceAll((k, v) -> v instanceof Entity e && e.isRemoved() ? null : v);
+        told = false;
+        try {
+            double wait = script.run();
+            next = mob.tickCount + (script.waiting() ? Math.max(1, (int) Math.round(wait * 20)) : every);
+            if (!waits && !told) {
+                orders.look(null);
+                orders.stay();
+            }
+        } catch (Script.Mistake e) {
+            wrong(e.getMessage());
+        } catch (RuntimeException e) {
+            McForAll.LOGGER.error("[MCForAll] A mind", e);
+            wrong(String.valueOf(e));
+        }
+    }
+
+    private void wrong(String cause) {
+        String said = script.where() + ": " + cause;
+        if (TOLD.add(mob.definition().id() + said)) McForAll.LOGGER.error("[MCForAll] The mind of {} makes a mistake in {}. It does what is usual for a moment and then begins again", mob.definition().id(), said);
+        note = "mistake in " + said;
+        script.restart();
+        orders.usual();
+        next = mob.tickCount + AGAIN;
+    }
+
+    @Override
+    public void hurt(CarriedMob mob, DamageSource source, float amount) {
+        hurtAt = mob.level().getGameTime();
+        if (source.getEntity() instanceof LivingEntity e) hurtBy = e;
+    }
+
+    // ---- what it knows ----
+
+    @Override
+    public Object me() {
+        return mob;
+    }
+
+    @Override
+    public void enemy(Object who) {
+        if (who != null && !(who instanceof LivingEntity)) throw new Script.Mistake("an enemy is somebody, and not " + Script.what(who));
+        LivingEntity e = (LivingEntity) who;
+        mob.setTarget(e == null || e == mob || !e.isAlive() || mob.trusts(e) || !e.canBeSeenAsEnemy() || !mob.canAttack(e) ? null : e);
+    }
+
+    private static double seconds(long ticks) {
+        return ticks < 0 || ticks > LONG_AGO * 20 ? LONG_AGO : ticks / 20.0;
+    }
+
+    private static String brief(Identifier id) {
+        return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+    }
+
+    private static Vec3 way(LivingEntity e) {
+        return new Vec3(e.getX() - e.xo, e.getY() - e.yo, e.getZ() - e.zo).scale(20);
+    }
+
+    /** Whether this one looks that way, within so many degrees. */
+    private boolean looks(LivingEntity e, double degrees) {
+        Vec3 to = mob.getBoundingBox().getCenter().subtract(e.getEyePosition());
+        return to.lengthSqr() < 1e-6 || e.getViewVector(1).dot(to.normalize()) > Math.cos(Math.toRadians(degrees)) && e.hasLineOfSight(mob);
+    }
+
+    @Override
+    public Object get(Object of, String name) {
+        if (!(of instanceof LivingEntity e)) throw new Script.Mistake(Script.what(of) + " has no ." + name);
+        boolean me = e == mob;
+        return switch (name) {
+            case "place" -> e.position();
+            case "eyes" -> e.getEyePosition();
+            case "look" -> e.getViewVector(1);
+            case "way" -> way(e);
+            case "speed" -> way(e).length();
+            case "distance" -> me ? 0.0 : orders.gap(e);
+            case "health" -> (double) Math.clamp(e.getHealth() / Math.max(1e-3f, e.getMaxHealth()), 0f, 1f);
+            case "width" -> (double) e.getBbWidth();
+            case "height" -> (double) e.getBbHeight();
+            case "kind" -> brief(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()));
+            case "name" -> e.getName().getString();
+            case "player" -> e instanceof Player;
+            case "alive" -> e.isAlive() && !e.isRemoved();
+            case "ground" -> e.onGround();
+            case "flying" -> e instanceof CarriedMob m ? m.flight() != null && m.flight().airborne() : e.isFallFlying() || e instanceof Player p && p.getAbilities().flying;
+            case "water" -> e.isInWater();
+            case "burning" -> e.isOnFire();
+            case "sneaking" -> e.isShiftKeyDown();
+            case "sprinting" -> e.isSprinting();
+            case "blocking" -> e.isBlocking();
+            case "using" -> e.isUsingItem();
+            case "item" -> {
+                ItemStack s = e.getMainHandItem();
+                OwnItems.Kind k = s.isEmpty() ? null : OwnItems.kind(s);
+                yield s.isEmpty() ? null : k != null ? k.id().toString() : brief(BuiltInRegistries.ITEM.getKey(s.getItem()));
+            }
+            case "enemy" -> e instanceof Mob m ? m.getTarget() : e.tickCount - e.getLastHurtMobTimestamp() < 200 ? e.getLastHurtMob() : null;
+            case "hurt" -> me ? seconds(hurtAt == Long.MIN_VALUE ? -1 : mob.level().getGameTime() - hurtAt) : e.getLastHurtByMob() == null ? LONG_AGO : seconds(e.tickCount - e.getLastHurtByMobTimestamp());
+            case "sees_me" -> me || looks(e, 60);
+            case "aims_at_me" -> me || looks(e, 4 + Math.toDegrees(Math.atan2(mob.getBbWidth() / 2 + 0.2, Math.max(1, e.distanceTo(mob)))));
+            default -> me ? mine(name) : missing(name);
+        };
+    }
+
+    private static Object missing(String name) {
+        throw new Script.Mistake("only the creature itself has ." + name);
+    }
+
+    private Object mine(String name) {
+        return switch (name) {
+            case "owner" -> mob.owner() == null ? null : mob.level().getPlayerByUUID(mob.owner());
+            case "home" -> mob.home() != null && mob.home().place() != null ? mob.home().place() : born;
+            case "hurt_by" -> hurtBy != null && hurtBy.isAlive() && !hurtBy.isRemoved() ? hurtBy : null;
+            case "busy" -> mob.action() != null;
+            case "time" -> mob.level().getGameTime() / 20.0;
+            case "day" -> Rules.day(mob.level());
+            case "rain" -> mob.level().isRaining();
+            case "light" -> (double) mob.level().getMaxLocalRawBrightness(mob.blockPosition());
+            case "stuck" -> orders.stuck();
+            default -> throw new Script.Mistake("this version of the runtime does not know me." + name);
+        };
+    }
+
+    // ---- what it can ask and do ----
+
+    private static LivingEntity somebody(Object o) {
+        if (o instanceof LivingEntity e) return e;
+        throw new Script.Mistake("this is for somebody, and not for " + Script.what(o));
+    }
+
+    private static double or(Object o, double otherwise) {
+        return o == null ? otherwise : Script.number(o);
+    }
+
+    private Object moved(Runnable how) {
+        if (!told) orders.look(null);
+        told = true;
+        how.run();
+        return null;
+    }
+
+    @Override
+    public Object call(String name, Object[] v) {
+        return switch (name) {
+            case "near" -> near(Script.list(v[0]), Script.number(v[1]));
+            case "nearest" -> near(Script.list(v[0]), Script.number(v[1])).stream().findFirst().orElse(null);
+            case "far" -> orders.gap(v[0]);
+            case "sees" -> v[0] instanceof LivingEntity e ? (Object) mob.hasLineOfSight(e) : (Object) clear(mob.getEyePosition(), Orders.spot(v[0]));
+            case "ready" -> attack(v[0]) != null;
+            case "can" -> {
+                Attack a = attack(v[0]);
+                yield a != null && mob.getTarget() != null && a.possible(mob) && a.fits(mob, mob.getTarget());
+            }
+            case "flag" -> mob.flag((String) v[0]);
+            case "number" -> (double) mob.number(numbers.getOrDefault((String) v[0], (String) v[0]), mob.getTarget() instanceof Player p ? p : null);
+            case "heard" -> {
+                Heard h = heard.get(Script.text(v[0]));
+                yield h != null && h.who.isAlive() && !h.who.isRemoved() && mob.level().getGameTime() - h.at <= Script.number(v[1]) * 20 ? h.who : null;
+            }
+            case "ahead" -> beside(mob.position(), mob.yBodyRot, Script.number(v[0]), Script.number(v[1])).add(0, Script.number(v[2]), 0);
+            case "around" -> {
+                LivingEntity e = v[0] instanceof LivingEntity x ? x : null;
+                double r = Math.toRadians(Script.number(v[2])), far = Script.number(v[1]);
+                yield standing(beside(Orders.spot(v[0]), e == null ? 0 : e.getYHeadRot(), Math.cos(r) * far, Math.sin(r) * far));
+            }
+            case "ground" -> {
+                Vec3 at = stand(Orders.spot(v[0]), 24);
+                yield at == null ? Orders.spot(v[0]) : at;
+            }
+            case "free" -> free(Orders.spot(v[0]));
+            case "block" -> {
+                BlockPos p = BlockPos.containing(Orders.spot(v[0]));
+                yield mob.level().hasChunkAt(p) ? brief(BuiltInRegistries.BLOCK.getKey(mob.level().getBlockState(p).getBlock())) : "air";
+            }
+            case "find" -> find(Script.list(v[0]), Script.number(v[1]));
+            case "cover" -> cover(somebody(v[0]), Math.clamp(Script.number(v[1]), 2, 24));
+            case "random" -> Script.number(v[0]) + mob.getRandom().nextDouble() * (Script.number(v[1]) - Script.number(v[0]));
+            case "chance" -> mob.getRandom().nextDouble() < Script.number(v[0]);
+            case "pick" -> Script.list(v[0]).isEmpty() ? null : Script.list(v[0]).get(mob.getRandom().nextInt(Script.list(v[0]).size()));
+            case "go" -> {
+                boolean[] there = {false};
+                moved(() -> there[0] = orders.go(aim(v[0]), Script.number(v[1]), Script.number(v[2]), or(v[3], -1)));
+                yield there[0];
+            }
+            case "away" -> moved(() -> orders.away(aim(v[0]), Script.number(v[1])));
+            case "circle" -> moved(() -> orders.circle(aim(v[0]), Script.number(v[1]), Script.number(v[2]) < 0 ? -1 : 1, Script.number(v[3]), or(v[4], -1)));
+            case "step" -> moved(() -> orders.step(Script.number(v[0]), Script.number(v[1]), Script.number(v[2])));
+            case "stop" -> moved(orders::stay);
+            case "usual" -> moved(orders::usual);
+            case "look" -> {
+                if (!told) orders.stay();
+                told = true;
+                orders.look(v[0] == null ? null : aim(v[0]));
+                yield null;
+            }
+            case "jump" -> {
+                if (mob.flight() == null || !mob.flight().airborne()) orders.jump(v[0] == null ? null : Orders.spot(v[0]));
+                yield null;
+            }
+            case "rise" -> {
+                if (mob.flight() == null) throw new Script.Mistake("it cannot fly: give it behavior.fly(...)");
+                mob.flight().takeOff();
+                yield null;
+            }
+            case "land" -> {
+                if (mob.flight() != null && mob.flight().state() == Flight.State.AIR) mob.flight().land();
+                yield null;
+            }
+            case "push" -> {
+                orders.push(Orders.spot(v[0]).scale(0.05));
+                yield null;
+            }
+            case "teleport" -> {
+                Vec3 at = Orders.spot(v[0]);
+                if (!mob.level().hasChunkAt(BlockPos.containing(at)) || !free(at)) yield false;
+                mob.getNavigation().stop();
+                mob.teleportTo(at.x, at.y, at.z);
+                mob.resetFallDistance();
+                yield true;
+            }
+            case "attack" -> {
+                Attack a = attack(v[0]);
+                if (a == null) yield false;
+                a.start(mob);
+                yield a.running(mob);
+            }
+            case "call" -> {
+                for (CarriedMob m : mob.level().getEntitiesOfClass(CarriedMob.class, mob.getBoundingBox().inflate(Math.clamp(Script.number(v[1]), 0, 128)), m -> m != mob && m.isAlive()
+                        && m.definition().id().getNamespace().equals(mob.definition().id().getNamespace()))) {
+                    for (Mind o : m.behaviors(Mind.class)) o.heard.put(Script.text(v[0]), new Heard(mob, mob.level().getGameTime()));
+                }
+                yield null;
+            }
+            case "note" -> {
+                note = Script.text(v[0]);
+                yield null;
+            }
+            default -> throw new Script.Mistake("this version of the runtime does not know me." + name + "()");
+        };
+    }
+
+    @Override
+    public void act(int which, Object who) {
+        acts.get(which).run(mob, who instanceof Player p ? p : null);
+    }
+
+    private static Object aim(Object o) {
+        return o instanceof LivingEntity ? o : Orders.spot(o);
+    }
+
+    /** An attack with this clip that may begin now, or null. */
+    private Attack attack(Object clip) {
+        for (Attack a : mob.attacks()) if (a.clip() != null && a.clip().equals(clip) && a.ready(mob)) return a;
+        return null;
+    }
+
+    private List<LivingEntity> near(List<?> whom, double within) {
+        double far = Math.clamp(within, 0, 64);
+        return mob.level().getEntitiesOfClass(LivingEntity.class, mob.getBoundingBox().inflate(far), e -> e != mob && e.isAlive() && !e.isSpectator() && is(e, whom) && orders.gap(e) <= far).stream()
+                .sorted(Comparator.comparingDouble(e -> e.distanceToSqr(mob))).limit(MOST_NEAR).toList();
+    }
+
+    private boolean is(LivingEntity e, List<?> whom) {
+        for (Object k : whom) {
+            if (k instanceof Double i ? kinds.get((int) (double) i).has(e) : switch ((String) k) {
+                case "any" -> true;
+                case "players" -> e instanceof Player;
+                case "own" -> e.getType() == mob.getType();
+                case "monsters" -> e.getType().getCategory() == MobCategory.MONSTER;
+                default -> !(e instanceof Player) && e.getType().getCategory().isFriendly() && e.getType().getCategory() != MobCategory.MISC;
+            }) return true;
+        }
+        return false;
+    }
+
+    // ---- places ----
+
+    private static Vec3 beside(Vec3 at, float yaw, double ahead, double right) {
+        double r = Math.toRadians(yaw);
+        return at.add(-Math.sin(r) * ahead - Math.cos(r) * right, 0, Math.cos(r) * ahead - Math.sin(r) * right);
+    }
+
+    private boolean clear(Vec3 from, Vec3 to) {
+        return mob.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
+    }
+
+    private boolean free(Vec3 at) {
+        double r = mob.getBbWidth() / 2 - 0.02;
+        return mob.level().noCollision(mob, new AABB(at.x - r, at.y + 0.02, at.z - r, at.x + r, at.y + mob.getBbHeight(), at.z + r));
+    }
+
+    /** For who walks a place where it can stand; for who flies or swims any place is good. */
+    private Vec3 standing(Vec3 at) {
+        if (mob.flight() != null && mob.flight().airborne() || mob.swimming()) return at;
+        Vec3 on = stand(at, 4);
+        return on == null ? at : on;
+    }
+
+    private Vec3 stand(Vec3 at, int down) {
+        if (!mob.level().hasChunkAt(BlockPos.containing(at))) return null;
+        Vec3 best = null;
+        for (int y = 3; y >= -down; y--) {
+            BlockPos p = BlockPos.containing(at.x, at.y + 0.01 + y, at.z);
+            var shape = mob.level().getBlockState(p.below()).getCollisionShape(mob.level(), p.below());
+            if (shape.isEmpty()) continue;
+            Vec3 on = new Vec3(at.x, p.getY() - 1 + shape.bounds().maxY, at.z);
+            if (!free(on) || best != null && Math.abs(on.y - at.y) >= Math.abs(best.y - at.y)) continue;
+            best = on;
+        }
+        return best;
+    }
+
+    private Vec3 find(List<?> names, double within) {
+        String all = names.toString();
+        Found f = found.get(all);
+        if (f != null && mob.tickCount - f.at < 20) return f.place;
+        int far = (int) Math.clamp(within, 1, 16), high = Math.min(far, 8);
+        BlockPos here = mob.blockPosition(), best = null;
+        List<Predicate<BlockPos>> any = names.stream().map(blocks::get).toList();
+        for (BlockPos p : BlockPos.betweenClosed(here.offset(-far, -high, -far), here.offset(far, high, far))) {
+            if (best != null && p.distSqr(here) >= best.distSqr(here) || p.distSqr(here) > far * far || !mob.level().hasChunkAt(p)) continue;
+            for (Predicate<BlockPos> b : any) if (b.test(p)) best = p.immutable();
+        }
+        Vec3 at = best == null ? null : Vec3.atBottomCenterOf(best);
+        found.put(all, new Found(at, mob.tickCount));
+        return at;
+    }
+
+    /** The nearest of some places where they do not see its body. */
+    private Vec3 cover(LivingEntity from, double within) {
+        Vec3 best = null;
+        for (int i = 0; i < 40; i++) {
+            double a = mob.getRandom().nextDouble() * Math.PI * 2, r = 1 + mob.getRandom().nextDouble() * (within - 1);
+            Vec3 at = stand(mob.position().add(Math.cos(a) * r, 0, Math.sin(a) * r), 4);
+            if (at == null || best != null && at.distanceToSqr(mob.position()) >= best.distanceToSqr(mob.position())) continue;
+            if (!clear(from.getEyePosition(), at.add(0, mob.getBbHeight() * 0.5, 0)) && !clear(from.getEyePosition(), at.add(0, mob.getBbHeight() * 0.95, 0))) best = at;
+        }
+        return best;
+    }
+
+    // ---- keeping it ----
+
+    private static JsonElement json(Object v) {
+        return switch (v) {
+            case Boolean b -> new JsonPrimitive(b);
+            case Double d -> new JsonPrimitive(d);
+            case String s -> new JsonPrimitive(s);
+            case Vec3 p -> json(List.of(p.x, p.y, p.z));
+            case List<?> l -> {
+                JsonArray out = new JsonArray();
+                for (Object o : l) out.add(json(o));
+                yield out;
+            }
+            case null, default -> JsonNull.INSTANCE;       // somebody: who that was is not known any more after loading
+        };
+    }
+
+    @Override
+    public void save(ValueOutput out) {
+        JsonObject all = new JsonObject();
+        memory.forEach((k, v) -> all.add(k, json(v)));
+        if (born != null) all.add(".born", json(born));
+        out.putString(key, all.toString());
+    }
+
+    @Override
+    public void load(ValueInput in) {
+        String s = in.getStringOr(key, "");
+        if (s.isEmpty()) return;
+        try {
+            JsonObject all = JsonParser.parseString(s).getAsJsonObject();
+            memory.replaceAll((k, v) -> all.has(k) ? Script.value(all.get(k)) : v);
+            born = all.has(".born") ? Script.place(Script.value(all.get(".born"))) : null;
+        } catch (RuntimeException e) {
+            McForAll.LOGGER.warn("[MCForAll] Ignoring what a creature remembers: '{}'", s);
+        }
+        script.restart();
+    }
+}

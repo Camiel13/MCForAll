@@ -1,13 +1,10 @@
 package mcforall.runtime.behavior;
 
 import mcforall.runtime.CarriedMob;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumSet;
@@ -20,7 +17,7 @@ import java.util.List;
  */
 public final class Fight extends Goal {
     private static final double WALK = 1.3, SIDE = 0.75;   // times its walking speed
-    private static final int THINK = 5, PATH = 10;         // ticks between two thoughts, and between two looks for a way
+    private static final int THINK = 5;                    // ticks between two thoughts
     private static final int PATIENCE = 70;                // ticks after which it takes any attack that fits, instead of the one that it wanted
     private static final int CYCLE = 20 * 22;              // ticks in which it is once in the air and once on the ground
     private static final int GONE = 20 * 12;               // ticks without a sight of its enemy, or of a way, before it lets go
@@ -31,11 +28,12 @@ public final class Fight extends Goal {
     private final Style usual;
     private final List<Style> styles;
     private final double[] dice;
+    private final Legs legs;
     private LivingEntity enemy;
     private Attack next, last, on;
-    private int since, rests, path, slow, lost, turns, switches, side = 1, sideUntil, hops;
-    private boolean cut, wasUp, going, direct;
-    private Vec3 middle, mark, aimed;
+    private int since, rests, lost, turns, switches, side = 1, sideUntil;
+    private boolean wasUp, going;
+    private Vec3 middle;
 
     public Fight(CarriedMob mob, List<Attack> attacks) {
         this.mob = mob;
@@ -43,6 +41,7 @@ public final class Fight extends Goal {
         styles = mob.behaviors(Style.class);
         usual = new Style(mob, new Behaviors.Params(new com.google.gson.JsonObject(), -1));
         dice = new double[attacks.size()];
+        legs = new Legs(mob);
         setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK));
     }
 
@@ -69,9 +68,9 @@ public final class Fight extends Goal {
     private void begin(LivingEntity target) {
         enemy = target;
         next = null;
-        slow = lost = path = hops = 0;
-        cut = false;
-        mark = middle = mob.position();
+        lost = 0;
+        legs.fresh();
+        middle = mob.position();
         since = mob.tickCount;
         wasUp = up();
         switches = mob.tickCount + (wasUp ? span(style().air) : mob.getRandom().nextInt(20));
@@ -96,6 +95,11 @@ public final class Fight extends Goal {
             return;
         }
         if (target != enemy) begin(target);
+        if (mob.swim() != null && mob.swim().gasping()) {  // a fish on land has something else to do
+            mob.steps().still();
+            mob.getNavigation().stop();
+            return;
+        }
         Style style = style();
         Flight f = mob.flight();
         mob.getLookControl().setLookAt(target, mob.turning() * 1.5f + 4, 30);
@@ -120,7 +124,7 @@ public final class Fight extends Goal {
         if (f != null && f.state() != Flight.State.GROUND && f.state() != Flight.State.AIR) return;
         if (next == null || !next.open(mob) || (mob.tickCount + mob.getId()) % THINK == 0) think(target, style, sees);
         if (mob.tickCount >= rests && strike(target, style)) return;
-        lost = sees && !cut || reaches(target) ? 0 : lost + 1;
+        lost = sees && !legs.cut || reaches(target) ? 0 : lost + 1;
         if (lost > (sees ? GONE * 3 : GONE)) {
             mob.setTarget(null);
             return;
@@ -146,7 +150,7 @@ public final class Fight extends Goal {
         double fresh = a.used() < 0 ? 1.4 : Math.min(1.2, 0.1 + (mob.tickCount - a.used()) / 300.0);
         if (a == last && attacks.size() > 1) fresh *= 0.3;
         double wish = a.weight() * fresh * dice[i] * Math.exp(-(way + wait) / 2.5);
-        if (cut && more > 0) wish *= 0.1;                  // it cannot come there
+        if (legs.cut && more > 0) wish *= 0.1;                  // it cannot come there
         if (!sees && a.far() > 5) wish *= 0.5;
         return wish;
     }
@@ -199,8 +203,7 @@ public final class Fight extends Goal {
         }
         go.start(mob);
         on = go;
-        slow = 0;
-        cut = false;
+        legs.here();
         mob.steps().still();
         mob.getNavigation().stop();
         if (mob.swim() != null) mob.swim().rest();
@@ -217,8 +220,7 @@ public final class Fight extends Goal {
 
     private void during(Attack goes, LivingEntity target, Style style) {
         on = goes;
-        slow = 0;
-        mark = mob.position();
+        legs.here();
         if (goes.drives(mob)) return;
         if (up()) {                                        // what flies does not hang still in the air: it glides on, and looks at its enemy
             mob.flight().watch(target);
@@ -231,7 +233,7 @@ public final class Fight extends Goal {
             // A blow from near goes along with who walks away: it steps in until it lands
             float yaw = yaw(target.position());
             double apart = goes.distance(mob, target);
-            boolean in = goes.far() < 5 && goes.before(mob) > 0 && apart > goes.far() * 0.4 && off(target) < 45 && mob.onGround() && steps(1, 0, yaw);
+            boolean in = goes.far() < 5 && goes.before(mob) > 0 && apart > goes.far() * 0.4 && off(target) < 45 && mob.onGround() && legs.steps(1, 0, yaw);
             mob.steps().step(in ? 1 : 0, 0, in ? WALK : 0, yaw);
         } else if (goes.far() < 5) {
             mob.swim().goTo(beside(target, goes.far()), 0.6);
@@ -272,11 +274,10 @@ public final class Fight extends Goal {
         if (up != wasUp) switches = mob.tickCount + Math.max(40, span(up ? style.air : 1 - style.air));
         wasUp = up;
         double d = mob.distanceTo(target);
-        boolean needs = d > TOO_FAR || target.getY() > mob.getY() + TOO_HIGH || cut || slow >= 2;
+        boolean needs = d > TOO_FAR || target.getY() > mob.getY() + TOO_HIGH || legs.cut || legs.slow >= 2;
         if (!up) {
             if (needs || style.air > 0 && mob.tickCount >= switches) {
-                slow = 0;
-                cut = false;
+                legs.here();
                 mob.steps().still();
                 f.takeOff();
             }
@@ -358,14 +359,12 @@ public final class Fight extends Goal {
         boolean goes = going;                              // once it goes it comes well within reach, or it would start and stop at the border
         if (d > (goes ? most * 0.8 : most) || !sees || Math.abs(target.getY() - mob.getY()) > 1.5 + mob.getBbHeight() * 0.5 && (next == null || next.far() < 6)) {      // right above them is not near them
             going = true;
-            follow(target, there, style);
+            legs.follow(target.position(), there, WALK);
             return;
         }
         going = false;
         mob.getNavigation().stop();
-        slow = 0;
-        cut = false;
-        mark = mob.position();
+        legs.here();
         boolean back = d < least;
         double around = back ? 0.35 : style.circle;
         if (mob.tickCount > sideUntil) {                   // now this way, now that way, and now and then it stands and looks
@@ -375,119 +374,11 @@ public final class Fight extends Goal {
         }
         double ahead = back ? -1 : d > most * 0.9 ? 0.4 : 0, aside = side * around;
         float yaw = yaw(target.position());
-        if ((ahead != 0 || aside != 0) && !steps(ahead, aside, yaw)) {
+        if ((ahead != 0 || aside != 0) && !legs.steps(ahead, aside, yaw)) {
             side = -side;
             aside = 0;
-            if (ahead != 0 && !steps(ahead, 0, yaw)) ahead = 0;
+            if (ahead != 0 && !legs.steps(ahead, 0, yaw)) ahead = 0;
         }
         mob.steps().step(ahead, aside, back ? 1 : SIDE, yaw);
-    }
-
-    /** Whether there is room and ground for a step that way. */
-    private boolean steps(double ahead, double aside, float yaw) {
-        double r = Math.toRadians(yaw), x = -Math.sin(r) * ahead + Math.cos(r) * aside, z = Math.cos(r) * ahead + Math.sin(r) * aside, n = Math.hypot(x, z), far = 0.6 + mob.getBbWidth() * 0.3;
-        if (n < 1e-3) return true;
-        AABB there = mob.getBoundingBox().move(x / n * far, mob.maxUpStep() + 0.05, z / n * far);
-        return mob.level().noCollision(mob, there) && !mob.level().noCollision(mob, there.move(0, -mob.maxUpStep() - 1.6, 0))
-                && mob.level().getFluidState(BlockPos.containing(there.getCenter().x, mob.getY() - 0.5, there.getCenter().z)).isEmpty();
-    }
-
-    /** Whether it can walk there, or the next blocks of that, in a straight line. */
-    private boolean straight(Vec3 there) {
-        Vec3 way = there.subtract(mob.position()).multiply(1, 0, 1);
-        double d = way.length(), up = mob.maxUpStep(), y = 0, deep = up + (there.y < mob.getY() - 1 ? 3 : 1.2);      // it jumps down to who is below it
-        if (d < 1e-3) return true;
-        for (double far = 0.7; far < Math.min(d, 7); far += 0.7) {
-            AABB body = mob.getBoundingBox().deflate(0.02, 0, 0.02).move(way.x / d * far, y + up + 0.02, way.z / d * far);
-            if (!mob.level().noCollision(mob, body)) return false;
-            double down = 0;
-            while (down < deep && mob.level().noCollision(mob, body.move(0, -down - 0.25, 0))) down += 0.25;
-            if (down >= deep || !mob.level().getFluidState(BlockPos.containing(body.getCenter().x, body.minY - down - 0.3, body.getCenter().z)).isEmpty()) return false;
-            y += up - down;
-        }
-        return Math.abs(there.y - mob.getY() - y) < 2.5 || d > 7;
-    }
-
-    /** After it, over land. When it hardly comes further in half a second it tries something else, and something more daring every time. */
-    private void follow(LivingEntity target, Vec3 there, Style style) {
-        if ((mob.tickCount + mob.getId()) % THINK == 0) direct = slow < 2 && mob.onGround() && straight(there);
-        if (direct) {                                      // nothing in between: no steps from block to block, but straight at them
-            mob.getNavigation().stop();
-            mob.steps().step(1, 0, WALK, yaw(there));
-            path = 0;
-        } else if (mob.getNavigation().isDone() && mob.onGround() && slow < 2) {                                   // no way there, such as to something very far: straight on then
-            float yaw = yaw(there);
-            boolean free = steps(1, 0, yaw);
-            mob.steps().step(free ? 1 : 0, 0, WALK, yaw);
-        } else mob.steps().still();
-        if ((mob.tickCount + mob.getId()) % PATH == 0) {
-            Vec3 at = mob.position();
-            boolean gets = at.subtract(mark).horizontalDistance() > 0.35 || Math.abs(at.y - mark.y) > 0.5 || !mob.onGround();
-            slow = gets ? Math.max(0, slow - 1) : slow + 1;
-            mark = at;
-            if (slow >= 2 && slow % 2 == 0) hop(target);
-        }
-        if (direct) {
-            cut = false;
-            return;
-        }
-        if (--path > 0 && !(mob.getNavigation().isDone() && path < PATH - 4) && (aimed == null || aimed.distanceToSqr(there) < 9)) return;
-        path = PATH * 2;
-        aimed = there;
-        Vec3 to = there;
-        if (slow >= 3) {                                   // not straight at them: to a place beside them
-            double a = mob.getRandom().nextDouble() * Math.PI * 2, r = 3 + mob.getBbWidth() * 2;
-            to = there.add(Math.cos(a) * r, 0, Math.sin(a) * r);
-        }
-        Path way = mob.getNavigation().createPath(BlockPos.containing(to), 1);
-        cut = way == null || !way.canReach();
-        while (way != null && way.getNextNodeIndex() + 1 < way.getNodeCount()) {                             // a way begins where it stands: not back to that
-            Vec3 at = mob.position(), one = way.getEntityPosAtNode(mob, way.getNextNodeIndex()), two = way.getEntityPosAtNode(mob, way.getNextNodeIndex() + 1);
-            if (Math.abs(one.y - at.y) > 0.6 || Math.abs(two.y - at.y) > 0.6 || one.subtract(at).horizontalDistance() > 1 + mob.getBbWidth() / 2
-                    || one.subtract(at).multiply(1, 0, 1).dot(two.subtract(one)) > 0) break;
-            way.advance();
-        }
-        if (way != null) mob.getNavigation().moveTo(way, WALK);
-        // At the end of a way that does not come there
-        if (cut && mob.getNavigation().isDone() && mob.onGround() && ++hops % 2 == 0) hop(target);
-    }
-
-    /** A jump to the best place that its legs can reach: over a ledge, out of a hole, across a gap. */
-    private void hop(LivingEntity target) {
-        if (!mob.onGround()) return;
-        Vec3 at = mob.position();
-        boolean anywhere = slow >= 4;                      // nearer did not work: any other place then
-        double best = at.distanceTo(target.position()) + (anywhere ? 4 : -0.7), high = Math.min(4, 1.3 + mob.getBbHeight() * 0.6);
-        Vec3 spot = null;
-        float yaw = yaw(target.position());
-        for (int turn : new int[]{0, 25, -25, 55, -55, 85, -85}) {
-            double r = Math.toRadians(yaw + (anywhere ? turn * 2 + mob.getRandom().nextInt(20) : turn));
-            for (double far = 1.5 + mob.getBbWidth() * 0.5; far <= 3.5 + mob.getBbWidth(); far += 1) {
-                double x = at.x - Math.sin(r) * far, z = at.z + Math.cos(r) * far;
-                for (double y = Math.floor(at.y + high); y >= at.y - 5; y--) {
-                    AABB body = mob.getBoundingBox().move(x - at.x, y - at.y + 0.02, z - at.z);
-                    if (!mob.level().noCollision(mob, body)) break;
-                    if (mob.level().noCollision(mob, body.move(0, -1, 0))) continue;
-                    Vec3 there = new Vec3(x, y, z);
-                    // The room above it: it goes up first
-                    double d = there.distanceTo(target.position());
-                    if (d < best && mob.level().noCollision(mob, mob.getBoundingBox().move(0, Math.max(0.6, y - at.y + 0.5), 0))) {
-                        best = d;
-                        spot = there;
-                    }
-                    break;
-                }
-            }
-        }
-        if (spot == null) return;
-        Vec3 way = spot.subtract(at);
-        int ticks = 11 + (int) (Math.max(0, way.y) * 3);
-        double[] v = Cast.speeds(way.horizontalDistance(), way.y + 0.3, ticks, mob.getGravity());
-        double flat = Math.max(1e-3, way.horizontalDistance());
-        mob.getNavigation().stop();
-        path = ticks;
-        mob.setOnGround(false);
-        mob.setDeltaMovement(way.x / flat * v[0], v[1], way.z / flat * v[0]);
-        mob.needsSync = true;
     }
 }

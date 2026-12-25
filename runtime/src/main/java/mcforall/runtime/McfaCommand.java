@@ -115,7 +115,7 @@ final class McfaCommand {
                             if (all.isEmpty()) return 0;
                             try {
                                 Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), (int) FloatArgumentType.getFloat(c, "radius"), (int) FloatArgumentType.getFloat(c, "seed"),
-                                        StringArgumentType.getString(c, "kind").equals("fight"));
+                                        !StringArgumentType.getString(c, "kind").equals("calm"), StringArgumentType.getString(c, "kind").equals("armed"));
                             } catch (java.io.IOException e) {
                                 c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
                                 return 0;

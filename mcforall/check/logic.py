@@ -316,6 +316,8 @@ def play(mod: Mod, e: ir.Entity) -> Found:
     if any(not b.type.startswith("mcforall:") for b in behaviors) or not any(b.params.get("when") or b.type == "mcforall:talk" or b.params.get("event") == "used" for b in behaviors):
         return Found()
     loose = outside(mod)
+    for b in (x for m in behaviors if m.type == "mcforall:mind" for x in m.params["steps"]):          # what it writes itself can happen at any time
+        loose |= {*b.sets, *(n for k in ("add", "set") for n in b.params.get(k) or ())}
     for o in mod.entities.values():                    # who becomes this one brings its numbers along
         if o is not e and any(b.params.get("become") in (e.name, f"{mod.id}:{e.name}") for x in o.behavior if isinstance(x, Behavior) for b in x.parts()):
             loose |= {n for x in o.behavior if isinstance(x, Behavior) for b in x.parts() for k in ("add", "set") for n in b.params.get(k) or ()}

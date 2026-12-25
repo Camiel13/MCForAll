@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
 
@@ -20,13 +20,15 @@ import java.util.UUID;
 final class Walker extends FakePlayer {
     static final String NAME = "Walker";
     private static final double WALK = 4.3 / 20, SPRINT = 5.6 / 20, SWIM = 2.6 / 20;
+    private static final int STRIKES = 25;               // ticks from one blow to the next
     private static final int SAFE = 10;                  // ticks after a blow in which the game counts no other
 
     private enum Way { STAND, WALK, CIRCLE, RUN }
 
     private final RandomSource dice;
     private final int radius;
-    private final Entity other;                           // whom it walks around
+    private final boolean armed;                          // it hits back
+    private final LivingEntity other;                           // whom it walks around
     private Way way = Way.STAND;
     private Vec3 to;
     private int left = 40, safe, blocked, side = 1;
@@ -34,10 +36,11 @@ final class Walker extends FakePlayer {
     int hits;
     float damage;
 
-    Walker(ServerLevel level, Entity other, int radius, int seed) {
+    Walker(ServerLevel level, LivingEntity other, int radius, int seed, boolean armed) {
         super(level, new GameProfile(UUID.nameUUIDFromBytes(NAME.getBytes()), NAME));
         this.other = other;
         this.radius = radius;
+        this.armed = armed;
         dice = RandomSource.create(seed);
     }
 
@@ -85,12 +88,16 @@ final class Walker extends FakePlayer {
         move(MoverType.SELF, v);
         if (onGround() && getDeltaMovement().y < 0) setDeltaMovement(getDeltaMovement().multiply(1, 0, 1));
         resetFallDistance();
-        Vec3 look = other.position().subtract(position());
+        // On its way somewhere it looks where it goes, and else at them
+        Vec3 look = (way == Way.WALK || way == Way.RUN) && to != null ? to.subtract(position()) : other.position().subtract(position());
         float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
         setYRot(yaw);
         setYHeadRot(yaw);
         setYBodyRot(yaw);
         setHealth(getMaxHealth());
+        if (armed && tickCount % STRIKES == 0 && other.isAlive() && other.getHealth() > other.getMaxHealth() * 0.1 && distanceTo(other) < 3.5 + other.getBbWidth() / 2 && level() instanceof ServerLevel level) {
+            other.hurtServer(level, damageSources().playerAttack(this), other.getMaxHealth() / 20);
+        }
     }
 
     @Override

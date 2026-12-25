@@ -103,6 +103,7 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
 - **Which attack**: `pick="mix"` is the usual way, and `weight=2` on an attack makes that one come twice as often. `"turns"` goes through the list in order, for a fight that players can learn. `"first"` takes the first of the list that is ready.
 - **How fast**: `rest=(0.4, 1.2)` seconds between two attacks.
 - **Phases**: more than one `b.fight`, the one with `when=` first.
+- **Something that none of this covers**: write [a will of its own](mind.md), and let it use this with `me.usual()` for the rest.
 
 A condition can also ask what it is doing, and nothing has to turn that on: `is.flying`, `is.swimming`, `is.fighting` and `is.busy` (an attack or another clip of its own plays). `when="is.flying"` makes an attack for the air, `"!is.flying"` one for the ground.
 In a step, `fly="up"` takes it into the air in the middle of an attack and `fly="down"` lets it come down.

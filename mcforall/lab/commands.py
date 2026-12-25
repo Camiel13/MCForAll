@@ -93,9 +93,18 @@ def add_parser(sub, project) -> None:
     s.add_argument("--seconds", type=float, default=60, help="how long it lives there, in seconds of the game (default: 60)")
     s.add_argument("--seed", type=int, default=1, help="another number is another land, and a player who does something else")
     s.add_argument("--calm", action="store_true", help="without an enemy: how it wanders")
+    s.add_argument("--armed", action="store_true", help="the player hits back when it is near, a twentieth of its health at a time, and never kills it")
     s.add_argument("--count", type=int, default=1, help="so many at the same time; the numbers are of the first")
     s.add_argument("--speed", type=float, default=8, help="how many times as fast the game runs meanwhile (default: 8)")
     s.add_argument("--film", action="store_true", help="also film it from behind, at the usual speed; needs the client")
+    s = add("train", _train, "let the numbers of a mind get better by trying: it fights again and again and keeps what works")
+    s.add_argument("entity", help="its name")
+    s.add_argument("numbers", nargs="*", help="what may change and between what, such as patience=0.5..3 keep=3..9: names that its mind remembers")
+    s.add_argument("--goal", default="hits", help="what is better: a number of `mcfa lab behave`, such as hits, -away for as little as possible, or hits=10 for as near as possible to 10; more with commas (default: hits)")
+    s.add_argument("--tries", type=int, default=20, help="how many other numbers it tries; each takes some 10 seconds (default: 20)")
+    s.add_argument("--seconds", type=float, default=30, help="how long a fight lasts, in seconds of the game (default: 30)")
+    s.add_argument("--armed", action="store_true", help="the player hits back")
+    s.add_argument("--speed", type=float, default=16, help="how many times as fast the game runs meanwhile (default: 16)")
     s = add("bench", _bench, "measure server tick time (mspt) with N spawned entities")
     s.add_argument("entity", nargs="?", help="its name, or its full id such as my_mod:wolf")
     s.add_argument("--count", type=int, default=5, help="number of entities to spawn (default: 5)")
@@ -347,7 +356,7 @@ def _start(args):
     return lab.status(), "\n".join(lines), True
 
 
-SHOWS = ("shot", "film", "compare", "stand", "test", "stress", "bench", "behave", "bot", "showcase")      # they show or try what is running
+SHOWS = ("shot", "film", "compare", "stand", "test", "stress", "bench", "behave", "train", "bot", "showcase")      # they show or try what is running
 
 
 def _with_note(result, args):
@@ -536,14 +545,61 @@ def _behave(args):
             name = f"{e.name}_{land}" + ("" if fight else "_calm")
             film = folder / f"{name}.mp4" if args.film else None
             folder.mkdir(parents=True, exist_ok=True)
-            ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, film=film)
+            ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, armed=args.armed, film=film)
             m = behave.measure(ticks, clips if fight else (), fight)
-            all_[land], good = m, good and not behave.wrong(m) and not m.get("never")
+            all_[land], good = m, good and not behave.wrong(m) and not m.get("never") and not m.get("mistakes")
             lines += [*behave.tell(f"{e.name}, {land}" + ("" if fight else ", calm"), m), f"  {behave.chart(ticks, m, folder / f'{name}.png', name)}", *([f"  {film}"] if film else [])]
     finally:
         behave.tidy()
     lines.append("nothing that a player would complain about" if good else "a line with > is worth a look: the map shows where, --film shows how")
     return all_, "\n".join(lines), True
+
+
+def _train(args):
+    import json
+    from . import behave, lab, train
+    from ..export.java import LAST
+    lab.needs_flat("lab train")
+    from ..behavior import ATTACKS
+    from ..cli import open_project, pick_entity
+    mod = open_project(args)
+    e = pick_entity(mod, args.entity)
+    minds = [(i, b) for i, b in enumerate(sorted(e.behavior, key=lambda b: b.type in LAST)) if b.type == "mcforall:mind"]
+    if not minds:
+        raise McfaError("lab train", f"{e.name} has no mind of its own", "give it behavior.mind(think, patience=1.5), whose numbers can be trained")
+    if not 1 <= args.tries <= 500 or not 10 <= args.seconds <= 300 or not 1 <= args.speed <= 20:
+        raise McfaError("lab train", "that is not possible", "use --tries from 1 to 500, --seconds from 10 to 300 and --speed from 1 to 20")
+    may = train.ranges(args.numbers, {k: v for _, b in minds for k, v in b.params["remembers"].items()})
+    clips = list(dict.fromkeys(b.params["clip"] for b in e.behavior if b.type in ATTACKS))
+    want = train.goals(args.goal, [*behave.LIMITS, "hits", "per_minute", "apart", "in_air", "high", "speed", "gap", "gap_longest"])
+    swims = any(b.type == "mcforall:swim" and b.params["land"] != "walk" for b in e.behavior)
+
+    def fight(numbers, fights=train.FIGHTS):
+        nbt = "".join(f",mcforall_mind_{i}:'{json.dumps({k: v for k, v in numbers.items() if k in b.params['remembers']})}'" for i, b in minds)
+        return train.mean([behave.measure(behave.watch(f"{mod.id}:{e.name}", "water" if swims else land, args.seconds, seed, True, args.speed, armed=args.armed, nbt=nbt), clips) for land, seed in fights])
+
+    def show(numbers):
+        return " ".join(f"{r.name}={numbers[r.name]:g}" for r in may)
+
+    def tell(i, numbers, score, new):
+        print(f"{'>' if new else ' '} {i:3d}  {show(numbers)}  {score:.2f}", flush=True)
+
+    start = {r.name: next(b.params["remembers"][r.name] for _, b in minds if r.name in b.params["remembers"]) for r in may}
+    try:
+        best, tried = train.better(start, may, want, args.tries, fight, tell=tell if not args.json else lambda *a: None)
+        same = best == start
+        old = fight(start, train.UNSEEN)
+        new = old if same else fight(best, train.UNSEEN)
+    finally:
+        behave.tidy()
+    names = [g.name for g in want]
+    said = lambda a, b: ", ".join(f"{n} {a[n]:.3g} -> {b[n]:.3g}" for n in names)          # noqa: E731
+    lines = [f"tried {len(tried) - 1}; the best: {show(best)}" if not same else f"tried {len(tried) - 1}, and none was better than {show(start)}",
+             f"  in the fights that it learned with: {said(tried[0][2], max(tried, key=lambda t: t[1])[2])}", f"  against a player that it did not know: {said(old, new)}"]
+    better = sum(g.score(new, old) - g.score(old, old) for g in want)
+    if not same:
+        lines.append(f"write them down where it begins: behavior.mind(..., {show(best).replace(' ', ', ')})" if better > 0 else "  that is no better, so it only learned those fights by heart: more --seconds and --tries, or other numbers")
+    return {"start": start, "best": best, "better": better > 0, "learned": [tried[0][2], max(tried, key=lambda t: t[1])[2]], "unseen": [old, new]}, "\n".join(lines), True
 
 
 def _bench(args):

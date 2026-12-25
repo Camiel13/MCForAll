@@ -50,7 +50,7 @@ public final class Flight implements Behavior {
     private int unriddenAirTicks, returns;
     private boolean landing, warnedNonFinite, goesOn;
     private net.minecraft.world.entity.LivingEntity watched;
-    private Vec3 driven;
+    private Vec3 driven, watchedAt;
     private int sweeps;                                    // ticks that it still sweeps on
 
     Flight(CarriedMob mob, Behaviors.Params p) {
@@ -81,6 +81,13 @@ public final class Flight implements Behavior {
     /** Look at this one instead of where it goes, or at nobody. */
     void watch(net.minecraft.world.entity.LivingEntity who) {
         watched = who;
+        watchedAt = null;
+    }
+
+    /** The same for a place. */
+    void watchAt(Vec3 place) {
+        watched = null;
+        watchedAt = place;
     }
 
     /** For this tick something else says how it moves, such as a stoop. */
@@ -400,6 +407,7 @@ public final class Flight implements Behavior {
         if (sweeps > 0) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
         else if (watched != null && watched.position().subtract(at).horizontalDistance() < 0.8) face(mob.getYRot());        // right under it: any way is right
         else if (watched != null) face(Math.toDegrees(Math.atan2(-(watched.getX() - at.x), watched.getZ() - at.z)));
+        else if (watchedAt != null) face(Math.toDegrees(Math.atan2(-(watchedAt.x - at.x), watchedAt.z - at.z)));
         else face(goesOn ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
     }
 

@@ -16,7 +16,7 @@ from . import lab
 
 LANDS = ("flat", "rough", "water")
 RADIUS = 30                                            # blocks from the middle to the edge of the land
-FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits")
+FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note")
 TICKS = 20
 STILL = 0.03                                           # blocks per tick: slower than this it stands still
 SHARP = 30                                             # degrees in one tick that anybody sees as a jump
@@ -49,6 +49,7 @@ LIMITS = {
     "jumps": Limit("moves more than 1.5 blocks in one tick, per minute", 1, "", "something teleports it"),
 }
 MISSING = "attacks that never came"
+MISTAKE = "mistake in "                                # how a note begins that the runtime makes
 
 
 def read(file: Path) -> list[dict]:
@@ -127,6 +128,10 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True) -> d
                 "same": round(100 * sum(a == b for a, b in zip(names, names[1:])) / max(1, len(names) - 1)) if len(set(attacks)) > 1 else 0,
                 "gap": round(sorted(gaps)[len(gaps) // 2], 1) if gaps else None, "gap_longest": round(max(gaps), 1) if gaps else None, "hits": ticks[-1]["hits"]}
         out["never"] = [c for c in attacks if c not in names]
+    notes = [t.get("note") for t in ticks]
+    if any(notes):
+        out["notes"] = {t: round(100 * notes.count(t) / n, 1) for t in dict.fromkeys(notes) if t and not t.startswith(MISTAKE)}
+        out["mistakes"] = list(dict.fromkeys(t for t in notes if t and t.startswith(MISTAKE)))
     moments = [(k * 2, i, k, "idle") for i, k in idle if k > 2 * TICKS] + [(k * 3, i, k, "stuck") for i, k in _runs(stuck) if k > TICKS]
     moments += [(k, i, k, "away") for i, k in _runs(far) if fight and k > 3 * TICKS] + [(k * 2, i, k, "body") for i, k in _runs([bool(t["stuck_in"]) for t in ticks]) if k > TICKS]
     moments += [(abs(turn[i]), i, 1, "sharp") for i in quick]
@@ -140,7 +145,7 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True) -> d
 
 def wrong(m: dict) -> list[str]:
     """The names of what is worse than it should be."""
-    return [k for k, limit in LIMITS.items() if (m.get(k) or 0) > limit.most]
+    return [k for k, limit in LIMITS.items() if (m.get(k) or 0) > limit.most and not (k == "same" and m.get("notes"))]      # what its own mind chooses is meant so
 
 
 def tell(name: str, m: dict) -> list[str]:
@@ -151,6 +156,9 @@ def tell(name: str, m: dict) -> list[str]:
     if "attacks" in m:
         lines.append(f"    {m['per_minute']:g} attacks per minute ({', '.join(f'{c} {k}' for c, k in m['attacks'].items()) or 'it has none'}), {m['hits']} hits, usually {m['apart']:g} blocks from the player"
                      + (f", {m['gap']:g} s from one to the next, at most {m['gap_longest']:g}" if m["gap"] is not None else ""))
+    if m.get("notes"):
+        lines.append(f"    its mind says: {', '.join(f'{t} {k:g}%' for t, k in sorted(m['notes'].items(), key=lambda x: -x[1])[:8])}")
+    lines += [f"  > {t}" for t in m.get("mistakes", ())]
     for k, limit in LIMITS.items():
         if k in m and (k in bad or m[k]):
             lines.append(f"  {'>' if k in bad else ' '} {limit.what}: {m[k]:g}{limit.unit}" + (f" (at most {limit.most:g})\n        {limit.why}" if k in bad else ""))
@@ -190,8 +198,8 @@ def chart(ticks: list[dict], m: dict, out: Path, title: str = "") -> Path:
     return out
 
 
-def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = True, speed: float = 3, count: int = 1, high: float = 0, film: "Path | None" = None) -> list[dict]:
-    """Let one live on this land, and return what the server wrote. speed: how many times as fast as usual the game runs meanwhile. film: also film all of it, at the usual speed."""
+def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = True, speed: float = 3, count: int = 1, high: float = 0, armed: bool = False, nbt: str = "", film: "Path | None" = None) -> list[dict]:
+    """Let one live on this land, and return what the server wrote. speed: how many times as fast as usual the game runs meanwhile. armed: the player hits back. nbt: more of what it is summoned with, beginning with a comma. film: also film all of it, at the usual speed."""
     lab.needs_flat("lab behave")
     if land not in LANDS:
         raise McfaError("lab behave", f"there is no land {land!r}", f"use {', '.join(LANDS)}")
@@ -204,11 +212,11 @@ def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = Tru
         lab.command(f"gamemode spectator {lab.VIEWER}", f"summon minecraft:item_display 14 {floor + 8} -14 {{Tags:[\"mcfa_eye\"],teleport_duration:6}}", f"tp {lab.VIEWER} 14 {floor + 8} -14 45 25")
         time.sleep(2)
         lab.command(f"spectate @e[tag=mcfa_eye,limit=1] {lab.VIEWER}")
-    summons = [f"summon {kind} {(i - (count - 1) / 2) * 3 + 0.5:g} {floor + up} 0.5 {{Tags:[\"mcfa_watched\"]}}" for i in range(count)]
+    summons = [f"summon {kind} {(i - (count - 1) / 2) * 3 + 0.5:g} {floor + up} 0.5 {{Tags:[\"mcfa_watched\"]{nbt}}}" for i in range(count)]
     answers = lab.command(*summons)
     if not all("ummoned" in a for a in answers):
         raise McfaError("lab behave", f"{kind} cannot be summoned: {answers[0]}", "start the lab with this project")
-    began = lab.command(f"mcfa watch begin @e[tag=mcfa_watched] {RADIUS} {seed} {'fight' if fight else 'calm'}")[0]
+    began = lab.command(f"mcfa watch begin @e[tag=mcfa_watched] {RADIUS} {seed} {'calm' if not fight else 'armed' if armed else 'fight'}")[0]
     if "Watching" not in began:
         raise McfaError("lab behave", f"the server does not watch: {began}", "only the lab can do this; start it again after an update")
     need = seconds * TICKS

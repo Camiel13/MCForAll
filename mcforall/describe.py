@@ -69,7 +69,8 @@ def overview(items: dict) -> list[str]:
     inside = {}
     for name in items:
         top, _, rest = name.partition(".")
-        inside.setdefault(top, []).extend([rest] if rest else [])
+        inner = "." in rest and getattr(items.get(name.rpartition(".")[0]), "whole", False)
+        inside.setdefault(top, []).extend([rest] if rest and not inner else [])
     return [f"{top}: {', '.join(names) or summary(items[top])}" for top, names in inside.items()]
 
 
@@ -148,7 +149,10 @@ def _signature(thing) -> str:
 def describe(name: str) -> str:
     out = []
     for key, thing in named(name).items():
-        out.append(f"{key}{_signature(thing)}\n\n{inspect.getdoc(thing)}")
+        out.append(f"{key}{'' if getattr(thing, 'whole', False) else _signature(thing)}\n\n{inspect.getdoc(thing)}")
+        if getattr(thing, "whole", False):             # everything in it with its explanation: who reads this needs all of it
+            out.append("\n".join(f"  {n}{_signature(v)}: {' '.join(inspect.getdoc(v).split())}" for n, v in vars(thing).items() if isinstance(v, property) or inspect.isfunction(v)))
+            continue
         out += ["\n".join(f"  {k} - {v}" for k, v in parts.items())] if (parts := _inside(key, thing)) else []
     return "\n\n".join(out)
 

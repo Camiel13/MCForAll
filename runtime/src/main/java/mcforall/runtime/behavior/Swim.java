@@ -39,7 +39,8 @@ public final class Swim implements Behavior {
     private double pace;
     private int dry, hop, stalled;
     private boolean in;
-    private net.minecraft.world.entity.LivingEntity watched;
+    private Vec3 watched;
+    private float flop;                                    // the way that it turns in a jump on land
     private int watches;
     private Vec3 driven;
 
@@ -63,6 +64,11 @@ public final class Swim implements Behavior {
         return in && (mob.flight() == null || !mob.flight().airborne());
     }
 
+    /** On dry land, where it can do nothing but jump about. */
+    public boolean gasping() {
+        return gasps && !in && Double.isNaN(top(mob.position()));
+    }
+
     /** Whether it can go on land by itself. */
     public boolean walks() {
         return walks;
@@ -82,7 +88,11 @@ public final class Swim implements Behavior {
 
     /** Look at this one for a moment, instead of where it goes. */
     void look(net.minecraft.world.entity.LivingEntity who) {
-        watched = who;
+        look(who.position());
+    }
+
+    void look(Vec3 at) {
+        watched = at;
         watches = 3;
     }
 
@@ -210,9 +220,10 @@ public final class Swim implements Behavior {
             Vec3 way = nearWater(4);
             double a = way == null ? r.nextDouble() * Math.PI * 2 : Math.atan2(way.z - mob.getZ(), way.x - mob.getX());
             mob.setDeltaMovement(Math.cos(a) * 0.16, 0.34, Math.sin(a) * 0.16);
-            face(mob, r.nextDouble() * 360, 180);
+            flop = mob.getYRot() + (float) (r.nextDouble() - 0.5) * 160;
             hop = 8 + r.nextInt(12);
         }
+        if (!mob.onGround()) face(mob, flop, turn);         // it turns while it is in the air, and not at once
         if (++dry > GASPS && dry % 20 == 0 && mob.level() instanceof ServerLevel level) mob.hurtServer(level, mob.damageSources().dryOut(), 1);
     }
 
@@ -237,7 +248,7 @@ public final class Swim implements Behavior {
             if (Behaviors.finite(d) && d > 0.05) want = to.scale(Math.min(pace, way.size() > 1 ? pace : d * 0.12) / d);
         }
         move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)));
-        if (watches > 0 && --watches >= 0 && watched != null) face(mob, Math.toDegrees(Math.atan2(-(watched.getX() - mob.getX()), watched.getZ() - mob.getZ())), turn);
+        if (watches > 0 && --watches >= 0 && watched != null) face(mob, Math.toDegrees(Math.atan2(-(watched.x - mob.getX()), watched.z - mob.getZ())), turn);
         else face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
     }
 

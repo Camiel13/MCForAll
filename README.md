@@ -102,7 +102,7 @@ Fabric API and Geyser are inside these files. More about ports and servers: [ins
 
 - **Start**: [projects](docs/projects.md), [from an idea to a whole mod](docs/whole_mod.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [limits](docs/limits.md)
 - **Look and movement**: [models](docs/models.md), [Blockbench](docs/blockbench.md), [clips](docs/clips.md), [effects](docs/effects.md), [camera and screen](docs/screen.md), [light](docs/light.md), [fog](docs/fog.md), [sounds](docs/sounds.md), [music](docs/music.md), [physics](docs/physics.md)
-- **What it does**: [behavior](docs/behavior.md), [the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [rules](docs/rules.md), [status effects](docs/status.md), [enchantments](docs/enchantments.md), [screens](docs/menus.md), [advancements](docs/advancements.md)
+- **What it does**: [behavior](docs/behavior.md), [a mind of its own](docs/mind.md), [the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [structures](docs/structures.md), [rules](docs/rules.md), [status effects](docs/status.md), [enchantments](docs/enchantments.md), [screens](docs/menus.md), [advancements](docs/advancements.md)
 - **For developers**: [inside your own mod](docs/integrate.md), [the test lab](docs/lab.md), [commands](docs/commands.md), [files for viewers](docs/formats.md)
 
 ## Versions

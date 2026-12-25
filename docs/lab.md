@@ -82,6 +82,7 @@ wolf, rough: 60 s, 3.4 blocks per second, at most 17 from the middle
 
 - The picture is a map of its way: blue on the ground, orange in the air, red where it stood still while the player was out of reach.
 - `--land flat|rough|water|both` is the ground, `--seed 2` another land and another player, `--count 5` a group, `--calm` no enemy, `--seconds 120` longer.
+- `--armed` lets the player hit back, for what it does when it is hurt.
 - `--film` also films it from behind, at the usual speed. It needs the client.
 - Compare before and after a change with the same `--seed`. One minute says little about something rare: try a few seeds.
 - It cannot see whether a fight is fun, or whether an animation looks right.

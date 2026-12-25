@@ -49,15 +49,15 @@ public final class Watch {
         Land.make(level, kind, floor, radius, seed);
     }
 
-    /** Begins to write to this file. {@code fight}: with somebody to fight, who is there at once and whom they are angry at. */
-    public static void begin(ServerLevel level, List<CarriedMob> mobs, Path file, int radius, int seed, boolean fight) throws IOException {
+    /** Begins to write to this file. {@code fight}: with somebody to fight, who is there at once and whom they are angry at. {@code armed}: who hits back. */
+    public static void begin(ServerLevel level, List<CarriedMob> mobs, Path file, int radius, int seed, boolean fight, boolean armed) throws IOException {
         end(level.getServer());
         Files.createDirectories(file.toAbsolutePath().getParent());
         out = Files.newBufferedWriter(file);
         watched = List.copyOf(mobs);
         tick = 0;
         if (!fight) return;
-        walker = new Walker(level, watched.getFirst(), radius, seed);
+        walker = new Walker(level, watched.getFirst(), radius, seed, armed);
         double z = Math.min(12, radius * 0.6), y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, 0, (int) z);
         walker.snapTo(0.5, y, z + 0.5, 180, 0);
         level.getServer().getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(walker)));
@@ -105,7 +105,7 @@ public final class Watch {
 
     /**
      * tick, which one, x, y, z, yaw of the body, on the ground, in the air by itself, swimming, its body in a block, share of its limbs in a block, an attack that goes on, whether one fits now,
-     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far
+     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far, what its mind says that it does
      */
     private static String line(CarriedMob m, int i) {
         LivingEntity t = m.getTarget();
@@ -117,9 +117,9 @@ public final class Watch {
         Vec3 w = walker == null ? m.position() : walker.position();
         int below = m.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, m.getBlockX(), m.getBlockZ());
         boolean goes = m.flight() != null && m.flight().airborne() ? m.flight().goes() : m.swimming() ? !m.swim().arrived() : !m.getNavigation().isDone();
-        return String.format(Locale.ROOT, "[%d,%d,%.3f,%.3f,%.3f,%.1f,%d,%d,%d,%d,%.3f,%s,%d,%d,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%d]", tick, i, m.getX(), m.getY(), m.getZ(), m.yBodyRot,
+        return String.format(Locale.ROOT, "[%d,%d,%.3f,%.3f,%.3f,%.1f,%d,%d,%d,%d,%.3f,%s,%d,%d,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%d,%s]", tick, i, m.getX(), m.getY(), m.getZ(), m.yBodyRot,
                 bit(m.onGround()), bit(m.flight() != null && m.flight().airborne()), bit(m.swimming()), bit(!m.level().noCollision(m, body)), limbs, text(on == null ? null : on.clip()), bit(fits),
-                bit(t != null), w.x, w.y, w.z, bit(walker == null || m.hasLineOfSight(walker)), bit(goes), m.getY() - below, text(m.action()), walker == null ? 0 : walker.hits);
+                bit(t != null), w.x, w.y, w.z, bit(walker == null || m.hasLineOfSight(walker)), bit(goes), m.getY() - below, text(m.action()), walker == null ? 0 : walker.hits, new com.google.gson.Gson().toJson(mcforall.runtime.behavior.Mind.note(m)));
     }
 
     private static int bit(boolean b) {

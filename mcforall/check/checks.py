@@ -301,7 +301,7 @@ def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None"):
 
 def _all(e: ir.Entity) -> list:
     """What it does, with the choices of a conversation and the offers of a shop. The steps of an attack are looked at with their clip."""
-    return [p for b in e.behavior for p in (b.parts() if getattr(b, "type", None) in ("mcforall:talk", "mcforall:trade") else [b])]
+    return [p for b in e.behavior for p in (b.parts() if getattr(b, "type", None) in ("mcforall:talk", "mcforall:trade", "mcforall:mind") else [b])]
 
 
 def _behavior(mod: Mod, e: ir.Entity):
@@ -368,6 +368,8 @@ def _behavior(mod: Mod, e: ir.Entity):
         if b.type == "mcforall:attack" and p["range"][0] >= (sees := next((x.params["within"] for x in e.behavior if getattr(x, "type", None) == "mcforall:hunt" and x.params["within"]), 32)):
             yield Issue("warn", where, f"{p['clip']!r} begins at {p['range'][0]:g} blocks or more, and it forgets who is further than {sees:g}",
                         "make its range smaller, or behavior.hunt(within=...) larger", never=True)
+        if b.type == "mcforall:mind":
+            yield from _mind(where, b, e, types)
         if b.type == "mcforall:fight":
             yield from _fights(where, b, e, types)
         if b.type == "mcforall:attack" and "mcforall:fly" not in types and any(s.params["fly"] for s in p["steps"]):
@@ -382,6 +384,24 @@ def _behavior(mod: Mod, e: ir.Entity):
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
 
 
+def _mind(where: str, b: Behavior, e: ir.Entity, types):
+    """What a mind asks of its creature and that does not have."""
+    p, all_ = b.params, [x for x in e.behavior if isinstance(x, Behavior)]
+    minds, attacks = [x for x in all_ if x.type == b.type], list(dict.fromkeys(x.params["clip"] for x in all_ if x.type in ATTACKS))
+    if any(not x.params["when"] for x in minds[:next(i for i, x in enumerate(minds) if x is b)]):
+        yield Issue("warn", where, "a mind() before this one always holds, so this one never thinks", "put the one without when= last", never=True)
+    for name in (n for n in p["attacks"] if n not in attacks):
+        yield Issue("error", where, f"its mind uses the attack {name!r}, which it does not have", f"use one of: {', '.join(attacks)}" if attacks else f"add behavior.melee({name!r}) or behavior.attack({name!r}, ...); for only a clip use me.do(clip={name!r})")
+    if minds[0] is b and any(not x.params["when"] for x in minds) and not any("usual" in x.params["does"] for x in minds):
+        lost = [n for n in attacks if not any(n in x.params["attacks"] for x in minds)]
+        if lost and "mcforall:ride" not in types:
+            yield Issue("warn", where, f"its mind never uses its attack{'s' * (len(lost) > 1)} {', '.join(lost)}", f"use me.attack({lost[0]!r}), or me.usual() to let it fight by itself", never=True)
+    if "mcforall:fly" not in types and {"rise", "land"} & {*p["does"]}:
+        yield Issue("error", where, "its mind makes it fly, and it cannot", "add behavior.fly(...)")
+    if "mcforall:body" in types:
+        yield Issue("error", where, "body() leaves no room for a mind", "use only body(), and let another creature think")
+
+
 def _fights(where: str, b: Behavior, e: ir.Entity, types):
     """What a way to fight asks for and this creature cannot do."""
     p, all_ = b.params, [x for x in e.behavior if isinstance(x, Behavior)]
@@ -390,7 +410,7 @@ def _fights(where: str, b: Behavior, e: ir.Entity, types):
         yield Issue("warn", where, "fight() says how it fights, and it has no attack", "give it an attack, such as behavior.melee(...)", never=True)
     if "mcforall:fly" not in types and (p["air"] or p["height"]):
         yield Issue("error", where, "fight() keeps it in the air, and it cannot fly", "add behavior.fly(...), or leave out air= and height=")
-    if any(not x.params["when"] for x in ways[:ways.index(b)]):
+    if any(not x.params["when"] for x in ways[:next(i for i, x in enumerate(ways) if x is b)]):
         yield Issue("warn", where, "a fight() before this one always holds, so this one never does", "put the one without when= last", never=True)
     sees = next((x.params["within"] for x in all_ if x.type == "mcforall:hunt" and x.params["within"]), 32)
     if p["keep"] and p["keep"][0] >= sees:
@@ -411,6 +431,8 @@ def _life(mod: Mod, e: ir.Entity):
         if p.get("variant") and p["variant"] not in (names := [v.name for v in e.variants]):
             yield Issue("error", where, f"{b.type}: there is no variant {p['variant']!r}", f"use one of: {', '.join(names)}" if names else "give mod.entity variants={...}")
         lost = not _possible(when, changed, counted)
+        if b.type == "mcforall:mind":
+            flags, numbers = {*flags, *p["flags"]}, {*numbers, *p["numbers"]}
         for n in (n for n in flags if n not in changed):
             yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}), or do it with `/mcfa flag`", never=lost)
         for n in (n for n in numbers if n not in counted and n.count(".") < 2):
@@ -427,7 +449,7 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("error", where, f"clip {p['sit']!r} does not loop, so it cannot sit with it", "make it with loop=True")
         if b.type == "mcforall:choice" and p["shop"] and "mcforall:trade" not in types:
             yield Issue("error", where, "a choice opens its shop, and it has none", "add behavior.trade(behavior.offer(...))")
-        if b.type in ("mcforall:on", "mcforall:choice") and p["become"]:
+        if b.type in ("mcforall:on", "mcforall:choice", "mcforall:act") and p["become"]:
             other = p["become"].removeprefix(f"{mod.id}:")
             if other not in mod.entities:
                 yield Issue("error", where, f"it becomes {other!r}, which is not in this mod", f"use one of: {', '.join(n for n in mod.entities if n != e.name) or 'none yet'}")
@@ -486,7 +508,7 @@ def _enemies(mod: Mod, e: ir.Entity, behaviors: list) -> bool:
     """Whether anything can give it an enemy, or lets a rider use its attacks."""
     for b in behaviors:
         name, p = b.type.split(":")[1], b.params
-        if not b.type.startswith("mcforall:") or name == "guard" or name == "hunt" and (p["players"] != "never" or p["also"]) or name == "tame" and p["defend"] or name == "ride" and p["attack"]:
+        if not b.type.startswith("mcforall:") or name == "guard" or name == "hunt" and (p["players"] != "never" or p["also"]) or name == "tame" and p["defend"] or name == "ride" and p["attack"] or name == "mind" and "enemy" in p["does"]:
             return True
         if name == "herd" and p["help"]:
             return True

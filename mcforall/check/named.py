@@ -117,6 +117,8 @@ def _behaviors(where: str, behaviors) -> Iterator[tuple[str, str, str]]:
             yield f"{where}, {what}, take", "item", b.params["take"][0]
         if b.params.get("opens"):
             yield f"{where}, {what}, opens", "menu", b.params["opens"]
+        if b.type == "mcforall:mind":
+            yield from ((f"{where}, {what}, me.find", "block", n) for n in b.params["blocks"])
         if b.type == "mcforall:music":
             yield f"{where}, {what}", "music", b.params["name"]
         if b.params.get("earn"):
@@ -131,6 +133,8 @@ def said(b: Behavior) -> str:
     p, name = b.params, b.type.split(":")[1]
     if name in ("on", "item", "block", "rule", "status"):
         return f"on({p['event']!r})"
+    if name == "act":
+        return "me.do"
     return f"at({p['marks'][0]!r})" if name == "step" else f"choice({(p['label'] if isinstance(p['label'], str) else p['label']['en_us'])!r})" if name == "choice" else name
 
 

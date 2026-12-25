@@ -29,7 +29,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span) {
-    public static final int FORMAT = 13;
+    public static final int FORMAT = 14;
 
     /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
     public record Variant(String name, float weight, Set<String> glowing) {
