@@ -22,7 +22,8 @@ public abstract class Attack implements Behavior {
     private static final int DEFAULT_MAX_RUN_TICKS = 20 * 10;
 
     protected final String clip, at;
-    private final String when;
+    private final String when, rest;                       // rest: the same without where it has to be for it
+    private final int place;                               // 1 only in the air, -1 only on the ground, 0 anywhere
     private final List<Deed.Inflict> inflict;
     protected final float damage;
     private final int cooldown;
@@ -34,6 +35,10 @@ public abstract class Attack implements Behavior {
         clip = p.text("clip", null);
         at = p.text("at", null);
         when = p.text("when", null);
+        List<String> asked = when == null ? List.of() : List.of(when.split("&"));
+        place = asked.contains("is.flying") ? 1 : asked.contains("!is.flying") ? -1 : 0;
+        String others = String.join("&", asked.stream().filter(s -> !s.endsWith("is.flying")).toList());
+        rest = others.isEmpty() ? null : others;
         weight = Behaviors.clampFinite(p.number("weight", 1), 1, 0.01, 100);
         inflict = Deed.Inflict.of(p.json());
         damage = (float) Behaviors.clampFinite(p.number("damage", 4), 4, 0, 1000);
@@ -107,6 +112,11 @@ public abstract class Attack implements Behavior {
     public abstract double near();
 
     public abstract double far();
+
+    /** Whether its condition would hold in the air, or on the ground. */
+    boolean opens(CarriedMob mob, boolean air) {
+        return place != (air ? -1 : 1) && mob.holds(rest);
+    }
 
     /** Whether its condition holds. */
     public boolean open(CarriedMob mob) {

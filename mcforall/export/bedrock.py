@@ -260,6 +260,8 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
             timeline.setdefault("0.0", []).append(f"v.look = {clip.look:g};")
         if sways and sways["bones"]:
             timeline.setdefault("0.0", []).append(f"v.sway = {int(clip.name not in sways['calm'])};")
+        if sways and sways["aims"]:
+            timeline.setdefault("0.0", []).append(f"v.aims = {int(clip.aims)};")
         streams = {}
         for start, end, name, locator in clip.effects:
             for i, emitter in enumerate(mod.effects[name].emitters):

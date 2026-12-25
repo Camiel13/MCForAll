@@ -2,7 +2,7 @@
 from ..model import ir
 from .geometry import number
 
-FIRST = "v.s_yaw = q.body_y_rotation; v.s_turn = 0; v.s_slow = 0; v.s_fell = 0; v.s_roll = 0; v.s_pitch = 0; v.s_calm = 1; v.sway = 1; v.s_p = 0; v.s_pv = 0; " \
+FIRST = "v.s_yaw = q.body_y_rotation; v.s_turn = 0; v.s_slow = 0; v.s_fell = 0; v.s_roll = 0; v.s_pitch = 0; v.s_calm = 1; v.sway = 1; v.aims = 0; v.s_keen = 0; v.s_p = 0; v.s_pv = 0; " \
     + " ".join(f"v.s_{k} = 0; v.s_{k}v = 0; v.s_{k}2 = 0;" for k in "xyz")
 STEPS = 2                                              # parts of a picture in which the springs move, so that they stay calm at a low rate
 
@@ -21,7 +21,10 @@ def swaying(e: ir.Entity) -> list[str]:
         f"t.lean = t.air ? {n['bank']} : {n['lean']}; t.roll = math.clamp(v.s_turn * t.fast * 0.038, -t.lean, t.lean);",
         f"t.pitch = t.air && {n['climb']} > 0 ? math.clamp(math.atan2(t.up, t.fast + 4) * {n['climb']} * math.min(1, t.fast / 4), -35, 25)"
         f" : math.clamp((t.fast - v.s_slow) * 1.6, -{n['nod']}, {n['nod']});",
-        f"t.part = math.min(1, t.dt * {n['soft']}); v.s_roll = v.s_roll + (t.roll - v.s_roll) * t.part; v.s_pitch = v.s_pitch + (t.pitch - v.s_pitch) * t.part;",
+        *(("t.keen = v.aims && t.air ? 1 : 0; v.s_keen = v.s_keen + (t.keen - v.s_keen) * math.min(1, t.dt * 4);",
+           "t.pitch = v.aims && t.air && t.fast * t.fast + t.up * t.up > 9 ? math.clamp(math.atan2(t.up, math.max(t.fast, 0.1)), -88, 70) : t.pitch;") if n["aims"] else ()),
+        f"t.part = math.min(1, t.dt * {n['soft']}); v.s_roll = v.s_roll + (t.roll - v.s_roll) * t.part;",
+        f"v.s_pitch = v.s_pitch + (t.pitch - v.s_pitch) * " + (f"math.min(1, t.dt * ({n['soft']} + 16 * v.s_keen));" if n["aims"] else "t.part;"),
         f"v.s_pv = !t.air && v.s_fell < -1 ? v.s_pv + math.min(-v.s_fell, 14) * {n['kick']} : v.s_pv; v.s_fell = t.air ? t.up : 0;",
         "v.s_calm = v.s_calm + (v.sway - v.s_calm) * math.min(1, t.dt * 9);",
         "t.x = math.clamp(v.s_turn * -0.3, -45, 45); t.y = math.clamp(t.up * -4, t.deep, 30); t.z = math.clamp(t.fast * 3, 0, 40);",

@@ -22,20 +22,21 @@ public final class Sway {
      * What {@code mcfa build} wrote about it. {@code lean, bank}: the furthest that it leans on the ground and in the air, in degrees. {@code climb}: share of the way up or down that it follows. {@code
      * nod}: degrees that it tips when it gets going or halts. {@code soft}: how quickly, per second. {@code spring, damp, late}: how what hangs on it swings, and its end after that. {@code kick,
      * press, pressDamp}: how much it gives way when it lands. {@code beat}: how much faster its wings go when it climbs. {@code middle}: around what it leans, in blocks above its feet. {@code
-     * calm}: actions that move what hangs on it themselves.
+     * calm}: actions that move what hangs on it themselves. {@code aims}: actions in which the whole of it points where it flies, such as a dive.
      */
     public record Shape(float lean, float bank, float climb, float nod, float soft, float spring, float damp, float late, float kick, float press, float pressDamp, float beat, float middle,
-                        List<Hangs> bones, Set<String> calm) {
+                        List<Hangs> bones, Set<String> calm, Set<String> aims) {
         public static Shape parse(JsonObject o) {
             List<Hangs> bones = new ArrayList<>();
             for (JsonElement e : o.getAsJsonArray("bones")) {
                 JsonArray a = e.getAsJsonArray();
                 bones.add(new Hangs(a.get(0).getAsString(), a.get(1).getAsFloat(), a.get(2).getAsFloat(), a.get(3).getAsFloat(), a.get(4).getAsFloat()));
             }
-            Set<String> calm = new HashSet<>();
+            Set<String> calm = new HashSet<>(), aims = new HashSet<>();
             for (JsonElement e : o.getAsJsonArray("calm")) calm.add(e.getAsString());
+            if (o.has("aims")) for (JsonElement e : o.getAsJsonArray("aims")) aims.add(e.getAsString());
             return new Shape(f(o, "lean"), f(o, "bank"), f(o, "climb"), f(o, "nod"), f(o, "soft"), f(o, "spring"), f(o, "damp"), f(o, "late"), f(o, "kick"), f(o, "press"), f(o, "press_damp"),
-                    f(o, "beat"), f(o, "middle"), List.copyOf(bones), Set.copyOf(calm));
+                    f(o, "beat"), f(o, "middle"), List.copyOf(bones), Set.copyOf(calm), Set.copyOf(aims));
         }
 
         private static float f(JsonObject o, String name) {
@@ -50,7 +51,7 @@ public final class Sway {
     private final int[] bones;
     private final float[] at = new float[3], speed = new float[3], after = new float[3];
     private double last = Double.NaN;
-    private float turn, slow, fell, roll, pitch, press, pressing, calm = 1;
+    private float turn, slow, fell, roll, pitch, press, pressing, calm = 1, keen;
 
     public Sway(Shape shape, Rig rig) {
         this.shape = shape;
@@ -59,8 +60,9 @@ public final class Sway {
 
     /**
      * Go to a moment. {@code turning}: degrees per second to its right. {@code fast, up}: blocks per second along the ground and up. {@code quiet}: whether an action moves what hangs on it.
+     * {@code aims}: whether it is in one that points where it flies.
      */
-    public void update(double now, float turning, double fast, double up, boolean air, boolean quiet) {
+    public void update(double now, float turning, double fast, double up, boolean air, boolean quiet, boolean aims) {
         float dt = Double.isNaN(last) ? 0 : (float) Math.clamp(now - last, 0.0, 0.1);
         last = Double.isNaN(last) ? now : Math.max(now, last);
         if (!(fast < 40)) fast = 0;                        // something put it elsewhere
@@ -71,8 +73,10 @@ public final class Sway {
         float tips = air && shape.climb() > 0 ? Math.clamp((float) Math.toDegrees(Math.atan2(w, v + 4)) * shape.climb() * Math.min(1, v / 4), -35f, 25f)
                 : Math.clamp((v - slow) * 1.6f, -shape.nod(), shape.nod());
         float part = Math.min(1, dt * shape.soft());
+        keen += ((aims && air ? 1 : 0) - keen) * Math.min(1, dt * 4);
+        if (aims && air && v * v + w * w > 9) tips = Math.clamp((float) Math.toDegrees(Math.atan2(w, Math.max(v, 0.1f))), -88f, 70f);
         roll += (leans - roll) * part;
-        pitch += (tips - pitch) * part;
+        pitch += (tips - pitch) * Math.min(1, dt * (shape.soft() + 16 * keen));          // quick into it, and as quick flat again on the ground
         if (dt > 0) {
             if (!air && fell < -1) pressing += Math.min(-fell, 14) * shape.kick();
             fell = air ? w : 0;
@@ -108,6 +112,10 @@ public final class Sway {
 
     public boolean calms(Rig.Clip clip) {
         return clip != null && shape.calm().contains(clip.name());
+    }
+
+    public boolean aims(Rig.Clip clip) {
+        return clip != null && shape.aims().contains(clip.name());
     }
 
     /** How much faster than usual its wings go now. */

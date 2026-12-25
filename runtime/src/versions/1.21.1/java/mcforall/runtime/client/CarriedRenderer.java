@@ -36,7 +36,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
     @Override
     public void render(CarriedMob entity, float yaw, float partialTick, PoseStack stack, MultiBufferSource buffers, int light) {
         Faces faces = model.faces = model.variants[entity.variant()];
-        faces.pose = entity.animate(partialTick);
+        faces.pose = entity.drawn(partialTick);
         faces.hidden = null;
         if (!definition.visibleWhen().isEmpty()) {
             Set<String> flags = entity.flags();

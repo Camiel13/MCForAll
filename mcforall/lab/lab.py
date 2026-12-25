@@ -725,6 +725,26 @@ def client_view() -> dict:
     return json.loads(report().read_text())
 
 
+def frames(kind: str, seconds: float, rate: float = 5) -> list[list]:
+    """Every picture that the Java client draws of this kind of creature in so many seconds: [id, tick, part of the tick, x, y, z, yaw, then the end of each limb as [x, y, z] beside its body].
+    The game goes slowly meanwhile, so that there are several pictures in a tick, as on a fast computer."""
+    ask = report().with_name("report.json.frames")
+    out = ask.with_name(ask.name + ".jsonl")
+    out.unlink(missing_ok=True)
+    wake(seconds + 5, 60)
+    was = re.search(r"rate: ([\d.]+)", " ".join(command("tick query")))
+    command(f"tick rate {rate:g}")
+    try:
+        ask.write_text(kind)
+        time.sleep(seconds)
+    finally:
+        ask.unlink(missing_ok=True)
+        command(f"tick rate {was[1] if was else 20}")
+    _until(out.is_file, 2, 0.05)
+    time.sleep(0.3)
+    return [json.loads(line) for line in out.read_text().splitlines()] if out.is_file() else []
+
+
 def wait_for_view(test, what: str, seconds: float = 15) -> dict:
     """Wait until the client's view passes a test."""
     view = _until(lambda: (lambda v: v if test(v) else None)(client_view()), seconds, 0.05)

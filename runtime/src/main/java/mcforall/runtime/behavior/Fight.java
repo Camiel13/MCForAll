@@ -31,7 +31,7 @@ public final class Fight extends Goal {
     private final Legs legs;
     private LivingEntity enemy;
     private Attack next, last, on;
-    private int since, rests, lost, turns, switches, side = 1, sideUntil;
+    private int since, rests, lost, came, turns, switches, side = 1, sideUntil;
     private boolean wasUp, going;
     private Vec3 middle;
 
@@ -122,7 +122,7 @@ public final class Fight extends Goal {
         boolean sees = mob.hasLineOfSight(target);
         if (f != null) rises(f, target, style);
         if (f != null && f.state() != Flight.State.GROUND && f.state() != Flight.State.AIR) return;
-        if (next == null || !next.open(mob) || (mob.tickCount + mob.getId()) % THINK == 0) think(target, style, sees);
+        if (next == null || !open(next, style) || (mob.tickCount + mob.getId()) % THINK == 0) think(target, style, sees);
         if (mob.tickCount >= rests && strike(target, style)) return;
         lost = sees && !legs.cut || reaches(target) ? 0 : lost + 1;
         if (lost > (sees ? GONE * 3 : GONE)) {
@@ -155,15 +155,20 @@ public final class Fight extends Goal {
         return wish;
     }
 
+    /** Whether it may do this one now. Who goes through them in turn may have to take off or to land for it first. */
+    private boolean open(Attack a, Style style) {
+        return a.open(mob) || style.pick == Style.Pick.TURNS && mob.flight() != null && a.opens(mob, !up());
+    }
+
     private void think(LivingEntity target, Style style, boolean sees) {
         Attack best = null;
         if (style.pick == Style.Pick.TURNS) {
-            if (next != null && next.open(mob) && mob.tickCount - since < PATIENCE * 2) return;
+            if (next != null && open(next, style) && mob.tickCount - since < PATIENCE * 2) return;
             if (next != null) turns = attacks.indexOf(next) + 1;                                            // it did not come to that one
             else if (last != null) turns = attacks.indexOf(last) + 1;
             for (int i = 0; i < attacks.size() && best == null; i++) {
                 Attack a = attacks.get((turns + i) % attacks.size());
-                if (a.open(mob) && a.possible(mob) && a.waits(mob) < 60) best = a;
+                if (open(a, style) && a.possible(mob) && a.waits(mob) < 60) best = a;
             }
         } else if (style.pick == Style.Pick.FIRST) {
             for (Attack a : attacks) if (best == null && a.open(mob) && a.possible(mob) && a.waits(mob) <= 0 && a.fits(mob, target)) best = a;
@@ -299,20 +304,34 @@ public final class Fight extends Goal {
         return (int) (CYCLE * share * (0.75 + mob.getRandom().nextDouble() * 0.5));
     }
 
-    /** It is in the air for its share of the time, and it flies when that is the only way. */
+    /** Ticks until it can do something in the air, or on the ground; -1 when there is nothing for there. */
+    private int soonest(boolean air) {
+        int least = -1;
+        for (Attack a : attacks) if (a.opens(mob, air) && (least < 0 || a.waits(mob) < least)) least = a.waits(mob);
+        return least;
+    }
+
+    /** It is in the air for its share of the time, it flies when that is the only way, and it goes to where it has something to do. */
     private void rises(Flight f, LivingEntity target, Style style) {
         boolean up = f.airborne();
-        if (up != wasUp) switches = mob.tickCount + Math.max(40, span(up ? style.air : 1 - style.air));
+        if (up != wasUp) {
+            switches = mob.tickCount + Math.max(40, span(up ? style.air : 1 - style.air));
+            came = mob.tickCount;
+        }
         wasUp = up;
+        int here = soonest(up), there = soonest(!up);
+        boolean stays = style.air >= 0.95 && up || style.air <= 0 && !up;
+        boolean goes = there >= 0 && (here < 0 || !stays && here > 60 && there < 20 && mob.tickCount - came > 60 || next != null && !next.open(mob) && next.opens(mob, !up));
+        boolean time = (there >= 0 || here < 0) && !stays && mob.tickCount >= switches;
         double d = mob.distanceTo(target);
         boolean needs = d > TOO_FAR || target.getY() > mob.getY() + TOO_HIGH || legs.cut || legs.slow >= 2;
         if (!up) {
-            if (needs || style.air > 0 && mob.tickCount >= switches) {
+            if (needs || goes || time) {
                 legs.here();
                 mob.steps().still();
                 f.takeOff();
             }
-        } else if (style.air < 0.95 && !needs && target.onGround() && d < 16 && mob.tickCount >= switches && (mob.tickCount + mob.getId()) % 10 == 0) {
+        } else if ((goes || time) && !needs && target.onGround() && d < 16 && (mob.tickCount + mob.getId()) % 10 == 0) {
             f.watch(null);
             f.land();
         }

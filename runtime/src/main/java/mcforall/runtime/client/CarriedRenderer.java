@@ -39,7 +39,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
     @Override
     public void extractRenderState(CarriedMob entity, CarriedState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
-        state.pose = entity.animate(partialTick).copy();
+        state.pose = entity.drawn(partialTick).copy();
         state.variant = entity.variant();
         state.turn = definition.turnsFreely() ? entity.turn(partialTick) : null;
         state.flinch = definition.flinch() * Jolt.at(entity.hurtTime - partialTick);

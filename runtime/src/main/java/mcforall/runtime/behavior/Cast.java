@@ -111,7 +111,7 @@ final class Cast extends Attack {
         if (clip == null || !clip.equals(c.name()) || mob.isDeadOrDying() || mob.isRemoved() || !(mob.level() instanceof ServerLevel level)) return;
         for (int i = 0; i < going.length; i++) {
             Step s = steps.get(i);
-            if (going[i] != null && name.equals(s.until())) end(mob, i);
+            if (going[i] != null && name.equals(s.until())) end(mob, i, steps.stream().anyMatch(o -> "down".equals(o.fly()) && o.marks().contains(name)));
             if (s.marks().contains(name)) begin(mob, level, c, name, i);
         }
     }
@@ -144,7 +144,7 @@ final class Cast extends Attack {
             Going g = going[i];
             if (g == null) continue;
             if (!on || !(mob.level() instanceof ServerLevel level) || ++g.age > maxRunTicks(mob)) {
-                end(mob, i);
+                end(mob, i, false);
                 continue;
             }
             Step s = steps.get(i);
@@ -168,11 +168,13 @@ final class Cast extends Attack {
         }
     }
 
-    private void end(CarriedMob mob, int i) {
+    /** {@code lands}: it comes down on the ground now, so it does not sweep up again. */
+    private void end(CarriedMob mob, int i, boolean lands) {
         Step s = steps.get(i);
         going[i] = null;
         if (!s.leap() && s.dash() == 0) return;
-        if (mob.flight() != null && mob.flight().airborne()) mob.flight().sweep(mob.getDeltaMovement());        // on past its enemy and up again
+        if (lands && mob.flight() != null && mob.flight().airborne()) mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.4, 1, 0.4));
+        else if (mob.flight() != null && mob.flight().airborne()) mob.flight().sweep(mob.getDeltaMovement());        // on past its enemy and up again
         else if (free(mob)) mob.setDeltaMovement(mob.getDeltaMovement().scale(0.8));
         else {                                             // it runs out, something heavy further than something light
             double left = 1 - mob.nimble() * 0.35;

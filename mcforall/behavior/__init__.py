@@ -101,6 +101,17 @@ def _when(where: str, when: "str | None", player: bool = False, creature: bool =
     return "&".join(parts)
 
 
+def _place(name: str, where: "str | None", when: "str | None") -> "str | None":
+    """The condition of an attack that is only for in the air or only for on the ground."""
+    if where is None:
+        return _when(name, when)
+    if where not in ("air", "ground"):
+        raise McfaError(name, f"where={where!r} is not known", 'use "air" or "ground", or leave it out for both')
+    if when and "is.flying" in when:
+        raise McfaError(name, f"where={where!r} and when={when!r} both say whether it flies", "leave is.flying out of when=")
+    return _when(name, ("" if where == "air" else "!") + "is.flying" + (f" & {when}" if when else ""))
+
+
 def _numbers(where: str, what: str, given, event: str) -> "dict | None":
     """{name: number} of "fed", ("fed", 2) or {"fed": 2}."""
     if given is None:
@@ -531,35 +542,36 @@ def mind(think, every: float = 0, when: "str | None" = None, **remembers) -> Beh
 
 
 def melee(clip: str, damage: float = 6, reach: float = 2.0, at: "str | None" = None, cooldown: float = 1.5, knockback: float = 0.5, inflict=(),
-          weight: float = 1, when: "str | None" = None) -> Behavior:
+          weight: float = 1, when: "str | None" = None, where: "str | None" = None) -> Behavior:
     """A bite or blow with its own clip. At the clip's mark "hit" everything within `reach` blocks of the locator `at`
     (the mouth, a claw) is hurt. cooldown: seconds after the clip before it bites again. inflict: an effect of the game or of `mod.status` on whom it
-    hits, `("poison", 5)` for 5 seconds or `("slowness", 3, 2)` for level 2, or a list of those. weight: how often it comes against its other attacks, 2 is twice as often."""
+    hits, `("poison", 5)` for 5 seconds or `("slowness", 3, 2)` for level 2, or a list of those. weight: how often it comes against its other attacks, 2 is twice as often. where: "air" or "ground", as in attack()."""
     return Behavior("mcforall:melee", {"weight": _within("behavior.melee", "weight", weight, 0.01, 100), "clip": clip, "damage": damage, "reach": reach, "at": at, "cooldown": cooldown, "knockback": knockback,
-                                       "inflict": _inflict("behavior.melee", inflict), "when": _when("behavior.melee", when)}, (clip,), (at,) if at else ())
+                                       "inflict": _inflict("behavior.melee", inflict), "when": _place("behavior.melee", where, when)}, (clip,), (at,) if at else ())
 
 
 def breath(clip: str, damage: float = 3, range: float = 9, angle: float = 18, at: "str | None" = None, burn: float = 0,
-           cooldown: float = 5, start: str = "fire", stop: str = "stop", inflict=(), weight: float = 1, when: "str | None" = None) -> Behavior:
+           cooldown: float = 5, start: str = "fire", stop: str = "stop", inflict=(), weight: float = 1, when: "str | None" = None, where: "str | None" = None) -> Behavior:
     """Fire, frost or poison from the locator `at`: between the marks `start` and `stop` of its clip (or the whole
     clip) it hurts everything in a cone of `angle` degrees and `range` blocks, where the locator looks. burn: seconds on fire.
-    inflict, weight: as for melee()."""
+    inflict, weight, where: as for melee()."""
     return Behavior("mcforall:breath", {"weight": _within("behavior.breath", "weight", weight, 0.01, 100), "clip": clip, "damage": damage, "range": range, "angle": angle, "at": at, "burn": burn,
                                         "cooldown": cooldown, "from": start, "to": stop, "inflict": _inflict("behavior.breath", inflict),
-                                        "when": _when("behavior.breath", when)}, (clip,), (at,) if at else ())
+                                        "when": _place("behavior.breath", where, when)}, (clip,), (at,) if at else ())
 
 
-def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" = None, weight: float = 1, when: "str | None" = None) -> Behavior:
+def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" = None, weight: float = 1, when: "str | None" = None, where: "str | None" = None) -> Behavior:
     """An attack that you put together yourself: at the marks of its clip it does what the steps say, each made with `behavior.at(mark, ...)`.
 
     range: how far away its enemy may be when it begins, in blocks from the locator `at`: the most, or (least, most). Default: what the steps can reach.
     cooldown: seconds after the clip before it does this again. While the clip plays it looks at its enemy and its body turns along, unless all of it happens around itself; what flies glides on. weight: how often it comes against its other attacks, 2 is twice as often. at: the locator that things leave from, and the middle of what happens around it (default: its own middle).
+    where: "air" or "ground" for an attack that it only does there: it then takes off or comes down when it has nothing to do where it is. Without it, both.
     A jump that shakes the ground: `attack("slam", at("up", leap=True, until="down"), at("down", radius=4, damage=8, push=12, lift=8, effect=fx.wave(4)))`.
     A strike that can be seen coming: `attack("call", at("aim", to="spot", effect=fx.circle(2)), at("hit", to="spot", radius=2, damage=9, effect=fx.lightning()))`.
     """
-    where = "behavior.attack"
+    name = "behavior.attack"
     if not steps or not all(isinstance(s, Behavior) and s.type == "mcforall:step" for s in steps):
-        raise McfaError(where, "it has no steps" if not steps else f"{next(s for s in steps if getattr(s, 'type', None) != 'mcforall:step')!r} is not a step",
+        raise McfaError(name, "it has no steps" if not steps else f"{next(s for s in steps if getattr(s, 'type', None) != 'mcforall:step')!r} is not a step",
                         'give what it does, for example behavior.at("hit", radius=3, damage=6)')
     if range is None:
         around = [s.params["radius"] for s in steps if s.params["to"] == "self" and s.params["radius"] and not s.params["dash"]]
@@ -567,8 +579,8 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
         range = (0, far)
     near, far = range if isinstance(range, (list, tuple)) and len(range) == 2 else (0, range)
     if not all(isinstance(v, (int, float)) for v in (near, far)) or not 0 <= near < far <= 128:
-        raise McfaError(where, f"range={range!r} is not possible", "use the most, or (least, most), in blocks up to 128")
-    return Behavior("mcforall:attack", {"weight": _within(where, "weight", weight, 0.01, 100), "clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _when(where, when), "steps": list(steps)}, (clip,),
+        raise McfaError(name, f"range={range!r} is not possible", "use the most, or (least, most), in blocks up to 128")
+    return Behavior("mcforall:attack", {"weight": _within(name, "weight", weight, 0.01, 100), "clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _place(name, where, when), "steps": list(steps)}, (clip,),
                     tuple(n for n in (at, *(s.params["from"] for s in steps)) if n), sets=tuple(n for s in steps for n in s.sets))
 
 
@@ -695,12 +707,12 @@ def ride(item: "str | None" = "minecraft:saddle", walk: float = 5, fly: float = 
 
 
 def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, range: float = 20, cooldown: float = 3, spread: float = 0.0,
-          weight: float = 1, when: "str | None" = None) -> Behavior:
+          weight: float = 1, when: "str | None" = None, where: "str | None" = None) -> Behavior:
     """Throw an entity with the behavior body(), such as a rock: at the mark "throw" of its clip it leaves the locator `at`
     in an arc that ends at the target. what: its name. speed: blocks per second. spread: degrees that it may miss.
-    weight: how often it comes against its other attacks, 2 is twice as often."""
+    weight: how often it comes against its other attacks, 2 is twice as often. where: "air" or "ground", as in attack()."""
     return Behavior("mcforall:throw", {"weight": _within("behavior.throw", "weight", weight, 0.01, 100), "clip": clip, "what": what, "at": at, "speed": speed, "range": range, "cooldown": cooldown,
-                                       "spread": spread, "when": _when("behavior.throw", when)}, (clip,), (at,) if at else (), entities=("what",))
+                                       "spread": spread, "when": _place("behavior.throw", where, when)}, (clip,), (at,) if at else (), entities=("what",))
 
 
 def body(bounce: "float | None" = None, friction: "float | None" = None, gravity: float = 22, life: float = 20, on_hit=None, hit_speed: float = 5,

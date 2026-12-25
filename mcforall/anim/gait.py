@@ -5,6 +5,7 @@ import numpy as np
 
 from ..errors import McfaError
 from .motion import wave
+from ..model.pose import around, rotation_matrix
 from .solve import _corners, crouch, plant
 
 
@@ -164,20 +165,80 @@ def tuck(clip, legs, amount=1.0, back: "float | None" = None, up: "float | None"
     return clip
 
 
+DEEP = 0.3          # pixels that a foot may go into the ground
+
+
 def _tucked(leg, amount, back, up, toes):
     def solver(scene):
         front = leg.joints[-1][2] < 0
         shift = (-leg.joints[-1][0] * 0.12, up * (1.22 if front else 1), back * (0.75 if front else 1.0), toes)
         # As if the body stands still: the feet keep their place under it
-        high = plant(leg, lambda t: shift)(scene.still(scene.bones[leg.bones[0].name].parent))
-        if all(amount(t) >= 1 for t in scene.times):
+        body, foot = scene.still(scene.bones[leg.bones[0].name].parent), leg.bones[-1].name
+        high = plant(leg, lambda t: shift)(body)
+        low = lambda i, part: _lowest(leg, scene.matrices[i], scene.bones, part)
+        at = lambda i, one: {k: one[k][i] for k in one}
+        sunk = any(low(i, at(i, high)) < -DEEP for i, t in enumerate(scene.times) if amount(t) > 0)
+        if all(amount(t) >= 1 for t in scene.times) and not sunk:
             return high
-        foot = leg.bones[-1].name
         up_there = scene.missed[foot]
+        layers = [high]
+        if sunk:                                       # the body lies on them: folded as far as they go, beside it
+            most = leg.joints[0][1] - leg.joints[-1][1]
+            layers += [plant(leg, lambda t: (shift[0], share * most, back * 0.4, 0.0))(body) for share in (0.7, 0.95)]
         ground = plant(leg, lambda t: (0.0, 0.0, 0.0, 0.0))(scene)
         scene.missed[foot] = [h * amount(t) if amount(t) > 0.5 else g * (1 - amount(t)) for t, h, g in zip(scene.times, up_there, scene.missed[foot])]
-        return {k: [tuple(g + (h - g) * amount(t) for g, h in zip(a, b)) for t, a, b in zip(scene.times, ground[k], high[k])] for k in high}
+        out = {k: [] for k in high}
+        mix = lambda a, b, u: {k: tuple(x + (y - x) * u for x, y in zip(a[k], b[k])) for k in a}
+        for i, t in enumerate(scene.times):
+            much = min(1.0, max(0.0, amount(t)))
+            steps = [at(i, ground), *(at(i, x) for x in layers)]
+            part = mix(steps[0], steps[1], much)
+            if much > 0 and low(i, part) < -DEEP:      # it folds further where it would go through the ground, as one that stands up from lying does
+                way = much
+                while way < len(steps) - 1 and low(i, part) < -DEEP:
+                    way = min(way + 0.08, len(steps) - 1)
+                    k = min(int(way), len(steps) - 2)
+                    part = mix(steps[k], steps[k + 1], way - k)
+            for k in high:
+                out[k].append(part[k])
+        return out
     return solver
+
+
+def _lowest(leg, matrices, bones, turns) -> float:
+    """How high the lowest joint or foot of a leg comes with these turns on top, in pixels above where it stands at rest."""
+    now, low = matrices[bones[leg.bones[0].name].parent], math.inf
+    for b in leg.bones:
+        above = matrices[bones[b.name].parent]
+        now = now @ np.linalg.inv(above) @ matrices[b.name] @ around(np.array(b.pivot, float), rotation_matrix(*turns.get((b.name, "rotation"), (0, 0, 0))))
+        shape = _corners(b)
+        if len(shape):
+            low = min(low, float((np.c_[shape, np.ones(len(shape))] @ now.T)[:, 1].min()) - min(0.0, float(shape[:, 1].min())))
+    return low
+
+
+def lie(clip, body, amount=1.0, on=None, sink: float = 0.5):
+    """Let a body lie on the ground: it goes down until it touches, however it is turned. Call it after all other movement of the body, and before
+    gait.tuck for its legs and chains.rest_on_ground for a neck and a tail.
+
+    amount: 0 leaves it where it is, 1 lies; a number or a function of the time. on: the bones that it lies on (default: the body with what has no name of a part, so its own boxes).
+    sink: pixels that it goes into the ground, for something soft. Pull the legs up with gait.tuck in the same moments, or they stay stretched out in the ground.
+    """
+    at, bone = amount if callable(amount) else (lambda t: amount), clip.model.find(getattr(body, "name", body))
+    bones = [clip.model.find(getattr(b, "name", b)) for b in (on if isinstance(on, (list, tuple)) else [on] if on is not None else [bone])]
+
+    def solver(scene):
+        shapes = [(b.name, np.c_[p, np.ones(len(p))]) for b in bones if len(p := _corners(b))]
+        if not shapes:
+            raise McfaError(f"gait.lie in clip {clip.name!r}", f"{', '.join(repr(b.name) for b in bones)} has no boxes to lie on", "name the bones that do: on=[chest, belly]")
+        out = []
+        for t, mats in zip(scene.times, scene.matrices):
+            low = min(float((p @ mats[name].T)[:, 1].min()) for name, p in shapes)
+            above = np.linalg.inv(mats[scene.bones[bone.name].parent])[:3, :3]
+            out.append(tuple(float(v) for v in above @ np.array([0, (-sink - low) * at(t), 0])))
+        return {(bone.name, "position"): out}
+    clip.solve(solver)
+    return clip
 
 
 def body(clip, bone, bob: float = 0.8, sway: float = 0.9, roll: float = 2.0, yaw: float = 2.5, pitch: float = 1.2, phase: float = 0.0,

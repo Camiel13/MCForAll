@@ -95,10 +95,10 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
     b.wander(fly=0.4), b.hunt(), b.fly(speed=11, low=4, high=9),
     b.fight("swoop", when="angry"), b.fight("skirmish", air=0.5, area=24),
     b.on("low", flag="angry"), b.on("calm", flag="!angry"),
-    b.melee("peck", damage=3, reach=1.5, at="beak", weight=2),
-    b.attack("stoop", b.at("go", leap=True, until="land"), b.at("land", radius=2, damage=6, push=6, effect=fx.wave(2)), range=(5, 18), cooldown=6, when="is.flying"),
+    b.melee("peck", damage=3, reach=1.5, at="beak", weight=2, where="ground"),
+    b.attack("stoop", b.at("go", leap=True, until="land"), b.at("land", radius=2, damage=6, push=6, effect=fx.wave(2)), range=(5, 18), cooldown=6, where="air"),
     b.attack("crash", b.at("up", climb=5, until="drop"), b.at("up", to="spot", effect=fx.warn(2.5, seconds=1.4)), b.at("drop", leap=True, to="spot", until="land"),
-             b.at("land", fly="down"), b.at("land", radius=2.5, damage=9, push=9, effect=fx.wave(3)), range=(4, 18), cooldown=12, when="is.flying"),
+             b.at("land", fly="down"), b.at("land", radius=2.5, damage=9, push=9, effect=fx.wave(3)), range=(4, 18), cooldown=12, where="air"),
     b.attack("feathers", b.at("hit", throw="arrow", count=3, spread=6, speed=30), range=(6, 20), cooldown=5)])
 ```
 
@@ -107,15 +107,17 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
 - **Where it is between two attacks**: `keep=(3, 6)` blocks from its enemy, `circle=0.8` stepping around it instead of standing, `area=24` blocks from its `b.home()`, or from where the fight began, that it does not leave by itself.
   `range=` of an attack is only about that attack.
 - **In the air**: `air=0.6` is the part of the fight that it flies, `height=(5, 9)` how high. `0` only takes off when there is no other way, `1` does not land.
+- **An attack for the air or for the ground**: `where="air"` or `where="ground"` on an attack, so that a player can see from where it is what may come. When it has nothing to do where it is, it takes off or comes down
+  by itself instead of waiting there.
 - **Which attack**: `pick="mix"` is the usual way, and `weight=2` on an attack makes that one come twice as often. `"turns"` goes through the list in order, for a fight that players can learn. `"first"` takes the first of the list that is ready.
 - **How fast**: `rest=(0.4, 1.2)` seconds between two attacks.
 - **Phases**: more than one `b.fight`, the one with `when=` first.
 - **Something that none of this covers**: write [a will of its own](mind.md), and let it use this with `me.usual()` for the rest.
 
-A condition can also ask what it is doing, and nothing has to turn that on: `is.flying`, `is.swimming`, `is.fighting` and `is.busy` (an attack or another clip of its own plays). `when="is.flying"` makes an attack for the air, `"!is.flying"` one for the ground.
+A condition can also ask what it is doing, and nothing has to turn that on: `is.flying`, `is.swimming`, `is.fighting` and `is.busy` (an attack or another clip of its own plays). `where="air"` on an attack is short for `when="is.flying"`.
 In a step, `fly="up"` takes it into the air in the middle of an attack and `fly="down"` lets it come down.
 
-**Two kinds of dive.** After a `leap` through the air it sweeps on past its enemy and up again: `stoop` above. A dive that ends on the ground, where it sits stunned for a moment and can be hit, needs `fly="down"` at the mark
+**Two kinds of dive.** The shape of one, wings shut and the body as a spear, comes from [`wings.dive`](clips.md#a-dive-that-ends-on-the-ground). After a `leap` through the air it sweeps on past its enemy and up again: `stoop` above. A dive that ends on the ground, where it sits stunned for a moment and can be hit, needs `fly="down"` at the mark
 where it lands: `crash` above. Without that it flies up while its clip still shows it in the ground, and `mcfa check` warns about it. `climb=5` first takes it five blocks higher. Do not move a creature with `run="tp @s ..."` every
 tick: it does not get going or halt then, its body does not lean, and flight pulls it back to its own height.
 

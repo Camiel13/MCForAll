@@ -159,6 +159,9 @@ class Wing:
     hand: "Bone | None" = None
     feathers: list[Feather] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.arm.model._wings.append(self)
+
     @property
     def bones(self) -> list[Bone]:
         """All its bones."""

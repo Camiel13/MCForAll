@@ -101,10 +101,12 @@ mod.entity("fox", fox, width=0.7, height=0.9, speed=0.3, look=head, sways=[tail,
 | `gait.body(clip, body)` | the body bobs, rolls and turns over the feet |
 | `gait.stand(clip, legs)` | feet stay where they are while the body moves |
 | `gait.tuck(clip, legs, amount)` | legs pulled up, for flying |
+| `gait.lie(clip, body, amount)` | the body comes down until it touches the ground, for who is stunned, sleeps or sits |
 | `gait.hop(clip, body, legs)` | goes in jumps, with legs or without |
 | `gait.roll(clip, wheels)` | wheels, a ball or a log roll at the `speed` of the clip |
 | `chains.slither(clip, chain)` | a snake, an eel or a flying dragon: every part follows the same track |
 | `wings.fold` / `wings.beat` / `wings.pose` | folded wings, a beat from shoulder to fingertip, or your own pose |
+| `wings.dive(clip, wings, amount)` | a spear, as a falcon that stoops: wings shut, neck and tail in one line |
 | `chains.wave` / `chains.bend` | a wave through a neck or tail, or a bend shared by its bones |
 | `chains.follow(clip, tail)` | the tail swings after the body, like a row of springs |
 | `chains.rest_on_ground(clip, tail)` | bends it up where it would go through the ground |
@@ -129,7 +131,58 @@ tells which length of the clip, or which speed, does fit.
 - `chains.keep_clear` comes after all other movement of those parts, and before `rest_on_ground`. Without bones to avoid it stays out of everything. When two parts are in each
   other's way, name the one that should give way: `chains.keep_clear(fly, wings)`. Where there is no room at all it lets go, and `mcfa check` tells.
 - A folded wing (`wings.fold`) finds its own place beside the body, whatever its width; legs that swing past it need `chains.keep_clear(walk, wings)`.
+- A bird walks and stands with its wings shut: `wings.fold(clip, wings)`. Half folded they stick out by more than half of what they do in flight, and `mcfa check` says so.
 - For an overhead curved tail striking forward, base segments rotate `+X` while outer segments rotate `-X` to uncoil past the head instead of curling into the back.
+
+### A dive that ends on the ground
+
+`wings.dive` makes the shape, and in the air the game points the whole of it where it really goes; so the clip does not turn the body itself. `gait.lie` lets it down on the ground afterwards, and
+`gait.tuck` comes after that. The attack does the moving: see [an attack of your own](behavior.md#an-attack-of-your-own).
+
+```python
+from mcforall import Model, behavior as b, chains, fx, gait, life, mat, mod, motion, rig, wings
+
+m = Model("falcon")
+BACK, WING = mat.color("#5b6b80", grain=0.1), mat.color("#46536a", grain=0.1)
+body = m.bone("body", pivot=(0, 15, 0))
+body.box((7, 6, 12), BACK, center=(0, 15, 0))
+neck = rig.chain(body, "neck", [(0, 17, -5), (0, 20, -7), (0, 23, -8)]).dress([4, 3.4], BACK)
+head = neck[-1].bone("head", pivot=(0, 23, -8))
+head.box((4, 4, 5), BACK, center=(0, 24.5, -9.5))
+head.box((1.4, 1.6, 2), mat.color("#e0b040"), center=(0, 24, -13))
+tail = rig.chain(body, "tail", [(0, 15, 6), (0, 13.5, 11), (0, 12, 16)]).dress([5, 5], WING)
+left = rig.feathered(body, "left_wing", (3, 17, -3), 7, 7, 16, WING, BACK)
+leg = rig.leg(body, "left_leg", [(2.6, 14.5, 1), (2.6, 7.5, 2.5), (2.6, 1, 1)])
+for part, high in zip(leg.bones, (6.5, 6.5, 1)):
+    part.box((1.6, high, 1.6), mat.color("#e0b040"), center=(part.pivot[0], part.pivot[1] - high / 2 if high > 1 else 0.5, part.pivot[2]))
+both, legs = [left, left.mirrored()], [leg, leg.mirrored()]
+
+idle = m.clip("idle", 4, loop=True)
+life.breathe(idle, body, then=[head])
+wings.fold(idle, both)
+gait.stand(idle, legs)
+walk = m.clip("walk", 0.7, loop=True, speed=1.3)
+wings.fold(walk, both)
+gait.walk(walk, legs)
+fly = m.clip("fly", 0.6, loop=True)
+wings.beat(fly, both, body=body)
+gait.tuck(fly, legs)
+
+stoop = m.clip("stoop", 4.2).mark("up", 0.1).mark("drop", 1.1).mark("land", 1.8)
+spear, lies = motion.curve({0.7: 0, 1.0: 1, 1.75: 1, 1.9: 0}), motion.curve({1.75: 0, 1.9: 1, 3.4: 1, 4.0: 0})
+wings.pose(stoop, both, fold=motion.curve({0: 1, 0.2: 0.2, 0.7: 0, 1.9: 0.1, 3.4: 0.1, 4.1: 1}), lift=motion.curve({0: 0, 0.4: 45, 0.8: 0, 4.2: 0}))
+wings.dive(stoop, both, spear, neck=neck, head=head, tail=tail)
+gait.lie(stoop, body, lies)
+chains.rest_on_ground(stoop, tail)
+gait.tuck(stoop, legs, motion.curve({0.1: 0, 0.5: 1, 3.4: 1, 4.0: 0}))
+m.clip("peck", 0.8).rotate("neck1", {0: (0, 0, 0), 0.3: (-25, 0, 0), 0.4: (50, 0, 0), 0.8: (0, 0, 0)}, ease="smooth").mark("hit", 0.4)
+
+mod.entity("falcon", m, width=0.9, height=1.5, health=30, speed=0.25, moves={"hover": "fly"}, behavior=[
+    b.wander(fly=0.5), b.hunt(), b.fly(speed=12, low=5, high=9),
+    b.melee("peck", damage=3, reach=1.6, at=None, where="ground"),
+    b.attack("stoop", b.at("up", climb=5, until="drop"), b.at("up", to="spot", effect=fx.warn(2.5, seconds=1.6)), b.at("drop", leap=True, to="spot", until="land"),
+             b.at("land", fly="down"), b.at("land", radius=2.5, damage=8, push=8, effect=fx.wave(3)), range=(0, 18), cooldown=6, where="air")])
+```
 
 ### A walk and a bite
 

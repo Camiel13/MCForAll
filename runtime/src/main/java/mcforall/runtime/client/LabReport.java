@@ -43,6 +43,8 @@ final class LabReport {
             if (CHAT.size() > 20) CHAT.removeFirst();
             return false;                                  // not on the photos
         });
+        Path frames = Path.of(file + ".frames");
+        ClientTickEvents.END_CLIENT_TICK.register(client -> mcforall.runtime.lab.Frames.look(frames));
         ClientTickEvents.END_CLIENT_TICK.register(client -> client.getFramerateLimitTracker().setFramerateLimit(speed(awake)));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null || client.player == null || client.player.tickCount % 5 != 0) return;

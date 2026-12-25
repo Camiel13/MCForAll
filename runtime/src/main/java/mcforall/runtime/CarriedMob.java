@@ -1254,7 +1254,7 @@ public class CarriedMob extends PathfinderMob {
         }
         leanO = lean;
         if (definition().leans()) lean = leanOf(getAttached(McForAll.TURN));
-        animate(1f);
+        animate(level().isClientSide() ? 0f : 1f);     // a client is at the beginning of this tick: a pose does not go back, so after its end every picture in between would be the same
         moveParts();
         if (level() instanceof ServerLevel level) {
             playCues(level);
@@ -1387,8 +1387,15 @@ public class CarriedMob extends PathfinderMob {
         if (d.sway() == null || s.posed()) return animator.update(s, now, speed, head, getXRot(partialTick));
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
-        sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()));
+        sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
         return animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover")));
+    }
+
+    /** The pose for a picture of it on the screen. */
+    public Pose drawn(float partialTick) {
+        Pose pose = animate(partialTick);
+        mcforall.runtime.lab.Frames.drawn(this, partialTick, pose);
+        return pose;
     }
 
     /** How its body answers to its real movement at the moment of the last pose, or null. */

@@ -228,6 +228,7 @@ class Model:
         self._clips: list[ClipBuilder] = []
         self._poses: dict = {}
         self._light: list = []
+        self._wings: list = []                         # what rig.wing and rig.feathered made
         self._chains: list = []                        # what rig.chain made
         self._told: list = []                          # what could not come along from a file
         self._paced = False                            # the speed of walking clips follows from the feet
@@ -357,6 +358,7 @@ class Model:
         """Paint and pack the texture and return the finished intermediate model."""
         made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)
         made.chains = list(self._chains)
+        made.wings = [[b.name for b in w.bones] for w in self._wings]
         apart(made)
         made.told = list(self._told)
         for c in self._clips if self._paced else ():

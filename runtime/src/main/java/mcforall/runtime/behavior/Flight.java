@@ -41,6 +41,7 @@ public final class Flight implements Behavior {
     private final float turn;                            // degrees per tick
     private final double low, high;
     private State state = State.GROUND;
+    private boolean back;                                  // asked to come down while it was taking off: right after that
     private Vec3 goal;
     private Vec3 lastSafePos;
     private Vec3 lastDry;                                // where it last had dry ground below it: the way back from sea or void
@@ -134,7 +135,10 @@ public final class Flight implements Behavior {
 
     /** Down where it is, without a clip. */
     public void down() {
-        if (state == State.AIR) land();
+        if (state != State.AIR) return;
+        Vec3 at = safePosition();
+        if (at.y - ground(at.x, at.z) < 1.8 && dry(at.x, at.z)) touchDown();       // it is there: no gliding down any more
+        else land();
     }
 
     private boolean strikes() {
@@ -162,6 +166,7 @@ public final class Flight implements Behavior {
     public void takeOff() {
         if (state != State.GROUND || mob.isDeadOrDying() || mob.isRemoved()) return;
         reset();
+        back = false;
         if (takeoff != null && !strikes() && mob.play(takeoff)) state = State.RISING;
         else lift();
     }
@@ -200,7 +205,8 @@ public final class Flight implements Behavior {
         if (state == State.LANDING && landing) return true;
         if (state == State.LANDING && goal != null && Behaviors.finite(goal) && goal.y <= ground(goal.x, goal.z) + 0.01) return true;
         if (state == State.LANDING) state = State.AIR;                     // its goal is not on the ground: plan again
-        if (state != State.AIR) return state == State.GROUND;
+        if (state == State.RISING) back = true;
+        if (state != State.AIR) return true;
         Vec3 at = safePosition();
         for (int i = 0; i < 10; i++) {
             double r = i == 0 ? 0 : 4 + i * 2, a = mob.getRandom().nextDouble() * Math.PI * 2;
@@ -271,6 +277,8 @@ public final class Flight implements Behavior {
         Vec3 view = mob.getViewVector(1f);
         if (!Behaviors.finite(view)) view = new Vec3(0, 0, 1);
         goTo(safePosition().add(view.multiply(6, 0, 6)), 0.5, low);
+        if (back) land();
+        back = false;
     }
 
     private void touchDown() {

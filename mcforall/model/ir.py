@@ -106,6 +106,7 @@ class Clip:
     short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
     fits: dict[str, float] = field(default_factory=dict)                         # foot that cannot take such long steps -> length of the clip that it can do
     blend: "float | None" = None                       # None: what fits the size of what has it
+    aims: bool = False                                 # in the air the whole of it points where it goes: a dive
     ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
 
 
@@ -118,6 +119,7 @@ class Model:
     texture: np.ndarray                                # (height, width, 4) uint8
     glow: np.ndarray | None = None                     # (height, width, 3) uint8: light added on top, same layout
     told: list = field(default_factory=list)           # (what, what to do): what could not come along from a file
+    wings: list = field(default_factory=list)          # the bones of every wing that was made, its arm first
     chains: list = field(default_factory=list)         # (names of bones, the way that they point): every chain that was made
 
     @property
@@ -252,7 +254,7 @@ def sway(e: Entity) -> "dict | None":
     return {"lean": 7 * w / max(1.0, e.width) ** 0.5, "bank": 30 * w / size ** 0.25, "climb": 0.7 * w if flies and not tilts else 0.0, "nod": 0.0 if tilts else 5 * w / size ** 0.25,
             "soft": 7 / size ** 0.5, "spring": swing * swing, "damp": 0.8 * swing, "late": swing * 0.8, "kick": 0.25 * w, "press": falls * falls, "press_damp": falls,
             "beat": 0.12 if flies and w else 0.0, "middle": e.height / 2 if flies else 0.0, "bones": bones,
-            "calm": [n for n, c in e.model.clips.items() if c.loop != "loop" and swung & set(c.tracks)]}
+            "calm": [n for n, c in e.model.clips.items() if c.loop != "loop" and swung & set(c.tracks)], "aims": [n for n, c in e.model.clips.items() if c.aims]}
 
 
 def flags(entity: Entity) -> list[str]:

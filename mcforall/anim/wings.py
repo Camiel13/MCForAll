@@ -136,3 +136,37 @@ def beat(clip, wings, body=None, up: float = 42.0, down: float = -32.0, period: 
 def fold(clip, wings, amount=1.0, lift=0.0):
     """Fold wings against the body. amount: 1 is folded, 0 spread; a number or a function of the time. lift: as in wings.pose."""
     return pose(clip, wings, fold=amount, lift=lift)
+
+
+def _straight(bones, points, amount, back: bool):
+    """Turns that bring a row of bones in one line with the body, forward or back, and how far that turned the last of them."""
+    out, before = [], 0.0
+    for bone, a, b in zip(bones, points, points[1:]):
+        now = math.degrees(math.atan2(b[1] - a[1], (b[2] - a[2]) * (1 if back else -1)))
+        out.append((bone, (now - before) * (-1 if back else 1)))
+        before = now
+    return [(bone, {"rotate": lambda t, by=by: (by * amount(t), 0, 0)}) for bone, by in out], before
+
+
+def dive(clip, wings, amount=1.0, neck=None, head=None, tail=(), legs=()):
+    """Make a spear of something that flies, as a falcon that stoops: wings shut against the body, neck and tail in one line with it, legs under it. The game then points
+    the whole of it where it really goes, straight down when it falls straight down, so do not turn the body in the clip yourself.
+
+    amount: 0 is not at all and 1 is a spear: a number, or a function of the time, such as `motion.curve({0.8: 0, 1.0: 1, 1.5: 1, 1.6: 0})`. It takes effect on top of what the clip has already, so
+    let other movement of these parts be over by then. neck, tail: a rig.chain, or for the tail a list of them. head: the bone at the end of the neck, which stays level with it. legs: of rig.leg.
+    To go down with it: behavior.at("drop", leap=True, to="spot", until="land") and behavior.at("land", fly="down"). After that: gait.lie.
+    """
+    from .gait import tuck
+    at = amount if callable(amount) else (lambda t: amount)
+    pose(clip, wings, fold=lambda t: 0.97 * at(t))
+    if neck is not None:
+        turns, whole = _straight(neck.bones, neck.points, at, back=False)
+        for bone, turn in turns + ([(head, {"rotate": lambda t: (-whole * at(t), 0, 0)})] if head is not None else []):
+            clip.add(bone, **turn)
+    for chain in tail if isinstance(tail, (list, tuple)) else [tail]:
+        for bone, turn in _straight(chain.bones, chain.points, at, back=True)[0]:
+            clip.add(bone, **turn)
+    if legs:
+        tuck(clip, legs, at)
+    clip.aims = True
+    return clip

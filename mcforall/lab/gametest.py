@@ -101,6 +101,26 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
             _pool(e, away=True)
 
 
+def _flows(t, mod: Mod):
+    """A picture between two ticks shows a moment between them, or everything moves at 20 pictures per second on any computer."""
+    def stirs(c):                                                           # degrees or pixels that something goes back and forth: a snake may lie quite still
+        return max((max(v[k] for _, v in keys) - min(v[k] for _, v in keys) for channels in c.tracks.values() for keys in channels.values() for k in range(3)), default=0)
+    e = next((e for e in mod.entities.values() if e.alive and (c := e.model.clips.get(e.moves.get("idle"))) and c.loop == "loop" and stirs(c) > 1), None)
+    if e is None:
+        return
+    trial.clear()
+    _summon(f"{mod.id}:{e.name}")
+    if trial.until(_there, 3) is None:
+        return
+    x, y, z = trial.place(ME)
+    trial.look(x, y + e.height, z - 4 - 2 * max(e.width, e.height), (x, y + e.height / 2, z), floor=False)
+    rows = lab.frames(f"{mod.id}:{e.name}", 2.5)
+    pairs = [(a, b) for a, b in zip(rows, rows[1:]) if a[0] == b[0] and b[1] + b[2] - a[1] - a[2] > 0.02]
+    same = sum(a[7:] == b[7:] for a, b in pairs) / max(1, len(pairs))
+    t.check(f"{e.name} moves in every picture, not only every tick", len(pairs) > 15 and same < 0.4, f"{len(pairs)} pictures, {same:.0%} the same as the one before")
+    trial.clear()
+
+
 def _item(t, kind, e):
     """Put one in the world as a player does: with its item, on the ground."""
     trial.cmd(f"mcfa remove {ME}", f"gamemode creative {lab.VIEWER}", f"clear {lab.VIEWER}", f"item replace entity {lab.VIEWER} weapon.mainhand with minecraft:air")
@@ -1297,6 +1317,12 @@ def _creature(t, kind, e, types):
         trial.cmd(f"execute as {ME} at @s run mcfa go @s ~ ~-1 ~", f"mcfa fly {ME} down")      # an old order may not stop a landing
         down = trial.until(lambda: (p := trial.place(ME)) and abs(p[1] - G) < 0.05, 25)
         t.check("takes off and lands", bool(up and down), [round(v, 1) for v in trial.place(ME)])
+    if any(b.type == "mcforall:fly" and b.params["takeoff"] for b in e.behavior):
+        _summon(kind)
+        _rest(1)
+        trial.cmd(f"mcfa fly {ME} up", f"mcfa fly {ME} down")                                 # it is still taking off then
+        t.check("comes down when that is asked as it takes off", trial.until(lambda: (p := trial.place(ME)) and p[1] > G + 1, 6) is not None
+                and trial.until(lambda: abs(trial.place(ME)[1] - G) < 0.05, 3) is not None)          # later it may land by its own will
     trial.cmd(f"kill {ME}")
     longest = max((c.length for n, c in e.model.clips.items() if e.death_clip and n.startswith(e.death_clip)), default=0)
     t.check("dies and is gone", trial.until(lambda: not _there(), 4 + longest))
@@ -2185,6 +2211,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
         if (mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:
+            _flows(t, mod)
             _effects(t, mod)
             _fogs(t, mod)
     t.section("afterwards")

@@ -264,6 +264,24 @@ def _added(mod: Mod):
 AFTER = 1.5                                                # seconds that a clip may go on after a dive before that looks wrong
 
 
+def _lands(where: str, e: ir.Entity, b, clip: "ir.Clip | None"):
+    """After it came down in an attack something of it has to be on the ground, or it hangs above it."""
+    marks = {m for s in b.params["steps"] for m in ([s.params["until"]] if s.params["leap"] else []) + (s.params["marks"] if s.params["fly"] == "down" else [])} if clip else set()
+    flies = any(getattr(o, "type", None) == "mcforall:fly" for o in e.behavior)
+    stays = any(s.params["fly"] == "down" for s in b.params["steps"])
+    for m in sorted(marks & set(clip.marks) if clip else ()):
+        if flies and not stays or (t := clip.marks[m] + 0.4) > clip.length:
+            continue
+        away = {n for wing in e.model.wings for n in wing} | {n for names, _ in e.model.chains for n in names}
+        low = []
+        for at in (bone_matrices(e.model, clip, t), bone_matrices(e.model)):
+            low.append(min((float((at[one.name] @ np.array([*(o + s * k for o, s, k in zip(c.origin, c.size, corner)), 1.0]))[1])
+                            for one in e.model.bones if one.name not in away for c in one.cubes for corner in np.ndindex(2, 2, 2)), default=0.0))
+        if low[0] - max(0.0, low[1]) > max(2.0, e.height * 0.6):           # what floats as it stands may
+            yield Issue("warn", f"{where}, clip {clip.name!r} at {t:.2f}s", f"it came down at {m!r}, but nothing of it touches the ground: it hangs {low[0]:.0f} pixels above it",
+                        "let it lie down with gait.lie(clip, body, amount), after its other movement, or stand with gait.stand(clip, legs)")
+
+
 def _items(mod: Mod):
     """What items do, and whether there is something to see of them."""
     for it in mod.items.values():
@@ -355,6 +373,7 @@ def _behavior(mod: Mod, e: ir.Entity):
                 yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
         if b.type == "mcforall:attack":
             yield from _steps(mod, where, b, clips.get(p["clip"]), "mcforall:fly" in types, "mcforall:swim" in types)
+            yield from _lands(where, e, b, clips.get(p["clip"]))
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
         if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on", "mcforall:collide"}:
@@ -385,6 +404,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield from _fights(where, b, e, types)
         if b.type == "mcforall:attack" and "mcforall:fly" not in types and any(s.params["fly"] for s in p["steps"]):
             yield Issue("error", where, f"{p['clip']!r} has a step with fly=, and it cannot fly", "add behavior.fly(...)")
+        if b.type in ATTACKS and "mcforall:fly" not in types and _place(b) == "air":
+            yield Issue("error", where, f"{p['clip']!r} is only for in the air, and it cannot fly", "add behavior.fly(...), or leave out where=")
         if b.type == "mcforall:ride" and not e.seats:
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
@@ -415,6 +436,12 @@ def _mind(where: str, b: Behavior, e: ir.Entity, types):
         yield Issue("error", where, "body() leaves no room for a mind", "use only body(), and let another creature think")
 
 
+def _place(b: Behavior) -> "str | None":
+    """Where an attack is for, or None for everywhere."""
+    asked = (b.params.get("when") or "").split("&")
+    return "air" if "is.flying" in asked else "ground" if "!is.flying" in asked else None
+
+
 def _fights(where: str, b: Behavior, e: ir.Entity, types):
     """What a way to fight asks for and this creature cannot do."""
     p, all_ = b.params, [x for x in e.behavior if isinstance(x, Behavior)]
@@ -425,6 +452,14 @@ def _fights(where: str, b: Behavior, e: ir.Entity, types):
         yield Issue("error", where, "fight() keeps it in the air, and it cannot fly", "add behavior.fly(...), or leave out air= and height=")
     if any(not x.params["when"] for x in ways[:next(i for i, x in enumerate(ways) if x is b)]):
         yield Issue("warn", where, "a fight() before this one always holds, so this one never does", "put the one without when= last", never=True)
+    places = [_place(x) for x in attacks]
+    if "mcforall:fly" in types and attacks and p["air"] is not None:
+        if p["air"] < 1 and all(v == "air" for v in places) or p["air"] > 0 and all(v == "ground" for v in places):
+            only, other = ("in the air", "on the ground") if places[0] == "air" else ("on the ground", "in the air")
+            yield Issue("warn", where, f"fight(air={p['air']:g}) brings it {other} too, and all its attacks are only {only}, so it stays {only}",
+                        f"give it an attack for there, or air={int(places[0] == 'air')}")
+        elif len(ways) == 1 and p["air"] in (0, 1) and (gone := [x.params["clip"] for x, v in zip(attacks, places) if v == ("ground" if p["air"] else "air")]):
+            yield Issue("warn", where, f"fight(air={p['air']:g}) hardly ever comes to {', '.join(map(repr, dict.fromkeys(gone)))}, which is only for {'on the ground' if p['air'] else 'in the air'}", "use air=0.5, for some of both")
     sees = next((x.params["within"] for x in all_ if x.type == "mcforall:hunt" and x.params["within"]), 32)
     if p["keep"] and p["keep"][0] >= sees:
         yield Issue("warn", where, f"fight() keeps {p['keep'][0]:g} blocks away, and it forgets who is further than {sees:g}", "make keep= smaller, or behavior.hunt(within=...) larger")
@@ -570,6 +605,30 @@ def _walk(where: str, e: ir.Entity):
                     f"make the clip for about {real:.1f} blocks per second, or lower the speed of the entity to {(clip.speed * 1.5 / 43) ** 0.5:.2f}")
 
 
+OPEN = 0.35                                                # of its span: a folded wing keeps a tenth, or a sixth with skin, and one that is half closed a half
+
+
+def _span(m: ir.Model, wing: list, clip: "ir.Clip | None", t: float) -> float:
+    """How far a wing sticks out sideways from its shoulder, in pixels."""
+    at, bones = bone_matrices(m, clip, t), [b for b in m.bones if b.name in wing and b.cubes]
+    side = (at[wing[0]] @ np.array([*next(b for b in m.bones if b.name == wing[0]).pivot, 1.0]))[0]
+    points = [at[b.name] @ np.array([*(o + s * k for o, s, k in zip(c.origin, c.size, corner)), 1.0]) for b in bones for c in b.cubes for corner in np.ndindex(2, 2, 2)]
+    return max((abs(p[0] - side) for p in points), default=0.0)
+
+
+def _spread(where: str, e: ir.Entity):
+    """What walks on the ground keeps its wings against its body."""
+    for how in ("walk", "idle"):
+        clip = e.model.clips.get(e.moves.get(how, ""))
+        if clip is None or clip.name in (e.moves.get("fly"), e.moves.get("hover")) or "walk" not in e.moves:
+            continue
+        for wing in e.model.wings[:1]:                     # the other one does the same
+            wide, open_ = _span(e.model, wing, None, 0), [_span(e.model, wing, clip, clip.length * k / 4) for k in range(4)]
+            if wide > 0 and (much := sum(open_) / 4 / wide) > OPEN:
+                yield Issue("warn", f"{where}, clip {clip.name!r}", f"it {'walks' if how == 'walk' else 'stands'} with its wings spread: they stick out for {much:.0%} of their span",
+                            "fold them against its body with wings.fold(clip, wings), and only open them for what they say: a threat, a stretch, taking off")
+
+
 def _ways(e: ir.Entity):
     """A creature, and what is only wrong with one of its variants."""
     own = list(_entity(e))
@@ -587,6 +646,7 @@ def _entity(e: ir.Entity):
     if len(ir.flags(e)) > room:
         yield Issue("error", where, f"it has {len(ir.flags(e))} flags; Bedrock has room for {room}", "let bones share a flag")
     yield from _walk(where, e)
+    yield from _spread(where, e)
     if not (0 < e.width <= 32 and 0 < e.height <= 32):
         yield Issue("error", where, f"hitbox {e.width} x {e.height} blocks is not possible", "use sizes between 0 and 32 blocks")
     if e.health is not None and not 0 < e.health <= 1024:

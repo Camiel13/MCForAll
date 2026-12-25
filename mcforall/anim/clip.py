@@ -44,10 +44,11 @@ class ClipBuilder:
         self._sounds: list = []
         self._effects: list = []
         self._loose: list[str] = []                    # bones that physics lets fall
+        self.aims = False                              # see wings.dive
         self._ground = None                            # what they fall on, when that is not flat
 
     def _so_far(self) -> tuple:
-        return (self.length, self.loop, self.speed, self.look, self.blend, sum(map(len, self._tracks.values())), sum(map(len, self._layers.values())),
+        return (self.length, self.loop, self.speed, self.look, self.blend, self.aims, sum(map(len, self._tracks.values())), sum(map(len, self._layers.values())),
                 *(len(x) for x in (self._solvers, self._lights, self._marks, self._sounds, self._effects)))
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
@@ -194,7 +195,7 @@ class ClipBuilder:
         tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
         short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.1}
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self.blend, self._ground)
+                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self.blend, self.aims, self._ground)
 
 
 def _reduced(keys, tolerance: float):

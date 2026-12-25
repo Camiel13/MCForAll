@@ -142,7 +142,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
 
 def _sway(e: ir.Entity) -> "dict | None":
     s = ir.sway(e)
-    return s and {**{k: number(v) for k, v in s.items() if isinstance(v, (int, float))}, "bones": [[name, *numbers(more)] for name, *more in s["bones"]], "calm": s["calm"]}
+    return s and {**{k: number(v) for k, v in s.items() if isinstance(v, (int, float))}, "bones": [[name, *numbers(more)] for name, *more in s["bones"]], "calm": s["calm"], **({"aims": s["aims"]} if s["aims"] else {})}
 
 
 def _sound(mod: Mod, name: "str | None"):
