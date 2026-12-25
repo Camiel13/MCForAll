@@ -428,7 +428,7 @@ class Mod:
              leaves: "str | None" = None, arrow: bool = False, enchants: "str | None" = None, enchanted=None, disc: "str | None" = None):
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
-        picture: `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
+        picture: shapes of `art`, `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
         handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
         together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
         blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`, `item.cooked(...)`, `item.cut(...)` or `item.smithed(...)`, or a list of them.
@@ -597,7 +597,8 @@ class Mod:
         return name
 
     def block(self, name: str, look, title=None, hardness: "float | None" = 1.5, tool=None, like: str = "stone", drops=None, light=0, turns: bool = False, solid: "bool | None" = None, slide: float = 0,
-              power: int = 0, ground=(), holds: "int | str" = 0, makes=(), fuel=None, grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64, flips: "bool | None" = None, high: "bool | None" = None):
+              power: int = 0, ground=(), holds: "int | str" = 0, makes=(), fuel=None, grows=None, wild=None, does=(), recipe=None, lore=(), stack: int = 64, flips: "bool | None" = None, high: "bool | None" = None,
+              mixed: "bool | None" = None):
         """Add a block: ore, a wall, a lamp, a flower, a crop, a crate, a machine. It is an item too, `/mcfa give <mod id>:<name>`, that players put down and mine as any other.
 
         look: a color or a material, `{"up": GRASS, "*": DIRT}` per side, `block.plant(item.draw(...))`, or a Model with its front to the north. The block that is put down goes from
@@ -609,10 +610,12 @@ class Mod:
         through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
         holds: 9 to 54 places for items, in a screen as that of a chest, or the name of a `mod.menu`, with the places of that screen. makes: a list of `block.makes(...)`. fuel: what a machine burns, with the seconds that one of it lasts: `{"coal": 80, "#logs": 15}`; without it a machine needs none. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
         flips: against a ceiling it hangs upside down (default: only stairs and slabs). high: nobody jumps over it (default: only fences).
+        mixed: it lies turned one way here and another way there, as stone and sand of the game, so that a field of them shows no pattern (default: only what is loose all over: mat.stone, soil, cobble, ore, leaves,
+        and what is mixed of those). Bedrock players see all of them the same way around.
         does: a list of `block.on(...)`. recipe: `item.recipe(...)`, `item.cut(...)` or another, or a list of them. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
         from .block import plant, shapes
         from .export.icon import still
-        from .item import Picture, _recipes
+        from .item import Picture, _drawn, _recipes
         from .model.builder import Model
         from .model.ir import Block, Drop, Grows, Item, Joins, Vein
         from .behavior import _names, drop
@@ -623,13 +626,19 @@ class Mod:
         look = [m for _, m in joins.pieces] if joins else [bends.straight, bends.outer, bends.inner] if bends else look
         given, models = list(look) if isinstance(look, (list, tuple)) else [look], []
         for one in given:
-            if isinstance(one, Picture):
+            if isinstance(one := _drawn(one), Picture):
                 one = plant(one)
             if not isinstance(one, Model):
-                m = Model(name, shade=0)
+                m = Model(name, shade=0, density=1)        # 16 by 16, as the blocks around it
+                m.tile = 16
                 m.bone("block").box((16, 16, 16), one, center=(0, 8, 0))
                 one = m
             models.append(one)
+        whole = len(given) == 1 and not (joins or bends or turns) and not isinstance(given[0], (Picture, Model))
+        from .model.mat import _loose
+        turned = whole and (all(map(_loose, given[0].values())) if isinstance(given[0], dict) else callable(given[0]) and _loose(given[0])) if mixed is None else bool(mixed)
+        if turned and not whole:
+            raise McfaError(where, "mixed is for a whole block that looks the same wherever it stands", "leave it out for a Model, a plant, a machine, and with turns=True")
         from .model import pieces
         baked = [m.bake() for m in models]
         for m in models:
@@ -710,8 +719,8 @@ class Mod:
         title = _title(where, name, title)
         self.blocks[name] = Block(name, title, baked, [s for s, _ in made], [f for _, f in made], -1.0 if hardness is None else float(hardness), tool, level, _names(where, like)[0], drops, lights,
                                   bool(turns), not any(flat) if solid is None else bool(solid), float(slide), power, _names(where, ground, own=True), holds,
-                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span, screen, fuel)
-        self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0]), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
+                                  [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span, screen, fuel, mixed=turned)
+        self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0], 64, block=True), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
         return name
 
     def structure(self, name: str, plan, wild=None, ground: "str | None" = None, rooms=None, ends=None, deep: int = 6):

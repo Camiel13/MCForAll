@@ -8,9 +8,11 @@ from . import ir, shade
 from .geometry import FACE_SIZE, NORMALS, face_corners
 from .paint import Beside, Patch
 from .solid import THIN, Solids
+from .tones import few
 
 MIRROR = {"north": "north", "south": "south", "up": "up", "down": "down", "east": "west", "west": "east"}
 MAX_SIDE = 4096
+TILE_COLORS = 10       # on a side of a block; half of those of the game have 9 or fewer
 UNDER_LIGHT = 0.2      # how much of a color stays below its own light. The game adds the two, so with all of it orange turns yellow, and purple white
 
 
@@ -40,11 +42,11 @@ def _pack(sizes: list[tuple[int, int]]) -> tuple[list[tuple[int, int]], int, int
 
 
 def _paint(model: str, bone, box, face: str, width: int, height: int, density: float, part=None, shaded: bool = False,
-           beside=None) -> np.ndarray:
+           beside=None, tile: int = 0) -> np.ndarray:
     """Texels of one face: (height, width, 7) with color, alpha and glow. part, shaded, beside: see Patch."""
     out = np.zeros((height, width, 7), np.float32)
     try:
-        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded, beside, box.way, bone.pivot))
+        made = box.faces[face](Patch(box.origin, box.size, box.inflate, face, width, height, density, part, shaded, beside, box.way, bone.pivot, tile))
         paint, glow = made if isinstance(made, tuple) else (made, None)
         paint = np.asarray(paint, np.float32)
         if paint.ndim != 3 or paint.shape[:2] != (height, width) or paint.shape[-1] not in (3, 4):
@@ -70,6 +72,9 @@ def _paint(model: str, bone, box, face: str, width: int, height: int, density: f
     except Exception as e:
         raise McfaError(f"model {model!r}, bone {bone.name!r}, {face} face", f"its material failed: {e!r}",
                         "a material returns (height, width, 3 or 4) colors in 0..255, or (colors_rgb, glow_rgb) with (height, width, 3) RGB arrays in 0..255") from e
+    if tile:                                           # as few colors as blocks of the game, or it looks blurred beside them
+        still = (out[..., 3] > 0) & (out[..., 4:].max(-1) == 0)
+        out[..., :3] = few(np.clip(out[..., :3], 0, 255), TILE_COLORS, still)
     out = np.round(np.clip(out, 0, 255)).astype(np.uint8)
     out[out[..., 3] < 26] = 0                          # below the game's cutout limit nothing is drawn
     return out
@@ -129,7 +134,7 @@ def _shaded(arts, groups, fields) -> list[np.ndarray]:
     return [done[group] for group, _ in groups]
 
 
-def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0, moments=()) -> ir.Model:
+def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0, moments=(), tile: int = 0) -> ir.Model:
     """bones: builder bones (see builder.py), parents first. strength: of the light and shadow painted over it, see shade.py. moments: (clip or None for rest, seconds) to work that
     out at, and take the average of; without them it is that of rest."""
     parts = shade.ranges(bones, turned=False)
@@ -148,7 +153,7 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
                 tw, th = getattr(box.faces[face], "texels", None) or (max(1, math.ceil(v * texels - 1e-6)) for v in (w, h))      # a piece of a texture from a file stays as it is
                 key = (box.share, face, tw, th)
                 if box.share is None or key not in shared:
-                    shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0, beside)
+                    shared[key] = _paint(name, bone, box, face, tw, th, texels, parts.get(bone.name), strength > 0, beside, tile)
                 painted[id(box), face] = shared[key]
 
     # Which texels does every face of the final model use, and from which side?

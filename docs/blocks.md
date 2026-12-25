@@ -8,7 +8,7 @@ from mcforall import Model, behavior as b, block, fx, item, mat, mod, sound
 mod.item("sunstone", item.draw("...YY...", "..YWWY..", ".YWWYYO.", ".YWYYYO.", ".YYYYOO.", "..YYOO..", "...OO...", Y="#f6c445", W="#fff2b8", O="#c9822b"), lore="It remembers noon")
 
 # ore: only an iron pickaxe or better gets something out of it
-mod.block("sunstone_ore", mat.spots(mat.stone("#7f7f7f"), "#f6c445", amount=0.25), hardness=3, tool=("pickaxe", "iron"), drops=[b.drop("sunstone", (1, 3))],
+mod.block("sunstone_ore", mat.ore("#f6c445"), hardness=3, tool=("pickaxe", "iron"), drops=[b.drop("sunstone", (1, 3))],
           wild=block.vein(size=6, count=5, height=(-60, 24)))
 
 # a lamp that somebody turns on and off: two blocks that become each other
@@ -47,6 +47,8 @@ mod.block("hot_stone", mat.spots(mat.stone("#4a3a36"), mat.glow("#ff5a1e"), amou
           recipe=item.recipe("SS", "SM", S="stone", M="magma_block"))
 ```
 
+- **Materials for blocks**: `mat.stone`, `cobble`, `soil` (earth, sand, gravel, snow), `ore`, `planks`, `bark` for a trunk, `bricks` and `panel` (metal, gems, polished stone). Grass is `mat.over(mat.soil("#8a6040"), mat.soil("#6fa84a"))`.
+  They have the 16 by 16 pixels and few colors of the game, and go on in the next block. What has no rows or edges lies turned here and there, so that a field shows no pattern; `mixed=False` stops that. Bedrock players see them all the same way around.
 - **Look**: a color or a material for a whole block, `{"front": ..., "*": ...}` per side, `block.glass(...)`, `block.plant(picture)`, or a `Model` with its front to the north. What stops you follows
   the boxes of the model. With `turns=True` its front looks at who puts it down.
 - **Mining**: `hardness` (stone is 1.5), `tool` and, with `("pickaxe", "iron")`, what that has to be made of. `drops` as of a creature; without it the block drops itself.
@@ -57,7 +59,7 @@ mod.block("hot_stone", mat.spots(mat.stone("#4a3a36"), mat.glow("#ff5a1e"), amou
 - **When something happens**: `block.on("used" | "stepped" | "placed" | "broken" | "powered" | "unpowered" | "every" | "grown", ...)` with an effect, a sound, damage, a creature, a drop, a command, and `become=` for another
   block in its place. So a lamp is two blocks, and a door that cracks open in steps is as many as it has steps.
 
-`mcfa look` draws every look and the item. In the game, `/mcfa give my_mod:lamp @s` gives one, `/setblock ~ ~ ~ my_mod:lamp` puts one down, and `/place feature my_mod:sunstone_ore` makes a vein.
+`mcfa look` draws every look, a wall of nine beside blocks of the game that are like it, and the item. In the game, `/mcfa give my_mod:lamp @s` gives one, `/setblock ~ ~ ~ my_mod:lamp` puts one down, and `/place feature my_mod:sunstone_ore` makes a vein.
 
 A Java player needs the mod to join a server that has blocks of its own, as with every mod that adds blocks: one without it is told so and does not get in. Without blocks, a mod made with MCForAll stays something that players
 may leave out. Bedrock players get everything through Geyser. What moves, is larger than 3 blocks or has parts that players click on is [scenery](world.md) instead, which everybody can see.
@@ -85,7 +87,7 @@ def door(open_):
     return m
 
 look = dict(turns=True, like="oak_door", hardness=2, tool="axe")
-mod.block("inn_door", door(False), recipe=item.recipe("PP", "PP", "PP", P="oak_planks"), **look,
+mod.block("inn_door", door(False), recipe=item.recipe("PP", "PI", "PP", P="oak_planks", I="iron_ingot"), **look,
           does=[block.on("used", become="inn_door_open", sound="block.wooden_door.open"), block.on("powered", become="inn_door_open")])
 mod.block("inn_door_open", door(True), title="Inn door", drops="inn_door", **look,
           does=[block.on("used", become="inn_door", sound="block.wooden_door.close"), block.on("unpowered", become="inn_door")])

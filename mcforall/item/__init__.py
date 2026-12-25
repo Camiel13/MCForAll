@@ -243,55 +243,65 @@ def _recipes(where: str, given) -> list:
     return all_
 
 
-def draw(*rows, light: float = 0.35, edge: float = 0.4, grain: float = 0.08, **colors) -> Picture:
-    """A picture from rows of characters, with the light of the pictures of the game: `item.draw("..RR", ".RR.", "S...", S="#8a6038", R="#d03018")`.
+def draw(*rows, light: float = 0.35, edge: float = 0.4, grain: float = 0.08, size: "int | None" = None, **colors) -> Picture:
+    """A picture from rows of characters, with the light, the outline and the few colors of the pictures of the game: `item.draw("..RR", ".RR.", "S...", S="#8a6038", R="#d03018")`.
 
-    "." and a space are empty; every other character has its color in `colors`. Eight to 16 rows look like the game, up to 64 is possible. A tool goes from its handle at the
-    bottom left to its top at the top right. light: how much brighter the upper left side of every patch of color is, and darker the lower right. edge: how much
-    darker the outline is. grain: small differences between texels. 0 for all three leaves the colors as they are.
+    "." and a space are empty; every other character has its color in `colors`. A tool goes from its handle at the bottom left to its top at the top right. Pictures of the game are 16 by 16, and
+    so is this: 16 rows are taken as they are, and 8 or fewer get twice as many pixels, with round corners. For shapes instead of letters, with real materials, see `art`.
+    light: how much the upper left is brighter, and the lower right darker. edge: how dark the outline is. grain: small differences between pixels. 0 for all three leaves the colors as they are.
+    size: 8, 16, 32 or 64 pixels, when it should be another than follows from the rows.
     """
     from ..model.mat import rgb
+    from .art import _relief
     where = "item.draw"
     if len(rows) == 1 and isinstance(rows[0], (list, tuple)):
         rows = tuple(rows[0])
-    size = max([len(rows), *map(len, rows)], default=0)
-    if not rows or size > SIZES[1] or not all(isinstance(r, str) for r in rows):
+    side = max([len(rows), *map(len, rows)], default=0)
+    if not rows or side > SIZES[1] or not all(isinstance(r, str) for r in rows):
         raise McfaError(where, "that is not a picture", f"give 1 to {SIZES[1]} rows of characters")
-    letters = {c for r in rows for c in r} - {".", " "}
-    if missing := sorted(letters - set(colors)):
+    letters = sorted({c for r in rows for c in r} - {".", " "})
+    if missing := sorted(set(letters) - set(colors)):
         raise McfaError(where, f"{', '.join(missing)} has no color", f'add {missing[0]}="#c04020"')
-    grid = np.full((size + 2, size + 2), " ")
-    top, left = (size - len(rows)) // 2, (size - max(map(len, rows))) // 2
+    whole = size or next((n for n in (16, 32, 64) if n >= side), 64)
+    if whole not in (8, 16, 32, 64) or whole < side:
+        raise McfaError(where, f"size={size!r} is not possible", f"use one of 8, 16, 32 or 64, and at least {side} for these rows")
+    grid = np.full((side, side), -1)
+    top, left = (side - len(rows)) // 2, (side - max(map(len, rows))) // 2
     for y, row in enumerate(rows):
         for x, c in enumerate(row):
-            grid[y + top + 1, x + left + 1] = " " if c == "." else c
-    here, out = grid[1:-1, 1:-1], np.zeros((size, size, 4), np.uint8)
-    there = here != " "
-    up, down = [(grid[1 + dy:size + 1 + dy, 1 + dx:size + 1 + dx] != here).astype(float) for dy, dx in ((-1, 0), (1, 0))]
-    before, after = [(grid[1 + dy:size + 1 + dy, 1 + dx:size + 1 + dx] != here).astype(float) for dy, dx in ((0, -1), (0, 1))]
-    outside = np.minimum(1, sum((grid[1 + dy:size + 1 + dy, 1 + dx:size + 1 + dx] == " ").astype(float) for dy, dx in ((1, 0), (0, 1))))
-    shade = 1 + light * 0.5 * (up + before - down - after) - edge * outside * 0.6
-    rng = np.random.default_rng(size * 1000 + int(there.sum()))
-    shade = shade * (1 + grain * (rng.random((size, size)) * 2 - 1))
-    for letter in sorted(letters):
-        mask = here == letter
-        out[mask, :3] = np.clip(np.array(rgb(colors[letter]))[None] * np.clip(shade[mask], 0.25, 1.6)[:, None], 0, 255)
-        out[mask, 3] = 255
-    return Picture(_square(where, out))
+            grid[y + top, x + left] = letters.index(c) if c in letters else -1
+    plain = not (light or edge or grain)
+    while len(grid) * 2 <= whole:
+        grid = np.repeat(np.repeat(grid, 2, 0), 2, 1) if plain else _finer(grid)
+    art, at = np.full((whole, whole), -1), (whole - len(grid)) // 2
+    art[at:at + len(grid), at:at + len(grid)] = grid
+    paint = np.array([rgb(colors[c]) for c in letters]).reshape(-1, 3)
+    if plain:
+        return Picture(np.dstack([np.where((art >= 0)[..., None], paint[art], 0), np.where(art >= 0, 255, 0)]).astype(np.uint8))
+    return Picture(_relief(art, paint, light / 0.35, edge / 0.4, grain / 0.08))
 
 
-def _square(where: str, art: np.ndarray) -> np.ndarray:
-    """At least 8 and a whole number of texels per pixel of the game when that is possible: a small drawing gets an empty rim."""
-    size = max(len(art), SIZES[0])
-    size = next((n for n in (8, 16, 32, 64) if n >= size), size)
-    out, at = np.zeros((size, size, 4), np.uint8), (size - len(art)) // 2
-    out[at:at + len(art), at:at + len(art)] = art
+def _finer(grid: np.ndarray) -> np.ndarray:
+    """Twice as many pixels, in which slanting lines are no stairs: a corner takes the color of its two neighbors when those are the same (Scale2x)."""
+    p = np.pad(grid, 1, mode="constant", constant_values=-1)
+    up, down, left, right, here = p[:-2, 1:-1], p[2:, 1:-1], p[1:-1, :-2], p[1:-1, 2:], grid
+    out = np.repeat(np.repeat(grid, 2, 0), 2, 1)
+    apart = (up != down) & (left != right)
+    lone = (up != here) & (down != here) & (left != here) & (right != here)      # a dot stays a dot
+    for (j, i), (a, b) in {(0, 0): (left, up), (0, 1): (up, right), (1, 0): (left, down), (1, 1): (down, right)}.items():
+        out[j::2, i::2] = np.where(apart & (a == b) & ~lone, a, here)
     return out
+
+
+def _drawn(picture):
+    """Shapes of `art` as the picture that they make; everything else as it is."""
+    return picture.picture() if hasattr(picture, "layers") else picture
 
 
 def _picture(where: str, picture, tool: bool, root: "Path | None") -> tuple:
     """(size, size, 4) uint8 of whatever was given as the picture of an item, and its model or None."""
     from ..model.builder import Model
+    picture = _drawn(picture)
     if isinstance(picture, Picture):
         return picture.art, None
     if isinstance(picture, Model):
@@ -315,7 +325,7 @@ def _picture(where: str, picture, tool: bool, root: "Path | None") -> tuple:
             if image.width != image.height or not SIZES[0] <= image.width <= SIZES[1] or not math.log2(image.width).is_integer():
                 raise McfaError(where, f"picture {str(picture)!r} is {image.width}x{image.height} pixels", "make it square: 16, 32 or 64 pixels")
             return np.asarray(image.convert("RGBA")), None
-    raise McfaError(where, f"{picture!r} is not a picture", "use item.draw(...), a Model, or the path of a .png")
+    raise McfaError(where, f"{picture!r} is not a picture", "use shapes of art, item.draw(...), a Model, or the path of a .png")
 
 
 __all__ = ["Picture", "Recipe", "cooked", "cut", "draw", "on", "press", "recipe", "smithed", "wear"]

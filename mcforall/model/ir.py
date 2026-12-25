@@ -548,6 +548,7 @@ class Block:
     span: list = field(default_factory=lambda: [(0, 0)] * 3)
     menu: "str | None" = None                          # the screen that it opens, with `holds` places
     fuel: dict = field(default_factory=dict)           # item or tag -> seconds that one of it burns; empty: it needs none
+    mixed: bool = False                                # it lies turned one way here and another way there, so that a field of them shows no pattern
 
     @property
     def large(self) -> bool:

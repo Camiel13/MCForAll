@@ -17,13 +17,13 @@ SOMEBODY = ("used", "stepped", "placed", "broken")
 
 
 def plant(picture, wide: float = 16):
-    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look. picture: from item.draw(...), or a list of
+    """Two pictures that cross each other, as a flower or a crop: `block.plant(item.draw(...))`. wide: pixels. Give it to `mod.block` as the look. picture: shapes of `art` or item.draw(...), or a list of
     pictures from below to above for a tall plant: each of them is a block."""
-    from .item import Picture
+    from .item import Picture, _drawn
     from .model.builder import Model
-    rows = list(picture) if isinstance(picture, (list, tuple)) else [picture]
+    rows = [_drawn(p) for p in (picture if isinstance(picture, (list, tuple)) else [picture])]
     if not 1 <= len(rows) <= 3 or not all(isinstance(p, Picture) for p in rows) or not 4 <= wide <= 22 or len(rows) > 1 and wide != 16:
-        raise McfaError("block.plant", f"{picture!r}, wide={wide!r} is not possible", "use item.draw(...) with 8 to 32 rows, and 4 to 22 pixels; a list of 2 or 3 pictures is 16 pixels wide")
+        raise McfaError("block.plant", f"{picture!r}, wide={wide!r} is not possible", "use shapes of art, or item.draw(...) with 1 to 64 rows, and 4 to 22 pixels; a list of 2 or 3 pictures is 16 pixels wide")
 
     def painter(art):
         n = len(art)
@@ -108,8 +108,8 @@ def cornered(straight, outer, inner, flips: bool = False) -> Cornered:
 def _boxes_of(name: str, material, *boxes, flips: bool = False):
     """A model of boxes in pixels, each (lowest corner, highest corner)."""
     from .model.builder import Model
-    m = Model(name, shade=0)
-    bone = m.bone("block")
+    m = Model(name, shade=0, density=1)
+    m.tile, bone = 16, m.bone("block")
     for low, high in boxes:
         bone.box(tuple(b - a for a, b in zip(low, high)), material, center=tuple((a + b) / 2 for a, b in zip(low, high)))
     m.flips = flips

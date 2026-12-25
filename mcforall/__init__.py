@@ -32,6 +32,7 @@ _PUBLIC = {
     "fx": "mcforall.fx",
     "behavior": "mcforall.behavior",
     "item": "mcforall.item",
+    "art": "mcforall.item.art",
     "block": "mcforall.block",
     "structure": "mcforall.structure",
     "rule": "mcforall.rule",

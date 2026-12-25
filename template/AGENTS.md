@@ -16,5 +16,5 @@ names of everything as a Java class and a page about how to call it.
 `mcfa names <word>` finds items, blocks, creatures, sounds and biomes of the game. The last lines of `mcfa build` say what can never work: repair that too.
 
 `mcfa docs` shows the pages and their parts, with examples that work: start with `mcfa docs modeling` for a model that looks good. `mcfa docs <word>` reads only the part about that word. `mcfa list` shows the names of the whole API,
-`mcfa list <subject or word>` what they do, and `mcfa describe <name>` explains one: `shape`, `mat`, `rig` and `life` do most of the work for a model. Keep `bedrock-pack.lock.json` in git: without it
+`mcfa list <subject or word>` what they do, and `mcfa describe <name>` explains one: `shape`, `mat`, `rig` and `life` do most of the work for a model, and `art` for the picture of an item (`mcfa docs picture`). Keep `bedrock-pack.lock.json` in git: without it
 Bedrock players keep an old pack.

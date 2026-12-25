@@ -220,6 +220,7 @@ class Model:
         self.name = name
         self.detail = detail if detail is not None else active_detail()
         self.density = density if density is not None else self.detail.density
+        self.tile = 0                                  # 16 for what blocks are made of: patterns go on in the next one
         if not isinstance(shade, (int, float)) or not 0 <= shade <= 2:
             raise McfaError(f"model {name!r}", f"shade {shade!r} is not possible", "use 0 (none) to 2 (strong); 1 is the default")
         self.shade = float(shade)
@@ -356,7 +357,7 @@ class Model:
 
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
-        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)
+        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light, self.tile)
         made.chains = list(self._chains)
         made.wings = [[b.name for b in w.bones] for w in self._wings]
         apart(made)

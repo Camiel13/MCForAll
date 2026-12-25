@@ -5,13 +5,16 @@ import numpy as np
 from PIL import Image
 
 from ..errors import McfaError
-from ..model import ir
+from ..model import ir, tones
 from ..preview import render
 from .files import png_bytes
 
 SIZE = 32
 LARGE = 128                         # for the mod itself
 YAW, PITCH = 145.0, 18.0           # from its front, a little to the side and from above
+CORNER = 135.0, 30.0               # as the game shows a block in a slot
+COLORS = 20                         # of the game have 6 to 16 on a quarter of the pixels
+OUTLINE = (0.5, 0.74)              # how light the rim is below and to the right, and above and to the left
 FINER = 6                          # rays per pixel, each way; 3 for a large one
 BRIGHTER = 1.2                     # beside the flat items of the game it would look dull
 
@@ -22,12 +25,12 @@ def picture(e: ir.Entity, size: int = SIZE) -> np.ndarray:
     return still(e.model, size, clip, {b.params["flag"] for b in e.behavior if getattr(b, "params", {}).get("event") == "spawn" and b.params["flag"]})   # as it comes into the world
 
 
-def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 0) -> np.ndarray:
-    """A picture of a model as in `picture`. roll: degrees that it leans to the right, for a tool that is held by its lower left corner."""
+def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 0, block: bool = False) -> np.ndarray:
+    """A picture of a model as in `picture`. block: as the game shows a block: from a corner, and without an outline. roll: degrees that it leans to the right, for a tool that is held by its lower left corner."""
     if not model.cube_count:
         return np.zeros((size, size, 4), np.uint8)
     finer = FINER if size <= SIZE else 3
-    camera = render.fit(model, YAW, PITCH, ((clip, 0.0),), fov=20.0)
+    camera = render.fit(model, *(CORNER if block else (YAW, PITCH)), ((clip, 0.0),), fov=20.0)
     dark, there = (a.astype(np.float32) for a in render.raster(model, camera, (size * finer,) * 2, clip, background=(0, 0, 0), flags=set(flags)))
     if roll:
         dark, there = _leaning(dark, there, roll)
@@ -35,6 +38,21 @@ def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 
     color = (dark * there[..., None]).reshape(size, finer, size, finer, 3).mean((1, 3)) / np.maximum(small, 1e-6)[..., None]
     out = np.dstack([np.clip(np.round(color * BRIGHTER), 0, 255), np.where(small >= 0.5, 255, 0)]).astype(np.uint8)
     out[out[..., 3] == 0] = 0
+    return out if block or size > SIZE else outlined(out)
+
+
+def outlined(art: np.ndarray) -> np.ndarray:
+    """A picture of a model in few colors and with a dark rim in its own color, so that it goes with the drawn pictures of the game and stands out in a slot."""
+    there = art[..., 3] > 0
+    if not there.any():
+        return art
+    out, around = art.copy(), np.pad(there, 1)
+    under, over = ~around[2:, 1:-1] | ~around[1:-1, 2:], ~around[:-2, 1:-1] | ~around[1:-1, :-2]
+    core = np.pad(there & ~under & ~over, 1)
+    held = core[2:, 1:-1] | core[:-2, 1:-1] | core[1:-1, 2:] | core[1:-1, :-2]          # what is so thin that it is all rim stays itself on the side of the light
+    color = tones.few(art[..., :3].astype(float), COLORS, there)
+    dark = np.where(under, OUTLINE[0], np.where(over & held, OUTLINE[1], 1.0))
+    out[..., :3] = np.round(np.where(there[..., None], color * dark[..., None], 0))
     return out
 
 

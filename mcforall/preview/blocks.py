@@ -1,14 +1,38 @@
 """Blocks: every look from two sides, the way it stands in the world, and as it is in a slot of the inventory."""
 from pathlib import Path
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw
 
 from ..block import layer
 from ..model import ir, pieces
+from . import beside
 from .make import CORNERS, Shot, _save
 from .render import sheet
 
 SIZE = 260
+
+
+
+def _side(model) -> "np.ndarray | None":
+    """The north side of a whole block of one box, as it is in the texture."""
+    cubes = [c for b in model.bones for c in b.cubes]
+    if len(cubes) != 1 or tuple(cubes[0].size) != (16, 16, 16) or "north" not in cubes[0].uv:
+        return None
+    u, v, w, h = cubes[0].uv["north"]
+    art = model.texture[v:v + h, min(u, u + w):max(u, u + w)]
+    return art[:, ::-1] if w < 0 else art
+
+
+def _wall(name: str, art: np.ndarray) -> Image.Image:
+    """Three by three of them, in which a pattern that does not go on shows, over the blocks of the game that are most like it."""
+    out = Image.new("RGB", (SIZE, SIZE), (40, 40, 44))
+    draw, wide, one = ImageDraw.Draw(out), 192, 46
+    out.paste(Image.fromarray(np.tile(art[..., :3], (3, 3, 1))).resize((wide, wide), Image.Resampling.NEAREST), ((SIZE - wide) // 2, 2))
+    for k, (other, picture) in enumerate(beside.blocks(name, art)):
+        out.paste(Image.fromarray(picture[..., :3]).resize((one, one), Image.Resampling.NEAREST), (6 + k * (one + 4), wide + 6))
+        draw.text((6 + k * (one + 4), wide + one + 7), other[:8], fill=(190, 190, 190))
+    return out
 
 
 def preview_blocks(mod, names: list, root: Path) -> Path:
@@ -29,6 +53,9 @@ def preview_blocks(mod, names: list, root: Path) -> Path:
         for m, what in zip(b.corners, ("outer", "inner")):
             images.append(Shot().draw(ir.Entity(name, m, 1, 1, None, 0, None, []), *CORNERS[0], SIZE))
             labels.append(f"{name}, {what} corner")
+        if not b.joins and not b.corners and (side := _side(b.looks[-1])) is not None:
+            images.append(_wall(name, side))
+            labels.append(f"a wall of {name}; below: like it in the game")
         slot = Image.new("RGB", (SIZE, SIZE), (139, 139, 139))
         large = Image.fromarray(art).resize((SIZE - 40, SIZE - 40), Image.Resampling.NEAREST)
         slot.paste(large, (20, 20), large)

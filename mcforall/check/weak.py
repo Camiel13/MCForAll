@@ -144,6 +144,30 @@ def enchantment(mod: Mod, e: ir.Enchantment) -> list[str]:
     return out
 
 
+SLOT = 139                                             # how light a slot of the inventory is
+
+
+def _picture(art: np.ndarray, there: np.ndarray, colors: np.ndarray, bright: np.ndarray) -> list[str]:
+    """Where a picture of an item is out of tune with those of the game. Of its own 788 fewer than one in thirty gets any of these."""
+    out, side, around = [], len(art), np.pad(there, 1)
+    if np.abs(bright - SLOT).mean() < 27 and np.ptp(colors.mean(0)) < 40:
+        out.append("it is about as light as a slot of the inventory, so it hardly stands out there: a darker outline, more light and shadow, or a stronger color")
+    rim = there & ~(around[:-2, 1:-1] & around[2:, 1:-1] & around[1:-1, :-2] & around[1:-1, 2:])
+    if rim.any() and (there & ~rim).any():
+        light = art[..., :3] @ (0.299, 0.587, 0.114)
+        if light[rim].mean() > light[there & ~rim].mean() * 1.02 and np.ptp(np.quantile(bright, (0.1, 0.9))) < 80:
+            out.append("it has no darker edge, which items of the game have: shapes of `art` get one, and item.draw with edge=0.4")
+    whole = np.pad(art.astype(int), ((1, 1), (1, 1), (0, 0)))
+    same = [(whole[1:-1, 1:-1] == whole[1 + y:side + 1 + y, 1 + x:side + 1 + x]).all(-1) for y, x in ((-1, 0), (1, 0), (0, -1), (0, 1))]
+    lone, many = 1 - np.any(same, axis=0)[there].mean(), len(np.unique(colors, axis=0))
+    if lone > 0.7 and many > max(20, side):
+        out.append(f"{many} colors, and {lone:.0%} of its pixels are unlike all four around them, so it looks like noise beside items of the game, which have about 10 in patches")
+    rows, columns = np.nonzero(there)
+    if (large := max(np.ptp(rows), np.ptp(columns)) + 1) < 0.62 * side:
+        out.append(f"it is {large} of {side} pixels large, so it looks small in a slot: items of the game fill 13 to 16 of 16, in one direction at least")
+    return out
+
+
 def item(mod: Mod, it: ir.Item) -> list[str]:
     out, there = [], it.picture[..., 3] > 127
     deeds = [b.params for b in it.does]
@@ -156,11 +180,9 @@ def item(mod: Mod, it: ir.Item) -> list[str]:
         colors = it.picture[there][:, :3].astype(float)
         bright = colors @ (0.299, 0.587, 0.114)
         if len(np.unique(it.picture[there][:, :3] // 24, axis=0)) < 4:
-            out.append("its picture has hardly any light and shadow: three or four tints of every color, or light=, edge= and grain= of item.draw, give it depth")
-        if abs(bright.mean() - 139) < 14 and bright.std() < 18 and np.ptp(colors.mean(0)) < 14:
-            out.append("it is as grey as a slot of the inventory, so it hardly stands out there")
-        if there.mean() < 0.2:
-            out.append(f"it fills {there.mean():.0%} of its picture; items of the game fill a third or more")
+            out.append("its picture has hardly any light and shadow: shapes of `art` have it by themselves, and so has item.draw without light=0")
+        if not it.block:
+            out += _picture(it.picture, there, colors, bright)
     if it.damage is not None:
         rate = it.damage * (it.swings or 4)
         out.append(f"as a weapon: {rate:.1f} damage per second, {rate / HAND:.1f} times an iron sword" + (", which nothing in the game comes near" if rate > 3 * HAND else ""))

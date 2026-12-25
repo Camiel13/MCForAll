@@ -70,7 +70,7 @@ def block_files(mod: Mod) -> dict[str, bytes]:
         if b.joins:
             made = {"multipart": [{**({"when": when} if when else {}), "apply": look} for when, look in looks]}
         else:                                              # a part that is not there in this look is never in the world, and draws nothing
-            there = {",".join(f"{k}={v}" for k, v in when.items()): look for when, look in looks}
+            there = {",".join(f"{k}={v}" for k, v in when.items()): [look, *({**look, "y": 90 * k} for k in (1, 2, 3))] if b.mixed else look for when, look in looks}
             made = {"variants": there | {k: {"model": "minecraft:block/air"} for k in _gone(b) if k not in there}}
         files[f"{assets}/blockstates/{b.name}.json"] = json_bytes(made)
         files[f"mcforall/blocks/{b.name}.json"] = json_bytes(definition(mod, b), compact=True)

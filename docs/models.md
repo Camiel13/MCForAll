@@ -53,9 +53,10 @@ A material paints a face. They all take a color; `contrast` (0 to 1.5) makes the
 
 | For | Materials |
 |---|---|
+| the colors of a whole animal: back, belly, socks, spots | `mat.coat` |
 | skin and coats | `mat.skin`, `scales`, `plates`, `fur`, `feathers`, `membrane` |
 | hard parts, one feather | `horn`, `claw`, `eye`, `feather` |
-| things | `wood`, `metal`, `stone`, `cloth`, `crystal`, `bark`, `leaves`, `color` |
+| things | `wood`, `metal`, `stone`, `cloth`, `crystal`, `bark`, `leaves`, `color`; for [blocks](blocks.md) also `cobble`, `soil`, `ore`, `planks`, `panel` |
 | patterns | `cells` (uneven: cobbles, a giraffe, a mosaic, lava with a crust), `bricks` (even: tiles, slates, panels with rivets); both take a list of colors or materials |
 | a drawing | `picture`: rows of characters or a .png on one face: a robot's face, a sign, buttons |
 | light | `ember`, and `glow(material, strength)` |
@@ -142,7 +143,7 @@ so it neither floats nor sinks when the size below it changes.
 ```python
 from mcforall import Model, gait, mat, mod, rig, shape
 
-FUR, DARK, SNOUT = mat.fur("#7a5640", length=3), mat.fur("#3a2a22"), mat.color("#a8776a")
+FUR, DARK, SNOUT = mat.coat("#7a5640", lambda c: mat.fur(c, 3), socks="#3a2a22"), mat.fur("#3a2a22"), mat.color("#a8776a")
 TUSK = mat.horn("#d9cda8", "#fffaf0")
 
 boar = Model("boar")
@@ -215,7 +216,7 @@ add your own boxes. These parts also work with the clips in [clips.md](clips.md)
 ```python
 from mcforall import Model, mat, mod, rig
 
-SKIN, HIDE = mat.scales("#3f5a3c", size=3), mat.color("#2c3b2b")
+SKIN, HIDE = mat.coat("#4f7a48", lambda c: mat.scales(c, 3), belly="#e0a040"), mat.color("#2c3b2b")
 
 newt = Model("newt")
 body = newt.bone("body", pivot=(0, 6, 0))

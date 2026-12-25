@@ -35,9 +35,10 @@ mod.item("ember_staff", staff, title={"en_us": "Ember staff", "nl_nl": "Gloeista
                      sound="entity.blaze.shoot", damage=6, burn=4, push=8, lift=5, cooldown=1.5)])
 ```
 
-A **picture** is one of three things:
+A **picture** is one of four things:
 
-- `item.draw(...)`: rows of characters, each with a color. The light from the upper left, the dark outline and a little grain come by themselves; `light`, `edge` and `grain` change them.
+- shapes of `art`, put together: the [part below](#a-picture-that-fits-the-game). The best start for most items.
+- `item.draw(...)`: rows of characters, each with a color. The light from the upper left, the dark outline and a little grain come by themselves; `light`, `edge` and `grain` change them. The picture has 16 by 16 pixels, as in the game: 8 rows get twice as many, with round corners.
 - a `Model`: photographed from its front. With `tool=True` it leans to the right, so build a staff or a sword upright with its handle below. The same model can be a creature, a bomb or a statue too. A bone of a model works as well: `mod.item("wand", wand)`
   is what the wizard has in its hand, for `drops=["wand"]`.
 - the path of a square .png of 16, 32 or 64 pixels in the project.
@@ -46,7 +47,48 @@ In a slot every item is a picture. In the hand, on the ground and on a head, one
 for flat. A hand holds a tool a little above its lower end, with the front of the model (-Z) forward, so build an axe with its blade towards -Z. Before Minecraft 1.21.11 the game cannot turn the
 boxes of an item freely: one with a box that turns around two axes, or by more than 45 degrees, stays flat there.
 
-`mcfa preview ember_staff` shows it large and in a slot. What is less than three texels wide disappears at the size of a slot.
+`mcfa preview ember_staff` shows it large and in a slot, beside the items of the game that are most like it when Minecraft was once started or built with on this computer. What is less than three texels wide disappears at the size of a slot.
+
+## A picture that fits the game
+
+An item of the game is 16 by 16 pixels, with about ten colors in calm patches, light from the upper left and a dark edge in its own color. `art` makes that from shapes: say where they are and what they are made of. x goes to the
+right and y goes up, both from 0 to 16, and `+` puts a shape on top of what is there.
+
+```python
+from mcforall import art, item, mat, mod
+
+WOOD, STEEL, GOLD = mat.wood("#8a6038"), mat.metal("#c9ced6"), mat.metal("#e8b83a")
+
+# a tool goes from the lower left to the upper right: blade, handle, and the guard on top of both
+mod.item("dawn_sword", art.blade((5, 5), (15, 15), 3.2) + art.rod([(1.5, 1.5), (4.5, 4.5)], 2.6, WOOD) + art.rod([(2.5, 7.5), (7.5, 2.5)], 2.2, GOLD),
+         tool=True, damage=7, swings=1.6, lasts=800, recipe=item.recipe("G", "G", "S", G="gold_ingot", S="stick"))
+mod.item("war_hammer", art.rod([(1.5, 1.5), (13, 13)], 2.6, WOOD) + art.plate([(6.5, 12.5), (10, 15.8), (15.8, 10), (12.5, 6.5)], mat.stone("#8a8f98")),
+         tool=True, damage=9, swings=0.9, recipe=item.recipe("SS", " T", S="stone", T="stick"))
+
+# glass that you look through, with something in it, and a cork
+flask = art.pot([(1, 7), (2.5, 11), (6, 11), (9.5, 4), (13, 4)], art.glass("#cfe4ea"), fill="#3f7ee0") + art.pot([(12.5, 4.4), (15, 4)], "#b5623c")
+mod.item("calm_water", flask, drink=True, recipe=item.recipe("G", "K", G="glass_bottle", K="kelp"))
+
+mod.item("tin_bar", art.box(size=(6, 10.5, 4), look=STEEL), recipe=item.cooked("gravel"))
+mod.item("garnet", art.gem((8, 8), (12, 13), mat.crystal("#c02048")), recipe=item.cut("redstone_block"))
+mod.item("pear", art.pot([(1, 5), (3, 10), (6, 11), (9, 7), (12, 4)], "#b8c43a") + art.rod([(8, 12), (9.5, 15)], 1.4, "#5a3a20") + art.leaf((9, 13), (14, 14), 3.4), food=(4, 3), recipe=item.recipe("A", "S", A="apple", S="sugar"))
+mod.item("seal_ring", art.ring((8, 7), 11, 2.6, GOLD) + art.gem((8, 13), 5, "#4060c0", sides=6), recipe=item.recipe("GG", "GG", G="gold_nugget"))
+mod.item("lucky_coin", art.ball((8, 8), 13, GOLD, relief=0.4) + art.ring((8, 8), 13, 1.8, GOLD) + art.mark(["Y.Y", "YYY", ".Y."], Y="#8a5a12"), recipe=item.recipe("GN", G="gold_ingot", N="gold_nugget"))
+```
+
+| Shape | For |
+|---|---|
+| `rod` | a handle, a bone, a horn, a bow, a rope: goes through points, and its width may change |
+| `blade`, `plate` | a sword; everything with an outline of its own: an axe, a shield, a loaf, a heart |
+| `ball`, `ring`, `pot` | a fruit, a coin; a hoop; what is turned on a wheel: a bottle, a cup, a bell |
+| `gem`, `box` | a cut stone; an ingot, a crate or a book seen from a corner |
+| `leaf`, `bits`, `mark` | a leaf or a feather; seeds, or a heap of dust; a few pixels of your own on top |
+
+- `.move`, `.turn`, `.mirror`, `.grow` and `.cut` change what you have: `half + half.mirror()`, `disc.cut(hole)`.
+- A look is a color or a [material](models.md): metal and crystal shine, wood and stone keep some grain.
+- **Large**: let it go from edge to edge in one direction at least. **Clear**: two or three materials that differ in lightness. One odd thing about it, such as a bent blade, tells more than ten details.
+- Another color of the same thing is a function: `def sword(blade): return art.blade(...) + ...`.
+- `mcfa look` says when a picture is hard to see in a slot, noisy, small or without an edge.
 
 ## What it does
 

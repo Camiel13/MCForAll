@@ -21,7 +21,7 @@ The order in which a model comes out well, and numbers that help. The functions 
 - **Thickness of a limb**: the end is about 60% of the start. A foot is wider than the shin above it.
 - **Eyes**: 1.5 to 2.5 pixels. In front for hunters and people, on the sides for prey and lizards. Something between 0.3 and 0.6 for `u`.
 - **Slices**: a `loft` with three to five sections is enough for a body. The deepest point of a chest lies at a third from the front.
-- **Colors**: shadow, base and light differ clearly when you squint. If the model becomes one spot in a small picture, make the belly or the feet lighter or darker (`mat.fade`).
+- **Colors**: shadow, base and light differ clearly when you squint. If the model becomes one spot in a small picture, make the belly or the feet lighter or darker. For an animal `mat.coat("#8a5f38", socks="#2f2018")` does that over all of its boxes; for a part there is `mat.fade`.
 - **An action** lasts 0.6 to 1.2 seconds: half of it to wind up, a tenth for the blow, and the rest to recover. A heavy creature winds up longer, not slower in the blow.
 - **`lag`**: 0.02 for a bite, 0.05 for a greeting. **An idle clip** lasts 6 seconds or more.
 
@@ -30,7 +30,7 @@ The order in which a model comes out well, and numbers that help. The functions 
 | You see | Try |
 |---|---|
 | a stack of blocks | `shape.round` or `loft` instead of `box`, and `bone.joint` in knees and elbows |
-| flat, one color | `mat.palette`, another material for the belly and feet, `mat.worn` on edges |
+| flat, one color | `mat.coat` for an animal, `mat.palette`, another material for the belly and feet, `mat.worn` on edges |
 | busy, noisy | `contrast=0.6` on the material, fewer materials |
 | a face that looks nowhere | a pupil needs an eye of three texels; `glow=0`; a `brow` of 10 to 20 degrees |
 | parts that go through each other | `mcfa preview --overlap`, then `chains.keep_clear` or another pivot |
