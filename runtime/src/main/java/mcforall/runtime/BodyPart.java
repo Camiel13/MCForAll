@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * One hitbox of a creature that follows a bone, such as its head. It exists on the server and on Java clients with the
@@ -23,6 +24,7 @@ public final class BodyPart extends Entity {
     final EntityDefinition.Part shape;
     private EntityDimensions size;
     private float scale = 1;
+    private Vec3 lean = Vec3.ZERO, tipped = Vec3.ZERO;
 
     BodyPart(CarriedMob parent, EntityDefinition.Part shape, int index) {
         super(parent.getType(), parent.level());
@@ -41,6 +43,17 @@ public final class BodyPart extends Entity {
         this.scale = scale;
         size = EntityDimensions.scalable(shape.width() * scale, shape.height() * scale);
         refreshDimensions();
+    }
+
+    /** How far the lean of the whole body moves it now. */
+    void leans(Vec3 by) {
+        tipped = by.subtract(lean);
+        lean = by;
+    }
+
+    /** The part of its last step that comes from the body that leans or gives way, which is no speed to hit somebody with. */
+    public Vec3 tipped() {
+        return tipped;
     }
 
     /** Below zero, where vanilla never gives out numbers. */

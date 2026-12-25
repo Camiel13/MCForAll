@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.rig.Jolt;
+import mcforall.runtime.rig.Sway;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.resources.Identifier;
@@ -42,6 +43,11 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
         state.variant = entity.variant();
         state.turn = definition.turnsFreely() ? entity.turn(partialTick) : null;
         state.flinch = definition.flinch() * Jolt.at(entity.hurtTime - partialTick);
+        Sway sway = entity.sway();
+        state.roll = sway == null ? 0 : sway.roll();
+        state.pitch = sway == null ? 0 : sway.pitch();
+        state.press = sway == null ? 0 : sway.press();
+        state.middle = sway == null ? 0 : sway.middle();
         state.hidden = null;
         if (!definition.visibleWhen().isEmpty()) {
             Set<String> flags = entity.flags();
@@ -68,6 +74,12 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
         }
         super.setupRotations(state, stack, bodyRot, scale);
         if (state.flinch != 0) stack.mulPose(Axis.XP.rotationDegrees(state.flinch));
+        if (state.roll == 0 && state.pitch == 0 && state.press == 0) return;
+        stack.translate(0, state.middle, 0);
+        stack.mulPose(Axis.ZP.rotationDegrees(-state.roll));             // here its right is at +x, in the model at -x
+        stack.mulPose(Axis.XP.rotationDegrees(state.pitch));
+        stack.translate(0, -state.middle, 0);
+        stack.scale(1 + state.press / 2, 1 - state.press, 1 + state.press / 2);
     }
 
     /** The picture is larger than the hitbox: a wing can be in view while the body is not. */

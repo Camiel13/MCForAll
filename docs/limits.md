@@ -29,6 +29,8 @@
 - `arms.reach` has one direction in which the arm has to jump: straight behind the back. A path that passes there needs a detour.
 - Neither game can color the light on blocks: it is always white, and the color is a glow around the source.
 - With `behavior.scatter(old=True)` old land that already had this scenery from an earlier version of the mod, but where a player took it away, gets it once more.
+- How a body leans and what swings after it is calculated with the same formulas on Bedrock as on Java, and a test holds them against each other; how it looks in that game was not checked.
+- What swings after a body can go through its own legs or a wall in a sharp turn: neither `mcfa check` nor the game looks at that.
 - A small or large creature (`sizes`) has the hitbox that the server says, on Bedrock too; whether that game makes it as large as the picture was not checked.
 - Before Minecraft 1.21.6 a conversation is a chest with papers to click on, because that game has no dialogs.
 - The item of an entity is not in the creative menu of Bedrock.

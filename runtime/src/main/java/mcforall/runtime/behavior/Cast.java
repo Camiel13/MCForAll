@@ -32,7 +32,8 @@ final class Cast extends Attack {
     private static final class Going {
         private final Set<LivingEntity> done = new HashSet<>();
         private Vec3 way = Vec3.ZERO;
-        private int age, lasts;                            // lasts: ticks that a leap takes
+        private int age, lasts;                            // lasts: ticks until the mark that ends it
+        private double fast = -1;                          // blocks per tick of a dash so far
     }
 
     private final double near, far;
@@ -131,7 +132,7 @@ final class Cast extends Attack {
             Step s = steps.get(i);
             if (s.leap()) {
                 mob.resetFallDistance();
-                if (free(mob)) stoop(mob, aim(mob, s), Math.max(1, g.lasts - g.age));
+                if (free(mob)) stoop(mob, aim(mob, s), Math.max(1, g.lasts - g.age), g.age);
             }
             else if (s.dash() != 0) dash(mob, s, g);
             if (s.every() > 0 && g.age % s.every() == 0) {
@@ -150,7 +151,12 @@ final class Cast extends Attack {
         going[i] = null;
         if (!s.leap() && s.dash() == 0) return;
         if (mob.flight() != null && mob.flight().airborne()) mob.flight().sweep(mob.getDeltaMovement());        // on past its enemy and up again
-        else mob.setDeltaMovement(free(mob) ? mob.getDeltaMovement().scale(0.8) : mob.getDeltaMovement().multiply(0, 1, 0));
+        else if (free(mob)) mob.setDeltaMovement(mob.getDeltaMovement().scale(0.8));
+        else {                                             // it runs out, something heavy further than something light
+            double left = 1 - mob.nimble() * 0.35;
+            mob.setDeltaMovement(mob.getDeltaMovement().multiply(left, 1, left));
+            mob.carryOn();
+        }
         mob.resetFallDistance();
     }
 
@@ -165,12 +171,16 @@ final class Cast extends Attack {
     }
 
     /** Down on its target, or up to it, so that it is there in so many ticks. */
-    private static void stoop(CarriedMob mob, Deed.Aim to, int left) {
+    private static void stoop(CarriedMob mob, Deed.Aim to, int left, int age) {
         Vec3 way = (to.who() == null ? to.at() : to.who().position().add(0, to.who().getBbHeight() * 0.3, 0)).subtract(mob.position());
         double room = to.who() == null ? 0 : (to.who().getBbWidth() + mob.getBbWidth()) * 0.4, far = way.length();
-        Vec3 v = far < 1e-3 ? Vec3.ZERO : way.scale(Math.max(0, far - room) / far / left);
+        if (far - room < 0.3) {                            // it is there: on past them, and slower, not dead still in one tick
+            drive(mob, mob.getDeltaMovement().multiply(0.75, 0.4, 0.75));
+            return;
+        }
+        Vec3 v = way.scale((far - room) / far / Math.max(1, left - (age < 5 ? 1.5 : 0)));                   // it makes up at once for the ticks in which it gets going
         if (v.length() > FASTEST) v = v.normalize().scale(FASTEST);
-        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? 1 : 0.5)));
+        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? 0.8 : 0.4)));
     }
 
     private static void dash(CarriedMob mob, Step s, Going g) {
@@ -178,7 +188,10 @@ final class Cast extends Attack {
             drive(mob, g.way.scale(s.dash()));
             return;
         }
-        mob.setDeltaMovement(g.way.x * s.dash(), mob.getDeltaMovement().y, g.way.z * s.dash());
+        double quick = Math.clamp(mob.nimble(), 0.3, 0.5), lost = Math.min(g.lasts * 0.4, (1 - quick) / quick);          // as far as without the ticks in which it gets going
+        if (g.fast < 0) g.fast = Math.clamp(mob.getDeltaMovement().multiply(1, 0, 1).dot(g.way), 0, Math.abs(s.dash())) * Math.signum(s.dash());
+        g.fast += (s.dash() * g.lasts / (g.lasts - lost) - g.fast) * quick;
+        mob.setDeltaMovement(g.way.x * g.fast, mob.getDeltaMovement().y, g.way.z * g.fast);
     }
 
     /** Off the ground, so that it comes down at that place after so many ticks. */

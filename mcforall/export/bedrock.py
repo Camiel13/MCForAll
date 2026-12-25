@@ -18,10 +18,12 @@ from .java import titles
 from .menus import pieces, small
 from .rubble import bedrock_rubble
 from .status import font_page
+from . import swaying
 from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
 TURN = "mcfa_turn"  # the bone around all others of something with free physics
+SWAY = "mcfa_sway"  # the same for what leans and gives way as it moves
 JOLT = "mcfa_jolt"  # the same for what leans back from a blow
 # How far, from 0 to 1, as in Jolt.java: up in 0.06 seconds, and then less and less
 JOLTED = "(q.hurt_time > 8.8 ? (10 - math.min(10, q.hurt_time)) / 1.2 : math.exp((q.hurt_time - 8.8) / 2.2) * math.min(1, q.hurt_time / 2))"
@@ -119,7 +121,7 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     if any(_played(mod, n) for n in (*used, *carried)):       # with an empty list the game shows nothing of the creature
         description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
             | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
-    if m.clips or e.look or carried or e.turns_freely() or e.flinches():
+    if m.clips or e.look or carried or e.turns_freely() or e.flinches() or ir.sway(e):
         animations, scripts, machines = _animations(mod, e, prefix, list(lights))
         description["animations"], description["scripts"] = animations, scripts
         extra = {}
@@ -127,6 +129,8 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
             extra[f"{prefix}.turn"] = {"loop": True, "bones": {TURN: {"rotation": [f"v.turn_{k}" for k in "xyz"]}}}
         if e.flinches():
             extra[f"{prefix}.jolt"] = {"loop": True, "bones": {JOLT: {"rotation": [f"-{number(e.flinches())} * {JOLTED}", 0, 0]}}}
+        if ir.sway(e):
+            extra[f"{prefix}.sway"] = swaying.animation(e, SWAY)
         if e.look:
             extra[f"{prefix}.look"] = {"loop": True, "bones": {
                 bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
@@ -148,6 +152,12 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
     short, geometry, textures = v.name or "default", f"geometry.{mod.id}.{name}", f"textures/entity/{mod.id}/{name}"
     render = f"controller.render.{mod.id}.{name}"
     shape = geometry_file(m, geometry)
+    sways = ir.sway(e)
+    if sways:
+        bones = shape["minecraft:geometry"][0]["bones"]
+        for bone in bones:
+            bone.setdefault("parent", SWAY)
+        bones.insert(0, {"name": SWAY, "pivot": numbers((0, sways["middle"] * 16, 0))})
     if e.turns_freely():
         _around_all(shape, e)
     elif e.flinches():
@@ -229,9 +239,13 @@ def _lights(m: ir.Model, clips: dict) -> dict:
 def _clip_fields(mod: Mod, e: ir.Entity, lights):
     """Extra fields per clip: its clock, and the strength of every light that changes somewhere."""
     pose, size = f"q.property('{mod.id}:pose')", f" / q.property('{mod.id}:size')" if e.sized() else ""
+    sways, flown = ir.sway(e), {e.moves.get("fly"), e.moves.get("hover")}
+    beat = sways["beat"] if sways else 0
 
     def fields(clip: ir.Clip) -> dict:
         rate = f" * math.clamp(q.ground_speed / {clip.speed:g}{size}, 0, 3)" if clip.speed else ""
+        if beat and not clip.speed and clip.name in flown:
+            rate = f" * math.clamp(1 + (q.is_on_ground ? 0 : q.vertical_speed) * {number(beat)}, 0.7, 1.6)"
         out = {"anim_time_update": f"({pose} < 0) ? (q.anim_time + q.delta_time{rate}) : {pose}"}
         if clip.loop != "loop":
             out["override_previous_animation"] = True
@@ -244,6 +258,8 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
                 timeline.setdefault(f"{t:g}" if t else "0.0", []).append(f"v.light_{light} = {number(v)};")
         if e.look:
             timeline.setdefault("0.0", []).append(f"v.look = {clip.look:g};")
+        if sways and sways["bones"]:
+            timeline.setdefault("0.0", []).append(f"v.sway = {int(clip.name not in sways['calm'])};")
         streams = {}
         for start, end, name, locator in clip.effects:
             for i, emitter in enumerate(mod.effects[name].emitters):
@@ -284,7 +300,7 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if loops:
         states = {"none": {"transitions": [{f"c{i}": f"{base} == {i} && {pose} < 0"} for i, _ in loops], "blend_transition": ir.BLEND}}
         for i, c in loops:
-            states[f"c{i}"] = {"animations": [c.name], "blend_transition": number(c.blend),
+            states[f"c{i}"] = {"animations": [c.name], "blend_transition": number(ir.leaving(e, c)),
                                "transitions": [{"none": f"{pose} >= 0 || {base} < 0"}]
                                + [{f"c{j}": f"{base} == {j}"} for j, _ in loops if j != i]}
         machines[f"{name}.base"] = {"initial_state": "none", "states": states}
@@ -295,7 +311,7 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     for i, c in enumerate(clips):
         for side, other in (("a", "b"), ("b", "a")):
             states[f"c{i}{side}"] = {
-                "animations": [c.name], "on_entry": [f"v.seq = {seq};"], "blend_transition": number(c.blend),
+                "animations": [c.name], "on_entry": [f"v.seq = {seq};"], "blend_transition": number(ir.leaving(e, c)),
                 "transitions": [{"none": f"{action} < 0" + (" || q.all_animations_finished" if c.loop == "once" else "")},
                                 {f"c{i}{other}": f"{action} == {i} && {seq} != v.seq"}]
                 + [{f"c{j}{other}": f"{action} == {j}"} for j in range(len(clips)) if j != i]}
@@ -312,6 +328,9 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if e.flinches():
         animations["jolt"] = f"{prefix}.jolt"
         animate.append({"jolt": "q.hurt_time > 0"})
+    if ir.sway(e):
+        animations["sway"] = f"{prefix}.sway"
+        animate.append("sway")
     for i, a in enumerate(e.attached):                 # goes on for as long as the state lasts
         if a.effect:
             on = _vis_expr(mod.id, a.when) if a.when else "true"
@@ -329,6 +348,9 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if e.turns_freely():
         first.append(TURN_FIRST)
         each += turning(mod.id)
+    if ir.sway(e):
+        first.append(swaying.FIRST)
+        each += swaying.swaying(e)
     scripts = {**({"initialize": first} if first else {}), **({"pre_animation": each} if each else {}), "animate": animate}
     return animations, scripts, machines
 

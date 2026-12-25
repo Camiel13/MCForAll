@@ -51,6 +51,18 @@ public final class Steps extends MoveControl<CarriedMob> {
         return now * off > 0 && Math.abs(now) > Math.abs(off) ? off : now;
     }
 
+    /**
+     * What the feet of something heavy add to its speed in this tick. {@code last}: what they added before. {@code input, speed, yaw}: as the game has them. {@code usual}: its walking speed.
+     * {@code ticks}: so many until it is at that speed; it halts in less.
+     */
+    public static Vec3 push(Vec3 last, Vec3 input, float speed, float yaw, double usual, double ticks) {
+        Vec3 in = input.lengthSqr() < 1e-7 ? Vec3.ZERO : (input.lengthSqr() > 1 ? input.normalize() : input).scale(speed);
+        double r = Math.toRadians(yaw), s = Math.sin(r), c = Math.cos(r);
+        Vec3 want = new Vec3(in.x * c - in.z * s, in.y, in.z * c + in.x * s), more = want.subtract(last);
+        double most = Math.max(usual * usual, Math.max(want.length(), last.length())) / (want.lengthSqr() < last.lengthSqr() ? ticks * 0.6 : ticks), far = more.length();
+        return far <= most || far < 1e-6 ? want : last.add(more.scale(most / far));
+    }
+
     @Override
     public void tick() {
         if (left > 0) {

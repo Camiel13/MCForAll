@@ -8,10 +8,12 @@ import java.util.Arrays;
 /**
  * Turns what an entity plays into a pose, the same way on server and client. The base clip moves the whole body, an
  * action takes over the bones that it moves, and the head turns towards its target on top of both. A bone never jumps:
- * when something else starts to move it, it fades over from where it was, in the time that belongs to the clip that it leaves.
+ * when something else starts to move it, it fades over from where it was, in the time that belongs to the clip that it leaves. It does not halt for that either: it goes on the way that it
+ * was going, slower and slower, while the new clip takes over.
  */
 public final class Animator {
     public static final float BLEND = 0.25f;
+    private static final float CARRIES = 1 / 3f;       // of a fade
     private static final int POSED = -2;
     private static final int ACTION = 100000;          // runs of actions are numbered from here, runs of bases from 0
 
@@ -27,6 +29,8 @@ public final class Animator {
     private final double[] lightSince;
     private final Fade[] fades;
     private final Fade[] lightFades;
+    private final float[] speeds;                      // of every value of a bone, per second
+    private final float[] drift;                       // the same at the moment that its fade began
 
     private double last = Double.NaN;
     private int base = -1;
@@ -62,6 +66,8 @@ public final class Animator {
         this.lightSince = new double[rig.lights.size()];
         this.fades = new Fade[rig.bones.size()];
         this.lightFades = new Fade[rig.lights.size()];
+        this.speeds = new float[plain.values.length];
+        this.drift = new float[plain.values.length];
         Arrays.setAll(fades, i -> new Fade());
         Arrays.setAll(lightFades, i -> new Fade());
     }
@@ -138,6 +144,11 @@ public final class Animator {
         return run == baseRun || action >= 0 && run == ACTION + sequence;
     }
 
+    /** The action that plays, or null. */
+    public Rig.Clip acts() {
+        return clip(action);
+    }
+
     /** Seconds since the current action started, or -1 when there is none. */
     public double actionTime() {
         return action < 0 ? -1 : actionTime;
@@ -153,6 +164,11 @@ public final class Animator {
      * blocks per second. {@code lookYaw}, {@code lookPitch}: where the head wants to look, in degrees from the body.
      */
     public Pose update(ClipState s, double now, double speed, float lookYaw, float lookPitch) {
+        return update(s, now, speed, lookYaw, lookPitch, null, false);
+    }
+
+    /** {@code sway}: how the body answers to its real movement, already brought to this moment, or null. {@code flying}: its base is a clip of flying. */
+    public Pose update(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
         boolean first = Double.isNaN(last);
         double step = first ? 0 : Math.clamp(now - last, 0.0, 0.5);
         last = first ? now : Math.max(now, last);
@@ -167,6 +183,7 @@ public final class Animator {
             plain.copyTo(out);
             Arrays.fill(source, POSED);
             Arrays.fill(lightSource, POSED);
+            Arrays.fill(speeds, 0);
             for (Fade[] all : new Fade[][]{fades, lightFades}) for (Fade f : all) f.next = BLEND;
             sequence = s.sequence();
             action = -1;
@@ -179,7 +196,7 @@ public final class Animator {
             baseRun++;
             baseTime = 0;
         } else if (ground != null) {
-            baseTime += ground.speed() > 0 ? step * Math.clamp(speed / ground.speed(), 0.0, 3.0) : step;
+            baseTime += ground.speed() > 0 ? step * Math.clamp(speed / ground.speed(), 0.0, 3.0) : sway != null && flying ? step * sway.beat() : step;
         }
         if (s.sequence() != sequence) {
             sequence = s.sequence();
@@ -202,13 +219,16 @@ public final class Animator {
             int mine = over != null && over.moves()[b] ? ACTION + sequence : baseRun;
             if (mine != source[b]) {
                 if (!first) System.arraycopy(plain.values, b * Rig.CHANNELS, from.values, b * Rig.CHANNELS, Rig.CHANNELS);
-                since[b] = first ? Double.NEGATIVE_INFINITY : last;
+                System.arraycopy(speeds, b * Rig.CHANNELS, drift, b * Rig.CHANNELS, Rig.CHANNELS);
+                since[b] = first ? Double.NEGATIVE_INFINITY : last - Math.min(step, 0.05);             // since the picture before this one, or it would stand still for one
                 fades[b].turn(source[b], mine, mine >= ACTION ? over : ground);
                 source[b] = mine;
             }
-            float w = weight(since[b], fades[b].now);
+            float w = weight(since[b], fades[b].now), on = carried(last - since[b], fades[b].now);
             for (int k = b * Rig.CHANNELS; k < (b + 1) * Rig.CHANNELS; k++) {
-                plain.values[k] = w >= 1f ? target.values[k] : from.values[k] + (target.values[k] - from.values[k]) * w;
+                float was = plain.values[k], left = from.values[k] + (k % Rig.CHANNELS < 6 ? drift[k] * on : 0);       // a size does not go on
+                plain.values[k] = w >= 1f ? target.values[k] : left + (target.values[k] - left) * w;
+                if (step > 1e-4) speeds[k] = first ? 0 : (float) ((plain.values[k] - was) / step);
             }
         }
         for (int l = 0; l < lightSource.length; l++) {
@@ -224,6 +244,7 @@ public final class Animator {
         }
         plain.copyTo(out);
         turnHead(over != null ? over : ground, first ? 1.0 : 1 - Math.exp(-step * 9), lookYaw, lookPitch);
+        if (sway != null) sway.apply(out);
         return out;
     }
 
@@ -245,6 +266,12 @@ public final class Animator {
     private static boolean lit(Rig.Clip clip, int light) {
         for (Rig.Track t : clip.lights()) if (t.bone() == light) return true;
         return false;
+    }
+
+    /** For how many seconds of its old speed something has gone on, so long after a fade began: ever slower, a third of the fade at most. */
+    private static float carried(double since, float fade) {
+        double slows = fade * CARRIES;
+        return slows <= 0 || Double.isInfinite(since) ? 0 : (float) (slows * (1 - Math.exp(-since / slows)));
     }
 
     private float weight(double start, float fade) {

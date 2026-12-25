@@ -236,12 +236,21 @@ public final class Fight extends Goal {
             float yaw = yaw(target.position());
             double apart = goes.distance(mob, target);
             boolean in = goes.far() < 5 && goes.before(mob) > 0 && apart > goes.far() * 0.4 && off(target) < 45 && mob.onGround() && legs.steps(1, 0, yaw);
-            mob.steps().step(in ? 1 : 0, 0, in ? WALK : 0, yaw);
+            if (in || !walksOn(goes, target, style, yaw)) mob.steps().step(in ? 1 : 0, 0, in ? WALK : 0, yaw);
         } else if (goes.far() < 5) {
             mob.swim().goTo(beside(target, goes.far()), 0.6);
         } else if (goes.aims(mob)) {
             mob.swim().look(target);
         }
+    }
+
+    /** While its legs are free, such as for a shot, it goes on around its enemy, and backwards from who comes too near. */
+    private boolean walksOn(Attack goes, LivingEntity target, Style style, float yaw) {
+        if (goes.far() < 5 || !mob.definition().roams().contains(goes.clip()) || !mob.onGround()) return false;
+        double ahead = mob.distanceTo(target) < style.near ? -0.7 : 0, aside = side * style.circle;
+        if (ahead == 0 && Math.abs(aside) < 0.05 || !legs.steps(ahead, aside, yaw)) return false;
+        mob.steps().step(ahead, aside, SIDE, yaw);
+        return true;
     }
 
     /** Where it is close enough, on its own side of them: not inside them. */
@@ -267,7 +276,11 @@ public final class Fight extends Goal {
             mob.flight().goTo(target.position(), 0.5, Math.max(1, mob.flight().above()));
         } else if (up()) mob.flight().watch(target);
         else if (mob.swimming()) mob.swim().look(target);
-        else mob.steps().step(0, 0, 0, yaw(target.position()));
+        else {                                             // it goes on as it turns, in a bend
+            float yaw = yaw(target.position());
+            boolean on = !near && legs.steps(1, 0, mob.getYRot());
+            mob.steps().step(on ? 0.6 : 0, 0, on ? 1 : 0, yaw);
+        }
     }
 
     // ---- up and down ----

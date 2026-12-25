@@ -16,6 +16,8 @@ WORDS = {
     "Mod.entity(look=)": "head_tracking look_at eye_contact stare",
     "Mod.entity(seats=)": "seat passenger passengers sit",
     "Mod.entity(flinch=)": "recoil jolt stagger hit_reaction",
+    "Mod.entity(sways=)": "tail ear hair cape secondary_motion jiggle spring follow_through drag inertia overlap",
+    "Mod.entity(weight=)": "heavy mass acceleration inertia momentum lean banking tilt smooth",
     "Mod.entity(drops=)": "loot loot_table drop",
     "Mod.entity(xp=)": "xp experience",
     "Play": "test tests unit_test game_test assert verify quality scenario",

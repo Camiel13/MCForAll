@@ -17,6 +17,7 @@ import mcforall.runtime.rig.Animator;
 import mcforall.runtime.fx.Surface;
 import mcforall.runtime.rig.Pose;
 import mcforall.runtime.rig.Rig;
+import mcforall.runtime.rig.Sway;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -115,6 +116,8 @@ public class CarriedMob extends PathfinderMob {
     private boolean hangs = true;                          // it waits for a place to spare, so that one that comes late does not stop it
     private float steering;                                // degrees that it turned in the last tick, to the right
     private int steered;                                   // the tick in which that was
+    private Sway sway;
+    private Vec3 push = Vec3.ZERO;                         // what its feet add to its speed in this tick
     private float lean, leanO;                             // degrees that it leans up now, and a tick ago
     private Quaternionfc sent;                             // how it lay when the game last told where it was
 
@@ -549,7 +552,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** From its own space to the world, with the way that it lies. */
     private Vec3 toWorld(Vec3 local) {
-        Vec3 p = Pose.toWorld(local, yBodyRot);
+        Vec3 p = Pose.toWorld(sway() == null ? local : sway.place(local), yBodyRot);
         Quaternionf t = definition().turnsFreely() ? turn(1f) : null;
         float half = definition().height() / 2, scale = getScale();
         if (t == null) return scale == 1 ? p : p.scale(scale);
@@ -1078,8 +1081,10 @@ public class CarriedMob extends PathfinderMob {
             }
         }
         Pose pose = pose();
+        Sway leans = sway();
         for (BodyPart p : parts) {
-            Vec3 at = toWorld(pose.point(p.shape.bone(), p.shape.x(), p.shape.y(), p.shape.z())).add(position());
+            Vec3 local = pose.point(p.shape.bone(), p.shape.x(), p.shape.y(), p.shape.z()), at = toWorld(local).add(position());
+            p.leans(leans == null ? Vec3.ZERO : Pose.toWorld(leans.place(local).subtract(local), yBodyRot).scale(getScale()));
             p.setOldPosAndRot();
             p.fit(getScale());
             p.setPos(at.x, at.y - p.getBbHeight() / 2, at.z);
@@ -1377,7 +1382,48 @@ public class CarriedMob extends PathfinderMob {
         if (animator == null) animator = new Animator(d.rig(), d.look());
         float body = Mth.rotLerp(partialTick, yBodyRotO, yBodyRot);
         float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, yHeadRotO, yHeadRot) - body);
-        return animator.update(clipState(), (tickCount - 1 + partialTick) / 20.0, walkingSpeed() / getScale(), head, getXRot(partialTick));
+        double now = (tickCount - 1 + partialTick) / 20.0, speed = walkingSpeed() / getScale();
+        ClipState s = clipState();
+        if (d.sway() == null || s.posed()) return animator.update(s, now, speed, head, getXRot(partialTick));
+        if (sway == null) sway = new Sway(d.sway(), d.rig());
+        boolean dead = isDeadOrDying();
+        sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()));
+        return animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover")));
+    }
+
+    /** How its body answers to its real movement at the moment of the last pose, or null. */
+    public Sway sway() {
+        return clipState().posed() ? null : sway;
+    }
+
+    /** Something heavy gets going and halts in its own time: it pushes itself off a little harder every tick, and a little less when it is there. */
+    @Override
+    public void moveRelative(float speed, Vec3 input) {
+        float ticks = definition().heavy() * getScale();
+        if (ticks < 1.2f || !onGround() || isVehicle() || isInWater() || isInLava() || isDeadOrDying()) {
+            push = Vec3.ZERO;
+            super.moveRelative(speed, input);
+            return;
+        }
+        push = mcforall.runtime.behavior.Steps.push(push, input, speed, getYRot(), getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED), ticks);
+        if (input.lengthSqr() < 1e-7 && push.lengthSqr() > 1e-7) {           // it does not slide off an edge where it wanted to halt
+            Vec3 next = push.scale(2.2).add(getDeltaMovement().multiply(1, 0, 1));
+            if (level().noCollision(this, getBoundingBox().move(next.x, -maxUpStep() - 0.5, next.z))) {
+                push = Vec3.ZERO;
+                setDeltaMovement(getDeltaMovement().multiply(0, 1, 0));
+            }
+        }
+        setDeltaMovement(getDeltaMovement().add(push));
+    }
+
+    /** It comes out of a dash or a leap with this speed, and goes on from there. */
+    public void carryOn() {
+        push = definition().heavy() * getScale() < 1.2f ? Vec3.ZERO : getDeltaMovement().multiply(0.4, 0, 0.4);
+    }
+
+    /** The part of the way to another speed that something of its weight gets in one tick, for a dash. */
+    public double nimble() {
+        return 1 / Math.max(1, definition().heavy() * getScale() * 0.5);
     }
 
     /** Where a locator of the model is in the world right now, or null when the model does not have it. */

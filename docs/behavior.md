@@ -60,6 +60,9 @@ A creature with attacks and `b.hunt()` fights well without any setting. It choos
 and moves around its enemy in the meantime. Somebody small is quick and circles, somebody large takes its time, who only reaches far keeps its distance, and who can fly spends part of the fight in the air. When it gets no
 further it goes around, jumps, or flies.
 
+A blow begins out of its walk, and it steps in until that lands. A shot goes on while it walks around its enemy, when the clip leaves its legs alone; give the clip legs, with `gait.stand` for example, and it
+stands still for it.
+
 `b.fight(...)` changes that. Everything that you leave out stays as fits its body.
 
 ```python

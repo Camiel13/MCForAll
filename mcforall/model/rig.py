@@ -180,6 +180,12 @@ def chain(parent: Bone, name: str, points, light: "str | None" = None, density: 
     puts tapering boxes along it. Use `c.bones` for the bone list, `c.points` for the joint coordinates, and `c.part(i)`
     for the `(start, end)` pair of bone `i` (e.g. `bone.beam(*c.part(i), ...)`).
     """
+    made = _row(parent, name, points, light, density)
+    parent.model._chains.append(([b.name for b in made], tuple(b - a for a, b in zip(made.points[0], made.points[-1]))))
+    return made
+
+
+def _row(parent: Bone, name: str, points, light=None, density=None) -> Chain:
     points = [vec(p, f"chain {name!r}") for p in points]
     if len(points) < 2:
         raise McfaError(f"chain {name!r}", "it has fewer than two points", "give the start and the end of every bone")
@@ -237,7 +243,7 @@ def arm(parent: Bone, name: str, joints, fingers=(), light: "str | None" = None,
     for part, at in zip(("upper", "lower", "hand"), joints):
         parent = parent.bone(f"{name}_{part}", at, light=light, density=density)
         bones.append(parent)
-    return Arm(name, bones, joints, [chain(parent, f"{name}_finger{k + 1}_", points) for k, points in enumerate(fingers)])
+    return Arm(name, bones, joints, [_row(parent, f"{name}_finger{k + 1}_", points) for k, points in enumerate(fingers)])
 
 
 def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers, angles, bone, skin, thickness: float = 3.0,

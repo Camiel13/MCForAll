@@ -228,6 +228,7 @@ class Model:
         self._clips: list[ClipBuilder] = []
         self._poses: dict = {}
         self._light: list = []
+        self._chains: list = []                        # what rig.chain made
         self._told: list = []                          # what could not come along from a file
         self._paced = False                            # the speed of walking clips follows from the feet
 
@@ -312,12 +313,12 @@ class Model:
         from ..anim.poses import make
         return make(self, name, turns, move, base)
 
-    def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0, blend: float = ir.BLEND) -> ClipBuilder:
+    def clip(self, name: str, length: float, loop: "bool | str" = False, speed: float = 0.0, look: float = 1.0, blend: "float | None" = None) -> ClipBuilder:
         """Add an animation clip of `length` seconds. loop: True, False, or "hold" to stay on the last frame.
 
         speed: for walking: the speed in blocks per second at which the feet stand still on the ground. The game plays
         the clip faster or slower with the real speed. look: how much the head still follows a target meanwhile, 0 to 1. blend:
-        seconds in which it goes over into whatever comes after it: 0 for a trap that snaps shut, 0.8 for somebody who gets up slowly. What begins always takes 0.25,
+        seconds in which it goes over into whatever comes after it: 0 for a trap that snaps shut, 0.8 for somebody who gets up slowly (default: 0.25, and longer for something large). What begins always takes 0.25,
         so an attack is as fast as it was made.
         """
         if any(c.name == name for c in self._clips):
@@ -355,6 +356,7 @@ class Model:
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
         made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light)
+        made.chains = list(self._chains)
         apart(made)
         made.told = list(self._told)
         for c in self._clips if self._paced else ():

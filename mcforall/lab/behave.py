@@ -46,6 +46,7 @@ LIMITS = {
     "sharp": Limit("turns more than 30 degrees in one tick, per minute", 3, "", "something turns it at once: tp, or a clip"),
     "shaky": Limit("turns back and forth, per minute", 12, "", "two behaviors want something else"),
     "stops": Limit("stops or starts, per minute", 80, "", "its attacks are short and follow each other at once"),
+    "jolts": Limit("starts or halts dead between its attacks, per minute", 3, "", "something pushes it, or weight=0 on something large"),
     "spin": Limit("most turning in 5 seconds", 540, " degrees", "it runs in circles"),
     "askew": Limit("flies or swims backwards or sideways", 3, "%", "something moves it that does not turn it: a push, or `drift=True` when it is meant to"),
     "same": Limit("the same attack twice in a row", 50, "%", "it has only one that fits at that distance"),
@@ -117,12 +118,16 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True, drif
     # Its nose and the way that it goes. A yaw of 0 is towards +z
     askew = [False] + [not drifts and bool(b["air"] or b["swims"]) and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > FAST
                        and abs(_turn(b["yaw"], math.degrees(math.atan2(a["x"] - b["x"], b["z"] - a["z"])))) > ASKEW for a, b in zip(ticks, ticks[1:])]
+    # A change of more than half its usual top speed in one tick, on its feet, in the air or in the water; an attack may be sudden, and so is a moment after it
+    ways, top = [(b["x"] - a["x"], b["z"] - a["z"]) for a, b in zip(ticks, ticks[1:])], sorted(step)[int(n * 0.9)]
+    jolts = [i for i in range(12, n) if math.dist(ways[i - 1], ways[i - 2]) > max(0.05, top * 0.5) and not any(t["attack"] for t in ticks[i - 12:i + 1])
+             and all(t["ground"] or t["air"] or t["swims"] for t in ticks[i - 2:i + 1])]
     gaps = [(b["tick"] - a["tick"]) / TICKS for a, b in zip(did, did[1:])]
     out = {
         "seconds": round(n / TICKS, 1),
         "idle": round(100 * sum(k for _, k in idle) / n, 1), "idle_longest": round(max((k for _, k in idle), default=0) / TICKS, 1), "stuck": share(stuck), "askew": share(askew),
         "body": share([t["stuck_in"] for t in ticks]), "limbs": share([t["limbs"] > 0 for t in ticks]), "sharp": round(len(quick) / minutes, 1), "shaky": round(len(shaky) / minutes, 1),
-        "stops": round(len(going) / minutes, 1), "spin": round(max(spins, default=0)), "jumps": round(sum(s > 1.5 for s in step) / minutes, 1),
+        "stops": round(len(going) / minutes, 1), "jolts": round(len(jolts) / minutes, 1), "spin": round(max(spins, default=0)), "jumps": round(sum(s > 1.5 for s in step) / minutes, 1),
         "in_air": share([t["air"] for t in ticks]), "high": share([t["air"] and t["high"] > 3 for t in ticks]), "takeoffs": sum(b["air"] and not a["air"] for a, b in zip(ticks, ticks[1:])),
         "wander": round(max(math.hypot(x, z) for x, _, z in at), 1), "speed": round(sum(step) / n * TICKS, 2),
     }

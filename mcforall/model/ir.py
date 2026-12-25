@@ -3,6 +3,7 @@
 Space: model pixels (16 = one block), as in Bedrock geometry files. +Y is up and the model looks
 towards -Z. The model's own right hand is at -X. Rotations are degrees in file convention, see pose.py.
 """
+import math
 import re
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -104,7 +105,7 @@ class Clip:
     loose: list[str] = field(default_factory=list)     # bones that physics lets fall, so they may end up in each other
     short: dict[str, tuple[float, float]] = field(default_factory=dict)          # foot or hand that cannot reach its place -> pixels, when
     fits: dict[str, float] = field(default_factory=dict)                         # foot that cannot take such long steps -> length of the clip that it can do
-    blend: float = BLEND
+    blend: "float | None" = None                       # None: what fits the size of what has it
     ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
 
 
@@ -117,6 +118,7 @@ class Model:
     texture: np.ndarray                                # (height, width, 4) uint8
     glow: np.ndarray | None = None                     # (height, width, 3) uint8: light added on top, same layout
     told: list = field(default_factory=list)           # (what, what to do): what could not come along from a file
+    chains: list = field(default_factory=list)         # (names of bones, the way that they point): every chain that was made
 
     @property
     def cube_count(self) -> int:
@@ -184,6 +186,8 @@ class Entity:
     variants: list = field(default_factory=list)       # Variant: other ways that it can look, besides its own model
     sizes: "tuple[float, float]" = (1.0, 1.0)          # one is made between these, 1 as the model is
     flinch: "float | None" = None                      # degrees that a blow throws it back, or None for what fits its size
+    sways: list = field(default_factory=list)          # (names of bones, the way that they point): what swings after its body
+    weight: float = 1.0                                # how heavy it moves, 1 for what fits its size
 
     def ways(self) -> list:
         """Every way that it can look: first its own model, without a name."""
@@ -202,6 +206,46 @@ class Entity:
     def turns_freely(self) -> bool:
         """Physics turn the whole of it, whatever its clips do, or it leans when it dives."""
         return any(getattr(b, "params", {}).get("shape" if b.type == "mcforall:body" else "tilt") for b in self.behavior if getattr(b, "type", None) in ("mcforall:body", "mcforall:swim"))
+
+
+def heavy(e: Entity) -> float:
+    """Ticks that it takes to get up to speed on foot. A fox needs two, an elephant ten; under 1.2 nobody sees it."""
+    ticks = min(14.0, 2.2 * (e.width * e.height) ** 0.5 * e.weight)
+    return round(ticks, 2) if e.alive and ticks > 1.2 else 0.0
+
+
+def leaving(e: Entity, c: Clip) -> float:
+    """Seconds in which it goes over from this clip into the next one: longer for something large, when nothing else was asked."""
+    return c.blend if c.blend is not None else round(BLEND * min(2.4, max(1.0, max(e.width, e.height) ** 0.5)), 2)
+
+
+def roams(e: Entity) -> list[str]:
+    """The actions that leave its legs alone, so that it can go on walking meanwhile. Legs are the bones with a foot, or else what walking moves and standing does not."""
+    clips, still = e.model.clips, e.moves.get("idle")
+    legs = {b.name for b in e.model.bones if b.foot}
+    if not legs and e.moves.get("walk") in clips:
+        legs = set(clips[e.moves["walk"]].tracks) - set(clips[still].tracks if still in clips else ())
+    return [n for n, c in clips.items() if c.loop != "loop" and not legs & set(c.tracks)] if legs else []
+
+
+def sway(e: Entity) -> "dict | None":
+    """How its body answers to the way that it really moves, on top of every clip: the numbers for `rig/Sway.java` and for `export/swaying.py`. None for a thing."""
+    kinds = {getattr(b, "type", None) for b in e.behavior}
+    if not e.alive or "mcforall:body" in kinds or not (e.weight or e.sways):
+        return None
+    size, w, flies, tilts = max(1.0, e.width, e.height), min(1.5, e.weight), "mcforall:fly" in kinds, e.turns_freely()
+    swing, falls = math.tau * max(0.6, 1.6 / size ** 0.5), math.tau * 2.6 / size ** 0.5
+    bones = []
+    for names, way in e.sways:
+        n, long = len(names), math.sqrt(sum(v * v for v in way)) or 1.0
+        shares = [1 + 0.6 * i / max(1, n - 1) for i in range(n)]
+        much = (0.6 if n == 1 else 1.0) / sum(shares) / long
+        bones += [(name, round(i / max(1, n - 1), 3), *(round(v * much * share, 4) for v in way)) for i, (name, share) in enumerate(zip(names, shares))]
+    swung = {name for names, _ in e.sways for name in names}
+    return {"lean": 7 * w / max(1.0, e.width) ** 0.5, "bank": 30 * w / size ** 0.25, "climb": 0.7 * w if flies and not tilts else 0.0, "nod": 0.0 if tilts else 5 * w / size ** 0.25,
+            "soft": 7 / size ** 0.5, "spring": swing * swing, "damp": 0.8 * swing, "late": swing * 0.8, "kick": 0.25 * w, "press": falls * falls, "press_damp": falls,
+            "beat": 0.12 if flies and w else 0.0, "middle": e.height / 2 if flies else 0.0, "bones": bones,
+            "calm": [n for n, c in e.model.clips.items() if c.loop != "loop" and swung & set(c.tracks)]}
 
 
 def flags(entity: Entity) -> list[str]:

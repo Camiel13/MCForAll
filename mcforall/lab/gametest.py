@@ -1116,7 +1116,7 @@ def _collides(t, mod, kind, e):
         slow, fast, faster = max(0.4, p["above"] * 0.5), p["above"] + 6, p["above"] + 12
         for speed in (slow, fast, faster):
             trial.clear()
-            away = 1.25 + max([e.width / 2, *(x.width / 2 - x.center[2] / 16 for x in mine)])          # it looks south, and its model north
+            away = (1.25 if body else 0.8) + max([e.width / 2, *(x.width / 2 - x.center[2] / 16 for x in mine)])          # it looks south, and its model north. Feet brake at once, so that one has to be there in its first tick
             if players:
                 trial.cmd(f"gamemode survival {who}", f"effect give {who} minecraft:instant_health 1 5 true", f"tp {who} 0.5 {G} {0.5 + away:.2f}")
             else:
@@ -1128,6 +1128,9 @@ def _collides(t, mod, kind, e):
             if not body:
                 trial.until(_there, 3)
                 _meet(p["when"])
+                # It has to look that way first, and not walk by itself: a hitbox on its nose would come from the side
+                trial.cmd(f"attribute {ME} minecraft:movement_speed base set 0", f"tp {ME} 0.5 {G} 0.5 0 0")
+                time.sleep(0.4)
                 trial.cmd(f"tp {ME} 0.5 {G} 0.5 0 0", f"mcfa push {ME} 0 0 {speed}")
             trial.until(lambda: trial.number(who, "Health") < before, 1.5, 0.05)
             _rest(0.5)

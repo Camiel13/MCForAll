@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Rig;
+import mcforall.runtime.rig.Sway;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
@@ -22,13 +23,16 @@ import java.util.Set;
  * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
  * {@code life}: how it takes part in the world. {@code smallest, largest}: between which sizes one is made, 1 as the model is.
+ * {@code heavy}: ticks that it needs to get up to speed on foot, or 0. {@code roams}: actions that leave its legs alone, so that it can walk on. {@code sway}: how its body answers to its real
+ * movement, or null.
  */
 public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
-                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span) {
+                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span,
+                               float heavy, Set<String> roams, Sway.Shape sway) {
     public static final int FORMAT = 14;
 
     /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
@@ -76,7 +80,9 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
                 json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")),
                 variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat(), json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
-                json.has("span") ? json.get("span").getAsFloat() : 0);
+                json.has("span") ? json.get("span").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
+                json.has("roams") ? Set.copyOf(strings(json.getAsJsonArray("roams"))) : Set.of(),
+                !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")));
     }
 
     private static List<Variant> variants(JsonObject json) {

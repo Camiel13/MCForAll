@@ -82,7 +82,8 @@ public final class Collide implements Behavior {
         double step = mob.onGround() ? Math.max(0, now.y - before.y) : 0;
         List<Mover> fast = null;
         for (BodyPart p : parts) {
-            double x = p.getX() - p.xo, y = p.getY() - p.yo - step, z = p.getZ() - p.zo, far = x * x + y * y + z * z;
+            Vec3 leaned = p.tipped();
+            double x = p.getX() - p.xo - leaned.x, y = p.getY() - p.yo - step - leaned.y, z = p.getZ() - p.zo - leaned.z, far = x * x + y * y + z * z;
             if (far < least || far > JUMP * JUMP) continue;
             if (fast == null) fast = new ArrayList<>();
             fast.add(new Mover(p.getBoundingBox(), new Vec3(x, y, z)));

@@ -58,6 +58,7 @@ mod.entity(
 | `attributes={"armor": 8, "knockback_resistance": 1}` | other numbers of the game |
 | `takes={"fire": 0, "projectile": 0.5, "freezing": 2}` | what kinds of damage count for; with fire at 0 it does not burn |
 | `flinch=12` | how many degrees a blow throws it back for a moment, on top of whatever it does. By itself a small creature a lot and a large one hardly, and one with a clip `hurt` not; `0` for never |
+| `weight=2`, `sways=[tail, ear]` | how heavy it moves, and what swings after its body: see [clips](clips.md) |
 
 - `kind="monster"` comes near players, mostly in the dark, goes away far from them, and is not there in Peaceful. `kind="animal"` comes with new
   land and stays. What you summon or place yourself always stays.

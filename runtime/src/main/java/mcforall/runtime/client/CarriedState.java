@@ -11,4 +11,5 @@ final class CarriedState extends LivingEntityRenderState {
     boolean[] hidden;        // per bone, or null
     Quaternionf turn;        // for free physics, or null
     float flinch;            // degrees that it leans back from a blow
+    float roll, pitch, press, middle;        // how its body answers to its movement, see Sway
 }

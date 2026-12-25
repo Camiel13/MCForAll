@@ -5,6 +5,7 @@ import com.mojang.math.Axis;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.rig.Jolt;
+import mcforall.runtime.rig.Sway;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -67,6 +68,13 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
         super.setupRotations(entity, stack, age, bodyRot, partialTick, scale);
         float flinch = definition.flinch() * Jolt.at(entity.hurtTime - partialTick);
         if (flinch != 0) stack.mulPose(Axis.XP.rotationDegrees(flinch));
+        Sway sway = entity.sway();
+        if (sway == null) return;
+        stack.translate(0, sway.middle(), 0);
+        stack.mulPose(Axis.ZP.rotationDegrees(-sway.roll()));            // here its right is at +x, in the model at -x
+        stack.mulPose(Axis.XP.rotationDegrees(sway.pitch()));
+        stack.translate(0, -sway.middle(), 0);
+        stack.scale(1 + sway.press() / 2, 1 - sway.press(), 1 + sway.press() / 2);
     }
 
     /** The picture is larger than the hitbox: a wing can be in view while the body is not. */

@@ -37,10 +37,59 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `fly`, `hover`, `swim`, `float`).
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
-works while walking. Every change between clips blends in a quarter of a second, per bone. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy
-that comes to rest, `0` for a machine that snaps back.
+works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
+freezes in between. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
 
 `look=[*neck, head]` in `mod.entity` turns those bones towards the target, on top of every clip. `model.clip(..., look=0)` switches that off.
+
+## A body that answers to its movement
+
+A clip does not know that the creature turns, halts or lands just then. The game adds that on top of every clip, on Java and Bedrock, without any setting:
+
+- it leans into a bend, on foot a little and in the air a lot; its nose goes up and down when it climbs, dives, gets going or halts
+- it gives way for a moment when it lands
+- tails, tentacles and other chains that point back or down swing after it, and swing out when it stands still again
+- wings beat faster when it climbs, and slower when it goes down
+- on foot it takes its time to get going and to halt: a fox two ticks, an elephant half a second
+
+Two settings of `mod.entity` change it. `sways=[tail, left_ear, right_ear]` says what swings, with chains, bones or their names: `()` is nothing, and leaving it out is every `rig.chain` that points
+back or down and carries nothing else. `weight=2` moves twice as heavy as its size, `0` starts, halts and turns without any of this.
+
+```python
+from mcforall import Model, behavior as b, chains, gait, mat, mod, rig
+
+fur, tip = mat.color("#c8702e"), mat.color("#f0e3cc")
+fox = Model("fox")
+body = fox.bone("body", (0, 8, 0))
+body.box((3.6, 5, 12), fur, center=(0, 10, 0))
+legs = []
+for end, z in (("front", -4), ("back", 4)):
+    leg = rig.leg(body, f"left_{end}", [(2.4, 9, z), (2.6, 5, z + 0.8), (2.6, 1, z)]).dress([(1.8, 2.2), 1.4], fur)
+    leg.foot.box((1.8, 1, 2.6), tip, center=(2.6, 0.5, z - 0.4))
+    legs += [leg, leg.mirrored()]
+tail = rig.chain(body, "tail", rig.curve((0, 10, 6), (0, 9, 11), (0, 8, 18), count=5)).dress([2.4, 3.4, 1.6], fur)
+head = body.bone("head", (0, 11, -6))
+head.box((4.4, 4, 5), fur, center=(0, 12, -8))
+head.locator("mouth", (0, 11, -10.6))
+ears = []
+for side, x in (("left", 1.4), ("right", -1.4)):
+    ear = head.bone(f"{side}_ear", (x, 14, -7))
+    ear.box((1.4, 2.4, 0.8), tip, center=(x, 15, -7))
+    ears.append(ear)
+
+walk = fox.clip("walk", 0.35, loop=True, speed=1.4)
+gait.body(walk, body, bob=0.3, sway=0.3, lower=1.2)
+chains.follow(walk, tail)                              # the swing of the walk itself
+gait.walk(walk, legs, lift=1.5)
+bite = fox.clip("bite", 0.6).rotate("head", {0: (0, 0, 0), 0.2: (-25, 0, 0), 0.3: (25, 0, 0), 0.6: (0, 0, 0)}, ease="smooth").mark("hit", 0.3)
+
+mod.entity("fox", fox, width=0.7, height=0.9, speed=0.3, look=head, sways=[tail, *ears], behavior=[b.wander(), b.hunt(), b.melee("bite", damage=3, reach=1.3, at="mouth")])
+```
+
+- An action that moves those bones itself, such as a blow with the tail, does so exactly as you drew it: they stop swinging for as long as it lasts.
+- Hitboxes, locators and riders go along with all of it. A thing (`alive=False`) and what `b.body` moves have none of it: physics turn those.
+- `mcfa check` and the pictures show the clips alone. Leave a tail some room beside the legs, for it goes up to 45 degrees aside in a sharp turn.
+- An action that leaves the legs alone lets it walk on: see [how it fights](behavior.md).
 
 ## Building blocks
 

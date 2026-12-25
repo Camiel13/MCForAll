@@ -309,7 +309,7 @@ class Mod:
 
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None) -> Entity:
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None, sways=None, weight: float = 1.0) -> Entity:
         """Add an entity that players can summon as `<mod id>:<name>`: a creature, or a thing such as a chair, a cart or a rock.
 
         alive: True is a creature. False is a thing: a blow does not turn it red or make it cry out, it does not push anybody and nobody pushes it, nothing poisons, freezes
@@ -335,7 +335,9 @@ class Mod:
         variants: other ways that it can look, by name: `{"black": wolf("#222222"), "grey": (wolf("#888888"), 0.3)}`, models with the same bones, and how often one comes against 1 for
         the model itself. Each one that appears gets one of them and keeps it; `behavior.on(..., variant="black")` and `/mcfa variant` change it. sizes: the smallest and the largest, such
         as `(0.85, 1.15)` times the model, for one size `1.5`. behavior.breed lets them have young. flinch: how many degrees a blow throws it back for a moment, on top of whatever it does, 0 to 45; by itself a small creature a lot,
-        a large one a little, and none that has a "hurt" clip. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
+        a large one a little, and none that has a "hurt" clip. sways: what swings after its real movement, on top of every clip: bones or chains such as `[tail, left_ear, right_ear]`; by itself every
+        `rig.chain` that points back or down, and `()` is none. weight: how heavy it moves: how long it takes to get going and to halt, how far it leans into a bend and gives way when it lands. 1 is what fits
+        its size, 2 twice as heavy, 0 none of that. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached
         from .fx.effect import Effect
@@ -382,7 +384,8 @@ class Mod:
                                      _parts(where, baked, hitboxes), on_death,
                                      "hurt" if "hurt" in baked.clips else None, "death" if "death" in baked.clips else None, attached, fogs,
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
-                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes), flinch=flinch)
+                                     wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes), flinch=flinch,
+                                     sways=_sways(where, baked, sways, look), weight=float(weight) if isinstance(weight, (int, float)) and 0 <= weight <= 5 else _heavier(where, weight))
         if flinch and not alive:
             raise McfaError(where, "flinch is for a creature, and this is a thing", "add alive=True, or leave flinch out")
         if flinch and (not 0 < flinch <= 45 or self.entities[name].turns_freely()):
@@ -992,6 +995,40 @@ def _look(where, model, look) -> Look | None:
     # The head turns more than the bones before it
     share = [1.0] * (len(names) - 1) + [2.0]
     return Look([(n, round(w / sum(share), 4)) for n, w in zip(names, share)])
+
+
+def _heavier(where, weight):
+    raise McfaError(where, f"weight={weight!r} is not possible", "use 0 to 5: 1 is what fits its size, 0 starts, halts and turns without any")
+
+
+def _sways(where, model, sways, look) -> list:
+    """What swings after the body: (names, the way that they point). By itself every chain that points back or down and carries nothing but itself."""
+    known = {b.name: b for b in model.bones}
+    if sways is None:
+        above = set()                                  # what something else hangs on, such as a spine with legs, or a neck with a head
+        for b in model.bones:
+            if b.foot or b.name in {n for n, _ in (look.bones if isinstance(look, Look) else _look(where, model, look).bones if look is not None else ())}:
+                while b:
+                    above.add(b.name)
+                    b = known.get(b.parent)
+        return [(list(names), way) for names, way in model.chains if not above & set(names) and all(n in known for n in names) and (way[2] > 0 or way[1] < -abs(way[2]) - abs(way[0]))]
+    out = []
+    for one in [sways] if isinstance(sways, str) or hasattr(sways, "cubes") or hasattr(sways, "points") else sways:
+        names = [getattr(b, "name", b) for b in ([one] if isinstance(one, str) or hasattr(one, "cubes") else one)]
+        for n in names:
+            if n not in known:
+                raise McfaError(where, f"sways: there is no bone {n!r}", "use bones of this model, such as a tail from rig.chain or an ear: sways=[tail, ear]")
+        first, end = known[names[0]], known[names[-1]]
+        tip = getattr(one, "points", None)
+        if tip:
+            tip = tip[-1]
+        elif end.cubes:                                # to the far end of its last boxes
+            tip = [2 * sum(c.origin[k] + c.size[k] / 2 for c in end.cubes) / len(end.cubes) - end.pivot[k] for k in range(3)]
+        else:
+            tip = end.pivot
+        way = tuple(b - a for a, b in zip(first.pivot, tip))
+        out.append((names, way if any(way) else (0.0, 0.0, 1.0)))
+    return out
 
 
 def _parts(where, model, hitboxes) -> list:

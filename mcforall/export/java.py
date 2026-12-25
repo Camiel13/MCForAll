@@ -123,7 +123,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "glowing": glowing_bones(e.model),
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
-        "rig": rig(mod, e.model),
+        "rig": rig(mod, e),
         "behavior": [{"type": b.type, **params(mod, b), **(body(e, b) if b.type == "mcforall:body" else {})} for b in sorted(e.behavior, key=lambda b: b.type in LAST)],
         "parts": [{"name": p.name, "bone": p.bone, "center": numbers(p.center), "width": number(p.width), "height": number(p.height),
                    "damage": number(p.damage)} for p in e.parts],
@@ -136,8 +136,13 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
         "life": _life(mod, e),
         "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else []} for v in e.ways()], "sizes": numbers(e.sizes),
-        "flinch": number(e.flinches()),
+        "flinch": number(e.flinches()), "heavy": number(ir.heavy(e)), "roams": ir.roams(e), "sway": _sway(e),
     }
+
+
+def _sway(e: ir.Entity) -> "dict | None":
+    s = ir.sway(e)
+    return s and {**{k: number(v) for k, v in s.items() if isinstance(v, (int, float))}, "bones": [[name, *numbers(more)] for name, *more in s["bones"]], "calm": s["calm"]}
 
 
 def _sound(mod: Mod, name: "str | None"):
@@ -331,8 +336,9 @@ def span(e: ir.Entity) -> float:
     return round(max(0.0, side - e.width / 2), 2)
 
 
-def rig(mod: Mod, m: ir.Model) -> dict:
+def rig(mod: Mod, e: ir.Entity) -> dict:
     """Skeleton and clips as numbers: the runtime poses them on server and client."""
+    m = e.model
     index = {b.name: i for i, b in enumerate(m.bones)}
 
     def flat(keys):
@@ -341,7 +347,7 @@ def rig(mod: Mod, m: ir.Model) -> dict:
         "bones": [[b.name, index[b.parent] if b.parent else -1, numbers(b.pivot), numbers(b.rotation), b.light] for b in m.bones],
         "locators": {n: [b.name, numbers(p)] for b in m.bones for n, p in b.locators.items()},
         "clips": [{
-            "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look), **({"blend": number(c.blend)} if c.blend != ir.BLEND else {}),
+            "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look), **({"blend": number(ir.leaving(e, c))} if ir.leaving(e, c) != ir.BLEND else {}),
             "tracks": [[index[bone], CHANNEL[channel], flat(keys)] for bone, tracks in c.tracks.items() for channel, keys in tracks.items()],
             "lights": {n: flat([(t, (v,)) for t, v in keys]) for n, keys in c.lights.items()},
             "marks": {n: number(t) for n, t in c.marks.items()}, "sounds": cues(mod, c.sounds),

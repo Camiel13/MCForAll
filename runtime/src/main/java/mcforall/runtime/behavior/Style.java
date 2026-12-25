@@ -54,7 +54,7 @@ public final class Style implements Behavior {
             near = shortest > 5 ? Math.min(shortest * 0.4, 7) : 0.5 + wide * 0.4;
             far = shortest > 5 ? Math.min(shortest * 0.8, 13) : near + 2.5;
         }
-        if (circle < 0) circle = 0.7 * (1 - large);
+        if (circle < 0) circle = 0.7 * (1 - 0.6 * large);
         if (restLeast < 0) {
             restLeast = 0.2 + 0.5 * large;
             restMost = 0.8 + 0.9 * large;

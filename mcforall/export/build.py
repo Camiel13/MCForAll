@@ -69,6 +69,11 @@ def _runtime() -> Path:
     jar = paths.runtime_jar()
     if not jar.is_file():
         _build_runtime(jar)
+    elif paths.CHECKOUT:
+        newer = [p.name for p in sorted((paths.RUNTIME / "src").rglob("*")) if p.is_file() and "test" not in p.relative_to(paths.RUNTIME / "src").parts[0] and p.stat().st_mtime > jar.stat().st_mtime]
+        if newer:
+            print(f"warning: the runtime for Minecraft {paths.VERSIONS['minecraft']} is older than its source ({', '.join(newer[:3])}{' and more' if len(newer) > 3 else ''}): "
+                  f"build it with ./gradlew assemble -Pminecraft={paths.VERSIONS['minecraft']} in {paths.RUNTIME}", file=sys.stderr, flush=True)
     return jar
 
 

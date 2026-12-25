@@ -2,7 +2,7 @@
 import math
 
 from ..errors import McfaError
-from ..model.ir import BLEND, REST, Clip
+from ..model.ir import REST, Clip
 from ..model.pose import sample
 from .motion import flow
 
@@ -26,14 +26,14 @@ class ClipBuilder:
     bones that it moves, so a bite without leg tracks also works while walking.
     """
 
-    def __init__(self, name: str, length: float, loop, speed: float = 0.0, look: float = 1.0, model=None, blend: float = BLEND):
+    def __init__(self, name: str, length: float, loop, speed: float = 0.0, look: float = 1.0, model=None, blend: "float | None" = None):
         if not length > 0:
             raise McfaError(f"clip {name!r}", f"length is {length}", "give a length in seconds above 0")
         if loop not in (True, False, "hold"):
             raise McfaError(f"clip {name!r}", f"loop is {loop!r}", 'use True, False or "hold"')
-        if not isinstance(blend, (int, float)) or not 0 <= blend <= 3:
+        if blend is not None and (not isinstance(blend, (int, float)) or not 0 <= blend <= 3):
             raise McfaError(f"clip {name!r}", f"blend is {blend!r}", "use 0 to 3 seconds")
-        self.name, self.length, self.model, self.blend = name, float(length), model, float(blend)
+        self.name, self.length, self.model, self.blend = name, float(length), model, None if blend is None else float(blend)
         self.loop = {True: "loop", False: "once", "hold": "hold"}[loop]
         self.speed, self.look = float(speed), float(look)
         self._tracks: dict[str, dict[str, list]] = {}
