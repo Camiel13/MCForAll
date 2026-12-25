@@ -574,7 +574,8 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
 
 def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0,
        lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
-       leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None) -> Behavior:
+       leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None,
+       climb: float = 0) -> Behavior:
     """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
 
     to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; or "spot", the ground where its enemy stood when the clip began, so
@@ -589,9 +590,11 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     degrees aside: one of this mod, such as a bomb with body(), or "arrow", "snowball", "small_fireball". summon: `count` creatures that fight along, while fewer than `most` are
     within 32 blocks. teleport: it goes there itself; behind its target when there is room. flag: on ("angry") or off ("!angry"). run: a command, as this creature at that place.
     fly: for something with fly(): "up" takes it off the ground at that mark, and "down" lets it come down after that; the clip of the attack goes on.
+    So a dive that ends on the ground has fly="down" at the mark where it lands. Without that it sweeps up again at once, whatever its clip shows.
 
     until: another mark, up to which it goes on. leap: it jumps, and comes down at the target or the spot exactly at that mark. dash: it runs at so many blocks per second, straight
-    to where its target was at the start. In the air and in the water both go straight through it, also down on its enemy. With a radius everyone who comes that near in the meantime is touched once; with `every`, all of it happens again and again,
+    to where its target was at the start. In the air and in the water both go straight through it, also down on its enemy. climb: in the air or in the water it goes
+    so many blocks up by that mark, below 0 down, such as before a dive. With a radius everyone who comes that near in the meantime is touched once; with `every`, all of it happens again and again,
     so many seconds apart: a beam, a rain of arrows. The game itself counts at most two blows per second on one creature.
     It does nothing to its rider, to friends, or to creatures of its own mod that it does not fight. Players on Bedrock see and feel the same.
     """
@@ -603,8 +606,10 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     to = to or ("self" if dash or not aims else "target")
     if to not in ("target", "self", "spot"):
         raise McfaError(where, f"to={to!r} is not known", 'use "target", "self" or "spot"')
-    if (leap or dash or every) and not until:
-        raise McfaError(where, f"{'leap' if leap else 'dash' if dash else 'every'} goes on for a while", 'say until which mark: until="land"')
+    if climb and (leap or dash):
+        raise McfaError(where, "a climb goes straight up, and does nothing else", 'give the leap or the dash a step of its own, from the mark where the climb ends: at("up", climb=6, until="drop"), at("drop", leap=True, until="land")')
+    if (leap or dash or every or climb) and not until:
+        raise McfaError(where, f"{'leap' if leap else 'dash' if dash else 'climb' if climb else 'every'} goes on for a while", 'say until which mark: until="land"')
     if leap and (to == "self" or damage or burn or push or lift or radius or inflict or dash):
         raise McfaError(where, "a leap goes to its target or to the spot, and does nothing else", 'put the blow in a step of its own at the mark where it lands: at("land", radius=3, damage=6)')
     if dash and to == "target":
@@ -613,14 +618,14 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, "damage with to='self' would hurt itself", 'use to="target", or a radius for everyone around it')
     if fly not in (None, "up", "down"):
         raise McfaError(where, f"fly={fly!r} is not known", 'use "up" or "down"')
-    if not (leap or dash or flag or fly):
+    if not (leap or dash or flag or fly or climb):
         _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
     if ray is not None and to == "self" or teleport and to == "self":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="target" or to="spot"')
     place = at or ("feet" if to == "spot" or to == "self" and radius else "spot" if to == "target" and not throw and ray is None else "hand")
     flag = _when(where, flag, creature=False)
     params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
-              "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly}
+              "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {})}
     return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
                 teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
 

@@ -119,6 +119,7 @@ WORDS = {
     "behavior.attack(when=)": "phase stage",
     "behavior.at": "step moment ability timing hit_frame area_attack aoe",
     "behavior.at(leap=)": "leap jump pounce jump_attack slam",
+    "behavior.at(climb=)": "climb rise ascend dive swoop",
     "behavior.at(dash=)": "dash charge rush lunge ram",
     "behavior.at(teleport=)": "teleport blink warp enderman",
     "behavior.at(throw=)": "projectile shoot fireball missile",

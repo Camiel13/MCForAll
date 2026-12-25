@@ -87,6 +87,7 @@ for side, x in (("left", 1), ("right", -1)):
     fly.rotate(f"{side}_wing", {0: (0, 0, 30 * x), 0.3: (0, 0, -30 * x), 0.6: (0, 0, 30 * x)}, ease="smooth")
 m.clip("peck", 0.7).rotate("head", {0: (0, 0, 0), 0.25: (-25, 0, 0), 0.35: (35, 0, 0), 0.7: (0, 0, 0)}, ease="smooth").mark("hit", 0.35)
 m.clip("stoop", 1.6).rotate("body", {0: (0, 0, 0), 0.4: (-20, 0, 0), 0.7: (35, 0, 0), 1.2: (0, 0, 0)}, ease="smooth").mark("go", 0.5).mark("land", 1.1)
+m.clip("crash", 3.4).rotate("body", {0: (0, 0, 0), 0.6: (-25, 0, 0), 1.1: (50, 0, 0), 1.6: (40, 0, 0), 2.8: (35, 0, 0), 3.4: (0, 0, 0)}, ease="smooth").mark("up", 0.1).mark("drop", 0.9).mark("land", 1.5)
 m.clip("feathers", 1).rotate("body", {0: (0, 0, 0), 0.4: (-20, 0, 0), 1: (0, 0, 0)}, ease="smooth").mark("hit", 0.5)
 
 mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=[
@@ -95,6 +96,8 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
     b.on("low", flag="angry"), b.on("calm", flag="!angry"),
     b.melee("peck", damage=3, reach=1.5, at="beak", weight=2),
     b.attack("stoop", b.at("go", leap=True, until="land"), b.at("land", radius=2, damage=6, push=6, effect=fx.wave(2)), range=(5, 18), cooldown=6, when="is.flying"),
+    b.attack("crash", b.at("up", climb=5, until="drop"), b.at("up", to="spot", effect=fx.warn(2.5, seconds=1.4)), b.at("drop", leap=True, to="spot", until="land"),
+             b.at("land", fly="down"), b.at("land", radius=2.5, damage=9, push=9, effect=fx.wave(3)), range=(4, 18), cooldown=12, when="is.flying"),
     b.attack("feathers", b.at("hit", throw="arrow", count=3, spread=6, speed=30), range=(6, 20), cooldown=5)])
 ```
 
@@ -110,6 +113,10 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
 
 A condition can also ask what it is doing, and nothing has to turn that on: `is.flying`, `is.swimming`, `is.fighting` and `is.busy` (an attack or another clip of its own plays). `when="is.flying"` makes an attack for the air, `"!is.flying"` one for the ground.
 In a step, `fly="up"` takes it into the air in the middle of an attack and `fly="down"` lets it come down.
+
+**Two kinds of dive.** After a `leap` through the air it sweeps on past its enemy and up again: `stoop` above. A dive that ends on the ground, where it sits stunned for a moment and can be hit, needs `fly="down"` at the mark
+where it lands: `crash` above. Without that it flies up while its clip still shows it in the ground, and `mcfa check` warns about it. `climb=5` first takes it five blocks higher. Do not move a creature with `run="tp @s ..."` every
+tick: it does not get going or halt then, its body does not lean, and flight pulls it back to its own height.
 
 See what it does with `mcfa lab behave`: [lab.md](lab.md#how-it-behaves).
 

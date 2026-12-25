@@ -261,6 +261,9 @@ def _added(mod: Mod):
             yield Issue("warn", f"loot {i + 1}", "looting counts only for creatures", 'use it for "entities/...", and leave it out here')
 
 
+AFTER = 1.5                                                # seconds that a clip may go on after a dive before that looks wrong
+
+
 def _items(mod: Mod):
     """What items do, and whether there is something to see of them."""
     for it in mod.items.values():
@@ -283,7 +286,7 @@ def _deed(mod: Mod, where: str, b, reach: float):
             yield Issue("warn", where, f"a ray of {reach:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / reach)} or fewer, or a shorter reach")
 
 
-def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None"):
+def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False, swims: bool = False):
     """An attack that somebody put together: the marks that its steps wait for, and what they do."""
     for s in b.params["steps"]:
         what, marks, until = f"{where}, attack {b.params['clip']!r}, at({s.params['marks'][0]!r})", s.params["marks"], s.params["until"]
@@ -297,6 +300,14 @@ def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None"):
             yield Issue("error", what, f"it goes on until {until!r} at {clip.marks[until]:g}s, but {late[0]!r} is at {clip.marks[late[0]]:g}s", "let the mark where it ends come later")
         elif s.params["leap"] and not 0.25 <= (air := min(clip.marks[until] - clip.marks[m] for m in marks)) <= 3:
             yield Issue("warn", what, f"a leap of {air:.2g} seconds {'is hardly off the ground' if air < 1 else 'goes higher than a house'}", f"leave 0.4 to 1.2 seconds between the marks {marks[0]!r} and {until!r}")
+        elif flies and s.params["leap"] and s.params["to"] == "spot" and (after := clip.length - clip.marks[until]) > AFTER and not any(o.params["fly"] == "down" for o in b.params["steps"]):
+            yield Issue("warn", what, f"it dives on the ground, and flies up again at {until!r} while clip {clip.name!r} goes on for {after:.2g} seconds",
+                        f"let it stay down with at({until!r}, fly=\"down\"), or let the clip end sooner")
+        if s.params.get("climb") and not (flies or swims):
+            yield Issue("warn", what, "it climbs through the air, but nothing makes it fly or swim, so nothing happens", "add behavior.fly(...), or use leap=True: that is a jump")
+        if s.params["run"] and 0 < s.params["every"] <= 0.1 and re.search(r"\b(tp|teleport) @s ", s.params["run"]):
+            yield Issue("warn", what, "a command puts it somewhere else every tick: it does not get going or halt, its body does not lean, and what flies is pulled back to its own height",
+                        "let it move by itself: leap=True to come down at somebody or on a place, dash= to run there, climb= to go up")
 
 
 def _all(e: ir.Entity) -> list:
@@ -343,7 +354,7 @@ def _behavior(mod: Mod, e: ir.Entity):
             if owner == mod.id and short not in mod.effects:
                 yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
         if b.type == "mcforall:attack":
-            yield from _steps(mod, where, b, clips.get(p["clip"]))
+            yield from _steps(mod, where, b, clips.get(p["clip"]), "mcforall:fly" in types, "mcforall:swim" in types)
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
         if b.type == "mcforall:body" and {*types} - {"mcforall:body", "mcforall:on", "mcforall:collide"}:

@@ -317,7 +317,16 @@ def _attacks(t, mod: Mod, kind: str, e):
         time.sleep(0.5)                                                     # the game forgets a blow in the first tick of its life
         trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {OTHER}")
         index = list(e.model.clips).index(clip)
-        if trial.until(lambda: (v := trial.find_entity(kind)) and v["action"] == index, 15, 0.05) is None:
+        climbs = any(s.params.get("climb") for s in p["steps"])
+        high = []                                                           # how high it was, from before the attack on: a climb is over in less than a second
+
+        def begins():
+            if climbs:
+                high.append(trial.place(ME)[1])
+                del high[:-3]
+            return (v := trial.find_entity(kind)) and v["action"] == index
+
+        if trial.until(begins, 15, 0.05) is None:
             t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
             continue
         said, start, late = {}, trial.place(ME), {}
@@ -328,6 +337,8 @@ def _attacks(t, mod: Mod, kind: str, e):
             if s["leap"]:
                 said[f"{s['marks'][0]}: leaps"] = lambda: trial.place(ME)[1] > G + 0.25
                 said[f"{s['until']}: lands there"] = lambda up=f"{s['marks'][0]}: leaps": up not in late and (q := trial.place(ME))[1] < floor and math.dist(q[::2], trial.place(OTHER)[::2]) < e.width + 1.5
+            if s.get("climb"):
+                said[f"{s['marks'][0]}: climbs"] = lambda up=s["climb"], high=high: max((y - high[0]) / up for y in high) > 0.4
             if s["dash"]:
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
@@ -336,7 +347,13 @@ def _attacks(t, mod: Mod, kind: str, e):
         thrown = 0
         end, late = time.time() + e.model.clips[clip].length + 3, dict(said)
         while late and time.time() < end:
-            late = {what: test for what, test in late.items() if not test()}
+            left = {}
+            for what, test in late.items():
+                if climbs:
+                    high.append(trial.place(ME)[1])
+                if not test():
+                    left[what] = test
+            late = left
             thrown = max([thrown, *(trial.count_entities(kind_of(mod, s["throw"])) for s in throws)])
         t.check(f"attack {clip}: {', '.join(said) or 'begins'}", not late, f"not: {', '.join(late)}" if late else "")
         if throws:
