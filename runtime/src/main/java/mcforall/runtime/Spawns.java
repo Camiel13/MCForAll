@@ -45,7 +45,7 @@ final class Spawns {
     static MobCategory category(EntityDefinition d) {
         Life.Wild w = d.life().wild();
         if (d.scenery()) return MobCategory.MISC;      // or it would count as an animal, and keep others away
-        return w != null && w.monster() ? MobCategory.MONSTER : w != null && w.water() ? MobCategory.WATER_CREATURE : MobCategory.CREATURE;
+        return w != null && w.monster() ? MobCategory.MONSTER : w != null && w.wet() ? MobCategory.WATER_CREATURE : MobCategory.CREATURE;
     }
 
     static void register() {
@@ -58,7 +58,7 @@ final class Spawns {
             }
             @SuppressWarnings("unchecked")
             EntityType<CarriedMob> type = (EntityType<CarriedMob>) e.getKey();
-            SpawnPlacements.register(type, w.water() ? SpawnPlacementTypes.IN_WATER : SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+            SpawnPlacements.register(type, w.lava() ? SpawnPlacementTypes.IN_LAVA : w.water() ? SpawnPlacementTypes.IN_WATER : SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     (t, level, reason, pos, random) -> problem(w, level, pos, random) == null);
             BiomeModifications.addSpawn(c -> lives(w, c.getBiomeHolder()), category(e.getValue()), type, w.weight(), w.least(), w.most());
         }
@@ -162,7 +162,7 @@ final class Spawns {
     /** Why it cannot appear at this place, or null when it can. */
     private static String problem(Life.Wild w, ServerLevelAccessor level, BlockPos pos, RandomSource random) {
         if (pos.getY() < w.low() || pos.getY() > w.high()) return "it lives between height " + w.low() + " and " + w.high();
-        if (w.water() && !level.getFluidState(pos).is(FluidTags.WATER)) return "there is no water here";
+        if (w.wet() && !w.in(level.getFluidState(pos))) return "there is no " + (w.lava() ? "lava" : "water") + " here";
         if (w.light().equals("dark") && !Monster.isDarkEnoughToSpawn(level, pos, random)) return "it is too light here";
         if (w.light().equals("bright") && level.getMaxLocalRawBrightness(pos, 0) <= 8) return "it is too dark here";
         return null;
@@ -179,7 +179,7 @@ final class Spawns {
         for (EntityDefinition d : CarriedTypes.all().values()) {
             if (d.life().wild() == null) continue;
             for (String name : d.life().wild().biomes()) {
-                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false, 0, false, false);
+                Life.Wild one = new Life.Wild(List.of(name), 1, 1, 1, false, "any", 0, 0, false, false, 0, false, false);
                 if (biomes(server).stream().noneMatch(b -> lives(one, b))) McForAll.LOGGER.error("[MCForAll] {}: this world has no biome {}", d.id(), name);
             }
         }

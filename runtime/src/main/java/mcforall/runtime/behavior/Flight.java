@@ -4,7 +4,6 @@ import mcforall.runtime.CarriedMob;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.core.BlockPos;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Input;
@@ -34,6 +33,7 @@ public final class Flight implements Behavior {
     private static final int SWEEP = 18;                   // ticks that it goes on after a stoop
     private static final int ROOM = 32;                    // blocks down that it looks for a floor when it is under something
     private static final int MAX_RETURNS = 10;
+    private static final double SLIDE = 0.3, AIMS = 0.15;  // of what goes another way than its nose, lost in a tick; of its speed, the most that it goes sideways while it looks at somebody
 
     private final CarriedMob mob;
     private final String takeoff, land;
@@ -51,6 +51,8 @@ public final class Flight implements Behavior {
     private boolean landing, warnedNonFinite, goesOn;
     private net.minecraft.world.entity.LivingEntity watched;
     private Vec3 driven, watchedAt;
+    private int slips;                                     // ticks in which a push is not braked
+    private final boolean drifts;                          // it goes any way without turning, as a ghost
     private int sweeps;                                    // ticks that it still sweeps on
 
     Flight(CarriedMob mob, Behaviors.Params p) {
@@ -60,6 +62,7 @@ public final class Flight implements Behavior {
         speed = Behaviors.clampFinite(p.number("speed", 12), 12, 0.5, 60) / 20;
         turn = (float) Behaviors.clampFinite(p.number("turn", 120), 120, 10, 720) / 20;
         low = Behaviors.clampFinite(p.number("low", 4), 4, 0.5, 64);
+        drifts = p.flag("drift", false);
         high = Math.max(low, Behaviors.clampFinite(p.number("high", 14), 14, 1, 128));
         mob.flight(this);
     }
@@ -88,6 +91,20 @@ public final class Flight implements Behavior {
     void watchAt(Vec3 place) {
         watched = null;
         watchedAt = place;
+    }
+
+    boolean drifts() {
+        return drifts;
+    }
+
+    /** It got a push: that goes on for a moment. */
+    void slip(int ticks) {
+        slips = ticks;
+    }
+
+    /** How much of what goes another way than its nose it loses in a tick. */
+    private double slide(double quick) {
+        return slips > 0 || mob.hurtTime > 0 ? quick : SLIDE;
     }
 
     /** For this tick something else says how it moves, such as a stoop. */
@@ -364,7 +381,7 @@ public final class Flight implements Behavior {
             Vec3 by = driven;
             driven = null;
             move(by);
-            if (by.horizontalDistance() > 0.05) face(Math.toDegrees(Math.atan2(-by.x, by.z)));
+            if (by.horizontalDistance() > 0.05) face(Math.toDegrees(Math.atan2(-by.x, by.z)), turn * 2);
             return;
         }
         if (sweeps > 0 && (--sweeps == 0 || mob.horizontalCollision || state != State.AIR)) sweeps = 0;
@@ -399,11 +416,13 @@ public final class Flight implements Behavior {
         if (mob.horizontalCollision) want = new Vec3(want.x * 0.5, Math.max(want.y, speed * 0.6), want.z * 0.5);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
-        move(v.add(want.subtract(v).scale(0.12)));
         // It looks where it goes, until it hardly goes anywhere. Two borders, or it would turn to and fro around one
         double flat = want.horizontalDistance();
         goesOn = flat > (goesOn ? 0.04 : 0.1);
         if (watched != null && (watched.isRemoved() || !watched.isAlive())) watched = null;
+        boolean aims = sweeps == 0 && (watched != null || watchedAt != null);
+        move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? speed * AIMS : goesOn ? 0 : Math.max(flat, 1e-3)));
+        if (slips > 0) slips--;
         if (sweeps > 0) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
         else if (watched != null && watched.position().subtract(at).horizontalDistance() < 0.8) face(mob.getYRot());        // right under it: any way is right
         else if (watched != null) face(Math.toDegrees(Math.atan2(-(watched.getX() - at.x), watched.getZ() - at.z)));
@@ -448,7 +467,8 @@ public final class Flight implements Behavior {
         if (mob.horizontalCollision) want = want.add(0, fast * 0.5, 0);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
-        move(v.add(want.subtract(v).scale(0.15)));
+        move(drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slide(0.15), input.forward() ? 0 : 1));
+        if (slips > 0) slips--;
         face(yaw);
         goal = safePosition();
     }
@@ -471,6 +491,10 @@ public final class Flight implements Behavior {
     }
 
     private void face(double yaw) {
+        face(yaw, turn);
+    }
+
+    private void face(double yaw, float turn) {
         if (!Behaviors.finite(yaw)) return;
         float now = Float.isFinite(mob.getYRot()) ? mob.getYRot() : (float) yaw;
         float to = mob.steer(now, (float) yaw, turn);
@@ -500,10 +524,10 @@ public final class Flight implements Behavior {
         if (dry(at.x, at.z)) lastDry = at;
     }
 
-    /** Something that it does not come down in: lava, and water unless it swims. */
+    /** Something that it does not come down in: water and lava, unless it swims in that. */
     private boolean wet(BlockPos at) {
         FluidState fluid = mob.level().getFluidState(at);
-        return !fluid.isEmpty() && !(mob.swim() != null && fluid.is(FluidTags.WATER));
+        return !fluid.isEmpty() && !(mob.swim() != null && mob.swim().swimsIn(fluid));
     }
 
     /** Ground without water or lava under the whole body. */

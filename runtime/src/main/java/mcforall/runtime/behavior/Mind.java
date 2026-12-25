@@ -224,6 +224,9 @@ public final class Mind implements Behavior, Script.World {
             case "ground" -> e.onGround();
             case "flying" -> e instanceof CarriedMob m ? m.flight() != null && m.flight().airborne() : e.isFallFlying() || e instanceof Player p && p.getAbilities().flying;
             case "water" -> e.isInWater();
+            case "lava" -> e.isInLava();
+            case "swimming" -> e instanceof CarriedMob m ? m.swimming() : (e.isInWater() || e.isInLava()) && !e.onGround();
+            case "depth" -> Math.max(0, surface(e.position()) - e.getY());
             case "burning" -> e.isOnFire();
             case "sneaking" -> e.isShiftKeyDown();
             case "sprinting" -> e.isSprinting();
@@ -313,6 +316,15 @@ public final class Mind implements Behavior, Script.World {
                 yield mob.level().hasChunkAt(p) ? brief(BuiltInRegistries.BLOCK.getKey(mob.level().getBlockState(p).getBlock())) : "air";
             }
             case "find" -> find(Script.list(v[0]), Script.number(v[1]));
+            case "surface" -> {
+                Vec3 at = Orders.spot(v[0]);
+                yield new Vec3(at.x, surface(at), at.z);
+            }
+            case "shore" -> once("shore " + v[0], () -> shore((int) Math.clamp(Script.number(v[0]), 1, 24)));
+            case "pool" -> {
+                if (mob.swim() == null) throw new Script.Mistake("it cannot swim: give it behavior.swim(...)");
+                yield once("pool " + v[0], () -> mob.swim().pool((int) Math.clamp(Script.number(v[0]), 1, 24)));
+            }
             case "cover" -> cover(somebody(v[0]), Math.clamp(Script.number(v[1]), 2, 24));
             case "random" -> Script.number(v[0]) + mob.getRandom().nextDouble() * (Script.number(v[1]) - Script.number(v[0]));
             case "chance" -> mob.getRandom().nextDouble() < Script.number(v[0]);
@@ -451,9 +463,10 @@ public final class Mind implements Behavior, Script.World {
     }
 
     private Vec3 find(List<?> names, double within) {
-        String all = names.toString();
-        Found f = found.get(all);
-        if (f != null && mob.tickCount - f.at < 20) return f.place;
+        return once(names.toString(), () -> search(names, within));
+    }
+
+    private Vec3 search(List<?> names, double within) {
         int far = (int) Math.clamp(within, 1, 16), high = Math.min(far, 8);
         BlockPos here = mob.blockPosition(), best = null;
         List<Predicate<BlockPos>> any = names.stream().map(blocks::get).toList();
@@ -461,9 +474,37 @@ public final class Mind implements Behavior, Script.World {
             if (best != null && p.distSqr(here) >= best.distSqr(here) || p.distSqr(here) > far * far || !mob.level().hasChunkAt(p)) continue;
             for (Predicate<BlockPos> b : any) if (b.test(p)) best = p.immutable();
         }
-        Vec3 at = best == null ? null : Vec3.atBottomCenterOf(best);
-        found.put(all, new Found(at, mob.tickCount));
-        return at;
+        return best == null ? null : Vec3.atBottomCenterOf(best);
+    }
+
+    /** What it looks for among many blocks, once a second. */
+    private Vec3 once(String what, java.util.function.Supplier<Vec3> look) {
+        Found f = found.get(what);
+        if (f == null || mob.tickCount - f.at >= 20) found.put(what, f = new Found(look.get(), mob.tickCount));
+        return f.place;
+    }
+
+    /** Height at which the liquid at a place ends, or that of the place when it is dry. */
+    private double surface(Vec3 at) {
+        BlockPos.MutableBlockPos p = BlockPos.containing(at.x, at.y + 0.05, at.z).mutable();
+        if (!mob.level().hasChunkAt(p) || mob.level().getFluidState(p).isEmpty()) return at.y;
+        for (int i = 0; i < 64 && !mob.level().getFluidState(p.above()).isEmpty(); i++) p.move(0, 1, 0);
+        return p.getY() + mob.level().getFluidState(p).getHeight(mob.level(), p);
+    }
+
+    /** The nearest place where it stands with dry feet. */
+    private Vec3 shore(int far) {
+        Vec3 from = mob.position(), best = null;
+        double top = surface(from);
+        BlockPos here = BlockPos.containing(from.x, top, from.z);
+        for (BlockPos p : BlockPos.betweenClosed(here.offset(-far, -3, -far), here.offset(far, 4, far))) {
+            Vec3 at = Vec3.atBottomCenterOf(p);
+            double d = at.distanceToSqr(from.x, top, from.z);
+            if (d > far * far || best != null && d >= best.distanceToSqr(from.x, top, from.z) || !mob.level().hasChunkAt(p)) continue;
+            if (!mob.level().getFluidState(p).isEmpty() || !mob.level().getFluidState(p.below()).isEmpty() || mob.level().getBlockState(p.below()).getCollisionShape(mob.level(), p.below()).isEmpty() || !free(at)) continue;
+            best = at;
+        }
+        return best;
     }
 
     /** The nearest of some places where they do not see its body. */

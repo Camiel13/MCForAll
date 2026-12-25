@@ -88,18 +88,24 @@ final class Orders extends Goal {
         mob.setDeltaMovement(v);
         mob.needsSync = true;
         loose = mob.tickCount + PUSHED;
+        if (mob.flight() != null) mob.flight().slip(PUSHED * 2);
+        if (mob.swim() != null) mob.swim().slip(PUSHED * 2);
         lying = v.y > 0.1;
         if (lying) mob.setOnGround(false);
         mob.getNavigation().stop();
     }
 
     void jump(Vec3 there) {
-        if (!mob.onGround()) return;
+        Swim s = mob.swimming() ? mob.swim() : null;
+        if (s == null ? !mob.onGround() : !s.leaps()) return;
         Vec3 way = there == null ? new Vec3(0, 1.2, 0) : there.subtract(mob.position());
         double flat = way.horizontalDistance(), share = Math.min(1, 12 / Math.max(flat, 1e-3));
         int ticks = 11 + (int) (Math.max(0, way.y) * 3 + flat * 0.6);
         double[] v = Cast.speeds(flat * share, Math.clamp(way.y, -16, 5) + 0.2, ticks, mob.getGravity());
-        push(new Vec3(way.x / Math.max(flat, 1e-3) * v[0], there == null ? 0.42 : v[1], way.z / Math.max(flat, 1e-3) * v[0]));
+        double up = there == null ? s == null ? 0.42 : Math.min(1, 0.45 + mob.getBbHeight() * 0.12) : v[1];
+        Vec3 by = new Vec3(way.x / Math.max(flat, 1e-3) * v[0], up, way.z / Math.max(flat, 1e-3) * v[0]);
+        if (s != null) s.leap(by);
+        else push(by);
     }
 
     boolean stuck() {
@@ -132,6 +138,7 @@ final class Orders extends Goal {
         if (to instanceof LivingEntity) return gap(to) <= Math.max(near, 0.5);
         Vec3 way = spot(to).subtract(mob.position());
         if (up() && height >= 0) way = way.multiply(1, 0, 1);
+        if (mob.swimming()) way = mob.swim().reachable(spot(to)).subtract(mob.position());
         if (near > 0) return way.length() <= near;
         return up() || mob.swimming() ? way.length() < 1 + mob.getBbWidth() / 2 : way.horizontalDistance() < 0.7 && Math.abs(way.y) < 1.5;
     }
@@ -165,15 +172,16 @@ final class Orders extends Goal {
         if (look instanceof LivingEntity e && (e.isRemoved() || !e.isAlive())) look = null;
         if (lying && mob.onGround() && mob.tickCount >= loose - PUSHED + 2) lying = false;
         Flight f = mob.flight();
-        if (f != null && f.state() != Flight.State.GROUND && f.state() != Flight.State.AIR || mob.swim() != null && mob.swim().gasping()) return;
+        if (f != null && f.state() != Flight.State.GROUND && f.state() != Flight.State.AIR || mob.swim() != null && (mob.swim().gasping() || mob.swim().leaping())) return;
         Attack goes = null;
         for (Attack a : mob.attacks()) if (a.running(mob)) goes = a;
-        Object eyes = look != null ? look : kind == Kind.STAY || kind == Kind.CIRCLE && !up() || goes != null && goes.turnsAlong() ? kind == Kind.CIRCLE ? to : mob.getTarget() : null;
+        Object eyes = look != null ? look : kind == Kind.STAY || kind == Kind.CIRCLE && !up() && !mob.swimming() || goes != null && goes.turnsAlong() ? kind == Kind.CIRCLE ? to : mob.getTarget() : null;
         if (eyes instanceof LivingEntity e) mob.getLookControl().setLookAt(e, mob.turning() * 1.5f + 4, 30);
         else if (eyes != null) mob.getLookControl().setLookAt(spot(eyes).x, spot(eyes).y, spot(eyes).z, mob.turning() * 1.5f + 4, 30);
         if (goes != null && goes.drives(mob)) return;
-        if (up()) inAir(f, eyes);
-        else if (mob.swimming()) inWater(mob.swim(), eyes);
+        boolean aims = kind == Kind.STAY || kind == Kind.GO && there() || goes != null && goes.aims(mob);      // else its body goes where its nose points, and only its head looks
+        if (up()) inAir(f, aims || f.drifts() ? eyes : null);
+        else if (mob.swimming()) inWater(mob.swim(), aims || mob.swim().drifts() ? eyes : null);
         else if (!lying && mob.tickCount >= loose) onFoot(eyes);
     }
 
@@ -194,7 +202,7 @@ final class Orders extends Goal {
                 double around = near + mob.getBbWidth() / 2, a = Math.atan2(at.z - c.z, at.x - c.x) + side * Math.min(1.1, Math.max(4, f.speed() * 14) / around);
                 f.goTo(new Vec3(c.x + Math.cos(a) * around, c.y, c.z + Math.sin(a) * around), speed, height >= 0 ? height : f.low());
             }
-            case STEP -> f.goTo(at.add(turned(eyes == null ? mob.getYRot() : yaw(spot(eyes))).scale(8)), speed, Math.max(1, f.above()));
+            case STEP -> f.goTo(at.add(turned(look == null ? mob.getYRot() : yaw(spot(look)), f.drifts()).scale(8)), speed, Math.max(1, f.above()));
             default -> f.hover();
         }
     }
@@ -216,7 +224,7 @@ final class Orders extends Goal {
                 double around = near + mob.getBbWidth() / 2, a = Math.atan2(at.z - c.z, at.x - c.x) + side * Math.min(1.1, 4 / around);
                 s.goTo(new Vec3(c.x + Math.cos(a) * around, c.y, c.z + Math.sin(a) * around), speed);
             }
-            case STEP -> s.goTo(at.add(turned(eyes == null ? mob.getYRot() : yaw(spot(eyes))).scale(5)), speed);
+            case STEP -> s.goTo(at.add(turned(look == null ? mob.getYRot() : yaw(spot(look)), s.drifts()).scale(5)), speed);
             default -> s.rest();
         }
     }
@@ -234,9 +242,9 @@ final class Orders extends Goal {
         return way.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : way.normalize();
     }
 
-    /** The way of a step, for who looks this way. */
-    private Vec3 turned(float yaw) {
-        double r = Math.toRadians(yaw);
+    /** The way of a step, for who looks this way. Without a place to look at, what turns to where it goes would turn round and round for a step back: it brakes. */
+    private Vec3 turned(float yaw, boolean drifts) {
+        double r = Math.toRadians(yaw), ahead = drifts || look != null ? this.ahead : Math.max(0, this.ahead);
         return new Vec3(-Math.sin(r) * ahead - Math.cos(r) * aside, 0, Math.cos(r) * ahead - Math.sin(r) * aside);
     }
 

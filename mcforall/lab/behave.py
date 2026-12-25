@@ -14,11 +14,13 @@ from pathlib import Path
 from ..errors import McfaError
 from . import lab
 
-LANDS = ("flat", "rough", "water")
+LANDS = ("flat", "rough", "water", "lava")
 RADIUS = 30                                            # blocks from the middle to the edge of the land
 FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note")
 TICKS = 20
 STILL = 0.03                                           # blocks per tick: slower than this it stands still
+ASKEW = 75                                             # degrees between where its nose points and where it goes, in the air or the water
+FAST = 0.1                                             # blocks per tick: slower than this anything may drift any way
 SHARP = 30                                             # degrees in one tick that anybody sees as a jump
 LONG = 20                                              # ticks that something has to last before it counts
 
@@ -45,6 +47,7 @@ LIMITS = {
     "shaky": Limit("turns back and forth, per minute", 12, "", "two behaviors want something else"),
     "stops": Limit("stops or starts, per minute", 80, "", "its attacks are short and follow each other at once"),
     "spin": Limit("most turning in 5 seconds", 540, " degrees", "it runs in circles"),
+    "askew": Limit("flies or swims backwards or sideways", 3, "%", "something moves it that does not turn it: a push, or `drift=True` when it is meant to"),
     "same": Limit("the same attack twice in a row", 50, "%", "it has only one that fits at that distance"),
     "jumps": Limit("moves more than 1.5 blocks in one tick, per minute", 1, "", "something teleports it"),
 }
@@ -79,8 +82,8 @@ def _runs(flags: list[bool]) -> list[tuple[int, int]]:
     return out
 
 
-def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True) -> dict:
-    """The numbers of one creature. attacks: the clips of those that it has. Every moment that is worth a look comes along in "moments", worst first."""
+def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True, drifts: bool = False) -> dict:
+    """The numbers of one creature. attacks: the clips of those that it has. drifts: it is meant to go backwards and sideways. Every moment that is worth a look comes along in "moments", worst first."""
     n = len(ticks)
     if n < 2 * TICKS:
         raise McfaError("lab behave", f"it was only there for {n / TICKS:.1f} seconds", "it died, went away or turned into something else: look at it with `mcfa lab film`")
@@ -111,10 +114,13 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True) -> d
     quick = [i for i in range(n) if abs(turn[i]) > SHARP]
     shaky = [i for i in range(1, n) if turn[i] * turn[i - 1] < 0 and min(abs(turn[i]), abs(turn[i - 1])) > 3]
     far = [d > 24 for d in apart]
+    # Its nose and the way that it goes. A yaw of 0 is towards +z
+    askew = [False] + [not drifts and bool(b["air"] or b["swims"]) and math.hypot(b["x"] - a["x"], b["z"] - a["z"]) > FAST
+                       and abs(_turn(b["yaw"], math.degrees(math.atan2(a["x"] - b["x"], b["z"] - a["z"])))) > ASKEW for a, b in zip(ticks, ticks[1:])]
     gaps = [(b["tick"] - a["tick"]) / TICKS for a, b in zip(did, did[1:])]
     out = {
         "seconds": round(n / TICKS, 1),
-        "idle": round(100 * sum(k for _, k in idle) / n, 1), "idle_longest": round(max((k for _, k in idle), default=0) / TICKS, 1), "stuck": share(stuck),
+        "idle": round(100 * sum(k for _, k in idle) / n, 1), "idle_longest": round(max((k for _, k in idle), default=0) / TICKS, 1), "stuck": share(stuck), "askew": share(askew),
         "body": share([t["stuck_in"] for t in ticks]), "limbs": share([t["limbs"] > 0 for t in ticks]), "sharp": round(len(quick) / minutes, 1), "shaky": round(len(shaky) / minutes, 1),
         "stops": round(len(going) / minutes, 1), "spin": round(max(spins, default=0)), "jumps": round(sum(s > 1.5 for s in step) / minutes, 1),
         "in_air": share([t["air"] for t in ticks]), "high": share([t["air"] and t["high"] > 3 for t in ticks]), "takeoffs": sum(b["air"] and not a["air"] for a, b in zip(ticks, ticks[1:])),
@@ -133,6 +139,7 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True) -> d
         out["notes"] = {t: round(100 * notes.count(t) / n, 1) for t in dict.fromkeys(notes) if t and not t.startswith(MISTAKE)}
         out["mistakes"] = list(dict.fromkeys(t for t in notes if t and t.startswith(MISTAKE)))
     moments = [(k * 2, i, k, "idle") for i, k in idle if k > 2 * TICKS] + [(k * 3, i, k, "stuck") for i, k in _runs(stuck) if k > TICKS]
+    moments += [(k * 2, i, k, "askew") for i, k in _runs(askew) if k >= TICKS / 4]
     moments += [(k, i, k, "away") for i, k in _runs(far) if fight and k > 3 * TICKS] + [(k * 2, i, k, "body") for i, k in _runs([bool(t["stuck_in"]) for t in ticks]) if k > TICKS]
     moments += [(abs(turn[i]), i, 1, "sharp") for i in quick]
     out["moments"], taken = [], []
@@ -198,6 +205,16 @@ def chart(ticks: list[dict], m: dict, out: Path, title: str = "") -> Path:
     return out
 
 
+def lands(e) -> list[str]:
+    """Where a creature is watched when nobody says where: what only swims in what it swims in."""
+    swim = next((b.params for b in e.behavior if getattr(b, "type", None) == "mcforall:swim" and b.params["land"] != "walk"), None)
+    return ["flat", "rough"] if swim is None else ["lava" if swim["liquid"] == "lava" else "water"]
+
+
+def drifts(e) -> bool:
+    return any(getattr(b, "type", None) in ("mcforall:fly", "mcforall:swim") and b.params["drift"] for b in e.behavior)
+
+
 def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = True, speed: float = 3, count: int = 1, high: float = 0, armed: bool = False, nbt: str = "", film: "Path | None" = None) -> list[dict]:
     """Let one live on this land, and return what the server wrote. speed: how many times as fast as usual the game runs meanwhile. armed: the player hits back. nbt: more of what it is summoned with, beginning with a comma. film: also film all of it, at the usual speed."""
     lab.needs_flat("lab behave")
@@ -206,7 +223,7 @@ def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = Tru
     floor, file = lab.GROUND, _file()
     file.unlink(missing_ok=True)
     keep = [f"forceload add {-RADIUS - 8} {-RADIUS - 8} {RADIUS + 8} {RADIUS + 8}"]
-    up = high or (5 if land == "water" else 0)
+    up = high or (5 if land in ("water", "lava") else 0)
     lab.command(*keep, "mcfa watch end", f"execute positioned 0 {floor} 0 run kill @e[type=!minecraft:player,distance=..90]", f"execute positioned 0 {floor} 0 run mcfa watch land {land} {RADIUS} {seed}")
     if film:
         lab.command(f"gamemode spectator {lab.VIEWER}", f"summon minecraft:item_display 14 {floor + 8} -14 {{Tags:[\"mcfa_eye\"],teleport_duration:6}}", f"tp {lab.VIEWER} 14 {floor + 8} -14 45 25")

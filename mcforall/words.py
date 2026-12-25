@@ -125,7 +125,7 @@ WORDS = {
     "behavior.at(push=)": "knockback pull push throw_back",
     "behavior.breath": "fire_breath flamethrower spit dragon_breath frost cone",
     "behavior.fly": "flying wings flight hover takeoff bird dragon",
-    "behavior.swim": "fish water aquatic dive boat underwater ocean",
+    "behavior.swim": "fish water aquatic dive boat underwater ocean lava strider",
     "behavior.body": "physics rigid_body ragdoll ball bounce roll gravity tumble collision swing pendulum",
     "behavior.body(carries=)": "platform elevator lift moving_platform raft stand_on",
     "behavior.collide": "ram crash trample impact run_over charge contact_damage touch_damage",

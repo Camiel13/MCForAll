@@ -89,7 +89,7 @@ def add_parser(sub, project) -> None:
     audio_group.add_argument("--no-audio", action="store_true", help="record video only, without audio")
     s = add("behave", _behave, "let a creature live or fight, and say in numbers what a player would notice: standing about, getting stuck, jerky turns, the same attack again")
     s.add_argument("entity", nargs="?", help="its name")
-    s.add_argument("--land", choices=["flat", "rough", "water", "both"], help="the ground: grass, hills with cliffs, trees and rocks, or a basin of water (default: both flat and rough, or water for what only swims)")
+    s.add_argument("--land", choices=["flat", "rough", "water", "lava", "both"], help="the ground: grass, hills with cliffs, trees and rocks, or a basin of water or lava (default: both flat and rough, or what it swims in when it cannot walk)")
     s.add_argument("--seconds", type=float, default=60, help="how long it lives there, in seconds of the game (default: 60)")
     s.add_argument("--seed", type=int, default=1, help="another number is another land, and a player who does something else")
     s.add_argument("--calm", action="store_true", help="without an enemy: how it wanders")
@@ -536,8 +536,7 @@ def _behave(args):
     has = [b for b in e.behavior if hasattr(b, "params")]
     clips = list(dict.fromkeys(b.params["clip"] for b in has if b.type in ATTACKS))
     fight = bool(clips) and not args.calm
-    swims = any(b.type == "mcforall:swim" and b.params["land"] != "walk" for b in has)
-    lands = [args.land] if args.land in behave.LANDS else ["water"] if swims and not args.land else ["flat", "rough"]
+    lands = [args.land] if args.land in behave.LANDS else ["flat", "rough"] if args.land else behave.lands(e)
     lines, all_, good = [], {}, True
     folder = args.root / ".mcfa" / "behave"
     try:
@@ -546,7 +545,7 @@ def _behave(args):
             film = folder / f"{name}.mp4" if args.film else None
             folder.mkdir(parents=True, exist_ok=True)
             ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, armed=args.armed, film=film)
-            m = behave.measure(ticks, clips if fight else (), fight)
+            m = behave.measure(ticks, clips if fight else (), fight, behave.drifts(e))
             all_[land], good = m, good and not behave.wrong(m) and not m.get("never") and not m.get("mistakes")
             lines += [*behave.tell(f"{e.name}, {land}" + ("" if fight else ", calm"), m), f"  {behave.chart(ticks, m, folder / f'{name}.png', name)}", *([f"  {film}"] if film else [])]
     finally:
@@ -572,11 +571,11 @@ def _train(args):
     may = train.ranges(args.numbers, {k: v for _, b in minds for k, v in b.params["remembers"].items()})
     clips = list(dict.fromkeys(b.params["clip"] for b in e.behavior if b.type in ATTACKS))
     want = train.goals(args.goal, [*behave.LIMITS, "hits", "per_minute", "apart", "in_air", "high", "speed", "gap", "gap_longest"])
-    swims = any(b.type == "mcforall:swim" and b.params["land"] != "walk" for b in e.behavior)
+    basin = next((x for x in behave.lands(e) if x in ("water", "lava")), None)
 
     def fight(numbers, fights=train.FIGHTS):
         nbt = "".join(f",mcforall_mind_{i}:'{json.dumps({k: v for k, v in numbers.items() if k in b.params['remembers']})}'" for i, b in minds)
-        return train.mean([behave.measure(behave.watch(f"{mod.id}:{e.name}", "water" if swims else land, args.seconds, seed, True, args.speed, armed=args.armed, nbt=nbt), clips) for land, seed in fights])
+        return train.mean([behave.measure(behave.watch(f"{mod.id}:{e.name}", basin or land, args.seconds, seed, True, args.speed, armed=args.armed, nbt=nbt), clips) for land, seed in fights])
 
     def show(numbers):
         return " ".join(f"{r.name}={numbers[r.name]:g}" for r in may)

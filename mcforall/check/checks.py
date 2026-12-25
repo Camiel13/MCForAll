@@ -378,8 +378,10 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "it can be ridden but has no seat", 'give seats="saddle", the name of a locator')
         if b.type == "mcforall:wander" and p["fly"] and "mcforall:fly" not in types:
             yield Issue("error", where, "wander(fly=...) needs fly() as well", "add behavior.fly(...)")
-    if e.wild and e.wild.water and not e.scenery and "mcforall:swim" not in types:
-        yield Issue("error", where, "it appears in water but cannot swim", "add behavior.swim(...)")
+    if e.wild and (e.wild.water or e.wild.lava) and not e.scenery:
+        place = "lava" if e.wild.lava else "water"
+        if not any(getattr(b, "type", None) == "mcforall:swim" and b.params["liquid"] in (place, "any") for b in e.behavior):
+            yield Issue("error", where, f"it appears in {place} but cannot swim there", "add behavior.swim(...)" if place == "water" else 'add behavior.swim(liquid="lava")')
     if e.on_death and e.on_death not in mod.effects:
         yield Issue("error", where, f"on_death: there is no effect {e.on_death!r}", "add it with mod.effect, or give fx.explosion(...)")
 

@@ -655,26 +655,30 @@ def _deed(where: str, type: str, params: dict, effect, at, ray, sound, damage, h
                     effects=("effect", "ray"), sounds=("sound",), kinds=("throw", "summon"), sets=sets)
 
 
-def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 12, turn: float = 120, low: float = 4, high: float = 14) -> Behavior:
+def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 12, turn: float = 120, low: float = 4, high: float = 14, drift: bool = False) -> Behavior:
     """Flying. takeoff, land: clips; the mark "lift" leaves the ground and "touch" ends the flight. speed: blocks per
-    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover"."""
+    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover".
+    It flies where its nose points, in curves, and hangs still for a moment to aim. drift: it goes any way without turning, sideways and backwards too, such as a ghost, a drone or a balloon."""
     clips = tuple(c for c in (takeoff, land) if c)
-    return Behavior("mcforall:fly", {"takeoff": takeoff, "land": land, "speed": speed, "turn": turn, "low": low, "high": high}, clips)
+    return Behavior("mcforall:fly", {"takeoff": takeoff, "land": land, "speed": speed, "turn": turn, "low": low, "high": high, "drift": bool(drift)}, clips)
 
 
-def swim(speed: float = 4, turn: float = 180, surface: bool = False, sink: float = 0.4, land: str = "walk", tilt: "float | None" = None) -> Behavior:
-    """Swimming: fish, ducks, crocodiles, sea monsters, boats. In water it goes in every direction and plays the moves "swim" and "float"; it never drowns, and it finds its way
+def swim(speed: float = 4, turn: float = 180, surface: bool = False, sink: float = 0.4, land: str = "walk", tilt: "float | None" = None, liquid: str = "water", drift: bool = False) -> Behavior:
+    """Swimming: fish, ducks, crocodiles, sea monsters, boats, and what lives in lava. In water it goes in every direction and plays the moves "swim" and "float"; it never drowns, and it finds its way
     around what is in the water.
 
     speed: blocks per second. turn: degrees per second. surface: it stays on top of the water, with `sink` of its height below. land: what it does there: "walk"
     (it also climbs ashore), "gasp" (a fish: it jumps about and dies after a while) or "stay" (a boat). tilt: how far its whole body leans up and down when it dives, in degrees (default 45, and 0 on the surface). With wander(), hunt(), melee(), flee(), lure(), tame() and
-    ride() it does all of that in the water too. For one that lives there: `wild=behavior.wild(["#is_ocean"], place="water")`."""
+    ride() it does all of that in the water too. liquid: what it swims in, "water", "lava" or "any", which also takes liquids of other mods. In lava it does not burn, unless `takes={"fire": 1}` says so; with surface=True and a small sink
+    it walks over it like a strider. drift: it goes any way without turning, such as a jellyfish. For one that lives there: `wild=behavior.wild(["#is_ocean"], place="water")`."""
+    if liquid not in ("water", "lava", "any"):
+        raise McfaError("behavior.swim", f"liquid={liquid!r} is not known", 'use "water", "lava" or "any"')
     if land not in ("walk", "gasp", "stay"):
         raise McfaError("behavior.swim", f"land={land!r} is not known", 'use "walk", "gasp" or "stay"')
     if not 0.05 <= sink <= 0.95 or not 0.2 <= speed <= 40:
         raise McfaError("behavior.swim", f"speed={speed}, sink={sink} is not possible", "use a speed of 0.2 to 40, and a sink of 0.05 to 0.95")
     tilt = (0 if surface else 45) if tilt is None else _within("behavior.swim", "tilt", tilt, 0, 85)
-    return Behavior("mcforall:swim", {"speed": speed, "turn": turn, "surface": bool(surface), "sink": sink, "land": land, "tilt": tilt})
+    return Behavior("mcforall:swim", {"speed": speed, "turn": turn, "surface": bool(surface), "sink": sink, "land": land, "tilt": tilt, "liquid": liquid, "drift": bool(drift)})
 
 
 def ride(item: "str | None" = "minecraft:saddle", walk: float = 5, fly: float = 0, turn: float = 140, attack: "str | None" = None, swim: float = 0) -> Behavior:
@@ -807,17 +811,17 @@ def wild(biomes, weight: int = 10, group=(1, 3), kind: str = "animal", light: "s
     """Let it appear by itself, for `mod.entity(wild=...)`. biomes: such as `["plains", "#is_forest"]`. weight: how often, next to the
     others there: a cow has 8, a zombie 95. group: (least, most) that come together. kind: "animal" comes with new land and stays, "monster"
     comes near players, goes away far from them and is not there in Peaceful. light: "bright", "dark" or "any" (default: bright for animals,
-    dark for monsters, any in water). height: (lowest, highest) block. place: "land" or "water"; an animal in water goes away far from players, as fish do. `/mcfa wild <entity>` in the game says where it lives."""
+    dark for monsters, any in water and lava). height: (lowest, highest) block. place: "land", "water" or "lava"; an animal in water or lava goes away far from players, as fish do. `/mcfa wild <entity>` in the game says where it lives."""
     if kind not in ("animal", "monster"):
         raise McfaError("behavior.wild", f"kind={kind!r} is not known", 'use "animal" or "monster"')
-    if place not in ("land", "water"):
-        raise McfaError("behavior.wild", f"place={place!r} is not known", 'use "land" or "water"')
-    light = light or ("any" if place == "water" else "dark" if kind == "monster" else "bright")
+    if place not in ("land", "water", "lava"):
+        raise McfaError("behavior.wild", f"place={place!r} is not known", 'use "land", "water" or "lava"')
+    light = light or ("any" if place != "land" else "dark" if kind == "monster" else "bright")
     least, most = (group, group) if isinstance(group, int) else group
     if light not in ("any", "dark", "bright") or not 1 <= least <= most <= 16 or not 1 <= weight <= 1000 or not height[0] < height[1]:
         raise McfaError("behavior.wild", f"weight={weight!r}, group={group!r}, light={light!r}, height={height!r} is not possible",
                         'weight 1 to 1000, group (least, most) up to 16, light "any", "dark" or "bright", and the lowest height first')
-    return Wild(_names("behavior.wild", biomes), int(weight), int(least), int(most), kind == "monster", light, int(height[0]), int(height[1]), place == "water")
+    return Wild(_names("behavior.wild", biomes), int(weight), int(least), int(most), kind == "monster", light, int(height[0]), int(height[1]), place == "water", lava=place == "lava")
 
 
 def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str = "land", old: bool = False) -> Wild:

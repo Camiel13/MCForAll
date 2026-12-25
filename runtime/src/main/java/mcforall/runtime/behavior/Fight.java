@@ -223,9 +223,11 @@ public final class Fight extends Goal {
         legs.here();
         if (goes.drives(mob)) return;
         if (up()) {                                        // what flies does not hang still in the air: it glides on, and looks at its enemy
-            mob.flight().watch(target);
+            boolean aims = goes.aims(mob);
+            mob.flight().watch(aims ? target : null);
             Vec3 way = mob.getDeltaMovement().multiply(1, 0, 1);
-            if (goes.far() < 5) mob.flight().goTo(beside(target, goes.far()), 0.5, 0.3);
+            if (!aims) mob.flight().goTo(inside(mob.position().add(Vec3.directionFromRotation(0, mob.getYRot()).scale(12)), style), 0.8, Math.max(1, height(style)));     // on past them
+            else if (goes.far() < 5) mob.flight().goTo(beside(target, goes.far()), 0.5, 0.3);
             else mob.flight().goTo(inside(mob.position().add(way.scale(8)), style), 0.35, Math.max(1, mob.flight().above()));
         } else if (!mob.swimming()) {
             mob.getNavigation().stop();
@@ -237,6 +239,8 @@ public final class Fight extends Goal {
             mob.steps().step(in ? 1 : 0, 0, in ? WALK : 0, yaw);
         } else if (goes.far() < 5) {
             mob.swim().goTo(beside(target, goes.far()), 0.6);
+        } else if (goes.aims(mob)) {
+            mob.swim().look(target);
         }
     }
 
@@ -257,7 +261,11 @@ public final class Fight extends Goal {
     }
 
     private void face(LivingEntity target) {
-        if (up()) mob.flight().watch(target);
+        boolean near = target.position().subtract(mob.position()).horizontalDistance() < 3;
+        if (up() && !near && !mob.flight().drifts()) {     // it turns to them as it flies: a curve
+            mob.flight().watch(null);
+            mob.flight().goTo(target.position(), 0.5, Math.max(1, mob.flight().above()));
+        } else if (up()) mob.flight().watch(target);
         else if (mob.swimming()) mob.swim().look(target);
         else mob.steps().step(0, 0, 0, yaw(target.position()));
     }
@@ -304,10 +312,8 @@ public final class Fight extends Goal {
         }
         if (ready && sees && d >= next.near()) {                 // here it works: turn to them while it goes on
             if (air) {
-                mob.flight().watch(target);
-                go(inside(at.add(mob.getDeltaMovement().multiply(6, 0, 6)), style), 0.5, next.far() < 5 ? 0.4 : height(style), true);
+                go(inside(to, style), 0.5, next.far() < 5 ? 0.4 : height(style), true);
             } else {
-                mob.swim().look(target);
                 go(to, 0.3, 0, false);
             }
             return;

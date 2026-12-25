@@ -654,7 +654,7 @@ def _before(e, b) -> dict[str, int]:
 def _scattered(t, kind: str, e):
     """Scenery that stands in the world by itself: is it there in land that is new?"""
     said, w = trial.cmd(f"mcfa wild {kind}")[0], e.wild
-    if not t.check("stands in biomes of this world", bool(re.search(r"in [1-9]\d* biomes", said)), said[:120]) or w.cave or w.water or not re.search(r"\bplains\b", said) or not w.low <= G <= w.high:
+    if not t.check("stands in biomes of this world", bool(re.search(r"in [1-9]\d* biomes", said)), said[:120]) or w.cave or w.water or w.lava or not re.search(r"\bplains\b", said) or not w.low <= G <= w.high:
         return
     side = min(16, math.ceil(math.sqrt(8 * w.chunks)))           # so many chunks that it is there but for one time in 3000
     x, z = 20000 + 16 * sum(kind.encode()), 20000
@@ -956,21 +956,26 @@ def _tamed(t, kind, e, p):
         t.check("  also far away", trial.until(lambda: _apart() < 9 + e.width / 2, 20) is not None, f"{_apart():.1f} blocks")
 
 
+def _liquid(e) -> str:
+    """What it swims in."""
+    return "lava" if any(b.type == "mcforall:swim" and b.params["liquid"] == "lava" for b in e.behavior) else "water"
+
+
 def _pool(e, away: bool = False) -> int:
-    """Water in the middle of the world, with a shore around it, or take that away. Returns how deep it is."""
+    """What it swims in, in the middle of the world, with a shore around it, or take that away. Returns how deep it is."""
     depth, half = max(3, math.ceil(e.height * 1.6) + 1), min(24, max(9, math.ceil(e.width * 3)))
     trial.clear()
     trial.cmd(f"fill {-half - 5} {G} {-half - 5} {half + 5} {G + depth - 1} {half + 5} minecraft:{'air' if away else 'stone'}")
     if not away:
-        trial.cmd(f"fill {-half} {G} {-half} {half} {G + depth - 1} {half} minecraft:water")
+        trial.cmd(f"fill {-half} {G} {-half} {half} {G + depth - 1} {half} minecraft:{_liquid(e)}")
     time.sleep(0.5)
     return depth
 
 
 def _swims(t, kind, e, p):
     """In a pool: it goes where it is sent, does not drown, stays on or in the water, and climbs out when it can walk."""
-    depth = _pool(e)
-    top, goes, wet = G + depth - 0.11, min(6.0, max(9.0, e.width * 3) - e.width), f"execute at {ME} if block ~ ~0.1 ~ minecraft:water"
+    depth, liquid = _pool(e), _liquid(e)
+    top, goes, wet = G + depth - 0.11, min(6.0, max(9.0, e.width * 3) - e.width), f"execute at {ME} if block ~ ~0.1 ~ minecraft:{liquid}"
     trial.look(0.5, top + 6, -9 - e.width * 2, (0.5, top, 0.5), floor=False)
     _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
     trial.until(_there, 3)
@@ -990,47 +995,48 @@ def _swims(t, kind, e, p):
         trial.cmd(f"mcfa go {ME} {goes} {top - e.height - 0.3:.1f} 0.5")
         around = trial.until(lambda: (q := trial.place(ME)) and math.dist((q[0], q[2]), (goes, 0.5)) < 1.5 + e.width / 2, 15 + 4 * half / p["speed"])
         t.check("swims around a reef", around is not None, [round(v, 1) for v in trial.place(ME)])
-        trial.cmd(f"fill 0 {G} {-half} 0 {G + depth - 1} {half - gap} minecraft:water")
+        trial.cmd(f"fill 0 {G} {-half} 0 {G + depth - 1} {half - gap} minecraft:{liquid}")
     _rest(3)
-    t.check("does not drown", trial.number(ME, "Health") >= before, f"{before:g} to {trial.number(ME, 'Health'):g}")
+    t.check("does not drown" if liquid == "water" else "does not burn", trial.number(ME, "Health") >= before, f"{before:g} to {trial.number(ME, 'Health'):g}")
     if p["land"] != "walk":
-        t.check("stays in the water", trial.passed(wet), [round(v, 1) for v in trial.place(ME)])
+        t.check(f"stays in the {liquid}", trial.passed(wet), [round(v, 1) for v in trial.place(ME)])
     if p["surface"] and trial.passed(wet):
         t.check("lies on the surface", abs(trial.place(ME)[1] - (top - p["sink"] * e.height)) < 0.3, f"{trial.place(ME)[1] - top:+.2f} from the surface")
-    if e.wild and e.wild.water and (biome := re.search(r"biomes: (\w+)", trial.cmd(f"mcfa wild {kind}")[0])):
+    if e.wild and (e.wild.water or e.wild.lava) and (biome := re.search(r"biomes: (\w+)", trial.cmd(f"mcfa wild {kind}")[0])):
         y = min(max(G, e.wild.low), G + depth - 2)
         area = f"fillbiome -8 {G - 4} -8 8 {G + depth + 4} 8"                 # wider than the place: the game frays the edges of a biome
         trial.cmd(f"mcfa remove {ME}", f"{area} {biome[1]}")
         said = trial.cmd(f"mcfa wild {kind} 0 {y} 0")[0]
-        t.check("can appear in water", said.endswith("yes") or not e.wild.low <= y <= e.wild.high, said[-60:])
+        t.check(f"can appear in {liquid}", said.endswith("yes") or not e.wild.low <= y <= e.wild.high, said[-60:])
         trial.cmd(f"{area} minecraft:plains")
     trial.cmd(f"mcfa remove {ME}", f"gamemode creative {lab.VIEWER}", f"mcfa give {kind} {lab.VIEWER}")
     trial.look(0.5, top + 1.9, -1.0, (0.5, top, 0.9))
     trial.click(3)
-    t.check("its item puts one on the water", trial.until(lambda: (v := trial.find_entity(kind)) and v["y"] > G + 1, 3) is not None)
+    t.check(f"its item puts one on the {liquid}", trial.until(lambda: (v := trial.find_entity(kind)) and v["y"] > G + 1, 3) is not None)
     trial.cmd(f"mcfa remove @e[type={kind}]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}")
     trial.clear_barriers()
     _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
     trial.until(_there, 3)
+    safe = [f"effect give {lab.VIEWER} minecraft:fire_resistance 60 0 true"] if liquid == "lava" else []
     if any(b.type == "mcforall:ride" for b in e.behavior):
-        trial.cmd(f"tp {ME} 0.5 {top - e.height * 0.8:.2f} 0.5 0 0", f"gamemode survival {lab.VIEWER}", f"ride {lab.VIEWER} mount {ME}", f"rotate {lab.VIEWER} 0 0")
+        trial.cmd(*safe, f"tp {ME} 0.5 {top - e.height * 0.8:.2f} 0.5 0 0", f"gamemode survival {lab.VIEWER}", f"ride {lab.VIEWER} mount {ME}", f"rotate {lab.VIEWER} 0 0")
         time.sleep(0.5)
         before = trial.place(ME)
         trial.hold("w", 1.5)
         after = trial.place(ME)
-        t.check("a rider steers it through the water", after[2] - before[2] > 1.5, f"{after[2] - before[2]:.1f} blocks")
+        t.check(f"a rider steers it through the {liquid}", after[2] - before[2] > 1.5, f"{after[2] - before[2]:.1f} blocks")
         trial.cmd(f"ride {lab.VIEWER} dismount", f"gamemode spectator {lab.VIEWER}")
         trial.look(0.5, top + 6, -9 - e.width * 2, (0.5, top, 0.5), floor=False)
     bite = next((b.params for b in e.behavior if b.type == "mcforall:melee"), None)
     if bite and not any(b.type == "mcforall:tame" for b in e.behavior):
-        trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"tp {lab.VIEWER} 0.5 {top - 1.8:.2f} 6.5 180 0")
+        trial.cmd(f"gamemode survival {lab.VIEWER}", f"effect clear {lab.VIEWER}", *safe, f"tp {lab.VIEWER} 0.5 {top - 1.8:.2f} 6.5 180 0")
         _summon(kind, at=(0.5, round(top - e.height, 2), -3.5))
         trial.until(_there, 3)
         _meet(bite["when"])
         time.sleep(0.5)                                                     # the game forgets a blow in the first tick of its life
         trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}")
         whole = trial.number(lab.VIEWER, "Health")
-        t.check("fights in the water", trial.until(lambda: trial.number(lab.VIEWER, "Health") < whole, 12) is not None, f"{whole:g} to {trial.number(lab.VIEWER, 'Health'):g}")
+        t.check(f"fights in the {liquid}", trial.until(lambda: trial.number(lab.VIEWER, "Health") < whole, 12) is not None, f"{whole:g} to {trial.number(lab.VIEWER, 'Health'):g}")
         trial.cmd(f"mcfa remove {ME}", f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", f"gamemode spectator {lab.VIEWER}")
         _summon(kind, at=(0.5, round(top - e.height, 2), 0.5))
         trial.until(_there, 3)

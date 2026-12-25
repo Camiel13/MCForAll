@@ -25,6 +25,9 @@ class Someone:
     ground = property(_game, doc="Whether it stands on something.")
     flying = property(_game, doc="Whether it flies: with wings, with an elytra, or as somebody who builds.")
     water = property(_game, doc="Whether it is in water.")
+    lava = property(_game, doc="Whether it is in lava.")
+    swimming = property(_game, doc="Whether it swims: in water or lava, and not with its feet on the ground.")
+    depth = property(_game, doc="Blocks from its feet up to the surface of the water or lava that it is in; 0 when it is dry.")
     burning = property(_game, doc="Whether it is on fire.")
     sneaking = property(_game, doc="Whether it sneaks.")
     sprinting = property(_game, doc="Whether it runs.")
@@ -83,6 +86,12 @@ class Me(Someone):
         """The name of a block, such as "stone" or "air". place: where it is."""
     def find(self, block, within=12):
         """The place of the nearest such block, or None. block: a name, a tag or a list. within: up to 16 blocks. It looks once a second."""
+    def surface(self, place):
+        """The top of the water or lava at a place; the same place when that is dry. place: where to look. `me.go(me.surface(me.place))` goes up for air."""
+    def shore(self, within=16):
+        """The nearest dry ground where it can stand, or None. within: up to 24 blocks. It looks once a second."""
+    def pool(self, within=16):
+        """The nearest place where all of it fits in what it swims in, or None. within: up to 24 blocks. It looks once a second."""
     def cover(self, who, within=12):
         """The nearest place that somebody cannot see, or None. who: from whom it hides. within: blocks."""
     def random(self, least=0, most=1):
@@ -95,13 +104,13 @@ class Me(Someone):
     # ---- what moves it ----
     def go(self, to, speed=1, near=0, height=None):
         """Go somewhere, around what is in between: on foot, through water, or through the air when it flies. True once it is there. to: somebody, whom it then follows, or a place. speed: times its usual speed.
-        near: far enough at so many blocks. height: when it flies, blocks above the ground there. With `me.look` at something else it walks sideways or backwards."""
+        near: far enough at so many blocks. height: when it flies, blocks above the ground there. With `me.look` at something else it walks sideways or backwards; what flies or swims goes where its nose points, unless it has drift=True, and only its head looks."""
     def away(self, who, speed=1.3):
         """Away from something. who: somebody or a place. speed: times its usual speed."""
     def circle(self, who, blocks, side=1, speed=0.8, height=None):
-        """Around something, facing it on foot. who: somebody or a place. blocks: how far from it. side: 1 or -1, which way around. speed: times its usual speed. height: when it flies, blocks above the ground."""
+        """Around something, facing it on foot. who: somebody or a place, such as `foe.place - (0, 4, 0)` for a shark below them. blocks: how far from it. side: 1 or -1, which way around. speed: times its usual speed. height: when it flies, blocks above the ground."""
     def step(self, ahead, aside=0, speed=1):
-        """Move without a goal, as seen from where it looks. ahead: from -1, backwards, to 1. aside: from -1, to its left, to 1. speed: times its usual speed."""
+        """Move without a goal, as seen from where it looks. ahead: from -1, backwards, to 1. aside: from -1, to its left, to 1. speed: times its usual speed. What flies or swims turns that way as it goes, unless it has drift=True."""
     def stop(self):
         """Stand still, or hang in the air."""
     def usual(self):
@@ -109,11 +118,11 @@ class Me(Someone):
     def look(self, at):
         """Look at something, whatever way it goes. at: somebody or a place. Without this it looks at its enemy while it stands or attacks, and else where it goes."""
     def jump(self, to=None):
-        """Jump. to: somebody or a place, up to 12 blocks away and 5 higher; without it straight up."""
+        """Jump. to: somebody or a place, up to 12 blocks away and 5 higher; without it straight up. Also out of the water or lava that it swims in, from near the surface."""
     def rise(self):
         """Take off, for something with behavior.fly."""
     def land(self):
-        """Come down again."""
+        """Come down again; over water or lava that it swims in, into that."""
     def push(self, way):
         """Move at once: a dash, or a blow that throws it back. way: how fast and which way, in blocks per second, such as `(foe.place - me.place).unit * 12`."""
     def teleport(self, to):

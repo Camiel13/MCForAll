@@ -65,6 +65,7 @@ been tried on a phone yet.
   landing. Logging out takes the creature along, logging in brings it back with the rider. Dying or going to another world leaves it
   where it is.
 - In a fight, `b.fight(air=0.6, height=(5, 9))` says how much of it it spends in the air and how high; see [how it fights](behavior.md#how-it-fights).
+- Its nose points where it flies: it turns in curves, at most `turn` degrees per second, and hangs still for a moment to aim. `drift=True` is for what goes any way without turning, such as a ghost or a drone.
 - Flying alone: `b.fly` keeps `low` to `high` blocks above the ground, climbs over walls and lands only on dry ground. Left alone in the air it comes down after 35
   seconds; above water it first flies back to where it last saw dry ground, and above the void it never comes down. `/mcfa fly @e up`
   and `/mcfa go @e x y z` steer it from a command, for tests and maps.

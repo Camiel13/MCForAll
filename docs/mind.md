@@ -121,6 +121,67 @@ mod.entity("duelist", m, width=0.7, height=2, health=60, speed=0.32,
 - **Together**: `me.call("help")` tells the others of your mod nearby, who get it with `me.heard("help")`: that gives who called, so they can go there or take the same enemy.
 - **Something else while it waits**: a plan does not look up during `yield 2`. Wait in a loop with `yield` when it has to notice something meanwhile, as `comes_to` does.
 
+## Above and below the ground
+
+The same words work everywhere: `me.go`, `me.away` and `me.circle` work on foot, in the air and in the water, wherever it is at that moment. A place may be anywhere: `foe.place - (0, 5, 0)` is below them, for a creature that comes from the deep.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+m = Model("magma_eel")
+skin = mat.color("#3a1d18")
+body = m.bone("body", pivot=(0, 4, 0))
+body.box((7, 6, 12), skin, center=(0, 4, 0))
+head = body.bone("head", pivot=(0, 4, -6))
+head.box((6, 5, 6), mat.color("#e2622a"), center=(0, 4, -9))
+head.locator("mouth", (0, 4, -12))
+tail = body.bone("tail", pivot=(0, 4, 6))
+tail.box((4, 5, 14), skin, center=(0, 4, 13))
+m.clip("idle", 2, loop=True).rotate("tail", {0: (0, 8, 0), 1: (0, -8, 0), 2: (0, 8, 0)}, ease="smooth")
+m.clip("swim", 0.8, loop=True).rotate("tail", {0: (0, 25, 0), 0.4: (0, -25, 0), 0.8: (0, 25, 0)}, ease="smooth")
+m.clip("snap", 0.6).rotate("head", {0: (0, 0, 0), 0.2: (-25, 0, 0), 0.3: (25, 0, 0), 0.6: (0, 0, 0)}, ease="smooth").mark("hit", 0.3)
+
+
+def ambush(me):
+    foe = me.enemy
+    if not foe:
+        me.usual()
+        yield 0.5
+    elif not me.swimming:                           # on land: back into the lava
+        me.go(me.pool(20) or foe)
+        me.attack("snap")
+        yield 0.2
+    else:
+        me.note("below")
+        until = me.time + 3
+        while me.time < until and not me.go(foe.place - (0, 5, 0)):
+            yield
+        me.note("up")
+        until = me.time + 4
+        while me.time < until and not me.can("snap"):
+            me.go(foe)
+            if foe.depth == 0 and me.swimming and me.depth < me.height + 1:      # they stand above the lava: out of it
+                me.do(effect=fx.splash("#ff7a1e", 1.5))
+                me.jump(foe)
+                yield 0.3
+            yield
+        me.attack("snap")
+        me.go(foe)
+        yield 0.6
+
+
+mod.entity("magma_eel", m, width=0.8, height=0.6, health=30, wild=b.wild("#is_nether", weight=20, group=1, kind="monster", place="lava"),
+           behavior=[b.swim(speed=7, liquid="lava"), b.wander(), b.hunt("always"), b.mind(ambush), b.melee("snap", damage=5, reach=1.8, at="mouth")])
+```
+
+- **Water and lava**: `b.swim(liquid="lava")` lives in lava and does not burn, `"any"` takes every liquid. `me.swimming`, `me.depth`, `me.water` and `me.lava` say where it is, also of others: `foe.depth`. `me.surface(place)` is the top of
+  the water there, `me.pool()` the nearest place deep enough for it and `me.shore()` the nearest dry ground, each `None` when there is none.
+- **Out of it**: `me.jump(foe)` also leaps out of the water, from near the surface. With `b.swim(land="walk")`, the usual, `me.go` climbs ashore.
+- **In the air**: `me.rise()` takes off, also from water, and `me.land()` comes down, also into water when it has `b.swim`. `height=` of `go` and `circle` is how high above the ground it flies.
+- **Its nose goes first**: in the air and in the water it turns in a curve to where it has to go. `me.look(foe)` turns its head meanwhile, and its body once it hangs still. Something that may float sideways and backwards, such as a ghost or a
+  jellyfish, gets `b.fly(drift=True)` or `b.swim(drift=True)`.
+- `mcfa lab behave magma_eel --land lava` watches it there; `--land water` is the same with water.
+
 ## What works in such a function
 
 `if`, `for`, `while`, `yield`, `return`, numbers, texts, lists, `[x for x in ...]`, `min` and `max` with `key=lambda`, `sorted`, `len`, `sum` and the like, `math`, other functions of your file, and names outside of it that do not

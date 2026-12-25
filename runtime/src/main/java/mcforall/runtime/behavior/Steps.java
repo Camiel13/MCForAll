@@ -4,6 +4,7 @@ import mcforall.runtime.CarriedMob;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.MoveControl;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * How it puts its feet. The game turns whatever walks up to 90 degrees in one tick, at full speed; here it turns as fast as something of its size can, and goes slower for as long as it
@@ -14,6 +15,8 @@ public final class Steps extends MoveControl<CarriedMob> {
 //? else
 //~ public final class Steps extends MoveControl {
 //? end
+    private static final double TURNING = 0.5;             // of its speed, what is left while what flies or swims turns to where it goes
+
     private final CarriedMob self;
     private float ahead, aside, yaw;
     private double pace;
@@ -80,5 +83,25 @@ public final class Steps extends MoveControl<CarriedMob> {
     @Override
     protected float rotlerp(float from, float to, float most) {
         return Mth.wrapDegrees(self.steer(from, to, Math.min(most, self.turning())));
+    }
+
+    /**
+     * The next speed of something that flies or swims. It goes where its nose points: when it has to go another way it turns, slower while it still looks elsewhere, and does not slide there sideways or backwards.
+     * quick: how much of the way to that speed it gets in one tick. slide: how much it loses in one tick of what goes another way than its nose. most: blocks per tick that it may go sideways or
+     * backwards all the same, such as while it aims; 0 is none.
+     */
+    static Vec3 along(float yaw, Vec3 v, Vec3 want, double quick, double slide, double most) {
+        double r = Math.toRadians(yaw), x = -Math.sin(r), z = Math.cos(r);
+        double ahead = want.x * x + want.z * z, aside = want.x * z - want.z * x, a = v.x * x + v.z * z, b = v.x * z - v.z * x;
+        if (most > 0) {
+            ahead = Math.max(ahead, -most);
+            aside = Math.clamp(aside, -most, most);
+        } else {
+            ahead = Math.max(ahead, want.horizontalDistance() * TURNING);
+            aside = 0;
+        }
+        a += (ahead - a) * (a < 0 && ahead > a ? Math.max(quick, slide) : quick);
+        b += (aside - b) * slide;
+        return new Vec3(x * a + z * b, v.y + (want.y - v.y) * quick, z * a - x * b);
     }
 }

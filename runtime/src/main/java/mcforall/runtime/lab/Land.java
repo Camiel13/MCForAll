@@ -9,7 +9,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Ground to watch a creature on, around 0, 0 of the flat world of the lab: "flat", "rough" (hills, cliffs, boulders and trees) or "water" (a basin with pillars in it).
+ * Ground to watch a creature on, around 0, 0 of the flat world of the lab: "flat", "rough" (hills, cliffs, boulders and trees) "water" or "lava" (a basin with pillars in it).
  * The same seed gives the same ground.
  */
 final class Land {
@@ -21,18 +21,19 @@ final class Land {
     static void make(ServerLevel level, String kind, int floor, int radius, int seed) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         BlockState air = Blocks.AIR.defaultBlockState(), stone = Blocks.STONE.defaultBlockState(), grass = Blocks.GRASS_BLOCK.defaultBlockState();
-        BlockState water = Blocks.WATER.defaultBlockState(), brick = Blocks.SMOOTH_STONE.defaultBlockState();
+        BlockState water = (kind.equals("lava") ? Blocks.LAVA : Blocks.WATER).defaultBlockState(), brick = Blocks.SMOOTH_STONE.defaultBlockState();
+        boolean basin = kind.equals("water") || kind.equals("lava");
         int out = radius + 2;                              // over the edge, so that the next kind takes all of this one away
         for (int x = -out; x <= out; x++) {
             for (int z = -out; z <= out; z++) {
                 boolean in = Math.max(Math.abs(x), Math.abs(z)) <= radius;
                 int high = !in || kind.equals("flat") ? 0 : kind.equals("rough") ? height(x, z, seed) : 0;
                 boolean cliff = high - height(x + 1, z, seed) > 2 || high - height(x, z + 1, seed) > 2 || high - height(x - 1, z, seed) > 2 || high - height(x, z - 1, seed) > 2;
-                boolean pillar = kind.equals("water") && pillar(x, z, seed), edge = Math.max(Math.abs(x), Math.abs(z)) == radius;
+                boolean pillar = basin && pillar(x, z, seed), edge = Math.max(Math.abs(x), Math.abs(z)) == radius;
                 for (int y = 0; y <= HIGH; y++) {
                     BlockState s = air;
                     if (kind.equals("rough") && y < high) s = y == high - 1 && !cliff ? grass : stone;
-                    if (kind.equals("water") && in && y <= DEEP) s = edge || pillar ? brick : y < DEEP ? water : air;
+                    if (basin && in && y <= DEEP) s = edge || pillar ? brick : y < DEEP ? water : air;
                     p.set(x, floor + y, z);
                     if (level.getBlockState(p) != s) level.setBlock(p, s, Block.UPDATE_CLIENTS);
                 }

@@ -9,6 +9,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.material.FluidState;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,8 +30,17 @@ public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wil
     /** {@code looting}: how many more at most for every level of that enchantment. */
     public record Drop(Identifier item, int least, int most, float chance, int looting) {}
 
-    /** Where it appears by itself. {@code biomes}: ids, or tags with "#". {@code light}: "any", "dark" or "bright". {@code water}: in it, and not on land. {@code old}: also in land that was there before. */
-    public record Wild(List<String> biomes, int weight, int least, int most, boolean monster, String light, int low, int high, boolean water, double chunks, boolean cave, boolean old) {}
+    /** Where it appears by itself. {@code biomes}: ids, or tags with "#". {@code light}: "any", "dark" or "bright". {@code water}, {@code lava}: in it, and not on land. {@code old}: also in land that was there before. */
+    public record Wild(List<String> biomes, int weight, int least, int most, boolean monster, String light, int low, int high, boolean water, boolean lava, double chunks, boolean cave, boolean old) {
+        /** In a liquid. */
+        boolean wet() {
+            return water || lava;
+        }
+
+        boolean in(FluidState f) {
+            return f.is(lava ? FluidTags.LAVA : FluidTags.WATER);
+        }
+    }
 
     static Life parse(JsonObject o) {
         List<Drop> drops = new ArrayList<>();
@@ -86,7 +97,7 @@ public record Life(String title, Voice voice, List<Drop> drops, int xp, Wild wil
         if (e.isJsonNull()) return null;
         JsonObject o = e.getAsJsonObject();
         return new Wild(strings(o.getAsJsonArray("biomes")), o.get("weight").getAsInt(), o.get("least").getAsInt(), o.get("most").getAsInt(),
-                o.get("monster").getAsBoolean(), o.get("light").getAsString(), o.get("low").getAsInt(), o.get("high").getAsInt(), o.get("water").getAsBoolean(),
+                o.get("monster").getAsBoolean(), o.get("light").getAsString(), o.get("low").getAsInt(), o.get("high").getAsInt(), o.get("water").getAsBoolean(), o.get("lava").getAsBoolean(),
                 o.get("chunks").getAsDouble(), o.get("cave").getAsBoolean(), o.get("old").getAsBoolean());
     }
 

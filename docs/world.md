@@ -389,7 +389,7 @@ On a touch screen the game shows no button for things that you can use; whether 
 
 ## In the water
 
-`behavior.swim` lets a creature live in water: a fish, a duck, a crocodile, a sea monster, or a boat that somebody steers. Everything else works there as it does on land: `wander`, `hunt`,
+`behavior.swim` lets a creature live in water, or in lava: a fish, a duck, a crocodile, a sea monster, or a boat that somebody steers. Everything else works there as it does on land: `wander`, `hunt`,
 `melee`, `flee`, `lure`, `tame` and `ride`.
 
 ```python
@@ -436,6 +436,9 @@ mod.entity("raft", raft, width=1.4, height=0.5, alive=False, health=10, drops=["
 ```
 
 - `surface=True` stays on top, with `sink` of its height below the water. Without it a creature dives, and leans up to `tilt` degrees (45) up or down while it does.
+- `liquid="lava"` swims in lava and does not burn, `"any"` in every liquid, those of other mods too. `b.swim(liquid="lava", surface=True, sink=0.05)` walks over lava like a strider. `b.wild("#is_nether", place="lava")` lets it live there.
+  A [mind](mind.md#above-and-below-the-ground) can let it dive, come up and leap out.
+- It swims where its nose points, and turns in a curve. With `drift=True` it swims any way without turning, such as a jellyfish.
 - It goes around what is in its way: a reef, a wall with a gap, a pillar. What cannot be reached it comes as near to as it can.
 - `land`: `"walk"` also climbs ashore (`wander(swim=0.8)`: how much of its time it is in the water), `"gasp"` jumps about and dries out, `"stay"` lies there.
 - Its clips are `swim` and `float`; without them it plays `walk` and `idle`. Bedrock players see the same, since the server moves it.

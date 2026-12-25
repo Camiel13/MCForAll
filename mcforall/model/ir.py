@@ -261,6 +261,7 @@ class Wild:
     chunks: float = 0                                  # scenery: in one of so many new chunks; the weight, monster and light do not count then
     cave: bool = False
     old: bool = False                                  # scenery: also in land that was there before
+    lava: bool = False
 
 
 @dataclass

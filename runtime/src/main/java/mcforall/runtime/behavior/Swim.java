@@ -10,6 +10,7 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.AABB;
@@ -19,12 +20,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Swimming: in water that is deep enough the server moves the creature in every direction, or over the surface. In
+ * Swimming, in water, lava or any liquid: where that is deep enough the server moves the creature in every direction, or over the surface. In
  * shallow water and on land it walks, gasps or lies still, as {@code land} says. It never drowns.
  */
 public final class Swim implements Behavior {
     private static final int GASPS = 20 * 15, STALLED = 40, DEEP = 48;
-    private static final int LOOK = 20, MOST = 500;      // ticks between two searches for a way, and how many places one looks at
+    private static final int LEAP = 80, LOOK = 20, MOST = 500;      // ticks between two searches for a way, and how many places one looks at
+    private static final double SLIDE = 0.3, AIMS = 0.15; // of what goes another way than its nose, lost in a tick; of its speed, the most that it goes sideways while it looks at somebody
     private static final float LEANS = 4;                // degrees per tick
 
     private final CarriedMob mob;
@@ -43,6 +45,8 @@ public final class Swim implements Behavior {
     private float flop;                                    // the way that it turns in a jump on land
     private int watches;
     private Vec3 driven;
+    private final boolean drifts, any, lava, water;             // it goes any way without turning, as a jellyfish; what it swims in
+    private int slips, leapt;                              // ticks in which a push is not braked; ticks of a leap, 0 when there is none
 
     Swim(CarriedMob mob, Behaviors.Params p) {
         this.mob = mob;
@@ -54,9 +58,17 @@ public final class Swim implements Behavior {
         String land = p.text("land", "walk");
         gasps = land.equals("gasp");
         walks = land.equals("walk");
+        drifts = p.flag("drift", false);
+        String liquid = p.text("liquid", "water");
+        lava = !liquid.equals("water");
+        water = !liquid.equals("lava");
+        any = liquid.equals("any");
         mob.swim(this);
-        mob.setPathfindingMalus(PathType.WATER, 0);
-        mob.setPathfindingMalus(PathType.WATER_BORDER, 0);
+        if (water) {
+            mob.setPathfindingMalus(PathType.WATER, 0);
+            mob.setPathfindingMalus(PathType.WATER_BORDER, 0);
+        }
+        if (lava && mob.fireImmune()) for (PathType t : PathType.values()) if (t.name().contains("LAVA") || t.name().contains("FIRE")) mob.setPathfindingMalus(t, 0);
     }
 
     /** In water deep enough to swim, and not flying over it: the server moves it. */
@@ -64,9 +76,59 @@ public final class Swim implements Behavior {
         return in && (mob.flight() == null || !mob.flight().airborne());
     }
 
+    boolean drifts() {
+        return drifts;
+    }
+
+    /** It got a push: that goes on for a moment. */
+    void slip(int ticks) {
+        slips = ticks;
+    }
+
+    /** Whether it swims in this. */
+    boolean swimsIn(FluidState f) {
+        return any ? !f.isEmpty() : lava && f.is(FluidTags.LAVA) || water && f.is(FluidTags.WATER);
+    }
+
+    /** Near enough to the surface to jump out. */
+    boolean leaps() {
+        double top = top(mob.position());
+        return in && leapt == 0 && !Double.isNaN(top) && top - mob.getY() < mob.getBbHeight() + 2.5;
+    }
+
+    /** Out of the water, this fast: it comes down by itself. */
+    void leap(Vec3 v) {
+        rest();
+        leapt = 1;
+        mob.setDeltaMovement(v);
+        mob.needsSync = true;
+    }
+
+    public boolean leaping() {
+        return leapt > 0;
+    }
+
+    /** One tick of a leap. */
+    public void fly() {
+        Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
+        if (Double.isNaN(top(mob.position()))) v = new Vec3(v.x * 0.99, (v.y - mob.getGravity()) * 0.98, v.z * 0.99);
+        mob.setDeltaMovement(v);
+        mob.move(MoverType.SELF, v);
+        mob.resetFallDistance();
+        if (v.horizontalDistance() > 0.05) face(mob, Math.toDegrees(Math.atan2(-v.x, v.z)), turn * 2);
+        if (++leapt > LEAP || leapt > 4 && mob.onGround() || v.y < 0 && !Double.isNaN(top(mob.position()))) leapt = 0;
+    }
+
+    /** The nearest that its feet can come to a place: not above the surface, and only sideways for what stays there. */
+    Vec3 reachable(Vec3 to) {
+        double top = top(mob.position());
+        if (Double.isNaN(top)) return to;
+        return new Vec3(to.x, surface ? mob.getY() : Math.min(to.y, top - mob.getBbHeight() * 0.9), to.z);
+    }
+
     /** On dry land, where it can do nothing but jump about. */
     public boolean gasping() {
-        return gasps && !in && Double.isNaN(top(mob.position()));
+        return gasps && !in && leapt == 0 && Double.isNaN(top(mob.position()));
     }
 
     /** Whether it can go on land by itself. */
@@ -115,7 +177,7 @@ public final class Swim implements Behavior {
     }
 
     private boolean water(BlockPos at) {
-        return mob.level().hasChunkAt(at) && mob.level().getFluidState(at).is(FluidTags.WATER);
+        return mob.level().hasChunkAt(at) && swimsIn(mob.level().getFluidState(at));
     }
 
     /** Height of the water that this place lies in, or NaN when it is dry. */
@@ -143,7 +205,7 @@ public final class Swim implements Behavior {
         if (in) {
             dry = 0;
             stalled = goal != null && last != null && last.distanceToSqr(at) < 0.0009 ? stalled + 1 : 0;
-        } else if (gasps && Double.isNaN(top)) {
+        } else if (gasps && leapt == 0 && Double.isNaN(top)) {
             gasp();
         }
         last = at;
@@ -154,7 +216,7 @@ public final class Swim implements Behavior {
     private void lean(CarriedMob mob) {
         Vec3 v = mob.getDeltaMovement();
         double flat = v.horizontalDistance();
-        float want = !swimming() || v.length() < 0.03 ? 0 : (float) Math.clamp(Math.toDegrees(Math.atan2(v.y, Math.max(flat, 0.02))), -tilt, tilt);
+        float want = !swimming() && leapt == 0 || v.length() < 0.03 ? 0 : (float) Math.clamp(Math.toDegrees(Math.atan2(v.y, Math.max(flat, 0.02))), -tilt, tilt);
         lean = Mth.approach(lean, want, LEANS);
         mob.lean(lean);
     }
@@ -237,7 +299,7 @@ public final class Swim implements Behavior {
             mob.setDeltaMovement(by);
             mob.move(MoverType.SELF, by);
             mob.resetFallDistance();
-            face(mob, Math.toDegrees(Math.atan2(-by.x, by.z)), turn);
+            face(mob, Math.toDegrees(Math.atan2(-by.x, by.z)), turn * 2);
             return;
         }
         Vec3 want = Vec3.ZERO;
@@ -247,8 +309,10 @@ public final class Swim implements Behavior {
             double d = to.length();
             if (Behaviors.finite(d) && d > 0.05) want = to.scale(Math.min(pace, way.size() > 1 ? pace : d * 0.12) / d);
         }
-        move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)));
-        if (watches > 0 && --watches >= 0 && watched != null) face(mob, Math.toDegrees(Math.atan2(-(watched.x - mob.getX()), watched.z - mob.getZ())), turn);
+        boolean aims = watches > 0 && --watches >= 0 && watched != null;
+        double flat = want.horizontalDistance();
+        move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)), aims ? speed * AIMS : flat > 0.04 ? 0 : Math.max(flat, 1e-3));
+        if (aims) face(mob, Math.toDegrees(Math.atan2(-(watched.x - mob.getX()), watched.z - mob.getZ())), turn);
         else face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
     }
 
@@ -259,17 +323,19 @@ public final class Swim implements Behavior {
         Vec3 want = input.forward() ? look.scale(fast) : input.backward() ? look.scale(-fast * 0.4) : Vec3.ZERO;
         if (input.jump() && !surface) want = new Vec3(want.x, Math.max(want.y, fast * 0.6), want.z);
         goal = null;
-        move(want, walks && input.forward());
+        move(want, walks && input.forward(), input.forward() ? 0 : 1);
         face(mob, yaw, turn);
     }
 
-    private void move(Vec3 want, boolean ashore) {
+    /** aside: blocks per tick that it may go sideways or backwards. */
+    private void move(Vec3 want, boolean ashore, double aside) {
         Vec3 at = mob.position(), v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
         double top = top(at), high = mob.getBbHeight();
         if (Double.isNaN(top)) top = at.y;
         if (surface) want = new Vec3(want.x, Math.clamp((top - sink * high - at.y) * 0.25, -0.15, 0.25), want.z);
         else want = new Vec3(want.x, Math.min(want.y, Math.max(-0.15, (top - high * 0.9 - at.y) * 0.3)), want.z);
-        v = v.add(want.subtract(v).scale(0.15));
+        v = drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slips > 0 || mob.hurtTime > 0 ? 0.15 : SLIDE, aside);
+        if (slips > 0) slips--;
         // Over the edge of the shore, when there is room above it
         if (ashore && mob.horizontalCollision && top - at.y < high + 0.6
                 && mob.level().noCollision(mob, mob.getBoundingBox().move(want.x * 4, 1.3, want.z * 4))) v = new Vec3(v.x, 0.32, v.z);
@@ -305,6 +371,20 @@ public final class Swim implements Behavior {
         for (int i = 0; i < 6; i++) {
             Vec3 to = somewhere(null, 14, 0);
             if (to != null && (best == null || to.distanceToSqr(from) > best.distanceToSqr(from))) best = to;
+        }
+        return best;
+    }
+
+    /** The nearest place where all of it fits in what it swims in, just below the surface, or null. */
+    Vec3 pool(int far) {
+        Vec3 from = mob.position(), best = null;
+        BlockPos here = mob.blockPosition();
+        int high = Mth.ceil(mob.getBbHeight() * (surface ? sink : 0.9));
+        for (BlockPos p : BlockPos.betweenClosed(here.offset(-far, -8, -far), here.offset(far, 4, far))) {
+            Vec3 at = Vec3.atBottomCenterOf(p);
+            double d = at.distanceToSqr(from);
+            if (d > far * far || best != null && d >= best.distanceToSqr(from) || !water(p) || !water(p.above(high - 1))) continue;
+            if (mob.level().noCollision(mob, body(at))) best = at;
         }
         return best;
     }

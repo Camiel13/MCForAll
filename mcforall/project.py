@@ -369,6 +369,8 @@ class Mod:
             lives = voice or {"hurt", "death"} & set(baked.clips) or any(c.speed for c in baked.clips.values()) or types & LIVES
             alive = bool(lives) and "mcforall:body" not in types
         health = 20.0 if health is None and alive else health
+        if any(getattr(b, "type", None) == "mcforall:swim" and b.params["liquid"] != "water" for b in behavior):
+            takes = {"fire": 0, **(takes or {})}       # it lives in lava
         sees = [b.params["within"] for b in behavior if getattr(b, "type", None) == "mcforall:hunt" and b.params["within"]]
         attributes = {**({"follow_range": max(sees)} if sees else {}), **(attributes or {})}
         seats = [getattr(s, "name", s) for s in ([seats] if isinstance(seats, str) or hasattr(seats, "pivot") else seats)]

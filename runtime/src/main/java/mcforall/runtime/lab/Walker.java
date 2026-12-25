@@ -4,7 +4,6 @@ import com.mojang.authlib.GameProfile;
 import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -62,7 +61,7 @@ final class Walker extends FakePlayer {
     @Override
     public void tick() {
         if (--left <= 0 || to != null && (way == Way.WALK || way == Way.RUN) && to.subtract(position()).horizontalDistance() < 0.8) choose();
-        boolean wet = level().getFluidState(BlockPos.containing(getX(), getY() + 0.9, getZ())).is(FluidTags.WATER);
+        boolean wet = !level().getFluidState(BlockPos.containing(getX(), getY() + 0.9, getZ())).isEmpty();
         Vec3 want = Vec3.ZERO;
         if (way == Way.CIRCLE) {
             Vec3 from = position().subtract(other.position()).multiply(1, 0, 1);
@@ -95,6 +94,7 @@ final class Walker extends FakePlayer {
         setYHeadRot(yaw);
         setYBodyRot(yaw);
         setHealth(getMaxHealth());
+        if (isInLava()) clearFire();
         if (armed && tickCount % STRIKES == 0 && other.isAlive() && other.getHealth() > other.getMaxHealth() * 0.1 && distanceTo(other) < 3.5 + other.getBbWidth() / 2 && level() instanceof ServerLevel level) {
             other.hurtServer(level, damageSources().playerAttack(this), other.getMaxHealth() / 20);
         }
@@ -111,7 +111,7 @@ final class Walker extends FakePlayer {
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        if (tickCount < safe) return false;
+        if (tickCount < safe || source.getEntity() == null && isInLava()) return false;      // that is no blow of a creature
         safe = tickCount + SAFE;
         hits++;
         damage += amount;

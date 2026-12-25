@@ -786,13 +786,13 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public boolean checkSpawnObstruction(LevelReader level) {
         Life.Wild w = definition().life().wild();
-        return w != null && w.water() ? level.isUnobstructed(this) : super.checkSpawnObstruction(level);
+        return w != null && w.wet() ? level.isUnobstructed(this) : super.checkSpawnObstruction(level);
     }
 
     /** A monster that came by itself also goes by itself, and so do fish. All others stay. */
     private boolean passing() {
         Life.Wild w = definition().life().wild();
-        return wild && w != null && !definition().scenery() && (w.monster() || w.water()) && owner == null;
+        return wild && w != null && !definition().scenery() && (w.monster() || w.wet()) && owner == null;
     }
 
     @Override
@@ -844,6 +844,10 @@ public class CarriedMob extends PathfinderMob {
             if (ride != null && ride.travel(this)) return;
             if (flight != null && flight.airborne()) {
                 flight.travel();
+                return;
+            }
+            if (swim != null && swim.leaping() && !isDeadOrDying()) {
+                swim.fly();
                 return;
             }
             if (swimming() && !isDeadOrDying()) {

@@ -83,6 +83,11 @@ public abstract class Attack implements Behavior {
         return true;
     }
 
+    /** Whether its body has to point at them now: until a blow from near lands, and all the time for what reaches far. */
+    boolean aims(CarriedMob mob) {
+        return turnsAlong() && (far() >= 5 || before(mob) > 0);
+    }
+
     /** Blocks from where it comes out to the target. */
     double distance(CarriedMob mob, LivingEntity target) {
         return Math.sqrt(target.getBoundingBox().distanceToSqr(origin(mob)));
