@@ -5,18 +5,18 @@ The order in which a model comes out well, and numbers that help. The functions 
 ## In this order
 
 1. **The large shape, in plain grey.** `mcfa preview --plain`. Body with `shape.loft`, limbs with `rig.leg`, `rig.arm` or `rig.chain` and `.dress(...)`, a head. No details yet.
-2. **The silhouette.** Look at the outline from the side and from in front: could somebody name it from its shadow? Make the thing that it is known for (horns, snout, chimney, back of the
+2. **The silhouette.** `mcfa preview --outline`: could somebody name it from its shadow? Make the thing that it is known for (horns, snout, chimney, back of the
    chair) a third larger than feels right. Seen from 10 blocks away, small differences are gone.
 3. **The joints.** `mcfa preview --bones`: a pivot lies where the part really turns, in the middle of the thickness. Make a first `walk` now. A model that cannot move well is better changed
    before it has details.
-4. **Details, where people look**: the head first, then hands, feet and the edges of large faces. `shape.eyes`, `mouth`, `digits`, `row`, `trim`.
+4. **Details, where people look**: the head first, then hands, feet and the edges of large faces. `shape.jaws`, `eyes`, `horn`, `digits`, `row`, `trim`; [heads, beaks and claws](models.md#heads-beaks-and-claws) has numbers per kind of animal.
 5. **The surface.** Two or three materials and one accent, from one `mat.palette`. The model paints light and shadow itself.
 6. **Movement**: `life.idle` or a clip of its own, walking, and actions with `clip.poses`.
 7. **`mcfa look`.** Open the sheet that it names. Repair the ugliest thing, and look again. Three rounds are usual.
 
 ## Numbers
 
-- **Boxes on `standard`** (180, or 360 for more than 4 blocks): a quarter to a third for the head, a quarter for the body, the rest for the limbs. A machine or a chair is good with 20 to 60.
+- **Boxes on `standard`** (240, or 480 for more than 4 blocks): a quarter to a third for the head, a quarter for the body, the rest for the limbs. A machine or a chair is good with 20 to 60.
 - **A face without anything** is bare from about 6 by 6 pixels. A round edge, a band or a row on it helps more than a busier texture.
 - **Thickness of a limb**: the end is about 60% of the start. A foot is wider than the shin above it.
 - **Eyes**: 1.5 to 2.5 pixels. In front for hunters and people, on the sides for prey and lizards. Something between 0.3 and 0.6 for `u`.
@@ -30,6 +30,8 @@ The order in which a model comes out well, and numbers that help. The functions 
 | You see | Try |
 |---|---|
 | a stack of blocks | `shape.round` or `loft` instead of `box`, and `bone.joint` in knees and elbows |
+| a head like a box with a pipe | `shape.jaws` in front of a skull of `loft`, and look at the `--outline` |
+| posts for legs, lath for toes | sizes that differ: `leg.dress([(5, 6), 3, 2])`, `digits(..., spread=70, back=1, nail=2)` |
 | flat, one color | `mat.coat` for an animal, `mat.palette`, another material for the belly and feet, `mat.worn` on edges |
 | busy, noisy | `contrast=0.6` on the material, fewer materials |
 | a face that looks nowhere | a pupil needs an eye of three texels; `glow=0`; a `brow` of 10 to 20 degrees |

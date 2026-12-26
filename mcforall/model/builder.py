@@ -11,7 +11,7 @@ from . import ir, mat
 from .bake import MIRROR, bake
 from .geometry import OF_BODY
 from .planes import apart
-from .pose import rotation_matrix
+from .pose import euler, rotation_matrix
 from .solid import Sides
 
 
@@ -74,6 +74,7 @@ class Bone:
         self.visible_when = visible_when if visible_when is not None else (parent.visible_when if parent else None)
         self.cubes: list[Box] = []
         self.lofts: list[slice] = []                  # which of them are one shape in slices, from shape.loft
+        self.waist: tuple | None = None               # how the last of those runs, for a belt around it: see shape.trim
         self.locators: dict[str, tuple] = {}
         self.looks: dict[str, tuple] = {}
         self.others: list[str] = []                    # bones that it may go through, see touches
@@ -194,23 +195,72 @@ def settle(bone: Bone, size, material, center=None, rotation=None) -> Bone:
 
 
 def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str | None" = None, cut: "float | None" = None) -> Bone:
-    """A block without corners: three boxes that each stick out on two sides. axis: round only around this axis, with two boxes,
-    or three when much comes off. cut: pixels off every edge. One smaller box on `lite`."""
+    """A block with slanting edges. axis: only those along this axis, such as for a wheel. cut: pixels off every edge; a little one stays sharp. One smaller box on `lite`."""
     size = vec((size,) * 3 if isinstance(size, (int, float)) else size, f"rounded block on bone {bone.name!r}")
     if axis not in (None, "x", "y", "z"):
         raise McfaError(f"rounded block on bone {bone.name!r}", f"unknown axis {axis!r}", 'use "x", "y" or "z", or leave it out to round every edge')
-    around = [k for k in range(3) if "xyz"[k] != axis]
-    cut = cut if cut is not None else (BARREL if axis else ROUND) * min(size[k] for k in around)
-    if bone.model.detail == ir.Detail.LITE or cut <= 0:
+    around, detail = [k for k in range(3) if "xyz"[k] != axis], bone.model.detail
+    asked = cut is not None
+    cut = cut if asked else (BARREL if axis else ROUND) * min(size[k] for k in around)
+    long = "xyz".index(axis) if axis else max(range(3), key=lambda k: (size[k], -k))
+    if detail == ir.Detail.LITE and cut > 0:
         return settle(bone, [v - (0.6 * cut if k in around else 0) for k, v in enumerate(size)], material, center, rotation)
-    first = len(bone.cubes)
-    for k in around:                                   # full length along one axis, narrower along the others
-        settle(bone, [v if j == k or j not in around else v - 2 * cut for j, v in enumerate(size)], material, center, rotation)
-    if axis is not None and cut >= 0.8:                # a step in between, for a wheel or a boiler
-        settle(bone, [v - 0.84 * cut if j in around else v for j, v in enumerate(size)], material, center, rotation)
+    if cut < (0.1 if asked else detail.pick(9, 0.4, 0.25) if axis else detail.pick(9, FINE, FINE * 0.7)):       # a ledge of half a pixel is no round edge, only a rough one
+        return settle(bone, size, material, center, rotation)
+    first, turn = len(bone.cubes), rotation_matrix(*rotation) if rotation is not None else np.eye(3)
+    middle = np.array(vec(bone.pivot if center is None else center, f"rounded block on bone {bone.name!r}"))
+    every = axis is None and cut >= detail.pick(9, 1.0, 0.6)
+    off = {}                                           # around every axis: pixels off along both others
+    for k in range(3) if every else [long]:
+        i, j = (m for m in range(3) if m != k)
+        off[k] = bevel(size[i], size[j], cut)
+    for k in range(3) if every else [m for m in range(3) if m != long]:              # as far as it goes along one axis, and within the slanting sides along the others
+        settle(bone, [v if j == k else v - 2 * _off(off, k, j) for j, v in enumerate(size)], material, tuple(middle), rotation)
+    for k, (one, two) in off.items():
+        i, j = (m for m in range(3) if m != k)
+        for box, at, tilt in slants(size[i], size[j], one, two):
+            extent, frame = [0.0] * 3, np.zeros((3, 3))
+            extent[k] = size[k] - 1.8 * max(_off(off, i, k), _off(off, j, k))
+            extent[i], extent[j] = box
+            frame[k, k] = 1
+            frame[[i, j], i], frame[[i, j], j] = (math.cos(tilt), math.sin(tilt)), (-math.sin(tilt), math.cos(tilt))
+            shift = np.zeros(3)
+            shift[[i, j]] = at
+            if np.linalg.det(frame) < 0:
+                frame[:, k] *= -1
+            angles = tuple(float(np.round(v, 3)) + 0.0 for v in euler(turn @ frame))
+            settle(bone, extent, material, tuple(middle + turn @ shift), angles)
     for box in bone.cubes[first:]:
-        box.soft, box.way = True, axis or "xyz"[max(range(3), key=lambda k: (size[k], -k))]
+        box.soft, box.way = True, "xyz"[long]
     return bone
+
+
+def _off(off: dict, k: int, j: int) -> float:
+    """How much the box that is whole along k gives away along j."""
+    third = 3 - k - j
+    return off[third][0 if j < k else 1] if third in off else 0.0
+
+
+FINE = 0.8         # pixels off an edge from which it is worth to make it round
+
+
+def bevel(one: float, two: float, cut: float) -> tuple[float, float]:
+    """How much to take off along both sides of a corner, so that one box through the middle makes the slanting side of this corner and of the one across."""
+    small, large = min(one, two), max(one, two)
+    cut = min(cut, small * 0.3)
+    if large > 2 * small:
+        return cut, cut
+    other = (large - math.sqrt(max(0.0, large * large - 4 * cut * (small - cut)))) / 2
+    return (cut, other) if one <= two else (other, cut)
+
+
+def slants(one: float, two: float, a: float, b: float) -> list:
+    """The turned boxes that make the four slanting sides of a block: [((size, size), middle, radians), ...]."""
+    x, y, broad = (one - a) / 2, (two - b) / 2, math.hypot(a, b)
+    if abs(math.atan2(y, x) - math.atan2(a, b)) < 0.02:          # straight through the middle: two boxes for four corners
+        return [((2 * math.hypot(x, y), broad), (0.0, 0.0), sign * math.atan2(y, x)) for sign in (1, -1)]
+    deep, way = min(broad, 0.8 * min(one, two) / 2), math.atan2(a, b)
+    return [((deep, broad), (p * (x - math.cos(way) * deep / 2), q * (y - math.sin(way) * deep / 2)), p * q * way) for p in (1, -1) for q in (1, -1)]
 
 
 LOOKS = {"forward": (0, 0, -1), "back": (0, 0, 1), "up": (0, 1, 0), "down": (0, -1, 0), "left": (1, 0, 0), "right": (-1, 0, 0)}

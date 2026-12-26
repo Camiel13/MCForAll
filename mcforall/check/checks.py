@@ -12,6 +12,7 @@ from ..model import ir
 from ..model.builder import swap_side
 from ..model.lively import named as named_by
 from ..model.pose import Surface, bone_matrices, sample
+from ..model.solid import Solids
 from ..preview.sources import EMPTY, block, sources
 from ..project import Mod
 from ..sound import loudness
@@ -598,7 +599,6 @@ def at_most(keys) -> float:
 
 def _loose(e: ir.Entity, at: str) -> float:
     """Blocks between a locator and what is nearest of the model, or its hitbox."""
-    from ..model.solid import Solids
     boxes = [b for b in e.model.bones if b.cubes]
     if not boxes:
         return 0.0
@@ -735,6 +735,7 @@ def _entity(e: ir.Entity):
         yield Issue("warn", where + (f", clip {clip!r}" if clip else ""), f"{place} share a plane ({face} side) and will flicker",
                     "move one a little, or give it inflate=0.02")
     yield from _overlaps(where, e)
+    yield from _hangs(where, e)
     for what, fix in m.told:
         yield Issue("warn", f"{where}, its file", what, fix)
     for c in m.clips.values():
@@ -744,6 +745,30 @@ def _entity(e: ir.Entity):
             for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
                 yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
                             "raise the body or bend the part up")
+
+
+def _hangs(where: str, e: ir.Entity):
+    """A head or a leg that touches nothing of the body: a few pixels of air are easily overlooked in a picture. What floats on purpose says touches(...)."""
+    m = e.model
+    solids, names = Solids(m.bones), {b.name: b for b in m.bones}
+    heads = {n for n, _ in e.look.bones} if e.look else {n for n in ("head",) if n in names}
+    parts = {n: "head" for n in heads} | {b.name: "leg" for b in m.bones if b.foot}
+    if not parts or not len(solids):
+        return
+    groups = solids.groups(1.0)
+    told = set()
+    for group in groups[1:]:
+        own = {m.bones[solids.bone[k]].name for k in group}
+        mine = sorted(n for n in own & set(parts))
+        up, joined = names[mine[0]] if mine else None, False
+        while up is not None:
+            joined, up = joined or bool(up.touches), names.get(up.parent)
+        if not mine or joined or parts[mine[0]] in told or not any(m.bones[solids.bone[k]].name not in own for k in groups[0]):
+            continue
+        told.add(parts[mine[0]])
+        gap = next((g for g in (1.5, 2, 3, 4, 6, 8) if any(group[0] in o and groups[0][0] in o for o in solids.groups(g))), None)
+        yield Issue("warn", f"{where}, bone {mine[0]!r}", f"the {parts[mine[0]]} hangs loose: " + (f"about {gap:g} pixels of air" if gap else "more than 8 pixels of air") + " between it and the rest",
+                    f"let it begin inside the body, or put a neck or a joint between them; when it floats on purpose: {mine[0]}.touches(...) with the bone that it belongs to")
 
 
 def _aside(b: ir.Bone) -> float:

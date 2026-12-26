@@ -34,7 +34,7 @@ class Detail(IntEnum):
     @property
     def cube_budget(self) -> int:
         """Guideline for the number of cubes of an ordinary creature."""
-        return {1: 60, 2: 180, 3: 450}[self.value]
+        return {1: 60, 2: 240, 3: 600}[self.value]
 
     @property
     def texture_budget(self) -> int:

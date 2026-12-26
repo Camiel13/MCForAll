@@ -60,6 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--close", metavar="BONE", action="append", default=[], help="only this bone and everything below it; may be given more than once")
     s.add_argument("--view", type=float, nargs=2, metavar=("YAW", "PITCH"), help="one direction instead of every side: 180 0 looks at its front, 90 0 at its left side, 0 40 at its back from above")
     s.add_argument("--plain", action="store_true", help="in grey, so that only shape and light are left")
+    s.add_argument("--outline", action="store_true", help="only its shadow, large and small: can you tell what it is?")
     s.add_argument("--bones", action="store_true", help="with the pivots and names of the bones on top")
     s.add_argument("--look", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with the head turned: degrees to its right and down (needs look=... in mod.entity)")
     s.add_argument("--flag", action="append", default=[], help="with this flag on, such as 'angry'; may be given more than once")
@@ -166,7 +167,7 @@ def _preview(args):
     from .preview.make import Shot, preview
     mod = open_project(args)
     shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None, args.overlap,
-                set(args.flag) or None)
+                set(args.flag) or None, outline=args.outline)
     if args.times and not (args.clip or args.effect):
         raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
     if args.trail:

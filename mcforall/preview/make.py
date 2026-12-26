@@ -22,7 +22,7 @@ SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side"
 @dataclass
 class Shot:
     """How to draw a model. close: only these bones and what is below them (`only`: without what is below). view: yaw and pitch of the camera instead of every
-    side. plain: grey. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. overlap: red where a part is inside another. They combine."""
+    side. plain: grey. outline: only its shadow, large and as it is from far. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. overlap: red where a part is inside another. They combine."""
     close: tuple = ()
     view: "tuple[float, float] | None" = None
     plain: bool = False
@@ -31,12 +31,13 @@ class Shot:
     overlap: bool = False
     flags: "set | None" = None
     only: bool = False
+    outline: bool = False
 
     @property
     def name(self) -> str:
         """What sets its files apart from those without options."""
         words = [*self.close, *(["view"] if self.view else []), *(["plain"] if self.plain else []), *(["bones"] if self.bones else []),
-                 *(["look"] if self.look else []), *(["overlap"] if self.overlap else [])]
+                 *(["look"] if self.look else []), *(["overlap"] if self.overlap else []), *(["outline"] if self.outline else [])]
         return "".join(f"_{w}" for w in words)
 
     def focus(self, model: ir.Model) -> "set | None":
@@ -50,10 +51,23 @@ class Shot:
         m, focus, clip = entity.model, self.focus(entity.model), self.pose(entity, clip)
         moments = [(self.pose(entity, c), at) for c, at in moments] if moments else [(clip, t)]
         camera = fit(m, yaw, pitch, moments, bones=focus)
+        if self.outline:
+            return _shadow(m, camera, size, clip, t, focus)
         image = render(m, camera, (size, size), clip, t, ground=pitch > 0, flags=self.flags, plain=self.plain, focus=focus)
         if self.overlap:
             image = dots(image, camera, to_world(buried(entity, clip, [t], focus if self.only else None)[0]))
         return skeleton(image, m, camera, clip, t, focus) if self.bones else image
+
+
+def _shadow(m: ir.Model, camera: Camera, size: int, clip, t: float, focus) -> Image.Image:
+    """The shape alone, black on white, and in the corner once more at a sixth of the size, as from a distance."""
+    from .render import layers
+    if focus is not None:
+        m = replace(m, bones=[b if b.name in focus else replace(b, cubes=[]) for b in m.bones])
+    _, near = layers(m, camera, (size * 2, size * 2), clip, t, ground=False)
+    image = Image.fromarray(np.where(near > 0, 24, 240).astype(np.uint8)).resize((size, size), Image.Resampling.BOX)
+    image.paste(image.resize((size // 6, size // 6), Image.Resampling.BOX), (size - size // 6 - 4, size - size // 6 - 4))
+    return image.convert("RGB")
 
 
 def below(model: ir.Model, names) -> set[str]:
@@ -169,6 +183,8 @@ def review_sheet(entity: ir.Entity, root: Path) -> Path:
     m, plain, painted = entity.model, Shot(plain=True), Shot()
     images = [s.draw(entity, *CORNERS[k], 360) for s in (plain, painted) for k in (0, 1)]
     labels = ["shape, front", "shape, back", "front", "back"]
+    images += [Shot(outline=True).draw(entity, *STRAIGHT[k], 360) for k in (0, 2)]
+    labels += ["outline, left side", "outline, front"]
     for v in entity.variants:
         images.append(painted.draw(replace(entity, model=replace(v.model, clips=m.clips)), *CORNERS[0], 360))
         labels.append(f"variant {v.name}")

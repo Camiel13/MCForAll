@@ -16,6 +16,7 @@ from .builder import Bone, Box, along, flip, rounded, settle, vec
 from .pose import euler, rotation_matrix
 from .rig import Chain, Limb
 from .solid import Solids
+from .taper import Slice, bends, boxed, lean
 
 # The small distances, in pixels, for everything here: no two faces may ever lie in one plane
 SINK = 0.3          # how far a part goes into what it sits on
@@ -62,11 +63,14 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
     for a, b in zip(rows, rows[1:]):
         run.append(run[-1] + max(math.dist(a[:3], b[:3]), 1e-3))
     line = flow(list(zip(run, rows)))
-    cuts = {run[-1]}
-    for i, (a, b) in enumerate(zip(rows, rows[1:])):
-        change = max(abs(p - q) for p, q in zip(a[3:], b[3:])) + 0.25 * math.dist(a[:3], b[:3]) / detail.pick(4, 2, 1)
-        n = steps or min(most, max(1, math.ceil(change / coarse)))
-        cuts |= {run[i] + (run[i + 1] - run[i]) * k / n for k in range(n)}
+    if steps or detail == ir.Detail.LITE:
+        cuts = {run[-1]}
+        for i, (a, b) in enumerate(zip(rows, rows[1:])):
+            change = max(abs(p - q) for p, q in zip(a[3:], b[3:])) + 0.25 * math.dist(a[:3], b[:3]) / detail.pick(4, 2, 1)
+            n = steps or min(most, max(1, math.ceil(change / coarse)))
+            cuts |= {run[i] + (run[i + 1] - run[i]) * k / n for k in range(n)}
+    else:
+        cuts = bends(line, run[-1], detail.pick(1.0, 0.8, 0.4))
     joints = [0.0]
     if len(bones) > 1:                                 # cut at the joints, so that every box turns with one bone
         fine = np.linspace(0, run[-1], 400)
@@ -78,8 +82,16 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
     axis = "xyz"[int(np.abs(np.subtract(rows[-1][:3], rows[0][:3])).argmax())]
     ends = [np.array(line(s)[:3]) for s in cuts]
     ways = [(b - a) / max(np.linalg.norm(b - a), 1e-6) for a, b in zip(ends, ends[1:])]
+    slices = [Slice(ends[k], ends[k + 1], line(cuts[k])[3:], line(cuts[k + 1])[3:], axis) for k in range(len(ways))]
+    for one, two in zip(slices, slices[1:]):           # where two meet, the edges of both end in the same points
+        one.meet(two)
+    # Something about as thick as it is long, such as a skull, is cut in slices that stand beside each other: across its line they would run through each other in every bend
+    whole = ends[-1] - ends[0]
+    upright = min(1.0, max(0.0, (max(max(r[3:]) for r in rows) / run[-1] - 0.35) / 0.3)) if len(bones) == 1 and np.linalg.norm(whole) > 0.5 * run[-1] else 0.0
+    if upright and detail != ir.Detail.LITE:
+        for one in slices:
+            one.stand(whole / np.linalg.norm(whole), upright)
     for k, (s, e) in enumerate(zip(cuts, cuts[1:])):
-        *_, w, h = line((s + e) / 2)
         here = max(i for i, j in enumerate(joints) if j <= s + 1e-6)
 
         def more(other, at):
@@ -88,11 +100,11 @@ def loft(part, sections, material, round: "float | None" = None, steps: "int | N
                 return 0.0
             turn = math.degrees(math.acos(max(-1.0, min(1.0, float(ways[k] @ ways[other])))))
             turn += bend if any(abs(at - j) < 1e-6 for j in joints[1:]) else 0.0
-            return max(w, h) / 2 * math.tan(math.radians(min(90.0, turn)) / 2)
-        size, center, turn = along(ends[k], ends[k + 1], (w, h), axis, (more(k - 1, s), more(k + 1, e)))
-        rounded(bones[here], size, material, center, turn, axis, off * min(w, h))
+            return max(line((s + e) / 2)[3:]) / 2 * math.tan(math.radians(min(90.0, turn)) / 2)
+        slices[k].build(bones[here], material, off, (more(k - 1, s), more(k + 1, e)))
     for b, first in zip(bones, begin):
         b.lofts.append(slice(first, len(b.cubes)))
+        b.waist = (line, run[-1], axis, off, len(b.cubes)) if len(bones) == 1 else None            # for a belt around it
         for box in b.cubes[first:]:
             box.soft, box.way = box.soft or len(cuts) > 2, axis
     return part
@@ -187,6 +199,30 @@ def _even(bone, side: str, place: Spot, size) -> Spot:
     return look.spot(wanted + shift[k], depth[k, 0], normal[k, 0])
 
 
+def _flat(bone, side: str, place: Spot, size) -> Spot:
+    """The same place, but lying on everything that is under it: where two sides of a head meet, an eye would else sink into one of them."""
+    look, frame = _Side(bone, side, "eyes"), _look(place.normal)
+    grid = np.array([(x, y) for x in np.linspace(-0.48, 0.48, 7) for y in np.linspace(-0.48, 0.48, 7)]) * size
+    points = np.array(place.point) + grid @ frame[:, :2].T
+    depth, _, _ = look.hits(points @ look.axes)
+    under = np.isfinite(depth)
+    if under.sum() < 25:
+        return place
+    hit = (points[under] @ look.axes) @ look.axes.T + look.out * (look.far - depth[under])[:, None]
+    high = (hit - place.point) @ np.array(place.normal)
+    near = np.abs(high) < max(1.2, 0.5 * max(size))   # a horn or an ear in front of it does not count
+    if near.sum() < 25 or np.ptp(high[near]) < 0.12:
+        return place
+    flat = np.column_stack([(hit[near] - place.point) @ frame[:, :2], np.ones(near.sum())])
+    a, b, _ = np.linalg.lstsq(flat, high[near], rcond=None)[0]
+    normal = np.array(place.normal) - a * frame[:, 0] - b * frame[:, 1]
+    normal = normal / np.linalg.norm(normal)
+    if normal @ np.array(place.normal) < 0.85:
+        return place
+    lift = max(0.0, float(((hit[near] - place.point) @ normal).max()))
+    return Spot(bone, tuple(float(v) for v in np.array(place.point) + normal * min(lift, 1.0)), tuple(float(v) for v in normal))
+
+
 def spots(bone, side: str, start, end, count: int) -> list:
     """`count` places in a row over a side of a bone, from start (u, v) to end (u, v). See shape.spot; for use with shape.row.
     Example: shape.spots(body, "up", (0, 0.9), (0, -0.9), 7) runs over the back from the neck to the tail."""
@@ -269,7 +305,7 @@ def row(bone, places, size, material, lean=0.0, sink: float = SINK, out=(0, 1, 0
         whole = tall + deep
         for thin, low, high, what in parts:
             center = points[k] + frame @ np.array([0, -deep + whole * (low + high) / 2, 0])
-            _put(bone, (across * thin, whole * (high - low), long * thin), what, center, frame)
+            boxed(bone, (across * thin, whole * (high - low), long * thin), what, center, frame)
     return bone
 
 
@@ -308,6 +344,7 @@ def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: fl
         place = _even(head, side, place, (wide, high))
     if place.point[0] <= 0.01:
         raise McfaError(f"eyes on bone {head.name!r}", "the left eye is not on the left side", "use u above 0 for the front, or side=\"left\"")
+    place = _flat(head, side, place, (wide, high))
     normal = np.array(place.normal)
     frame = _look(normal)                              # local -Z looks out of the head, local Y is up along its surface
     point, begin = np.array(place.point), len(head.cubes)
@@ -316,7 +353,7 @@ def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: fl
     def put(bone, w, h, thick, dx, dy, proud, material, turn=0.0):
         """A plate on the head: its outer side is `proud` pixels above the surface."""
         f = frame @ rotation_matrix(0, 0, turn)
-        _put(bone, (w, h, thick), material, point + frame @ np.array([dx, dy, thick / 2 - proud]), f)
+        boxed(bone, (w, h, thick), material, point + frame @ np.array([dx, dy, thick / 2 - proud]), f)
     if socket is not None and detail != ir.Detail.LITE:
         put(head, wide + 0.8, high + 0.8, 0.6, 0, 0, STEP, socket)
     put(head, wide, high, 0.8, 0, 0, 2 * STEP, {"north": eye, **{f: socket or skin for f in ("east", "west", "up", "down")}})
@@ -331,10 +368,72 @@ def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: fl
     return made
 
 
+def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0, to="up", tip: float = 0.18, both: bool = False) -> Spot:
+    """Something that runs out into a point, straight or bent: a horn, a tusk, a claw, a fang, a hooked beak, a thorn, a stinger, a spike, a flame. Returns its tip, as a spot.
+
+    start: a spot or a point; it begins a little inside what it stands on. length: pixels along it. size: at the start, one number or (from side to side, the other way).
+    material: such as mat.horn() or mat.claw(). way: the direction that it begins in, (x, y, z) (default: away from the surface, or up).
+    curl: degrees that it bends over its whole length, most near the tip. to: where it bends to, "up", "down", "front", "back", "left", "right" or (x, y, z). tip: part of the size that is left at the end; 1 for
+    a peg. both: the mirror image as well, for a pair. `lite` makes it of one or two boxes.
+    Example, the horns of a bull: `shape.horn(head, shape.spot(head, "left", 0, 0.7), 12, 3, mat.horn(), way=(1, 0.2, -0.2), curl=80, to="up", both=True)`
+    """
+    where = f"horn on bone {bone.name!r}"
+    wide = np.array([size, size] if isinstance(size, (int, float)) else size, float)
+    if wide.shape != (2,):
+        raise McfaError(where, f"size={size!r} is not possible", "use one number, or (from side to side, the other way)")
+    _above_zero(where, length=length, size=float(wide.min()))
+    if not 0 <= tip <= 1 or not -360 <= curl <= 360:
+        raise McfaError(where, f"tip={tip!r} and curl={curl!r} are not possible", "use 0 to 1 for tip, and -360 to 360 degrees for curl")
+    if isinstance(to, str) and to not in SIDES:
+        raise McfaError(where, f"unknown direction {to!r}", f"use {', '.join(SIDES)}, or (x, y, z)")
+    begin = len(bone.cubes)
+    point = np.array(start.point if isinstance(start, Spot) else vec(start, where + " start"), float)
+    ahead = np.array(vec(way, where + " way") if way is not None else start.normal if isinstance(start, Spot) else UP, float)
+    if np.linalg.norm(ahead) < 1e-6:
+        raise McfaError(where, "it has no direction", "give way=(x, y, z)")
+    ahead = ahead / np.linalg.norm(ahead)
+    aside = np.array(SIDES[to] if isinstance(to, str) else vec(to, where + " to"), float)
+    aside = aside - (aside @ ahead) * ahead
+    if np.linalg.norm(aside) < 1e-3:                   # it already goes there
+        curl, aside = 0.0, np.cross(ahead, LEFT if abs(ahead[0]) < 0.9 else UP)
+    aside = aside / np.linalg.norm(aside)
+    detail = bone.model.detail
+    many = 1 if _small(bone, (*wide, length)) else 2 if detail != ir.Detail.EPIC and max(wide) < 1.2 and length < 2.6 * max(wide) else detail.pick(1 if abs(curl) < 30 else 2, 2 + min(3, int(abs(curl) / 35)) + (max(wide) > 2.4), 3 + min(5, int(abs(curl) / 25)) + (max(wide) > 6))
+    line, sizes = [point], [wide]
+    fine = 24
+    for k in range(many * fine):                       # it bends more and more, as horns and claws do
+        u = (k + 0.5) / (many * fine)
+        a = math.radians(curl) * u ** 1.35
+        line.append(line[-1] + (ahead * math.cos(a) + aside * math.sin(a)) * length / (many * fine))
+        sizes.append(wide * (tip + (1 - tip) * (1 - (k + 1) / (many * fine)) ** 0.8))
+    line, sizes = line[::fine], sizes[::fine]
+    line[0] = point - ahead * min(SINK, length / 4)
+    axis = "xyz"[int(np.abs(line[-1] - line[0]).argmax())]
+    pieces = [Slice(a, b, p, q, axis) for a, b, p, q in zip(line, line[1:], sizes, sizes[1:])]
+    for one, two in zip(pieces, pieces[1:]):
+        one.meet(two)
+    for k, one in enumerate(pieces):
+        turn = [math.degrees(math.acos(np.clip(one.way @ pieces[j].way, -1, 1))) if 0 <= j < many else 0.0 for j in (k - 1, k + 1)]
+        more = tuple(float(max(size)) / 2 * math.tan(math.radians(min(90, t)) / 2) for t, size in zip(turn, (one.first, one.last)))
+        if max(one.first) > 1.8 and detail != ir.Detail.LITE:
+            one.build(bone, material, 0.16, more)
+        elif max(one.first) > 1.2:
+            lean(bone, one.a, one.b, one.first, one.last, material, axis, more, one.sides)
+        else:                                          # so thin that nobody sees two boxes
+            box, center, turned = along(tuple(one.a), tuple(one.b), tuple(float(v) for v in (one.first + one.last) / 2), axis, more)
+            settle(bone, box, material, center, turned)
+    for box in bone.cubes[begin:]:
+        box.soft, box.way = True, axis
+    if both:
+        _both(bone, begin)
+    return Spot(bone, tuple(float(v) for v in line[-1]), tuple(float(v) for v in pieces[-1].way))
+
+
 @dataclass
 class Mouth:
-    """What shape.mouth made. jaw: the bone that opens; turn it with +X in clips, 20 to 40 degrees is wide open."""
+    """What shape.mouth or shape.jaws made. jaw: the bone that opens; turn it with +X in clips, 20 to 40 degrees is wide open. tip: the foremost point of the upper jaw, for a locator."""
     jaw: Bone
+    tip: "tuple | None" = None
 
 
 def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, inside=None, teeth=None, count: int = 4, bite: "float | None" = None,
@@ -369,38 +468,141 @@ def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, i
     return Mouth(jaw)
 
 
+def jaws(head, sections, material, lower=None, share: float = 0.36, hook: float = 0.0, short: float = 0.0, inside=None, teeth=None, count: int = 5, bite: "float | None" = None,
+         round: float = 0.2, name: str = "jaw") -> Mouth:       # noqa: A002
+    """A beak, a muzzle or a snout in two halves that fit on each other and open: its outline is drawn once, and a line through it is the mouth.
+
+    sections: the shape of both together, closed, as in shape.loft: [((x, y, z), width, height), ...] from the head to the tip; the point is the middle of that section. The lower half gets
+    a bone of its own that turns at the first section. lower: material of the lower half (default the same). share: how much of the height it has, a number, or a list from the head to the tip.
+    hook: pixels that the tip of the upper half bends down over the lower one: 0 for a duck, about the height of the beak for an eagle or a parrot. short: pixels that the lower half ends before
+    the upper one. inside: material of the mouth (default dark red). teeth: material, or None. count: teeth per side. bite: how long they are. round: how much of the edges is taken off, 0 to 0.4.
+    `lite` leaves out the teeth. Returns a Mouth with `.jaw` and `.tip`. The skull above it is yours: shape.loft or shape.round. Example, an eagle:
+    `shape.jaws(head, [((0, 19, -9), 3, 3.4), ((0, 18.9, -11.5), 2.4, 2.8), ((0, 18.4, -13), 1.6, 2)], mat.horn("#d8a020"), hook=2)`; a wolf:
+    `shape.jaws(head, [((0, 17, -14), 4.4, 4.2), ((0, 16.6, -17), 3.4, 3.4), ((0, 16.4, -20), 2.6, 2.6)], FUR, teeth=mat.horn())`
+    """
+    where = f"jaws on bone {head.name!r}"
+    try:
+        rows = [(np.array(vec(p, where)), float(w), float(h)) for p, w, h in sections]
+    except (TypeError, ValueError):
+        raise McfaError(where, "a section is not (point, width, height)", "write it as ((0, 19, -9), 3, 3.4)") from None
+    if len(rows) < 2 or any(min(w, h) <= 0 for _, w, h in rows):
+        raise McfaError(where, "it has fewer than two sections, or one without a size", "give at least the section at the head and the one at the tip, with sizes above 0")
+    shares = [share] if isinstance(share, (int, float)) else list(share)
+    if not shares or not all(0.1 <= v <= 0.9 for v in shares):
+        raise McfaError(where, f"share={share!r} is not possible", "use 0.1 to 0.9: how much of the height the lower half has")
+    ahead = rows[-1][0] - rows[0][0]
+    whole = float(np.linalg.norm(ahead))
+    if whole < 0.05 or abs(ahead[1]) > 0.9 * whole:
+        raise McfaError(where, "the tip is not ahead of the head", "let the sections run away from the head, to the front or aside")
+    if hook < 0 or short < 0 or short >= whole:
+        raise McfaError(where, f"hook={hook!r} and short={short!r} are not possible", f"use 0 or more, and short below the length of {whole:.1f}")
+    detail, ahead = head.model.detail, ahead / whole
+    low = [float(np.interp(k / (len(rows) - 1), np.linspace(0, 1, len(shares)), shares)) for k in range(len(rows))]
+    split = [p - UP * (h / 2 - part * h) for (p, _, h), part in zip(rows, low)]                 # the line of the mouth
+    gap = STEP
+    top = [(tuple(q + UP * (h * (1 - part) / 2 + gap / 2)), w, h * (1 - part)) for q, (_, w, h), part in zip(split, rows, low)]
+    jaw = head.bone(name, tuple(float(v) for v in split[0]))
+    slim = 0.92                                        # the lower half lies within the upper one
+    under = [(q - UP * (h * part / 2 + gap / 2), w * slim, h * part) for q, (_, w, h), part in zip(split, rows, low)]
+    if short:
+        run = [0.0, *np.cumsum([math.dist(a[0], b[0]) for a, b in zip(under, under[1:])])]
+        end = run[-1] - short
+        at = [np.interp(end, run, [v[0][k] for v in under]) for k in range(3)], *(np.interp(end, run, [v[k] for v in under]) for k in (1, 2))
+        under = [u for u, r in zip(under, run) if r < end - 0.3] + [(np.array(at[0]), float(at[1]), float(at[2]))]
+    loft(head, top, material, round=round)
+    loft(jaw, [(tuple(p), w, h) for p, w, h in under], lower or material, round=round)
+    tip = Spot(head, tuple(float(v) for v in rows[-1][0]), tuple(float(v) for v in ahead))
+    if hook:
+        (p, w, h), last = top[-1], top[-2]
+        way = np.array(p) - np.array(last[0])
+        way = way / np.linalg.norm(way)
+        thick = min(h, max(0.5, hook * 0.9))
+        # The back of the hook runs on from the ridge of the beak
+        start = np.array(p) + UP * (h - thick) / 2 - way * thick * 0.25
+        tip = horn(head, tuple(float(v) for v in start), hook * 1.25 + thick * 0.3, (w * 0.92, thick), material, way=tuple(float(v) for v in way - UP * 0.35), curl=70, to="down", tip=0.3)
+    if detail != ir.Detail.LITE:
+        inner, reach = inside or mat.color("#5c1a1c", shade=0.3), [math.dist(split[0], q) for q in split]
+        for bone, sign, wide in ((jaw, 1, slim), (head, -1, 1.0)):       # what shows when it opens
+            for k, (a, b) in enumerate(zip(split, split[1:])):
+                lip = max(0.3, min(rows[k][1], rows[k + 1][1]) * 0.12)
+                broad = min(rows[k][1], rows[k + 1][1]) * wide - 2 * lip
+                if broad < 0.4 or min(rows[k][2], rows[k + 1][2]) < 0.8 or bone is jaw and reach[k] > whole - short:
+                    continue
+                far = b if k < len(split) - 2 else b - (b - a) / max(np.linalg.norm(b - a), 1e-6) * min(lip + (short if bone is jaw else 0), np.linalg.norm(b - a) * 0.8)
+                box, center, turn = along(tuple(a), tuple(far), (broad, 0.4), "z" if abs(ahead[2]) >= abs(ahead[0]) else "x")
+                settle(bone, box, inner, tuple(np.array(center) - UP * sign * (0.2 - gap / 2 - 0.05)), turn)
+        if teeth is not None:
+            bite = min(1.3, min(r[2] for r in rows) * 0.36) if bite is None else bite
+            side = np.cross(UP, -ahead)
+            for bone, sign, long, shift, wide in ((head, -1, bite, 0.0, 1.0), (jaw, 1, bite * 0.85, 0.5, slim)):
+                end = whole - (short if bone is jaw else 0)
+                for hand in (1, -1):
+                    places, sizes = [], []
+                    for k in range(count):             # the lower ones stand between the upper ones, as in a crocodile
+                        far = end * (0.96 - 0.62 * (k + shift) / count)
+                        middle = np.array([np.interp(far, reach, [q[j] for q in split]) for j in range(3)])
+                        broad, thick = float(np.interp(far, reach, [r[1] for r in rows])) * wide, min(0.9, rows[-1][1] / 5)
+                        places.append(tuple(middle + side * hand * (broad / 2 - thick / 2 - (STEP if bone is jaw else -STEP))))
+                        sizes.append((thick, long * (1.0 if k in (0, 1) else 0.7), thick))
+                    row(bone, places, sizes, teeth, out=(0, sign, 0))
+    return Mouth(jaw, tip.point)
+
+
 def digits(bone, count: int, length: float, thickness: float, material, claw=None, side: str = "front", v: float = -1.0, spread: float = 24.0,
-           droop: float = 0.0, width: float = 0.8) -> Bone:
+           droop: float = 0.0, width: float = 0.8, back: int = 0, curl: float = 50.0, nail: float = 1.5) -> Bone:
     """Toes, fingers or claws in a fan on the boxes that a foot or hand has. One without boxes gets a small one at its pivot, on the ground when it is that low.
 
-    length, thickness: in pixels. claw: material for a claw at the end of each. side, v: where they start, as in shape.spot; the default
-    is low on the front. side="down" gives fingers on a hand that hangs. spread: degrees between the outer ones. droop: degrees
-    that they bend down. width: part of the side that they use. `lite` leaves out the claws.
-    Example: shape.digits(leg.foot, 3, 3, 1.6, SKIN, claw=mat.claw())
+    length, thickness: in pixels; a toe is thinner at its end. claw: material for a claw at the end of each. side, v: where they start, as in shape.spot; the default
+    is low on the front. side="down" gives fingers on a hand that hangs. spread: degrees between the outer ones, 24 for a paw and 70 to 90 for a bird or a lizard. droop: degrees
+    that they bend down. width: part of the side that they use. back: toes that point the other way, a little shorter: 1 for a bird, 2 for a parrot or an owl. curl: degrees that a claw
+    bends. nail: how long a claw is, in times the thickness; 2.5 for a hunter. `lite` leaves out the claws.
+    Example: shape.digits(leg.foot, 3, 3, 1.6, SKIN, claw=mat.claw()); the foot of an eagle: shape.digits(leg.foot, 3, 6, 1.8, SKIN, claw=mat.claw(), spread=80, back=1, nail=2.2)
     """
-    _above_zero(f"digits on bone {bone.name!r}", count=count, length=length, thickness=thickness)
+    where = f"digits on bone {bone.name!r}"
+    _above_zero(where, count=count, length=length, thickness=thickness, nail=nail)
+    if not (isinstance(back, int) and 0 <= back <= 4):
+        raise McfaError(where, f"back={back!r} is not possible", "use a whole number from 0 to 4")
+    if back and side not in ("front", "back", "left", "right"):
+        raise McfaError(where, f"back={back!r} does not go with side={side!r}", 'only a foot has toes that point back: use side="front"')
     if not bone.cubes:
         size = np.array([thickness * (0.9 * count + 0.4), thickness * 1.1, thickness * 1.8])
         place = np.array(bone.pivot, float)
         place[1] = size[1] / 2 + STEP if place[1] < size[1] else place[1]
         settle(bone, tuple(size), material, tuple(place), None)
-    begin = [spot(bone, side, (k / max(1, count - 1) * 2 - 1) * width if count > 1 else 0.0, v) for k in range(count)]
-    out = np.array(SIDES[side], float)
-    turns = LEFT if side in ("front", "back", "up", "down") else FRONT
-    floor = min(p.point[1] for p in begin)
-    for k, place in enumerate(begin):
-        fan = math.radians((k / max(1, count - 1) - 0.5) * spread) if count > 1 else 0.0
-        way = out * math.cos(fan) + turns * math.sin(fan)
-        way = way * math.cos(math.radians(droop)) - UP * math.sin(math.radians(droop)) if side != "down" else way
-        base = np.array(place.point) - out * min(1.0, thickness / 2)
-        if side != "down":
-            base[1] = floor + thickness / 2 + STEP if v <= -0.9 else base[1]
-        end = base + way * (length + min(1.0, thickness / 2))
-        axis = "y" if side == "down" else "x" if side in ("left", "right") else "z"
-        _beam(bone, base, end, thickness, material, axis)
-        if claw is not None and not _small(bone, (thickness, thickness, 1.0)):
-            point = end + way * thickness * 1.1 - UP * (thickness * 0.2 if side != "down" else 0)
-            _beam(bone, end - way * 0.4, point, thickness * 0.62, claw, axis)
+    behind = {"front": "back", "back": "front", "left": "right", "right": "left"}.get(side)
+    fans = [(side, count, spread, length, width)] + ([(behind, back, min(70.0, 35.0 * (back - 1)), length * 0.65, width * 0.5)] if back else [])
+    fans = [(way, n, fan, long, [spot(bone, way, (k / max(1, n - 1) * 2 - 1) * broad if n > 1 else 0.0, v) for k in range(n)]) for way, n, fan, long, broad in fans]
+    floor = min(p.point[1] for *_, places in fans for p in places)
+    fine = bone.model.detail != ir.Detail.LITE and thickness >= 1.5 and length > 2 * thickness
+    for one, n, fan, long, begin in fans:
+        out = np.array(SIDES[one], float)
+        turns = LEFT if one in ("front", "back", "up", "down") else FRONT
+        for k, place in enumerate(begin):
+            angle = math.radians((k / max(1, n - 1) - 0.5) * fan) if n > 1 else 0.0
+            way = out * math.cos(angle) + turns * math.sin(angle)
+            way = way * math.cos(math.radians(droop)) - UP * math.sin(math.radians(droop)) if one != "down" else way
+            base = np.array(place.point) - out * min(1.0, thickness / 2)
+            axis = "y" if one == "down" else "x" if one in ("left", "right") else "z"
+            ground = one != "down" and v <= -0.9
+            if ground:
+                base[1] = floor + thickness / 2 + STEP
+            end, thin = base + way * (long + min(1.0, thickness / 2)), thickness * (0.78 if fine else 1.0)
+            if fine:                                   # up to a knuckle, and down again
+                rise = thickness * 0.35 if ground else 0.0
+                knuckle = base + (end - base) * 0.45 + UP * rise
+                if ground:
+                    end = end - UP * (thickness - thin) / 2
+                lean(bone, base, knuckle, (thickness * 1.05,) * 2, (thickness * 0.95,) * 2, material, axis, (0.0, thickness * 0.15))
+                lean(bone, knuckle, end, (thickness * 0.95,) * 2, (thin,) * 2, material, axis, (thickness * 0.15, 0.0))
+            else:
+                _beam(bone, base, end, thickness, material, axis)
+            if claw is not None and not _small(bone, (thickness, thickness, 1.0)):
+                tall = thin * 0.72
+                lift = UP * (thin - tall) * 0.4 if ground else np.zeros(3)
+                # On the ground it arches over and comes down on its point
+                up = min(35.0, curl * 0.5) if ground else 0.0
+                begins = way * math.cos(math.radians(up)) + UP * math.sin(math.radians(up))
+                horn(bone, tuple(end - way * 0.3 + lift), thickness * nail, tall, claw, way=tuple(begins), curl=curl + up, to="down" if one != "down" else "back", tip=0.3)
     return bone
 
 
@@ -431,7 +633,7 @@ def ring(bone, radius: float, size, material, axis: str = "x", center=None, coun
         frame, box = np.zeros((3, 3)), [0.0, 0.0, 0.0]
         for k, (way, long) in enumerate(((along_, width), (away, high - low), (across, broad))):
             frame[:, (i + k) % 3], box[(i + k) % 3] = way, long
-        _put(bone, box, made, middle + away * (low + high) / 2, frame)
+        boxed(bone, box, made, middle + away * (low + high) / 2, frame)
     for k in range(count):
         bar(math.tau * k / count, radius - thick, radius, 2 * radius * math.tan(math.pi / count), wide, material)
         if teeth and k % 2 == 0:
@@ -596,7 +798,18 @@ def _bands(bone, pieces, material, width: float, k: "int | None", at, proud: flo
     """Bands around a loft, each as round as the shape is there. k: the axis along it, or None for the way in which it is made."""
     turns = [rotation_matrix(*c.rotation) if c.rotation else np.eye(3) for c in pieces]
     middles = [np.array(c.pivot if c.rotation else (0, 0, 0)) + t @ (np.array(c.origin) + np.array(c.size) / 2 - (c.pivot if c.rotation else 0)) for c, t in zip(pieces, turns)]
-    k = int(np.ptp(middles, axis=0).argmax()) if k is None else k
+    k = "xyz".index(pieces[0].way) if k is None else k
+    if bone.waist and bone.waist[4] == len(bone.cubes) and "xyz".index(bone.waist[2]) == k and bone.model.detail != ir.Detail.LITE:
+        line, whole, axis, off, _ = bone.waist
+        fine = np.linspace(0, whole, 200)
+        path = np.array([line(s) for s in fine])
+        if (np.diff(path[:, k]) > 0).all() or (np.diff(path[:, k]) < 0).all():
+            low, high = sorted((path[0, k], path[-1, k]))
+            for share in at:
+                place = low + share * (high - low - width) + width / 2
+                ends = [np.array([np.interp(place + d * width / 2, *(path[::1 if path[-1, k] > path[0, k] else -1, j] for j in (k, i))) for i in range(5)]) for d in (-1, 1)]
+                Slice(ends[0][:3], ends[1][:3], ends[0][3:] + 2 * proud, ends[1][3:] + 2 * proud, axis).build(bone, material, off, (0.0, 0.0))
+            return bone
     reach = [abs(t[k]) @ np.array(c.size) / 2 for c, t in zip(pieces, turns)]
     low, high = min(m[k] - r for m, r in zip(middles, reach)), max(m[k] + r for m, r in zip(middles, reach))
     for share in at:
@@ -636,11 +849,6 @@ def _look(normal) -> np.ndarray:
     y = y - (y @ z) * z
     y = y / np.linalg.norm(y)
     return np.column_stack([np.cross(y, z), y, z])
-
-
-def _put(bone, size, material, center, frame) -> None:
-    turn = tuple(float(np.round(v, 3)) + 0.0 for v in euler(frame))
-    settle(bone, size, material, center, turn if any(turn) else None)
 
 
 def _beam(bone, start, end, thickness: float, material, axis: str) -> None:

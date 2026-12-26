@@ -9,42 +9,61 @@ import numpy as np
 from ..errors import McfaError
 from . import ir
 from .builder import Bone, along, flip, settle, swap_side, vec
+from .taper import Slice, lean
 
 
-def _dress(bones, parts, sizes, material, bend, axis, joints, name) -> None:
-    """Beams along all parts, from the first size to the last, with as much overlap as their joints need."""
+def _dress(bones, parts, sizes, material, bend, axis, joints, name, muscle: float = 0.0) -> None:
+    """Tapering pieces along all parts, from the first size to the last, with as much overlap as their joints need. muscle: how much a bone swells below its joint."""
     rows = [sizes] if isinstance(sizes, (int, float)) else list(sizes)
     rows = [vec((*((r, r) if isinstance(r, (int, float)) else r), 0), f"dress {name!r} sizes")[:2] for r in rows]
     if not rows or any(min(r) < 0 or max(r) <= 0 for r in rows):
         raise McfaError(f"dress {name!r}", f"sizes={sizes!r} is not possible", "use pixels above 0, such as [8, 5] or [(9, 8), (3, 3)]; (6, 0) is flat, for cloth")
-    steps = bones[0].model.detail.pick(1, 1, 2)        # epic tapers in smaller steps
-    count = len(parts) * steps
-    way = np.array(parts[-1][1], float) - np.array(parts[0][0], float)
-    axis = axis or "xyz"[int(np.abs(way).argmax())]
-    line = [(np.array(b, float) - np.array(a, float)) / max(math.dist(a, b), 1e-6) for a, b in parts]
+    detail, last = bones[0].model.detail, len(parts) - 1
+    points = [np.array(p[0], float) for p in parts] + [np.array(parts[-1][1], float)]
+    axis = axis or "xyz"[int(np.abs(points[-1] - points[0]).argmax())]
+    line = [(b - a) / max(np.linalg.norm(b - a), 1e-6) for a, b in zip(points, points[1:])]
+    flat = any(min(r) < 0.05 for r in rows)
+    kinds = list(material) if isinstance(material, (list, tuple)) and not isinstance(material[0], (int, float)) else [material]
+    kinds = [kinds[min(len(kinds) - 1, i)] for i in range(len(parts))]
 
-    def size(k):
-        u = k / max(1, count - 1) * (len(rows) - 1)
-        return [float(np.interp(u, range(len(rows)), [r[j] for r in rows])) for j in (0, 1)]
-    for k in range(count):
-        i, j = divmod(k, steps)
-        a, b = (np.array(p, float) for p in parts[i])
-        now = size(k)
+    def size(u):
+        """The size of a part; 0 is the middle of the first one, and halves are the joints."""
+        u = u / max(1, last) * (len(rows) - 1)
+        return np.array([np.interp(u, range(len(rows)), [r[j] for r in rows]) for j in (0, 1)])
 
-        def overlap(other):
-            """What two beams need at a joint to stay closed on the outside when they bend. A block in the joint closes it by itself."""
-            if joints and 0 <= other < len(line):
-                return max(now) / 8
-            turn = math.degrees(math.acos(max(-1.0, min(1.0, float(line[i] @ line[other]))))) if 0 <= other < len(line) else 0.0
-            return max(now) / 2 * math.tan(math.radians(min(90.0, turn + bend)) / 2)
-        ends = overlap(i - 1) if j == 0 else 0.0, overlap(i + 1) if j == steps - 1 else 0.0
-        box, center, turn = along(a + (b - a) * j / steps, a + (b - a) * (j + 1) / steps, now, axis, ends)
-        settle(bones[i], box, material, center, turn)
-        if joints and j == 0 and i > 0:
-            across = [max(max(v, w) * 0.84, min(v, w) + 0.1) for v, w in zip(now, size(k - 1))]
+    def overlap(i, other):
+        """What two pieces need at a joint to stay closed on the outside when they bend. A block in the joint closes it by itself."""
+        now = size(i)
+        if joints and 0 <= other <= last:
+            return max(now) / 8
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, float(line[i] @ line[other]))))) if 0 <= other <= last else 0.0
+        return max(now) / 2 * math.tan(math.radians(min(90.0, bend + turn)) / 2)
+
+    def piece(bone, a, b, first, end, material, more):
+        if max(first) < detail.pick(9.0, 4.0, 2.5):    # nobody sees the round edges of a thin one
+            lean(bone, a, b, first, end, material, axis, more)
+        else:
+            Slice(a, b, first, end, axis).build(bone, material, 0.12, more)
+    for i, (a, b) in enumerate(zip(points, points[1:])):
+        more = (overlap(i, i - 1), overlap(i, i + 1))
+        if flat or detail == ir.Detail.LITE:
+            bones[i].beam(a, b, tuple(size(i)), kinds[i], axis=axis, extend=more)
+            continue
+        if not muscle:
+            lean(bones[i], a, b, size(i - 0.5), size(i + 0.5), kinds[i], axis, more)
+            continue
+        # A limb: thick below the joint, where its muscle is, and thin where the next one begins
+        thick, after = size(i) * (1 + muscle * 0.3), np.minimum(size(i), size(i + 1)) if i < last else size(i)
+        if i == 0 and joints:                          # a haunch or a shoulder that runs out into the body, instead of a post that stands beside it
+            Slice(a - line[0] * max(thick) * 0.38, a, thick * 0.76, thick, axis).build(bones[0], kinds[0], 0.0, (0.0, 0.0))          # sharp: slanting edges stick out of its top as horns
+            more = (0.0, more[1])
+        piece(bones[i], a, b, thick, (size(i) + after) / 2 * (1 - muscle * 0.3), kinds[i], more)
+    if joints:
+        for i in range(1, len(parts)):
+            # Between where the part above ends and this one begins, or a knee is a ball on a stick
+            across = ((size(i - 1) + np.minimum(size(i - 1), size(i))) / 2 * (1 - muscle * 0.3) + size(i) * (1 + muscle * 0.3)) / 2 * 1.02
             block = {"z": (*across, across[1]), "y": (across[0], across[1], across[1]), "x": (across[1], *across)}[axis]
-            middle = line[i - 1] + line[i]
-            bones[i].joint(block, material, rotation=along((0, 0, 0), middle, (1, 1), axis)[2])
+            bones[i].joint(tuple(float(v) for v in block), kinds[i - 1], rotation=along((0, 0, 0), tuple(line[i - 1] + line[i]), (1, 1), axis)[2])
 
 
 @dataclass
@@ -72,7 +91,7 @@ class Chain:
         """Put a tapering beam along every bone, with just enough overlap that no gap opens when the chain bends.
 
         sizes: from the first bone to the last, as many as you like: 8, [8, 5] or [(9, 8), (6, 5), (2, 2)]; two numbers are
-        (from side to side, the other way). bend: degrees that a joint turns in clips on top of the rest pose. joints: a rounded
+        (from side to side, the other way). material: one, or a list from the first bone to the last. bend: degrees that a joint turns in clips on top of the rest pose. joints: a rounded
         block at every joint as well. axis: which side of the beams lies along the chain, as in Bone.beam (default: the
         direction of the whole chain). Example: rig.chain(body, "tail", points).dress([7, 2], SKIN)
         """
@@ -91,13 +110,15 @@ class Limb:
         """Start and end point of a bone above the foot or the hand. i: which one, 0 for the first."""
         return self.joints[i], self.joints[i + 1]
 
-    def dress(self, sizes, material, bend: float = 60.0, joints: bool = True, axis: "str | None" = None):
+    def dress(self, sizes, material, bend: float = 60.0, joints: bool = True, axis: "str | None" = None, muscle: float = 0.4):
         """Put a beam along every bone above the foot or the hand, thinner towards the end, with a rounded knee or elbow.
 
         sizes: from the hip or shoulder down: 4, [6, 3] or [(5, 7), (4, 4), (3, 3)]; two numbers are (from side to side, the
-        other way). bend, axis: as in Chain.dress. The foot or the hand is yours. Example: leg.dress([(5, 6), 3], SKIN) joints: whether knees and elbows get a rounded block.
+        other way). material: one, or a list from the hip down, such as [FEATHERS, SCALES] for the leg of a bird; the last one goes on. bend, axis: as in Chain.dress. The foot or the hand is yours. joints: whether knees and elbows get a rounded block, and the hip or shoulder a
+        round end that runs into the body. muscle: how much every part swells below its joint and thins out above the next one, 0 (a straight post, for a table or a robot) to 1.
+        Example: leg.dress([(5, 6), 3], SKIN)
         """
-        _dress(self.bones, [self.part(i) for i in range(len(self.joints) - 1)], sizes, material, bend, axis, joints, self.name)
+        _dress(self.bones, [self.part(i) for i in range(len(self.joints) - 1)], sizes, material, bend, axis, joints, self.name, muscle)
         return self
 
 

@@ -124,15 +124,17 @@ A bare box looks like a box. `shape` puts several together, on every detail leve
 
 | Function | Makes |
 |---|---|
-| `shape.loft(bone or chain, [(point, width, height), ...], material)` | a body, head, limb, bottle or leg of a table through its cross-sections |
-| `shape.round(bone, size, material)` | a block without sharp edges; with `axis="z"` a barrel or a wheel |
+| `shape.loft(bone or chain, [(point, width, height), ...], material)` | a body, head, limb, bottle or leg of a table through its cross-sections; its sides run on smoothly from one to the next |
+| `shape.round(bone, size, material)` | a block with slanting edges; with `axis="z"` a barrel or a wheel |
+| `shape.jaws(head, [(point, width, height), ...], material, hook, teeth)` | a beak, muzzle or snout in two halves that fit on each other, the lower one on a bone of its own |
+| `shape.horn(bone, start, length, size, material, curl, to)` | what runs out into a point, straight or bent: a horn, tusk, claw, fang, ear, spike |
 | `shape.spot(bone, "left", u, v)`, `shape.spots(...)` | places on the outside of what is there, with their slope |
 | `shape.row(bone, places, size, material, lean, tip)` | copies over those places: spines, rivets, buttons, planks |
 | `shape.scatter(bone, count, sides)` | places strewn over a body, for `shape.row`: warts, crystals, mushrooms, tufts, flowers |
 | `shape.grow(bone, start, length, thickness, material)` | something that branches: antlers, a tree, roots, coral, thorns, veins; it returns its tips |
 | `shape.eyes(head, size, eye, skin)` | both eyes with a socket, a brow and lids on bones of their own; with `at=` they look out of the side that the point is on |
-| `shape.mouth(head, hinge, width, length, skin, teeth=...)` | a jaw on its own bone, the inside of the mouth, and teeth |
-| `shape.digits(foot, count, length, thickness, material, claw)` | toes, fingers or claws |
+| `shape.mouth(head, hinge, width, length, skin, teeth=...)` | a flat jaw under a snout that is there already, the inside of the mouth, and teeth |
+| `shape.digits(foot, count, length, thickness, material, claw, back=1)` | toes, fingers or claws, also those that point back |
 | `shape.ring(bone, radius, (width, thickness), material, axis, spokes=6)` | the rim of a wheel, a gear with `teeth`, a portal, a hoop |
 | `shape.trim(bone, material, "edges", "bands" or "frame")` | metal or wood along the box that was added last |
 
@@ -156,7 +158,7 @@ shape.round(head, (3.8, 3.4, 1), SNOUT, center=(0, 9.9, -17.8), axis="z")
 shape.eyes(head, (1.1, 1.1), mat.color("#15100d"), FUR, side="left", at=(3, 13, -12.4), brow=16)
 mouth = shape.mouth(head, (0, 8.6, -12), 2.4, 4.6, FUR, height=1.2)
 for x in (1, -1):
-    shape.loft(mouth.jaw, [((1.5 * x, 8, -15.8), 1, 1), ((2.2 * x, 9.4, -16.2), 0.9, 0.9), ((2.4 * x, 11.4, -16), 0.5, 0.5)], TUSK)
+    shape.horn(mouth.jaw, (1.2 * x, 8, -15.8), 4, 1.1, TUSK, way=(x, 0.4, -0.3), curl=65)
     head.beam((2.6 * x, 15, -9.4), (3.8 * x, 17.4, -9), (2, 0.8), DARK, axis="y")
 shape.row(body, shape.spots(body, "up", (0, 0.95), (0, -0.7), 8), [(1, 1.6, 2), (1.4, 2.4, 2.8), (0.8, 0.8, 2)], DARK, lean=45)
 tail = rig.chain(body, "tail", [(0, 13, 9.4), (0, 11.6, 11.6), (0, 9, 12.4)]).dress([1, 0.7], DARK)
@@ -209,9 +211,60 @@ sway.rotate(crown, motion.wave(6, x=1, z=1.6))
 mod.scenery("elder", elder, width=0.8, height=2.4)
 ```
 
+## Heads, beaks and claws
+
+People look at a head first, and know a creature by its outline: `mcfa preview wolf --outline` draws only that, large and as it is from far. Make a skull with `shape.loft`, put the
+jaws in front of it so that they begin one or two pixels inside, then the eyes, and ears or horns last. In sizes of the skull:
+
+| | Skull | Jaws | Eyes |
+|---|---|---|---|
+| hunting bird | as high as long, flat on top | two thirds as long as the skull, as high as wide or higher; `hook` as large as the beak is high, `share=0.3`, `short` | on the sides near the beak, `brow=20` |
+| duck, spoonbill | round and high | wide and flat, wider at the tip, `hook=0`, `share=0.4` | on the sides, small and round, no brow |
+| wolf, fox, cat | wide behind, with ears far apart | half as wide as the skull; for a cat short and high, for a fox long and thin; `teeth` | in front, close to the muzzle, `brow=16` |
+| lizard, crocodile | low and flat | as long as the skull or twice, a little wider at the tip, `share=0.45`, 6 to 8 `teeth` | on top of the sides, `slit=True` |
+| horse, deer, cow | long and narrow, sloping down | as long as the skull, half as high at the tip, a little wider there | on the sides, high and far back, dark |
+
+A loft is smoothest when its sections stand behind each other. Where a neck climbs out of a chest, begin a second loft in the body instead of letting one run up steeply.
+
+A foot tells as much. A bird has `spread=70` to `90`, `back=1` and thin legs under a thick thigh: `leg.dress([4, 1.8, 1.4], [FEATHERS, SCALES])`. A paw has `spread=24` and short toes; a hoof is one
+`shape.round`. Hunters have a `nail` of 2 to 2.5.
+
+```python
+from mcforall import Model, behavior as b, gait, life, mat, mod, rig, shape
+
+WHITE, BROWN, BEAK, LEGS = mat.feathers("#e6dcc8"), mat.feathers("#6d4a30"), mat.horn("#dc9c22"), mat.scales("#dfa62c")
+eagle = Model("eagle")
+body = eagle.bone("body", pivot=(0, 13, 1))
+shape.loft(body, [((0, 15.4, -6.4), 6, 6.4), ((0, 14.8, -3), 9, 9.6), ((0, 13.2, 3), 8, 8), ((0, 12, 9), 4, 3)], BROWN)
+shape.loft(body, [((0, 15, -4), 6.6, 7), ((0, 20, -5), 5, 5.4)], BROWN)
+head = body.bone("head", pivot=(0, 19, -5)).touches(body)
+shape.loft(head, [((0, 21, -1.6), 5, 5.4), ((0, 21.4, -5), 6.6, 6.8), ((0, 21.2, -9), 4.6, 4.8)], WHITE)
+beak = shape.jaws(head, [((0, 20.8, -8.4), 3.4, 3.8), ((0, 20.6, -11), 2.6, 3)], BEAK, hook=2.4, share=0.3, short=0.8)
+beak.jaw.locator("call", beak.tip)
+eyes = shape.eyes(head, (1.8, 1.5), mat.eye("#ffd040"), WHITE, side="left", at=(3, 22, -6.6), brow=20)
+wing = body.bone("left_wing", pivot=(4, 17, -2))
+shape.loft(wing, [((4.6, 16, -3), 1.6, 8), ((5, 14, 4), 1.6, 7), ((4.4, 12.4, 12), 1, 3)], BROWN)
+wing.touches(body)
+eagle.mirror(wing)
+tail = body.bone("tail", pivot=(0, 12, 8)).box((5, 0.8, 8), mat.fade(BROWN, WHITE, axis="z"), center=(0, 11.6, 12), rotation=(-8, 0, 0))
+leg = rig.leg(body, "left_leg", [(2.4, 10, 2), (2.8, 6.4, 0), (3, 3.4, 2.4), (3, 0.9, 1)]).dress([(4, 4.6), 1.8, 1.4], [BROWN, LEGS])
+shape.digits(leg.foot, 3, 2.8, 1.3, LEGS, claw=mat.claw("#26221f"), spread=76, back=1, nail=2.2)
+legs = [leg, leg.mirrored()]
+
+idle = eagle.clip("idle", 6, loop=True)
+life.breathe(idle, body, then=[head])
+life.blink(idle, eyes)
+gait.stand(idle, legs)
+walk = eagle.clip("walk", 0.7, loop=True, speed=0.6)
+gait.walk(walk, legs, lift=1.2)
+call = eagle.clip("call", 1.2).rotate(beak.jaw, {0: (0, 0, 0), 0.3: (26, 0, 0), 0.8: (22, 0, 0), 1.2: (0, 0, 0)}).rotate(head, {0: (0, 0, 0), 0.3: (-18, 0, 0), 0.8: (-18, 0, 0), 1.2: (0, 0, 0)})
+gait.stand(call, legs)
+mod.entity("eagle", eagle, width=0.7, height=1.4, health=12, speed=0.14, look=head, behavior=[b.wander()])
+```
+
 ## Skeleton parts and large creatures
 
-`rig` makes the bones of a neck, tail, leg, arm or wing. `.dress(...)` puts tapering beams along them with just enough overlap that no gap opens when they bend, or you
+`rig` makes the bones of a neck, tail, leg, arm or wing. `.dress(...)` puts tapering pieces along them with just enough overlap that no gap opens when they bend; a limb swells below every joint and runs out into the body (`muscle=0` for a straight post), or you
 add your own boxes. These parts also work with the clips in [clips.md](clips.md). `model.mirror(bone)` copies a finished side to the other side with the same texture.
 
 ```python
@@ -249,16 +302,16 @@ body = m.bone("body", pivot=(0, 15, 0))
 shape.loft(body, [((0, 17, -10), 8, 9), ((0, 16, -5), 11, 12), ((0, 15, 4), 8, 9), ((0, 15, 11), 7, 8)], mat.fade(PLUME, FUR, axis="z", start=0.35, end=0.55))
 head = body.bone("head", pivot=(0, 21, -10))
 head.beam((0, 17, -9), (0, 25, -14), (6, 7), PLUME)
-shape.round(head, (7, 7, 8), PLUME, center=(0, 27, -15))
-head.beam((0, 27, -18.5), (0, 25, -23), (2.4, 3), mat.horn("#e8b030", "#fbe08a", axis="z", up=False), axis="z")
-shape.eyes(head, 1.6, mat.eye("#f0b020"), PLUME, at=(3.4, 28, -17), brow=18)
+shape.loft(head, [((0, 26.6, -10.4), 6, 6), ((0, 27.4, -14), 7.4, 7.6), ((0, 27, -18.6), 4.8, 5)], PLUME)
+beak = shape.jaws(head, [((0, 26.6, -18), 3.8, 4), ((0, 26.4, -21), 2.8, 3.2)], mat.horn("#e8b030", "#fbe08a", axis="z", up=False), hook=2.4, short=0.8, share=0.3)
+shape.eyes(head, (1.9, 1.6), mat.eye("#f0b020"), PLUME, side="left", at=(3.4, 28.4, -15.6), brow=18)
 tail = rig.chain(body, "tail", rig.curve((0, 17, 14), (0, 14, 20), (0, 17, 28), count=4)).dress([2.4, 1.4], FUR)
 shape.round(tail[-1], (4, 4, 6), PLUME, center=(0, 17, 29))
 
 left = rig.feathered(body, "left_wing", (5, 21, -6), 12, 13, 30, PLUME, LONG, SHORT)
 both = [left, left.mirrored()]
-front = rig.leg(body, "left_front", [(3.5, 13, -7), (3.8, 7.5, -5.5), (3.8, 1, -8)]).dress([4, 2.2], GOLD)
-shape.digits(front.foot, 3, 3, 1.4, GOLD, claw=mat.claw())
+front = rig.leg(body, "left_front", [(3.5, 13, -7), (3.8, 7.5, -5.5), (3.8, 1, -8)]).dress([4, 2.2], [PLUME, GOLD])
+shape.digits(front.foot, 3, 3, 1.5, GOLD, claw=mat.claw(), spread=70, back=1, nail=2)
 front.bones[0].touches(body)                       # in the air it goes up into the feathers of the belly
 back = rig.leg(body, "left_back", [(3, 13, 9), (3.4, 8, 6.5), (3.4, 5, 11), (3.4, 1, 9.5)]).dress([5, 3, 2.4], FUR)
 back.foot.box((3.4, 2, 4.4), FUR, center=(3.4, 1, 8.8))
@@ -287,8 +340,8 @@ Skeleton, bone names, clips and hitboxes must be the same on every level; only b
 | Level | Boxes, guideline | Texels per pixel |
 |---|---|---|
 | `lite` | 60 | 1 |
-| `standard` | 180 | 2 |
-| `epic` | 450 | 4 |
+| `standard` | 240 | 2 |
+| `epic` | 600 | 4 |
 
 Try another level with `mcfa preview --detail epic`. The project's own level is in `mcfa.toml`.
 
@@ -299,6 +352,7 @@ Try another level with `mcfa preview --detail epic`. The project's own level is 
 ```
 mcfa preview wolf --close head --close tail     # these bones and what is below them; what is in front of them is left out
 mcfa preview wolf --view 180 0 --plain          # one direction (180 0 is its front, 90 0 its left side), in grey: only shape and light
+mcfa preview wolf --outline                     # only its shadow, large and small: can you tell what it is?
 mcfa preview wolf --bones                       # pivots, lines and names on top
 mcfa preview wolf --flag angry                  # with what shows only with that flag
 mcfa preview wolf --clip bite --look 60 -20     # with the head turned as far as `look` allows
@@ -308,7 +362,7 @@ mcfa preview wolf --overlap                     # red where parts go through eac
 
 `mcfa check` reports parts that go through each other in a clip and do not at rest, at the worst moment, with how deep and over how many square pixels; also with
 the head turned as far as `look` allows, in every clip that leaves it free, and with thin plates that cross. It says how much of the turn stays free. A bend at a joint does not count, nor does a box with an open face (a bowl)
-or physics that falls apart. What is meant to be so: `sword.touches("sheath")`, which goes for everything that hangs on that bone too.
+or physics that falls apart. It also says when a head or a leg hangs loose from the body. What is meant to be so: `sword.touches("sheath")`, which goes for everything that hangs on that bone too.
 
 `mcfa review` tells what deserves a look and never fails: boxes used and the budget, boxes per part, the largest faces with next to nothing on them, and
 boxes that touch nothing, and parts that lie in each other before anything moves. A part is a limb of the body, or what hangs on a limb with a name of its own and three boxes or more, such as a head.

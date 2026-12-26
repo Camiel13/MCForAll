@@ -24,6 +24,8 @@
 - `mcfa lab behave` measures one player, who with `--armed` hits back but does not use a shield or a bow. Fights with several players at once were not measured, and how a fight feels only somebody who plays can say.
 - `wings.fold` finds room for a wing that is all the way in. For the way there, give the clip `chains.keep_clear` as well.
 - `gait.lie` lets a body down on flat ground, also where there is a slope or a step. Wings and head are not laid down; `chains.rest_on_ground` does a neck and a tail.
+- Models are boxes on both platforms, so a slanting side is a turned box and there are no triangles. `shape.loft` and `leg.dress` lay them along the sides; where a piece climbs steeply or bends sharply, or where
+  its edge is below 0.8 pixels, small corners stay. `lite` has straight blocks.
 - The shading is in the texture, which cannot change while something moves. It belongs to the pose at rest, or to the moments that `model.light_from` names. Parts that are not joined do not shade
   each other. On faces of one or two texels it hardly shows.
 - The blinks of `life.blink` come back with the clip. A clip of 6 seconds or more hides that.
