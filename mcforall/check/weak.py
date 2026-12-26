@@ -10,13 +10,17 @@ from ..behavior import ATTACKS
 from ..fx.effect import at
 from ..fx.parts import Glow
 from ..model import ir
+from ..model.tones import space
+from ..preview.blocks import _side
 from ..project import Mod
 from ..sound import loudness
 from . import named
+from .checks import going
 
 HEARTS, IRON = 20.0, 15.0                              # points of a player, and the armor of a whole set of iron
 SWORD, SWINGS = 6.0, 1.6                               # damage and blows per second of an iron sword
 HAND = SWORD * SWINGS
+SPRINT = 5.6                                           # blocks per second of a player who runs
 SOON, HARD = 0.25, 6.0                                 # seconds in which nobody reacts, and a blow for which that matters
 SECOND = 2.0                                           # blows per second that count on one creature
 BLOW = 0.5                                             # seconds after a blow in which another one does not count
@@ -97,13 +101,36 @@ def structure(mod: Mod, s: ir.Structure) -> list[str]:
     return out
 
 
+FLAT = 0.45                                            # of 516 blocks of the game, one in thirty has a patch that large
+
+
+def one_tone(side: np.ndarray) -> float:
+    """The share of a picture that its largest patch takes in which no texel differs visibly from the one beside it. It goes on over the edge, as blocks do."""
+    at, left, best = space(side[..., :3]), {(y, x) for y, x in np.ndindex(side.shape[:2])}, 0
+    (high, wide), total = side.shape[:2], len(left)
+    while left:
+        todo, many = [left.pop()], 0
+        while todo:
+            y, x = todo.pop()
+            many += 1
+            for near in ((y, (x + 1) % wide), ((y + 1) % high, x), (y, (x - 1) % wide), ((y - 1) % high, x)):
+                if near in left and np.linalg.norm(at[near] - at[y, x]) < 0.012:
+                    left.remove(near)
+                    todo.append(near)
+        best = max(best, many)
+    return best / total
+
+
 def block(mod: Mod, b: ir.Block) -> list[str]:
     out, m = [], b.looks[-1]
     if not mod.items[b.name].recipe and b.name not in _used(mod)["item"]:
         out.append("nobody can get it in a normal game: it has no recipe, no place in new land, and nothing gives it")
     out += _only_java(mod, b.name)
+    side = _side(m) if all(b.full) else None
     if all(b.full) and m.texture[m.texture[..., 3] > 0][:, :3].astype(float).std(0).max() < 3:
         out.append("it is one flat color, which looks unfinished between blocks of the game: a material such as mat.stone() or mat.spots(...) gives it grain")
+    elif side is not None and side.shape[:2] == (16, 16) and (flat := one_tone(side)) > FLAT:
+        out.append(f"{flat:.0%} of its side is one patch of the same tone, and in most blocks of the game that is less than a tenth: it looks like a blob beside them. A material that varies its tones, or `mat.recolor`; see `mcfa docs textures`")
     if b.hardness == 0 and all(b.full):
         out.append("a whole block that breaks at one touch is easy to lose: stone has a hardness of 1.5")
     if b.level and b.drops == []:
@@ -327,6 +354,8 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
         out.append("it has no voice, so it sounds like nothing when it is hurt or dies: voice=behavior.voice(...)")
     elif missing := [k for k in ("ambient", "hurt", "death") if not getattr(e.voice, k)]:
         out.append(f"its voice has no sound for {', '.join(missing)}")
+    if (away := going(e).get("fleeing", 0)) > SPRINT and not {"mcforall:fly"} & types:
+        out.append(f"it flees at {away:.1f} blocks per second and a player who sprints does {SPRINT}: nobody on foot catches or hits it; a lower speed in flee(), or of the entity")
     if missing := [k for k in ("hurt", "death") if k not in e.model.clips]:
         out.append(f"it has no clip for {' and '.join(missing)}: a clip with that name plays by itself")
     if f := fight(mod, e):

@@ -19,7 +19,7 @@ import java.util.Set;
 /**
  * One entity as written by {@code mcfa build} in {@code mcforall/entities/<name>.json}. {@code alive}: a creature, and not a thing such as a chair. {@code breaks}:
  * whether blows can take it apart. {@code seats}: locator names.
- * {@code moves}: clip index per way of moving (idle, walk, fly, hover). {@code reach}: how far its picture goes outside
+ * {@code moves}: clip index per way of moving (idle, walk, run, fly, hover). {@code reach}: how far its picture goes outside
  * its hitbox, in blocks. {@code glowing}: bones with light of their own. {@code flags}: entity flag names that control
  * bone visibility. {@code scenery}: nobody can hit, push or aim at it. {@code solid}: blocks that it fills, wide, high and
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
@@ -258,6 +258,14 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         return rig.clip(name);
     }
 
+    /** Blocks per second from which it runs instead of walks: as many times faster than it walks as it is slower than it runs. 0 when it has no clip for that. */
+    public double runsFrom() {
+        Integer walk = moves.get("walk"), run = moves.get("run");
+        if (run == null || run < 0) return 0;
+        double fast = clips().get(run).speed(), slow = walk == null || walk < 0 ? 0 : clips().get(walk).speed();
+        return slow > 0 ? Math.sqrt(slow * fast) : fast / 2;
+    }
+
     /** Clip for a way of moving; without one of its own it looks like the nearest other. */
     public int move(String name) {
         Integer i = moves.get(name);
@@ -266,6 +274,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
             case "fly" -> move("hover");
             case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
             case "walk" -> move("idle");
+            case "run" -> move("walk");
             case "swim" -> moves.containsKey("float") ? moves.get("float") : move("walk");
             case "float" -> moves.containsKey("swim") ? moves.get("swim") : move("idle");
             default -> defaultClip;

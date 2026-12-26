@@ -35,7 +35,7 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 ## Two layers
 
-A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `fly`, `hover`, `swim`, `float`).
+A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `hover`, `swim`, `float`).
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
 freezes in between. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
@@ -77,13 +77,14 @@ for side, x in (("left", 1.4), ("right", -1.4)):
     ear.box((1.4, 2.4, 0.8), tip, center=(x, 15, -7))
     ears.append(ear)
 
-walk = fox.clip("walk", 0.35, loop=True, speed=1.4)
+walk = fox.clip("walk", **gait.pace(legs, speed=1.8))  # the length that fits legs of this size
 gait.body(walk, body, bob=0.3, sway=0.3, lower=1.2)
 chains.follow(walk, tail)                              # the swing of the walk itself
 gait.walk(walk, legs, lift=1.5)
-bite = fox.clip("bite", 0.6).rotate("head", {0: (0, 0, 0), 0.2: (-25, 0, 0), 0.3: (25, 0, 0), 0.6: (0, 0, 0)}, ease="smooth").mark("hit", 0.3)
+gait.run(fox.clip("run", **gait.pace(legs, "run", speed=5)), legs, body, head)
+bite = fox.clip("bite", 0.6, look=0.8).rotate("head", {0: (0, 0, 0), 0.2: (-25, 0, 0), 0.3: (25, 0, 0), 0.6: (0, 0, 0)}, ease="smooth").mark("hit", 0.3)
 
-mod.entity("fox", fox, width=0.7, height=0.9, speed=0.3, look=head, sways=[tail, *ears], behavior=[b.wander(), b.hunt(), b.melee("bite", damage=3, reach=1.3, at="mouth")])
+mod.entity("fox", fox, width=0.7, height=0.9, speed=0.26, look=head, sways=[tail, *ears], behavior=[b.wander(speed=0.6), b.hunt(), b.melee("bite", damage=3, reach=1.3, at="mouth")])
 ```
 
 - An action that moves those bones itself, such as a blow with the tail, does so exactly as you drew it: they stop swinging for as long as it lasts.
@@ -98,6 +99,9 @@ mod.entity("fox", fox, width=0.7, height=0.9, speed=0.3, look=head, sways=[tail,
 | `clip.poses({0.4: "crouch"})` | from pose to pose, with the poses of `model.pose` |
 | `life.idle(clip, body, legs, ...)` | stands and lives: breathes, blinks, looks around and shifts its weight; also apart as `life.breathe`, `blink` and `sway` |
 | `gait.walk(clip, legs)` | legs walk; feet stand still on the ground at the `speed` of the clip |
+| `gait.run(clip, legs, body, neck)` | legs run, with moments in the air: a gallop, a trot or bounds, and the body goes along |
+| `gait.swim(clip, legs)` | legs hang loose in the water and trail behind the body, or paddle |
+| `gait.pace(legs, "run", speed=5)` | the length, loop and speed of a clip in which legs of this size take steps as a real animal does |
 | `gait.body(clip, body)` | the body bobs, rolls and turns over the feet |
 | `gait.stand(clip, legs)` | feet stay where they are while the body moves |
 | `gait.tuck(clip, legs, amount)` | legs pulled up, for flying |
@@ -133,6 +137,53 @@ tells which length of the clip, or which speed, does fit.
 - A folded wing (`wings.fold`) finds its own place beside the body, whatever its width; legs that swing past it need `chains.keep_clear(walk, wings)`.
 - A bird walks and stands with its wings shut: `wings.fold(clip, wings)`. Half folded they stick out by more than half of what they do in flight, and `mcfa check` says so.
 - For an overhead curved tail striking forward, base segments rotate `+X` while outer segments rotate `-X` to uncoil past the head instead of curling into the back.
+
+### Walking, running, and legs in the water
+
+An animal does not run by walking faster: its legs would only patter. Give it a clip `walk` for strolling and a clip `run` for hunting and fleeing. The game plays `run` by itself as soon as the creature goes faster than halfway between the
+speeds of the two, and `walk` again when it slows down. In the water it plays `swim`, and `float` when it stays in one place.
+
+```python
+from mcforall import Model, behavior as b, chains, gait, life, mat, mod, rig, shape
+
+hide, belly = mat.fur("#6b6a64"), mat.fur("#b9b2a2")
+hound = Model("hound")
+body = hound.bone("body", (0, 13, 0))
+shape.round(body, (6, 7, 17), hide, center=(0, 13.5, 0))
+neck = body.bone("neck", (0, 15, -7))
+shape.round(neck, (4.4, 5, 6), hide, center=(0, 16.5, -9))
+head = neck.bone("head", (0, 18, -11))
+shape.round(head, (5, 5, 6), hide, center=(0, 18.5, -13))
+head.box((2.6, 2.4, 4), belly, center=(0, 17.6, -17))
+head.locator("mouth", (0, 17, -19))
+tail = rig.chain(body, "tail", [(0, 15, 8), (0, 13, 13), (0, 10, 17)]).dress([2.4, 2.8, 1.4], hide)
+front = rig.leg(body, "left_front", [(3.2, 11.4, -5), (3.4, 6.4, -4), (3.4, 1, -5)]).dress([(2.4, 3), 1.8], hide)
+back = rig.leg(body, "left_back", [(3.4, 11.6, 6), (3.6, 7.4, 4.4), (3.6, 4.4, 8), (3.6, 1, 7)]).dress([(2.2, 3.4), 2, 1.6], hide)
+for leg in (front, back):
+    leg.foot.box((2, 1, 3), hide, center=(leg.joints[-1][0], 0.5, leg.joints[-1][2] - 0.6))
+legs = [front, front.mirrored(), back, back.mirrored()]
+
+life.idle(hound.clip("idle", 5, loop=True), body, legs, neck=[neck, head], tail=tail)
+walk = hound.clip("walk", **gait.pace(legs, speed=1.7))
+gait.body(walk, body, bob=0.4, lower=0.6)
+gait.walk(walk, legs, lift=1.6)
+run = hound.clip("run", **gait.pace(legs, "run", speed=5))
+gait.run(run, legs, body, neck)
+chains.wave(run, tail, pitch=8)
+swim = hound.clip("swim", 0.9, loop=True)
+gait.swim(swim, legs, paddle=0.8)                      # a dog rows; a crocodile only trails: paddle=0
+bite = hound.clip("bite", 0.6).rotate(head, {0: (0, 0, 0), 0.2: (-20, 0, 0), 0.3: (20, 0, 0), 0.6: (0, 0, 0)}, ease="smooth").mark("hit", 0.3)
+
+mod.entity("hound", hound, width=0.8, height=1.3, speed=0.26, look=[neck, head],
+           behavior=[b.wander(speed=0.6), b.swim(speed=3, surface=True), b.hunt(), b.melee("bite", damage=3, reach=1.4, at="mouth")])
+```
+
+- `gait.pace(legs, speed=...)` knows how animals do it: long legs take slow, long steps, short legs quick ones. Give the speed that the creature really has, so that the clip plays as you made it. With `speed=0.26` that is `43 * 0.26 * 0.26`,
+  so 2.9 blocks per second; strolling at `b.wander(speed=0.6)` 1.7, and hunting, which is 1.7 times as fast, 5.
+- **What players can do**: they walk 4.3 and sprint 5.6 blocks per second. What flees faster than that cannot be hit without a bow. A rabbit that is fun to catch flees at 4 to 5, with pauses.
+- Dogs, cats, horses and deer gallop (the default). `style="trot"` is for something heavy or calm, `style="bound"` for hares and weasels, or use `gait.hop` with a longer and higher jump in the clip `run`. Two legs run as people do.
+- In the water nothing stands on the ground: `gait.walk` or `gait.tuck` in a clip `swim` leaves legs sticking out. What swims with its tail lets its legs trail (`gait.swim(clip, legs)`); what stays in one place paddles a little.
+- `mcfa check` counts the steps at the speeds that the creature really has, and says it when the legs patter.
 
 ### A dive that ends on the ground
 

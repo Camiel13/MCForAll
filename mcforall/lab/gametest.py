@@ -86,6 +86,8 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         _dies(t, mod, kind, e)
     else:
         _creature(t, kind, e, types) if e.alive else _thing(t, kind, e)
+        if e.alive and {"walk", "run"} <= set(e.moves) and e.moves["walk"] != e.moves["run"]:
+            _runs(t, kind, e)
         _attacks(t, mod, kind, e)
         _wears(t, mod, kind, e)
         _dies(t, mod, kind, e)
@@ -1019,7 +1021,11 @@ def _swims(t, kind, e, p):
     trial.cmd(f"data merge entity {ME} {{Air:0s}}", f"mcfa go {ME} {goes} {top - e.height - 0.3:.1f} 0.5")
     before, moves, clips = trial.number(ME, "Health"), {e.moves.get("swim"), e.moves.get("float")} - {None}, list(e.model.clips)
     seen = set()
-    there = trial.until(lambda: seen.add((trial.find_entity(kind) or {}).get("base")) or (q := trial.place(ME)) and math.dist((q[0], q[2]), (goes, 0.5)) < 1.5 + e.width / 2, 15, 0.1)
+    for _ in range(8):                                    # said again: it may have gone somewhere by itself in the meantime
+        there = trial.until(lambda: seen.add((trial.find_entity(kind) or {}).get("base")) or (q := trial.place(ME)) and math.dist((q[0], q[2]), (goes, 0.5)) < 1.5 + e.width / 2, 2, 0.1)
+        if there is not None:
+            break
+        trial.cmd(f"mcfa go {ME} {goes} {top - e.height - 0.3:.1f} 0.5")
     t.check("swims where it is sent", there is not None, [round(v, 1) for v in trial.place(ME)])
     if moves:
         t.check(f"  with {' or '.join(sorted(moves))}", bool({clips.index(m) for m in moves} & seen))
@@ -1298,6 +1304,29 @@ def _thing(t, kind, e):
         trial.cmd(f"damage {ME} 100000 minecraft:generic")
         t.check("and it breaks", trial.until(lambda: not _there(), 4) is not None)
     trial.cmd(f"effect clear {lab.VIEWER}")
+
+
+def _runs(t, kind, e):
+    """With a clip for each: it walks when it goes slowly, and runs when it goes fast."""
+    clips, walk, run = list(e.model.clips), *(e.model.clips[e.moves[k]] for k in ("walk", "run"))
+    turn = (walk.speed * run.speed) ** 0.5 if walk.speed else run.speed / 2
+    for clip, other, speed in ((walk, run, turn * 0.7), (run, walk, turn * 1.35)):
+        trial.clear()
+        _summon(kind, at=(0.5, G, -11.5))
+        trial.until(_there, 3)
+        trial.until(lambda: abs((trial.place(ME) or [0, 0, 0])[1] - G) < 0.05, 3)
+        trial.cmd(f"attribute {ME} minecraft:movement_speed base set {(speed / 43) ** 0.5:.3f}")
+        seen = []
+        for _ in range(40):                              # said again and again, or it goes for a stroll of its own, which is slower
+            trial.cmd(f"mcfa go {ME} 0.5 {G} 12")
+            at, v = trial.place(ME), trial.find_entity(kind)
+            if at and v and at[2] > -8.5:                 # it takes some blocks to get going
+                seen.append(v["base"])
+            if at and at[2] > 8:
+                break
+            time.sleep(0.1)
+        most = max(set(seen), key=seen.count) if (seen := [b for b in seen if b in (clips.index(walk.name), clips.index(run.name))]) else -1
+        t.check(f"{clip.name}s at {speed:.1f} blocks per second", most == clips.index(clip.name) and seen.count(clips.index(other.name)) < 0.4 * len(seen), [clips[b] for b in seen][:12])
 
 
 def _creature(t, kind, e, types):

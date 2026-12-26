@@ -78,6 +78,9 @@ def _parser() -> argparse.ArgumentParser:
     s = add("names", _names, "find a name of the game: items, blocks, creatures, status effects, sounds, biomes and tags with this word in them", common)
     s.add_argument("words", nargs="+", metavar="word")
     s.add_argument("--minecraft", metavar="VERSION", help="in this version (default: the newest that mods are made for by default)")
+    s = add("texture", _texture, "show a block of the game with the parts that have a color of their own, and what mat.recolor makes of it: `texture magma_block \"#3ab8ff\"`", project)
+    s.add_argument("block", help="a block of the game, such as diamond_ore")
+    s.add_argument("colors", nargs="*", metavar="color", help="one for what is colored in it, or one for each part, with - for a part that stays")
     add("versions", _versions, "show the versions of Minecraft that mods can be made for", common)
     s = add("list", _list, "show the API: the names of everything, or with a subject such as `mat` or `behavior` what each of its functions does", common)
     s.add_argument("subjects", nargs="*", metavar="subject", help="a part of the API, or any word: then everything that is about it")
@@ -320,6 +323,22 @@ def _link(args):
              "in your Java, with `import mcforall.api.Mcfa;` and" + f" `import mcfa.{class_name(mod.id)};`:", *(f"  {x}" for x in example(mod).splitlines()),
              f"more in {out['about']}", *(verdict(issues, "link") if issues else [])]
     return {**out, "minecraft": list(games), "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+
+
+def _texture(args):
+    from . import project
+    from . import download
+    from .model import recolor
+    from .preview.blocks import preview_texture
+    to = [None if c == "-" else c for c in args.colors]
+    to = None if not to else to[0] if len(to) == 1 else to
+    try:
+        root = project.find_root(args.project.resolve())
+    except McfaError:                                    # it is about the game, so it needs no project
+        root = download.cache_dir()
+    path, parts = preview_texture(args.block, to, root), recolor.parts(args.block)
+    lines = [f"{args.block.removeprefix('minecraft:')}: " + ", ".join(f"{recolor.shown(at)} ({share:.0%})" for share, at in parts), f"mat.recolor({args.block!r}{'' if to is None else f', {to!r}'})", str(path)]
+    return {"parts": [{"color": recolor.shown(at), "share": round(share, 3)} for share, at in parts], "picture": str(path)}, "\n".join(lines), True
 
 
 def _versions(args):

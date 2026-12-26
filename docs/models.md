@@ -57,7 +57,7 @@ A material paints a face. They all take a color; `contrast` (0 to 1.5) makes the
 | the colors of a whole animal: back, belly, socks, spots | `mat.coat` |
 | skin and coats | `mat.skin`, `scales`, `plates`, `fur`, `feathers`, `membrane` |
 | hard parts, one feather | `horn`, `claw`, `eye`, `feather` |
-| things | `wood`, `metal`, `stone`, `cloth`, `crystal`, `bark`, `leaves`, `color`; for [blocks](blocks.md) also `cobble`, `soil`, `ore`, `planks`, `panel` |
+| things | `wood`, `metal`, `stone`, `cloth`, `crystal`, `bark`, `leaves`, `color`; for [blocks](textures.md) also `cobble`, `soil`, `ore`, `planks`, `panel`, `veins`, and `recolor` for one of the game |
 | patterns | `cells` (uneven: cobbles, a giraffe, a mosaic, lava with a crust), `bricks` (even: tiles, slates, panels with rivets); both take a list of colors or materials |
 | a drawing | `picture`: rows of characters or a .png on one face: a robot's face, a sign, buttons |
 | light | `ember`, and `glow(material, strength)` |

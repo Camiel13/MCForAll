@@ -13,9 +13,10 @@ from .model.ir import MenuPart
 
 CELL = 18                                              # pixels from one place to the next
 WAYS = ("right", "left", "up", "down")
+UNLIT = (108, 108, 108)                                # of an arrow and a flame: a little darker than in a furnace, for on Bedrock they lie in the grey of a slot
 LOOKS = ("bar", "arrow", "flame")
-FLAME = ("................", ".......#........", ".......##.......", "......###.......", "...#..####..#...", "...##.####..#...", "...##.#####.##..", "..###########...", "..############..", ".#############..", ".##############.", ".##############.",
-         "..############..", "..############..", "...##########...", ".....######.....")
+FLAME = ("................", "................", "...1.......1....", "...21...1..21...", "....2...2...2...", "...12..12..12...", "..123..13..231..", "..13..123..132..",
+         ".123..134..1231.", ".134..134...341.", ".1341.1431..341.", "..143..143.1431.", "..143..143.143..", ".1343.1343.1343.", ".2343.2343.2343.", "................")      # 1 is its edge, 4 its white heart
 
 
 def _cells(where: str, x, y, wide=1, high=1) -> list:
@@ -110,34 +111,44 @@ def _own(where: str, size: tuple, full, empty) -> tuple:
 
 
 def _drawn(where: str, size: tuple, color: str, look: str, way: str) -> tuple:
-    """(full, empty), in the light of the screens of the game: a dark edge above, a bright one below."""
+    """(full, empty), drawn as the screens of the game do: a bar is a tube with a dark line around it and a light one on it, an arrow is flat with a shadow below it, and a flame has three tongues."""
     from .fx.effect import _rgba
+    from .model.tones import ramp
     h, w = size
     base = np.array(_rgba(where, color)[:3], float) * 255
+    line, dark, shade, middle, light, bright = ramp(base)
+    full, empty = np.zeros((h, w, 4)), np.zeros((h, w, 4))
     if look == "bar":
         along = way in ("right", "left")
-        inside = np.zeros((h, w), bool)
-        thick = (h if along else w)
-        cut = max(0, min(3, (thick - 10) // 2)) if thick <= 16 else 0
-        inside[(slice(cut, h - cut), slice(None)) if along else (slice(None), slice(cut, w - cut))] = True
+        length, thick = (w, h) if along else (h, w)
+        rows = np.arange(thick) - max(0, (thick - 8) // 2 if thick <= 16 else 3)            # eight pixels thick in one place, and thicker over more of them
+        deep = thick - 2 * max(0, (thick - 8) // 2 if thick <= 16 else 3)
+        there = (rows >= 0) & (rows < deep)
+        tone = np.select([rows == 1, rows == 2, rows >= deep - 2], [5, 4, 2], 3)
+        for art, tones, edge in ((full, np.array([line, dark, shade, base, light, bright]), line * 0.45), (empty, ramp(base * 0.30 + 12)[[0, 0, 1, 1, 2, 2]], line * 0.35)):
+            tube = np.zeros((thick, length, 4))
+            tube[there] = np.append(edge, 255)
+            inner = there & (rows > 0) & (rows < deep - 1)
+            tube[inner, 1:-1, :3] = tones[tone[inner]][:, None]
+            tube[there & ((rows == 0) | (rows == deep - 1)), :1] = tube[there & ((rows == 0) | (rows == deep - 1)), -1:] = 0         # its corners are round
+            art[:] = tube if along else tube.transpose(1, 0, 2)
     elif look == "arrow":
         length, half = (w, h / 2) if way in ("right", "left") else (h, w / 2)
         head = min(8, half)
         along, across = np.arange(length) + 0.5, np.abs(np.arange(round(half * 2)) + 0.5 - half)
         inside = np.where(along[:, None] < length - head, across[None] < 2, across[None] < (length - along[:, None]) * half / head)
         inside = {"right": inside.T, "left": inside[::-1].T, "down": inside, "up": inside[::-1]}[way]
+        around = np.pad(inside, 1)
+        below = inside & ~(around[2:, 1:-1] & around[2:, 2:])
+        full[inside], full[below], empty[inside] = (*base, 255), (*base * 0.45, 255), (*UNLIT, 255)
     else:
         rows, columns = ((np.arange(n) - (n - n // 16 * 16) // 2) // (n // 16) for n in (h, w))
-        flame = np.array([[c == "#" for c in row] for row in FLAME])
-        inside = np.isin(rows, range(16))[:, None] & np.isin(columns, range(16))[None] & flame[np.clip(rows, 0, 15)][:, np.clip(columns, 0, 15)]
-    around = np.pad(inside, 1)
-    top, bottom = inside & ~(around[:-2, 1:-1] & around[1:-1, :-2]), inside & ~(around[2:, 1:-1] & around[1:-1, 2:])
-    out = []
-    for middle, high, low in ((base, np.minimum(255, base * 1.25 + 25), base * 0.62), ((139, 139, 139), (90, 90, 90), (232, 232, 232))):
-        art = np.zeros((h, w, 4))
-        art[inside], art[bottom], art[top] = (*middle, 255), (*low, 255), (*high, 255)
-        out.append(np.clip(art, 0, 255).round().astype(np.uint8))
-    return tuple(out)
+        flame = np.array([[0 if c == "." else int(c) for c in row] for row in FLAME])
+        tone = flame[np.clip(rows, 0, 15)][:, np.clip(columns, 0, 15)] * (np.isin(rows, range(16))[:, None] & np.isin(columns, range(16))[None])
+        full[..., :3], full[..., 3] = np.array([line, shade, middle, light, bright])[tone], 255 * (tone > 0)
+        empty[tone > 0] = (*UNLIT, 255)
+        full[tone == 0] = 0
+    return tuple(np.clip(a, 0, 255).round().astype(np.uint8) for a in (full, empty))
 
 
 def _panel(where: str, rows: int, color: "str | None", parts: list) -> np.ndarray:
@@ -161,4 +172,14 @@ def _panel(where: str, rows: int, color: "str | None", parts: list) -> np.ndarra
         art[y:y + 18, x:x + 18, :3] = floor
         art[y, x:x + 17, :3] = art[y:y + 17, x, :3] = dark
         art[y + 17, x + 1:x + 18, :3] = art[y + 1:y + 18, x + 17, :3] = bright
+    # What can be clicked stands out of the screen, as buttons of the game do. Not where nothing may be left at some moment
+    face = np.full(3, 152.0) if not color else np.minimum(255, base * 0.9 + 34)
+    for x, y in {c for p in parts if p.kind == "button" for c in p.cells if any(q.when is None for q in parts if c in q.cells)}:
+        x, y = 7 + CELL * x, 17 + CELL * y
+        art[y:y + 18, x:x + 18] = (*np.clip(base * 0.12, 0, 255), 255)
+        art[y + 1:y + 17, x + 1:x + 17, :3] = face * 0.62
+        art[y + 1:y + 16, x + 1:x + 16, :3] = np.minimum(255, face * 1.25 + 24)
+        art[y + 2:y + 16, x + 2:x + 16, :3] = face
+    if color:                                          # and it ends above what the player carries, which keeps the grey of the game
+        art[-1, 1:-1, :3] = base * 0.45
     return art

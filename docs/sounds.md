@@ -20,11 +20,11 @@ eyes = shape.eyes(head, (2, 2), mat.eye("#ffcf5a", slit=False), dark)
 leg = rig.leg(body, "left_leg", [(2.5, 8, 0), (2.5, 1, 0)]).dress(2, dark)
 leg.foot.box((3, 1.5, 5), dark, center=(2.5, 0.75, -0.8))
 legs = [leg, leg.mirrored()]
-gait.walk(r.clip("walk", 0.7, loop=True, speed=1), legs, lift=1.5, step="clank")
+gait.walk(r.clip("walk", **gait.pace(legs, speed=1.5)), legs, lift=1.5, step="clank")
 life.idle(r.clip("idle", 4, loop=True), body, legs, neck=head, eyes=eyes)
 
 mod.entity("tinker", r, width=0.7, height=1.4, health=16, look=[head],
-           voice=b.voice(ambient="whirr", hurt=sound.hit("metal", 1.5, 0.7), death="break", step=False),
+           speed=0.19, voice=b.voice(ambient="whirr", hurt=sound.hit("metal", 1.5, 0.7), death="break", step=False),
            behavior=[b.wander(), b.on("hurt", sound="alarm")])
 ```
 

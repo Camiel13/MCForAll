@@ -5,12 +5,12 @@ import numpy as np
 
 from ..errors import McfaError
 from .motion import wave
-from ..model.pose import around, rotation_matrix
-from .solve import _corners, crouch, plant
+from ..model.pose import around, euler, rotation_matrix
+from .solve import _corners, about, crouch, longest_step, nearest, plant, sideways
 
 
 def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4):
-    """Let legs walk at the speed of the clip: model.clip("walk", 1.2, loop=True, speed=2.5).
+    """Let legs walk at the speed of the clip: `w = m.clip("walk", **gait.pace(legs)); gait.walk(w, legs)`, or m.clip("walk", 1.2, loop=True, speed=2.5) with numbers of your own. Running is gait.run.
 
     The body comes down by itself when the steps are long for its legs, by a fifth of them at most; for longer steps `mcfa check` tells which
     length of the clip fits. legs: rig.Leg parts. lift: how high a foot comes, in pixels. stand: share of the cycle that a foot is on the ground.
@@ -32,6 +32,153 @@ def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: 
         if step:                                       # no two feet sound quite the same
             clip.sound(step, at=phase % 1.0 * clip.length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
     return clip
+
+
+GRAVITY = 9.8
+BRISK, FAST = 0.25, 2.4            # how fast animals of any size walk and gallop: speed squared, over gravity times the length of their legs
+QUICKEST = 0.32                    # seconds of the shortest cycle: with faster legs nobody sees steps, only flicker
+
+
+def _leg_length(legs) -> float:
+    """In blocks: from the hip to the ground, of the longest."""
+    return max(leg.joints[0][1] - min(0.0, leg.joints[-1][1]) for leg in legs) / 16
+
+
+def _natural(tall: float, speed: float) -> float:
+    """Seconds of one cycle of legs that are so many blocks long, at so many blocks per second. Animals from a mouse to an elephant take longer steps as they go faster, and do so alike."""
+    return 2.4 * tall * (speed * speed / GRAVITY / tall) ** 0.34 / speed
+
+
+def pace(legs, how: str = "walk", speed: "float | None" = None) -> dict:
+    """The length and the speed of a clip in which legs of this size take steps as those of a real animal, neither pattering nor floating: `m.clip("walk", **gait.pace(legs))`, `m.clip("run", **gait.pace(legs, "run"))`.
+
+    legs: rig.Leg parts. how: "walk" or "run"; it chooses the speed when you give none. speed: blocks per second that it really goes, which is about 43 times the square of `speed` of the entity:
+    2.7 for 0.25. Then the clip is not played faster or slower. Gives length, loop and speed for model.clip.
+    """
+    if how not in ("walk", "run"):
+        raise McfaError("gait.pace", f"{how!r} is not known", 'use "walk" or "run"')
+    if speed is not None and not 0.05 <= speed <= 60:
+        raise McfaError("gait.pace", f"speed={speed!r} is not possible", "use 0.05 to 60 blocks per second")
+    tall = max(0.05, _leg_length(legs))
+    speed = speed or round(math.sqrt((BRISK if how == "walk" else FAST) * GRAVITY * tall), 2)
+    length = _natural(tall, speed)
+    if how == "walk":                                  # a foot stands for two thirds of it, and has to reach that far
+        length = min(length, longest_step(legs) / (speed * 16 * 0.62))
+    return {"length": round(max(QUICKEST, length), 2), "loop": True, "speed": speed}
+
+
+# When every foot lands, for front left, front right, back left, back right, and the share of the time that it stands
+GAITS = {"gallop": ((0.46, 0.60, 0.0, 0.13), 0.30), "trot": ((0.0, 0.5, 0.5, 0.0), 0.40), "bound": ((0.48, 0.52, 0.0, 0.04), 0.28)}
+
+
+def run(clip, legs, body=None, neck=None, style: "str | None" = None, stand: "float | None" = None, lift: "float | None" = None, bend: float = 1.0, toes: float = 45.0,
+        step: "str | None" = None, loud: float = 0.5):
+    """Let legs run: long steps with moments in which no foot touches the ground, and a body that goes along with them. `r = m.clip("run", **gait.pace(legs, "run")); gait.run(r, legs, body, neck)`.
+    A creature with a looping clip "run" plays it by itself as soon as it goes much faster than its "walk" was made for: when it hunts, flees or charges. Do not use gait.body as well.
+
+    legs: rig.Leg parts in pairs from front to back, as for gait.walk. body: the bone that carries them. neck: the first bone of the neck or the head, which stays level while the body rocks.
+    style: for four legs "gallop" (default: hind legs one after the other, then the front legs; dogs, cats, horses, deer), "trot" (the legs across from each other together, the body level; for a heavy or a
+    calm one) or "bound" (both hind legs together; hares, weasels). Two legs run as people do, six and more keep the order of gait.many.
+    stand: share of the cycle that a foot is on the ground (default: what fits the style and the reach of the legs). lift: how high a foot comes, in pixels (default: what fits the legs). bend: how much the body rocks, goes up and down and leans, 1 as in an animal.
+    toes: how far they point down in the air. step, loud: the sound of a foot that lands, as in gait.walk.
+    """
+    where = f"run in clip {clip.name!r}"
+    if clip.loop != "loop" or not clip.speed:
+        raise McfaError(where, "running needs a looping clip with a speed", 'use m.clip("run", **gait.pace(legs, "run"))')
+    if style is not None and (style not in GAITS or len(legs) != 4):
+        raise McfaError(where, f"style={style!r} is not possible with {len(legs)} legs", f"use {', '.join(map(repr, GAITS))} for four legs, and no style for others")
+    if stand is not None and not 0.1 <= stand <= 0.8:
+        raise McfaError(where, f"stand={stand!r} is not possible", "use 0.1 to 0.8")
+    if len(legs) == 4:
+        phases, usual = GAITS[style or "gallop"]
+    else:
+        phases, usual = ((0.0, 0.5), 0.34) if len(legs) == 2 else (many(len(legs)), 0.5)
+    tall, length = _leg_length(legs) * 16, clip.length
+    if stand is None:                                  # who goes fast on short legs is in the air for longer
+        stand = max(0.14, min(usual, 0.9 * longest_step(legs, 0.1) / (clip.speed * 16 * length)))
+    rocks, lift = len(legs) == 4 and style != "trot", 0.27 * tall if lift is None else lift
+    if body is not None:
+        high = 0.10 * tall * bend
+        if rocks:                                      # the hind legs throw its front up, and it comes down on its front legs
+            def turned(t):
+                return -7.0 * bend * math.sin(math.tau * (t / length - 0.10))
+
+            def moved(t):                              # highest when it hangs with its feet together, lower when it is stretched out
+                return high * (0.65 * math.cos(math.tau * (t / length - 0.95)) + 0.5 * math.cos(2 * math.tau * (t / length - 0.95)) - 0.9)
+        else:
+            lean = {2: 9.0, 4: 1.5}.get(len(legs), 0.0) * bend
+
+            def turned(t):
+                return lean + 1.5 * bend * math.sin(2 * math.tau * (t / length - 0.1))
+
+            def moved(t):                              # highest halfway between two steps
+                return high * (math.cos(2 * math.tau * (t / length - stand / 2 - 0.25)) - 1.0) * (1.0 if len(legs) <= 4 else 0.3)
+        clip.add(body, rotate=lambda t: (turned(t), 0.0, 0.0), move=lambda t: (0.0, moved(t), 0.0))
+        if neck is not None:
+            clip.add(neck, rotate=lambda t: (-0.8 * turned(t), 0.0, 0.0))
+    elif neck is not None:
+        raise McfaError(where, "neck= without body=", "give the bone that carries the legs too: gait.run(clip, legs, body, neck)")
+    stride = clip.speed * 16 * length * stand
+    paths = [_step(length, stride, stand, phase, lift, toes) for phase in phases]
+    clip.solve(crouch(legs, paths, clip.speed * 16 * stand))
+    for leg, phase, path in zip(legs, phases, paths):
+        clip.solve(plant(leg, path))
+        if step:
+            clip.sound(step, at=phase % 1.0 * length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
+    return clip
+
+
+def swim(clip, legs, paddle: float = 0.0, sway: float = 9.0, spread: float = 14.0, down: float = 12.0):
+    """Let legs hang loose in the water: they trail behind the body, and every part of them follows the one before it. For the clips "swim" and "float": `s = m.clip("swim", 1.6, loop=True); gait.swim(s, legs)`.
+    A crocodile or a newt swims with its tail, and a frog, a dog or a duck with its legs: those get a paddle.
+
+    legs: rig.Leg parts, in pairs from front to back. paddle: 0 lets them trail along the body, 1 lets them hang down and row, left and right in turn, as a dog; 0.5 is in between. sway: degrees that they wave.
+    spread: degrees that they stand out from the body. down: degrees that they hang lower than the body. What stays in one place in the water, in a clip "float", looks best with paddle=0.6 or more.
+    """
+    if not 0 <= paddle <= 1 or not 0 <= sway <= 60 or not 0 <= spread <= 80 or not -30 <= down <= 90:
+        raise McfaError(f"swim in clip {clip.name!r}", f"paddle={paddle}, sway={sway}, spread={spread}, down={down} is not possible", "use a paddle of 0 to 1, a sway of 0 to 60, a spread of 0 to 80 and -30 to 90 for down")
+    for k, leg in enumerate(legs):
+        clip.solve(_loose(leg, clip.length, (0.5 * (k % 2) + 0.5 * (k // 2)) % 1.0, paddle, sway, spread, down))
+    return clip
+
+
+def _loose(leg, length, phase, paddle, sway, spread, down):
+    """Solver of one leg in the water. Every bone gets a direction, and turns the shortest way from how it stands to there."""
+    joints, names = [np.array(j, float) for j in leg.joints], [b.name for b in leg.bones]
+    side = math.copysign(1.0, joints[-1][0] or joints[0][0] or 1.0)
+    wide = 0.0 if sideways(joints) is None else 16.0   # a leg that stands out keeps its hip a little turned out, and does not go through the body
+    rests = [(b - a) / max(1e-6, float(np.linalg.norm(b - a))) for a, b in zip(joints, joints[1:])]
+
+    def solver(scene):
+        out, last = {(n, "rotation"): [] for n in names}, None
+        for t in scene.times:
+            u, whole, turns = math.tau * (t / length - phase), np.eye(3), []
+            for i in range(len(names)):
+                late = 0.9 * (i + 1)                   # what is farther from the body comes later
+                stroke = math.sin(u - late * 0.8)
+                hangs = down + (62 - 14 * i) * paddle - 38 * paddle * stroke + sway * 0.6 * (1 - paddle) * math.sin(u - late) * (0.6 + 0.4 * i)
+                out_ = spread * (1 - 0.35 * i) + wide * (i == 0) + sway * 0.5 * (1 - paddle) * math.sin(u - late - 1.0)
+                a, b = math.radians(hangs), math.radians(out_)
+                if i < len(rests):
+                    turn = _between(rests[i], np.array([side * math.sin(b) * math.cos(a), -math.sin(a), math.cos(b) * math.cos(a)]))
+                else:                                  # the foot: its toes trail behind the leg, but a foot that rows stands flat against the water
+                    turn = rotation_matrix((165 - down + sway * 0.8 * math.sin(u - late)) * (1 - paddle) + (55 + 25 * stroke) * paddle, 0, 0)
+                turns.append(np.linalg.solve(whole, turn))
+                whole = turn
+            last = [nearest(euler(r), last[k] if last else np.zeros(3)) for k, r in enumerate(turns)]
+            for n, angles in zip(names, last):
+                out[n, "rotation"].append(tuple(angles))
+        return out
+    return solver
+
+
+def _between(first, second) -> np.ndarray:
+    """The smallest turn that brings one direction to another."""
+    axis = np.cross(first, second)
+    sine = float(np.linalg.norm(axis))
+    if sine < 1e-9:
+        return np.eye(3) if first @ second > 0 else about(np.array([1.0, 0, 0]), 180)
+    return about(axis / sine, math.degrees(math.atan2(sine, float(first @ second))))
 
 
 def many(count: int) -> list[float]:
@@ -153,7 +300,7 @@ def roll(clip, wheels):
 
 
 def tuck(clip, legs, amount=1.0, back: "float | None" = None, up: "float | None" = None, toes: float = 50.0):
-    """Pull the legs up under the body, for flying. The feet then follow the body instead of the ground.
+    """Pull the legs up under the body, for flying; in the water they trail behind it with gait.swim. The feet then follow the body instead of the ground.
 
     amount: 0 stands on the ground, 1 is pulled up; a number or a function of the time. back, up: how far every foot goes
     from its place under the body, in pixels (default: what fits the leg, 14 and 9 at most). toes: how far they point down.

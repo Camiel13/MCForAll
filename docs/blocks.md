@@ -42,13 +42,14 @@ mod.block("kiln", [kiln("#3a2b25"), kiln(mat.glow("#ff9a35"))], turns=True, hard
 
 # glass that you can look through, and stone that does something to who walks there
 mod.block("sunstone_glass", block.glass("#f6c445", frame="#c9822b"), like="glass", hardness=0.3, light=6)
-mod.block("hot_stone", mat.spots(mat.stone("#4a3a36"), mat.glow("#ff5a1e"), amount=0.3), hardness=2, tool="pickaxe", slide=0.2,
+mod.block("hot_stone", mat.veins("#3a2320", "#ff7a1e", glow=0.6), hardness=2, tool="pickaxe", slide=0.2,
           does=[block.on("stepped", damage=1, burn=2, sound=sound.whoosh(0.3)), block.on("every", every=4, effect=fx.burst(color="#ff7a2e", count=6))],
           recipe=item.recipe("SS", "SM", S="stone", M="magma_block"))
 ```
 
 - **Materials for blocks**: `mat.stone`, `cobble`, `soil` (earth, sand, gravel, snow), `ore`, `planks`, `bark` for a trunk, `bricks` and `panel` (metal, gems, polished stone). Grass is `mat.over(mat.soil("#8a6040"), mat.soil("#6fa84a"))`.
   They have the 16 by 16 pixels and few colors of the game, and go on in the next block. What has no rows or edges lies turned here and there, so that a field shows no pattern; `mixed=False` stops that. Bedrock players see them all the same way around.
+- **A block of the game in another color**: `mat.recolor("magma_block", "#3ab8ff")`. How to make textures that belong in the game: [textures of blocks](textures.md).
 - **Look**: a color or a material for a whole block, `{"front": ..., "*": ...}` per side, `block.glass(...)`, `block.plant(picture)`, or a `Model` with its front to the north. What stops you follows
   the boxes of the model. With `turns=True` its front looks at who puts it down.
 - **Mining**: `hardness` (stone is 1.5), `tool` and, with `("pickaxe", "iron")`, what that has to be made of. `drops` as of a creature; without it the block drops itself.

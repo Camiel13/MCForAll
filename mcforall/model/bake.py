@@ -73,7 +73,7 @@ def _paint(model: str, bone, box, face: str, width: int, height: int, density: f
     except Exception as e:
         raise McfaError(f"model {model!r}, bone {bone.name!r}, {face} face", f"its material failed: {e!r}",
                         "a material returns (height, width, 3 or 4) colors in 0..255, or (colors_rgb, glow_rgb) with (height, width, 3) RGB arrays in 0..255") from e
-    if tile:                                           # as few colors as blocks of the game, or it looks blurred beside them
+    if tile and not getattr(box.faces[face], "exact", False):     # as few colors as blocks of the game, or it looks blurred beside them
         still = (out[..., 3] > 0) & (out[..., 4:].max(-1) == 0)
         out[..., :3] = few(np.clip(out[..., :3], 0, 255), TILE_COLORS, still)
     out = np.round(np.clip(out, 0, 255)).astype(np.uint8)

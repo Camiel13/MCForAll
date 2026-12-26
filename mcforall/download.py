@@ -97,8 +97,8 @@ def _about(mc: str) -> dict:
     raise McfaError("download", f"Mojang has no Minecraft {mc}", "see `mcfa versions`")
 
 
-def client_jar() -> Path:
-    mc = VERSIONS["minecraft"]
+def client_jar(mc: "str | None" = None) -> Path:
+    mc = mc or VERSIONS["minecraft"]
     jar, path = _about(mc)["downloads"]["client"], f"net/minecraft/client/{mc}/client-{mc}.jar"
     return fetch(jar["url"], cache_dir() / "game" / "libraries" / path, jar["sha1"], None, f"libraries/{path}")
 

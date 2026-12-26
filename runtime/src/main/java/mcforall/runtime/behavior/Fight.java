@@ -16,7 +16,7 @@ import java.util.List;
  * attack from afar; it only forgets its enemy when that is really gone.
  */
 public final class Fight extends Goal {
-    private static final double WALK = 1.3, SIDE = 0.75;   // times its walking speed
+    private static final double WALK = 1.7, SIDE = 0.56;   // times its walking speed
     private static final int THINK = 5;                    // ticks between two thoughts
     private static final int PATIENCE = 70;                // ticks after which it takes any attack that fits, instead of the one that it wanted
     private static final int CYCLE = 20 * 22;              // ticks in which it is once in the air and once on the ground

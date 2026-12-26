@@ -89,6 +89,8 @@ public class CarriedMob extends PathfinderMob {
     private int base = -1;                             // a looping clip that someone chose, or -1 to follow its movement
     private int actionTicks;
     private int standing = STANDING_TICKS;
+    private double pace;                               // blocks per second on foot, for its size, over the last ticks
+    private boolean running;
 
     // Made while the superclass is built (registerGoals), so these have no initial value of their own
     private List<Behavior> behaviors;
@@ -1395,12 +1397,21 @@ public class CarriedMob extends PathfinderMob {
         set(s.withBase(base >= 0 ? base : definition().move(movement())));
     }
 
-    /** How it moves now: idle, walk, fly, hover, swim or float. */
+    /** How it moves now: idle, walk, run, fly, hover, swim or float. */
     protected String movement() {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
         if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";
         if (swimming()) return getDeltaMovement().multiply(1, definition().floats() ? 0 : 1, 1).length() > 0.03 ? "swim" : "float";
-        return standing < STANDING_TICKS ? "walk" : "idle";
+        if (standing >= STANDING_TICKS) {
+            pace = 0;
+            running = false;
+            return "idle";
+        }
+        // Over a few ticks, and with some room between the two, or in every bend it would change its legs
+        pace += (walkingSpeed() / getScale() - pace) * 0.3;
+        double from = definition().runsFrom();
+        running = from > 0 && pace > from * (running ? 0.85 : 1.1);
+        return running ? "run" : "walk";
     }
 
     /** Horizontal speed in blocks per second. */

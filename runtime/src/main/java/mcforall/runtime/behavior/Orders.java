@@ -11,7 +11,7 @@ import java.util.EnumSet;
 
 /** Moves a creature as its {@link Mind} told it, tick after tick, until it is told something else: over land, through water and through the air. While it is told nothing, or "usual", its other goals go on. */
 final class Orders extends Goal {
-    private static final double WALK = 1.3;                // times its walking speed: that of a fight
+    private static final double WALK = 1.7;                // times its walking speed: that of a fight
     private static final int PUSHED = 6;                   // ticks in which a push is not braked
 
     private enum Kind { USUAL, STAY, GO, AWAY, CIRCLE, STEP }

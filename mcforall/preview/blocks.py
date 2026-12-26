@@ -35,6 +35,38 @@ def _wall(name: str, art: np.ndarray) -> Image.Image:
     return out
 
 
+def preview_texture(block: str, to, root: Path) -> Path:
+    """A block of the game, its parts, and what it is in other colors: every side that differs, and a wall of it."""
+    from ..model import recolor
+    where, images, labels = f"mat.recolor({block!r})", [], []
+    before, after = recolor.faces(block), {k: v[0] for k, v in recolor.changed(where, block, to).items()}
+    for what, sides in (("in the game", before), ("recolored", after)) if to is not None else (("in the game", before),):
+        seen = set()
+        for side, art in sides.items():
+            if (key := before[side].tobytes()) in seen:
+                continue
+            seen.add(key)
+            art = np.clip(art, 0, 255).round().astype(np.uint8)
+            for many in (1, 3) if len(seen) == 1 else (1,):
+                size = SIZE // (16 * many) * 16
+                picture = Image.fromarray(np.tile(art, (many, many, 1))).resize((size * many, size * many), Image.Resampling.NEAREST)
+                out = Image.new("RGB", (SIZE, SIZE), (40, 40, 44))
+                out.paste(picture, ((SIZE - size * many) // 2,) * 2, picture)
+                images.append(out)
+                labels.append(f"{what}, {side}" + (", as a wall" if many > 1 else ""))
+        if what == "in the game":
+            out = Image.new("RGB", (SIZE, SIZE), (40, 40, 44))
+            draw = ImageDraw.Draw(out)
+            for k, (share, at) in enumerate(recolor.parts(block)):
+                draw.rectangle((10, 10 + k * 40, 60, 42 + k * 40), fill=recolor.shown(at))
+                draw.text((70, 20 + k * 40), f"{recolor.shown(at)}  {share:.0%}", fill=(230, 230, 230))
+            images.append(out)
+            labels.append("its parts")
+    folder = root / ".mcfa" / "preview"
+    folder.mkdir(parents=True, exist_ok=True)
+    return _save(sheet(images, labels, 4), folder / f"texture_{block.removeprefix('minecraft:')}.png")
+
+
 def preview_blocks(mod, names: list, root: Path) -> Path:
     """One sheet: per block a picture of each stage, one from behind, and its item."""
     images, labels = [], []

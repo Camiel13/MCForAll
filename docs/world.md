@@ -24,7 +24,7 @@ for end, z in (("front", -3.5), ("back", 3.5)):
     leg.foot.box((2.8, 1.2, 3), skin, center=(2.5, 0.6, z - 0.3))
     legs += [leg, leg.mirrored()]
 
-gait.walk(m.clip("walk", 0.5, loop=True, speed=1, look=0.7), legs, lift=1.2)
+gait.walk(m.clip("walk", **gait.pace(legs, speed=1.3), look=0.3), legs, lift=1.2)
 life.idle(m.clip("idle", 5, loop=True, look=0.7), body, legs, neck=head, eyes=eyes)
 sit = m.clip("sit", 4, loop=True, look=0.6)
 sit.move("body", {0: (0, -2, 0)}).rotate("head", {0: (-4, 0, 0), 2: (6, 0, 0), 4: (-4, 0, 0)}, ease="smooth")
@@ -314,7 +314,7 @@ def hen(name, color, tail):
     leg.dress(0.9, mat.color("#e0a13a"))
     leg.foot.box((2, 0.6, 2.6), mat.color("#e0a13a"), center=(1.6, 0.3, -0.6))
     legs += [leg, leg.mirrored()]
-    gait.walk(m.clip("walk", 0.4, loop=True, speed=1.2), legs, lift=1)
+    gait.walk(m.clip("walk", **gait.pace(legs, speed=1.7)), legs, lift=1)
     life.idle(m.clip("idle", 4, loop=True), body, legs, neck=head)
     return m
 

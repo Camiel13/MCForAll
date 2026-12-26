@@ -109,6 +109,81 @@ def _loose(look) -> bool:
     return not callable(look) or bool(getattr(look, "finish", {}).get("loose"))
 
 
+def _dots(p) -> tuple:
+    """Column and row of every texel on the side of a block, 0 to 16 from the upper left as the texture runs: what is lit from above and from the left can use them."""
+    at = np.stack([p.x, p.y, p.z], -1) + (8.0, 0.0, 8.0)
+    return tuple((at @ way) % 16 for way in (p.right, p.down))
+
+
+def _patches(u, v, wide: float, high: float, seed: int) -> np.ndarray:
+    """Smooth noise 0..1 on the side of a block, in patches of about wide by high pixels, that goes on in the next block."""
+    many = [max(1, round(16 / s)) for s in (wide, high)]
+    x, y = u / 16 * many[0] - 0.5, v / 16 * many[1] - 0.5             # the middle of a patch is as it is, also when it is one texel
+    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+    f, g = (a * a * (3 - 2 * a) for a in (x - i, y - j))
+    corner = lambda a, b: hash01((i + a) % many[0], (j + b) % many[1], np.full(u.shape, seed))     # noqa: E731
+    return (corner(0, 0) * (1 - f) + corner(1, 0) * f) * (1 - g) + (corner(0, 1) * (1 - f) + corner(1, 1) * f) * g
+
+
+def _spread(many: int, seed: int) -> list:
+    """Places on the side of a block, 0 to 16, each as far from the others as a dozen tries can find, also over the edge."""
+    out, tries = [], np.arange(12)
+    for k in range(many):
+        x, y = (16 * hash01(tries, np.full(12, k), np.full(12, seed + j)) for j in (5, 6))
+        far = np.min([np.hypot((x - a + 8) % 16 - 8, (y - b + 8) % 16 - 8) for a, b in out], 0) if out else -tries
+        best = int(far.argmax())
+        out.append((float(x[best]), float(y[best])))
+    return out
+
+
+def _order(h) -> np.ndarray:
+    """0..1 for every texel by how high it comes among the others, so that a share of them is always that share."""
+    out = np.empty(h.size)
+    out[np.argsort(h, axis=None, kind="stable")] = (np.arange(h.size) + 0.5) / h.size
+    return out.reshape(h.shape)
+
+
+def _block_lit(color, light) -> np.ndarray:
+    """Colors on the side of a block, so much lighter or darker (1 is as they are). Grey stays grey, a shadow on yellow or brown gets redder and not green, and what gets lighter gets paler before it is
+    cut off. Dark colors get wider steps, or nobody sees them."""
+    from .tones import YELLOWS, space
+    color = np.asarray(color, np.float32)[..., :3]
+    at, light = space(color), np.asarray(light, np.float32)
+    full, hue = np.hypot(at[..., 1], at[..., 2]), np.arctan2(at[..., 2], at[..., 1])
+    warm = np.where((hue > YELLOWS[0]) & (hue < YELLOWS[1]), -2.0, 1.0)[..., None] * (WARM - 1) * np.clip(full / 0.10, 0, 1)[..., None]
+    light = np.maximum(1 + (light - 1) * np.clip(0.66 / np.maximum(at[..., 0], 0.05), 1.0, 1.8), 0.0)[..., None]
+    out = color * light ** (1 + warm)
+    over = np.maximum(out.max(-1, keepdims=True) - 255, 0)
+    return np.clip(np.minimum(out, 255) + over * 0.9, 0, 255)
+
+
+def _toned(base, h, shares, lights, contrast: float) -> np.ndarray:
+    """A color in a few tones, as the game paints: each of `lights` on its share of the texels, from the lowest h to the highest."""
+    at = np.minimum(np.searchsorted(np.cumsum(shares), _order(h)), len(lights) - 1)
+    return _block_lit(np.broadcast_to(base, (*h.shape, 3)), 1 + (np.asarray(lights)[at] - 1) * contrast)
+
+
+def _stones(u, v, size: float, seed: int) -> tuple:
+    """Uneven pieces on the side of a block: how far every texel is from the border, from the middle of its piece, the number of the piece from 0 to 1, and (x, y) from its middle, in pixels."""
+    many = max(2, round(16 / size))
+    step = 16 / many
+    grid = np.array([(a, b) for b in range(-1, many + 1) for a in range(-1, many + 1)])
+    same = grid % many
+    aside = np.where(grid[:, 1] % 2 == 1, 0.25, -0.25) * (many % 2 == 0)           # as in a wall, or four of them meet in one point
+    points = (grid + 0.5 + np.stack([aside, np.zeros(len(grid))], -1)
+              + 0.62 * (np.stack([hash01(same[:, 0], same[:, 1], np.full(len(grid), seed + k)) for k in (11, 12)], -1) - 0.5)) * step
+    own = hash01(same[:, 0], same[:, 1], np.full(len(grid), seed + 13))
+    away = np.stack([u, v], -1)[..., None, :] - points
+    far = (away ** 2).sum(-1)
+    first = far.argmin(-1)[..., None]
+    near, point = np.take_along_axis(far, first, -1), points[first[..., 0]]
+    apart = np.sqrt(((points - point[..., None, :]) ** 2).sum(-1))
+    np.put_along_axis(apart, first, 1.0, -1)
+    gap = (far - near) / (2 * apart)
+    np.put_along_axis(gap, first, 99.0, -1)
+    return gap.min(-1), np.sqrt(near[..., 0]), own[first[..., 0]], np.take_along_axis(away, first[..., None], -2)[..., 0, :]
+
+
 def _split(made):
     return made if isinstance(made, tuple) else (made, None)
 
@@ -376,6 +451,10 @@ def stone(base="#83858a", size: float = 5.0, crack: float = 0.35, contrast: floa
     base = rgb(base)
 
     def paint(p):
+        if p.tile:                                      # short level strokes in five tones, as the stone of the game
+            u, v = _dots(p)
+            h = _patches(u, v, size * 0.8, 1, seed) + 0.6 * _patches(u, v, 2, 1, seed + 1) + 0.25 * _patches(u, v, size, size, seed + 2)
+            return _toned(base, h, (0.03 + 0.12 * crack, 0.24, 0.38, 0.24, 1), (0.80, 0.90, 1.0, 1.08, 1.17), contrast)
         h = p.cloud(size, seed) * 0.6 + p.cloud(size / 2.4, seed + 1) * 0.4 + (p.grain(seed + 2) - 0.5) * 0.10
         light = 0.84 + 0.075 * np.floor(np.clip(h, 0.15, 0.85) * 6)
         a, b = p.flat()
@@ -395,6 +474,10 @@ def soil(base="#8a6040", contrast: float = 1.0, clump: float = 2.2, seed: int = 
     base = rgb(base)
 
     def paint(p):
+        if p.tile:                                      # small dots, and a few that stand out
+            u, v = _dots(p)
+            h = hash01(u.astype(int), v.astype(int), np.full(p.shape, seed)) * 0.8 + _patches(u, v, max(1.0, clump), max(1.0, clump), seed + 1) * 0.8
+            return _toned(base, h, (0.12, 0.26, 0.34, 0.20, 1), (0.72, 0.86, 1.0, 1.12, 1.28), contrast)
         h = p.noise(seed) * 0.55 + p.cloud(max(1.0, clump), seed + 1) * 0.75 + p.cloud(max(3.0, clump * 2.5), seed + 2) * 0.2
         light = 0.80 + 0.10 * np.floor(np.clip((h - 0.42) / 0.66, 0, 0.999) * 5)
         return _lit(base, 1 + (light - 1) * contrast)
@@ -434,6 +517,16 @@ def cobble(base="#7f7f7f", size: float = 5.0, moss=None, amount: float = 0.35, c
     fill = _each(base)
 
     def paint(p):
+        if p.tile:
+            u, v = _dots(p)
+            border, near, own, away = _stones(u, v, size, seed)
+            out, shine = fill(p, own)
+            # Every stone: light in its upper left, shade in its lower right and a dark line around it, all a little loose
+            slope = -(away[..., 0] * 0.6 + away[..., 1]) / size * 2.1 + (hash01(u.astype(int), v.astype(int), np.full(p.shape, seed + 2)) - 0.5) * 0.9
+            tone = np.select([slope > 0.72, slope > 0.28, slope > -0.35], [1.34, 1.16, 0.98], 0.82) + 0.08 * np.round(own * 2 - 1)
+            tone = np.where((border < 0.62) & (slope < 0.62), 0.66, tone)
+            out = _block_lit(out, 1 + (tone - 1) * contrast)
+            return out if shine is None else (out, shine)
         near, border, own, way = _cells(p, size, seed)
         broad = p.fit(size)
         aside, below = (sum(way[k] * v[k] for k in range(3)) for v in (p.right, p.down))
@@ -447,7 +540,25 @@ def cobble(base="#7f7f7f", size: float = 5.0, moss=None, amount: float = 0.35, c
     return made if moss is None else _with(spots(made, moss, size * 1.2, amount, seed), contrast=0.95, grain=4.0, loose=True)
 
 
-def ore(gem="#f6c445", rock=None, lumps: int = 5, size: float = 3.4, glow: float = 0.0, seed: int = 0):
+NUGGETS = ((".53", "432", "21."), ("54.", ".32"), (".4", "53", "2."), ("543", ".21"), ("4",), ("53", "42", ".1"), ("42",), (".54", "432"))       # lumps of ore as tones of the ramp: light in the upper left
+
+
+def _nuggets(p, lumps: int, size: float, seed: int) -> tuple:
+    """Lumps on the side of a block, away from its edge as in the game, or a wall of them shows where every block ends: (tone of the ramp or 0, which texels lie in their shadow)."""
+    u, v = (a.astype(int) for a in _dots(p))
+    tone, shapes = np.zeros((16, 16), int), NUGGETS if size > 2.2 else NUGGETS[4:7]
+    for k, (x, y) in enumerate(_spread(lumps, seed)):
+        x, y = int(1 + x * 0.78), int(1 + y * 0.78)
+        for j, row in enumerate(shapes[(k + seed) % len(shapes)]):
+            for i, c in enumerate(row):
+                if c != "." and 0 <= (a := x + i) < 16 and 0 <= (b := y + j) < 16:
+                    tone[b, a] = int(c)
+    dark = np.zeros((16, 16), bool)
+    dark[1:, 1:] = tone[:-1, :-1] > 0
+    return tone[v % 16, u % 16], dark[v % 16, u % 16]
+
+
+def ore(gem="#f6c445", rock=None, lumps: int = 7, size: float = 3.4, glow: float = 0.0, seed: int = 0):
     """Stone with lumps of something in it: gold, coal, rubies, crystals. Every lump has a light side, a dark side and a shadow in the stone. gem: its color. rock: color or material around it (default stone).
     lumps: how many on every side of a block. size: pixels of a lump. glow: light of its own, 0 to 1. Example: `mod.block("ruby_ore", mat.ore("#d0204a"))`."""
     from .tones import ramp
@@ -460,6 +571,14 @@ def ore(gem="#f6c445", rock=None, lumps: int = 5, size: float = 3.4, glow: float
         out, light = _split(under(p))
         out = np.array(np.asarray(out, np.float32)[..., :3])
         side = ("north", "south", "east", "west", "up", "down").index(p.face)
+        if p.tile and size < 5:                         # so few texels are drawn, not calculated
+            tone, shade = _nuggets(p, int(lumps), size, 97 * seed)
+            on = tone > 0
+            out = np.where((shade & ~on)[..., None], _block_lit(out, 0.80), out)
+            out = np.where(on[..., None], tones[tone], out)
+            if not glow and light is None:
+                return out
+            return out, tones[tone] * (on * glow)[..., None] + (0 if light is None else light * ~on[..., None])
         lay, turned = np.full(p.shape, -9.0), (np.sign(a[0, -1] - a[0, 0]) or 1, np.sign(b[-1, 0] - b[0, 0]) or 1)       # light from the upper left, whichever way the texture runs
         slope, shade = np.zeros(p.shape), np.zeros(p.shape, bool)
         for k in range(int(lumps)):
@@ -502,8 +621,13 @@ def panel(material="#c8c8c8", size: float = 16.0, bevel: float = 1.0, contrast: 
         rise = np.where((x < w) & (y < w), 0.42, rise)
         inner = (x >= w) & (y >= w) & (x <= broad - w) & (y <= broad - w)
         rise = rise + np.where(inner & ((x + y) / broad < 0.62) & ((x + y) / broad > 0.44), 0.09, 0) + np.where(inner & ((x + y) / broad > 1.5), -0.06, 0)
+        if p.tile and broad >= 8:                        # light that falls over it aslant, in stripes with loose ends, and a glint in the upper left corner
+            slant = (x + y) / broad + 0.05 * (np.floor(hash01(np.floor((x - y) / 2 + 64).astype(int), np.full(p.shape, 7)) * 3) - 1)
+            stripe = np.select([(slant > 0.38) & (slant < 0.66), (slant > 0.95) & (slant < 1.12), slant > 1.42], [0.12, 0.12, -0.09], 0.0)
+            glint = (x < w + 3) & (y < 2 * w) | (y < w + 3) & (x < 2 * w)
+            rise = np.where(inner, np.where(glint, 0.30, stripe), rise)
         out = np.asarray(out, np.float32)[..., :3]
-        out = bright(out * np.maximum(1 + rise * contrast, 0)[..., None] ** WARM)
+        out = _block_lit(out, 1 + rise * contrast) if p.tile else bright(out * np.maximum(1 + rise * contrast, 0)[..., None] ** WARM)
         return out if light is None else (out, light)
     return _with(paint, shine=0.6, contrast=1.1, grain=2.0)
 
@@ -606,9 +730,12 @@ def bricks(base="#9a5b45", wide: float = 8.0, high: float = 4.0, gap: float = 1.
         line = max(gap, texel * 0.99) if gap else 0
         seams = (x < line) | (y < line)
         few = p.tile and p.tile ** 2 / wide / high <= 4            # two or three bricks on a block would make stripes over a wall
-        light = 1 + (own - 0.5) * (0.7 if few else 2) * vary + (p.grain(seed + 1) - 0.5) * 0.10
-        light = np.where((y < line + texel) | (x < line + texel), light * 1.10, light)
-        light = np.where((y > high - texel * 1.01) | (x > wide - texel * 1.01), light * 0.86, light)
+        light = 1 + (own - 0.5) * (0.7 if few else 1 if p.tile else 2) * vary + (p.grain(seed + 1) - 0.5) * 0.10
+        if p.tile:                                      # a lit row on top, a dark one below, and dots in between
+            u, v = _dots(p)
+            light = 1 + (own - 0.5) * (0.4 if few else 0.7) * vary + np.array((-0.06, 0.0, 0.05))[np.digitize(_order(_patches(u, v, 2, 1, seed + 1)), (0.25, 0.7))]
+        light = np.where((y < line + texel) | (x < line + texel), light * (1.16 if p.tile else 1.10), light)
+        light = np.where((y > high - texel * 1.01) | (x > wide - texel * 1.01), light * (0.82 if p.tile else 0.86), light)
         if rivets:
             off = np.hypot(np.minimum(x - line, wide - x) - 1.6, np.minimum(y - line, high - y) - 1.6)
             light = np.where(off < max(0.62, 0.55 * texel), 1.32, np.where(off < max(1.15, 1.2 * texel), light * 0.8, light))
@@ -690,6 +817,13 @@ def crystal(base="#7fd0ff", size: float = 6.0, shine: float = 0.6, glow: float =
     base = rgb(base)
 
     def paint(p):
+        if p.tile:                                      # facets of loose texels, and a few that catch the light
+            u, v = _dots(p)
+            border, _, own, away = _stones(u, v, size * 0.75, seed)
+            h = own * 1.2 - (away[..., 0] + away[..., 1]) / size * 1.1 + 0.9 * hash01(u.astype(int), v.astype(int), np.full(p.shape, seed + 2)) + 0.3 * (border < 0.7)
+            light = np.array((0.68, 0.84, 1.0, 1.18, 1.5))[np.minimum(np.searchsorted(np.cumsum((0.13, 0.27, 0.35, 0.19)), _order(h)), 4)]
+            out = _block_lit(np.broadcast_to(base, (*p.shape, 3)), 1 + (light - 1) * shine / 0.6)
+            return (out, out * (glow * np.clip(light, 0.4, 1.3))[..., None]) if glow else out
         _, border, own, way = _cells(p, size, seed)
         turn = own * 6.283
         slope = way[0] * np.cos(turn) + way[1] * np.sin(turn) + way[2] * np.cos(turn * 2.3)
@@ -700,6 +834,33 @@ def crystal(base="#7fd0ff", size: float = 6.0, shine: float = 0.6, glow: float =
         out = _lit(base, light)
         return (out, out * (glow * np.clip(light, 0.4, 1.6))[..., None]) if glow else out
     return _with(paint, shine=1.0, contrast=1.2, grain=2.0)
+
+
+def recolor(block: str, to=None, contrast: float = 1.0, glow: float = 0.0):
+    """A block of the game with other colors, dot for dot: `mod.block("frost_magma", mat.recolor("magma_block", "#3ab8ff"))`. The quickest way to a block that belongs in the game; `mcfa texture magma_block` shows
+    its parts, and what it becomes. Also for stairs, fences, a rock in mat.ore, or a creature.
+
+    block: a name of the game, such as "oak_planks". to: one color, for what is colored in it: the gems of an ore and not its stone, the grass and not the earth. A list has one for each part, None for what stays:
+    `mat.recolor("magma_block", ["#26301f", "#8aff4a"])`. A dict says which: `mat.recolor("grass_block", {"#845e42": "#4a3a5a"})` changes what looks most like the first color. Without `to` it is the block itself.
+    contrast: how far light and dark are apart, 1 as in the game. glow: light of what has the most color in it, 0 to 1.
+    The picture stays the work of Mojang: read the usage guidelines of Minecraft before you publish a mod with it, or use a material of your own. What moves in the game, such as magma, stands still.
+    """
+    from . import recolor as game
+    where = f"mat.recolor({block!r})"
+    if not 0 <= contrast <= 3 or not 0 <= glow <= 1:
+        raise McfaError(where, f"contrast={contrast!r}, glow={glow!r} is not possible", "use a contrast of 0 to 3 and a glow of 0 to 1")
+    sides = game.changed(where, block, to, contrast)
+
+    def paint(p):
+        # Where on the block of the game this is: it begins again every 16 pixels, and lies the same way on every side
+        half = np.array([8.0, 0.0, 8.0])
+        at = np.stack([p.x, p.y, p.z], -1) + half
+        i, j = (np.floor((at @ way) % 16 + 1e-3).astype(int) % 16 for way in (p.right, p.down))
+        art, main = sides[p.face]
+        out = art[j, i]
+        return (out, out[..., :3] * (glow * main[j, i])[..., None]) if glow else out
+    paint.exact = True                                  # as many colors as the game gave it
+    return _with(paint, contrast=0.9, grain=4.0, loose=game.turned(block))
 
 
 def picture(material, drawing, colors=None, pixel: "float | None" = None, at=(0.5, 0.5), glow: float = 0.0):
@@ -926,11 +1087,67 @@ def over(material, other, side: str = "up", depth: float = 2.5, amount: float = 
 
 
 def spots(material, other, size: float = 4.0, amount: float = 0.3, seed: int = 0):
-    """Spots of another material that run on across boxes. size: pixels. amount: how much of the surface they cover, about 0 to 1."""
+    """Spots of another material that run on across boxes. size: pixels. amount: how much of the surface they cover, about 0 to 1. On a block they are darker at their edge and lighter in their middle.
+    Cracks that glow are mat.veins."""
+    under, on = _material(material), _material(other)
+
+    def paint(p):
+        if not p.tile:
+            return usual(p)
+        u, v = _dots(p)
+        own = hash01(u.astype(int), v.astype(int), np.full(p.shape, seed + 33))
+        # Spread over the side, or half of a wall is spots and the other half has none
+        away = np.min([np.hypot((u - x + 8) % 16 - 8, (v - y + 8) % 16 - 8) / (0.7 + 0.6 * hash01(k, seed + 34)) for k, (x, y) in
+                       enumerate(_spread(max(1, round(256 * amount / (0.8 * size * size))), seed + 31))], 0)
+        h = -away / size + 0.35 * own + 0.3 * _patches(u, v, 2, 2, seed + 32)
+        order = _order(h)
+        here, deep = order > 1 - amount, np.clip((order - 1 + amount) / max(amount, 1e-6), 0, 1)
+        tone = np.select([deep > 0.78, deep > 0.36], [1.25, 1.0], 0.66)
+        (low, dim), (high, shine) = _split(under(p)), _split(on(p))
+        out = np.where(here[..., None], _block_lit(high, tone), np.asarray(low, np.float32)[..., :3])
+        if dim is None and shine is None:
+            return out
+        none = np.zeros((*p.shape, 3), np.float32)
+        return out, np.where(here[..., None], none if shine is None else shine * np.minimum(tone, 1.0)[..., None], none if dim is None else dim)
+
     def where(p):
         h = p.cloud(size, seed + 31) * 0.8 + p.cloud(size / 2.2, seed + 32) * 0.2
         return (h > 0.72 - 0.44 * amount).astype(np.float32)
-    return blend(material, other, where)
+    usual = blend(under, on, where)
+    return paint
+
+
+def veins(rock="#3a2320", hot="#ff7a1e", size: float = 5.5, width: float = 1.3, glow: float = 0.0, seed: int = 0):
+    """Lines that divide a surface in pieces, bright where they meet: magma, a cracked floor with light below it, gold in marble, runes that ran together. `mat.veins("#26302a", "#7dff5a", glow=0.6)`.
+
+    rock: color or material of the pieces. hot: color of the lines. size: pixels of a piece. width: pixels of a line. glow: light of the lines, 0 to 1. Exactly the magma of the game in another color is mat.recolor("magma_block", ...).
+    """
+    from .tones import ramp
+    if not 2 <= size <= 16 or not 0.3 <= width <= 6 or not 0 <= glow <= 1:
+        raise McfaError("veins", f"size={size!r}, width={width!r}, glow={glow!r} is not possible", "use 2 to 16 pixels for the pieces, 0.3 to 6 for the lines and 0 to 1 for the light")
+    under, tones = _material(rock) if callable(rock) else None, ramp(rgb(hot))
+    dark = ramp(rgb(rock)) if under is None else None
+
+    def paint(p):
+        if p.tile:
+            u, v = _dots(p)
+            border, near, _, _ = _stones(u, v, size, seed)
+            own = hash01(u.astype(int), v.astype(int), np.full(p.shape, seed + 3))
+        else:
+            near, border, _, _ = _cells(p, size, seed)
+            own = p.noise(seed + 3)
+        line = border < width / 2 + 0.12 * (own - 0.5)
+        if under is None:                                # a piece is warmest beside the lines
+            out = dark[np.select([near < size * 0.2, border < width / 2 + 0.8, own > 0.75], [1, 3, 3], 2)]
+            light = None
+        else:
+            out, light = _split(under(p))
+        heat = near / size - border / width * 0.25 + (own - 0.5) * 0.25            # far from the middle of every piece the lines meet
+        out = np.where(line[..., None], tones[np.select([heat > 0.78, heat > 0.60, heat > 0.42], [5, 4, 3], 2)], np.asarray(out, np.float32)[..., :3])
+        if not glow and light is None:
+            return out
+        return out, np.where(line[..., None], out * glow, 0 if light is None else light)
+    return _with(paint, contrast=0.9, grain=4.0, loose=True)
 
 
 def stripes(material, other, axis: str = "z", every: float = 6.0, width: float = 2.0, wobble: float = 1.0, seed: int = 0):

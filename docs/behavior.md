@@ -34,7 +34,7 @@ mod.entity(
 
 Most of them take `when="angry"` or `when="!angry"`: they only choose something while that flag is on or off. Two attacks can share one clip that way, and only the one that began does its work. `when="fed>=3"` asks for a number that it remembers. See [world.md](world.md) for what changes them.
 
-- `b.wander(speed=1, fly=0)` strolls and looks around. With `fly` (0 to 1) and `b.fly(...)` it sometimes takes off and flies a round.
+- `b.wander(speed=1, fly=0)` strolls and looks around. `speed` here, in `flee`, `home`, `herd` and `me.go` is times its walking speed: 2 is twice as fast. An animal strolls slower than it can: `speed=0.6` looks calm, and leaves its [clip `run`](clips.md#walking-running-and-legs-in-the-water) for the hunt. With `fly` (0 to 1) and `b.fly(...)` it sometimes takes off and flies a round.
 - `b.hunt(players="hurt", also=[])` chooses targets: `"hurt"` only who hurt it, `"always"` every player nearby, `"never"` nobody; `also` names other kinds.
 - `b.melee(clip, damage, reach, at, cooldown, knockback)` hurts all in reach of locator `at`, with line of sight, at the clip's mark `hit`.
 - `b.breath(clip, damage, range, angle, at, burn, cooldown)` hurts in a cone from `at` every 4 ticks between the marks `fire` and `stop`;

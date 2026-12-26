@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
+from ..anim.gait import QUICKEST, _natural
 from ..behavior import ATTACKS, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
 from ..fx.effect import MARKS
@@ -665,6 +666,48 @@ def _walk(where: str, e: ir.Entity):
         yield Issue("warn", f"{where}, clip {clip.name!r}",
                     f"its feet slide: speed={e.speed:g} walks {real:.1f} blocks per second, and the clip is made for {clip.speed:g} and plays at most {FASTEST:g} times faster",
                     f"make the clip for about {real:.1f} blocks per second, or lower the speed of the entity to {(clip.speed * 1.5 / 43) ** 0.5:.2f}")
+    else:
+        yield from _patter(where, e, real)
+
+
+PATTER = 1.8                     # so many times the steps of a real animal of that size and speed, and the legs flicker
+CHASE = 1.7                      # times its walking speed when it hunts (Fight.java, WALK)
+
+
+def going(e: ir.Entity) -> dict:
+    """How fast it goes over the ground, in blocks per second, for everything that it does on foot."""
+    real, out = walking_speed(e.speed), {}
+    for b in e.behavior:
+        kind = getattr(b, "type", None)
+        if kind == "mcforall:wander" and b.params["fly"] < 1:
+            out["strolling"] = real * b.params["speed"]
+        elif kind == "mcforall:hunt" and any(getattr(x, "type", None) in ATTACKS for x in e.behavior):
+            out["hunting"] = real * CHASE
+        elif kind == "mcforall:flee":
+            out["fleeing"] = max(out.get("fleeing", 0), real * b.params["speed"])
+    return out
+
+
+def _patter(where: str, e: ir.Entity, real: float):
+    """Legs that take many more steps than those of an animal of that size at that speed."""
+    m, (walk, fast) = e.model, (e.model.clips.get(e.moves.get(k, "")) for k in ("walk", "run"))
+    parent, feet = {b.name: b.parent for b in m.bones}, [b for b in m.bones if b.foot]
+    if not 2 <= len(feet) <= 4 or {"mcforall:fly", "mcforall:body"} & {getattr(b, "type", None) for b in e.behavior}:
+        return                                           # insects do patter
+    lines = [_above(parent, b.name) for b in feet]
+    hips = [[n for n in line if sum(n in other for other in lines) == 1][-1] for line in lines]
+    tall = max(m.bone(h).pivot[1] for h in hips) / 16
+    if tall <= 0.05:
+        return
+    for what, speed in going(e).items():
+        runs = fast and fast.speed and speed > (walk.speed * fast.speed) ** 0.5
+        clip = fast if runs else walk
+        many, usual = min(FASTEST, speed / clip.speed) / clip.length, 1 / max(QUICKEST, _natural(tall, speed))
+        if many > PATTER * usual:
+            pace = f'm.clip("{"run" if runs else "walk"}", **gait.pace(legs, {"" if not runs else chr(34) + "run" + chr(34) + ", "}speed={speed:.1f}))'
+            yield Issue("warn", f"{where}, clip {clip.name!r}", f"its legs patter when it is {what}: at {speed:.1f} blocks per second they go around {many:.1f} times per second, and those of an animal of its size {usual:.1f} times",
+                        pace if what == "strolling" or runs else f"give it a clip for running, which it then plays by itself: {pace.replace('walk', 'run').replace('legs, ', 'legs, ' + chr(34) + 'run' + chr(34) + ', ')} with gait.run")
+            return
 
 
 OPEN = 0.35                                                # of its span: a folded wing keeps a tenth, or a sixth with skin, and one that is half closed a half
@@ -738,8 +781,11 @@ def _entity(e: ir.Entity):
     yield from _hangs(where, e)
     for what, fix in m.told:
         yield Issue("warn", f"{where}, its file", what, fix)
+    wet = {e.moves.get("swim"), e.moves.get("float")} - {v for k, v in e.moves.items() if k not in ("swim", "float")}      # there is no ground below these
     for c in m.clips.values():
         yield from _clip(where, m, c)
+        if c.name in wet:
+            continue
         if not any(b not in {x.name for x in m.bones} for b in c.tracks):
             yield from _feet(where, m, c, surface)
             for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
@@ -886,6 +932,15 @@ def _under(parent: dict, name, top) -> bool:
     return name == top
 
 
+def _above(parent: dict, name) -> list:
+    """A bone and what carries it."""
+    out = []
+    while name:
+        out.append(name)
+        name = parent.get(name)
+    return out
+
+
 def _nearer(c: ir.Clip, bone: str = "") -> str:
     if (fits := c.fits.get(bone, 0)) > 0.1:
         slower = f"walk at speed={np.floor(10 * c.speed * fits / c.length) / 10:.1f}"      # legs that take steps faster than twice a second only flicker
@@ -898,6 +953,7 @@ def _nearer(c: ir.Clip, bone: str = "") -> str:
 def _clip(where: str, m: ir.Model, c: ir.Clip):
     names, parent = {b.name for b in m.bones}, {b.name: b.parent for b in m.bones}
     yield from _reach(where, c)
+    steps = {n for b in m.bones if b.foot and c.speed for n in _above(parent, b.name)}       # legs that run turn faster than anything else
     stretched, told = set(), bool(c.fits)                     # the bones above a foot that does not reach its place
     for bone in c.short:
         while bone is not None:
@@ -924,7 +980,7 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
             if channel == "rotation":
                 for (t0, a), (t1, b) in zip(keys, keys[1:]):
                     blow = any(-0.01 <= at - t0 <= BLOW for at in c.marks.values())
-                    if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * (2 if blow else 1) * max(t1 - t0, 1e-6):
+                    if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * (2 if blow or bone in steps else 1) * max(t1 - t0, 1e-6):
                         if bone in stretched:          # one cause for all bones of these legs
                             if not told:
                                 yield Issue("warn", f"{place} at {t0:g}s", "it snaps straight, because its foot or hand is out of reach", _nearer(c))

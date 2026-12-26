@@ -42,14 +42,27 @@ class Scene:
 CROUCH, ROOM = 0.2, 0.25      # share of its legs that a body comes down for long steps, and pixels that a foot may miss before it does
 
 
-def crouch(legs, paths, pace: float):
-    """Solver: a body whose legs are too short for these steps comes down, as people and animals do, but not further than CROUCH. pace: pixels that the
-    ground passes per second of the cycle while a foot stands. When it is still not enough, `Scene.fits` gets the length of a cycle that would be."""
+def _limits(legs):
+    """Per leg its joints, how far its foot can be from its hip, and where it ends; and how far a body on them comes down at most."""
     joints = [[np.array(j, float) for j in leg.joints] for leg in legs]
     most = np.array([math.sqrt(a * a + b * b + 2 * a * b * math.cos(math.radians(FOLDED[0]))) if b else a * (1 + STRETCH) for a, b in
                      ((float(np.linalg.norm(j[1] - j[0])), float(np.linalg.norm(j[2] - j[1])) if len(j) > 2 else 0.0) for j in joints)])
     ends = [j[-1] - (j[3] - j[2]) if len(j) == 4 else j[-1] for j in joints]           # a hock keeps its slope, so the bone below it does not count
     limit = CROUCH * max(j[0][1] - j[-1][1] for j in joints)
+    return joints, most, ends, limit
+
+
+def longest_step(legs, down: float = CROUCH) -> float:
+    """Pixels that the ground can pass under a foot that stands, from as far in front as every leg reaches to as far behind. down: share of its legs that the body comes down for it."""
+    joints, most, ends, _ = _limits(legs)
+    lower = down * max(j[0][1] - j[-1][1] for j in joints)
+    return max(0.0, 2 * min(math.sqrt(max(0.0, (0.95 * m) ** 2 - (e[0] - j[0][0]) ** 2 - (j[0][1] - e[1] - lower) ** 2)) - abs(e[2] - j[0][2]) for m, e, j in zip(most, ends, joints)))
+
+
+def crouch(legs, paths, pace: float):
+    """Solver: a body whose legs are too short for these steps comes down, as people and animals do, but not further than CROUCH. pace: pixels that the
+    ground passes per second of the cycle while a foot stands. When it is still not enough, `Scene.fits` gets the length of a cycle that would be."""
+    joints, most, ends, limit = _limits(legs)
 
     def solver(scene):
         hang = [scene.bones[leg.bones[0].name].parent for leg in legs]

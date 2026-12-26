@@ -32,9 +32,19 @@ public final class Steps extends MoveControl<CarriedMob> {
         this.ahead = (float) ahead;
         this.aside = (float) aside;
         this.yaw = yaw;
-        pace = speed;
+        pace = asked(speed);
         left = 3;
         operation = Operation.WAIT;
+    }
+
+    @Override
+    public void setWantedPosition(double x, double y, double z, double speed) {
+        super.setWantedPosition(x, y, z, asked(speed));
+    }
+
+    /** What the game has to be told to go so many times as fast: it multiplies by it twice, once as speed and once as how hard it pushes, so twice as much would go four times as fast. */
+    public static double asked(double times) {
+        return Math.sqrt(Math.max(0, times));
     }
 
     /** No longer aside. */

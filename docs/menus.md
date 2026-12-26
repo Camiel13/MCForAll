@@ -39,5 +39,8 @@ A screen has 9 columns and 1 to 6 rows. Columns count from 0 at the left, rows f
 - **What changes**: titles and lines may have numbers in them, and those are always as they are now. With `when=` a part is only there sometimes. Of parts at the same place, the first one that holds is there: so a button can be gray until it can be used.
 - **Fuel**: `mod.block(..., fuel={"coal": 20, "#logs": 5})` says what a machine burns, and for how many seconds. Without fuel it cools down and loses what it had done.
 
+All of it is drawn as the screens of the game are: a bar is a tube with a dark line around it, an arrow and a flame are those of a furnace in your color, and on Java a button stands out of the screen. For what you draw yourself: hard edges, light from
+the upper left, at most ten colors, and things of 12 to 16 pixels in a place of 16. A `color=` that is dark and not too full, such as `#3d3148`, keeps items and words readable.
+
 On Java the screen has a `color=`, or a picture of your own behind it with `art=`. **Bedrock players** get an ordinary chest, with the same things at the same places: buttons, bars and words work, and what is no place has the color of the screen.
 What is behind it cannot be changed there, and a bar over several places has gaps. The same goes for Java players without the mod, who do not see pictures of the mod either.
