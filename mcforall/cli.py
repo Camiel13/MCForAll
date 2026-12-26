@@ -140,7 +140,7 @@ def _check(args):
     from .check.checks import budget, verdict
     mod = open_project(args)
     issues, errors = _issues(mod, args)
-    counts = {e.name: {"boxes": e.model.cube_count, "budget": budget(e.model)[0], "bones": len(e.model.bones),
+    counts = {e.name: {"boxes": e.model.weight, "budget": budget(e.model)[0], "bones": len(e.model.bones),
                        "clips": list(e.model.clips), "texture": list(e.model.texture.shape[1::-1])} for e in mod.entities.values()}
     lines = _issue_lines(issues) + [f"{n}: {c['boxes']}/{c['budget']} boxes, {c['bones']} bones, {len(c['clips'])} clips, "
                                     f"texture {c['texture'][0]}x{c['texture'][1]}" for n, c in counts.items()]

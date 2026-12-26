@@ -8,8 +8,8 @@ import numpy as np
 
 from ..errors import McfaError
 from . import ir
-from .builder import Bone, along, flip, settle, swap_side, vec
-from .taper import Slice, lean
+from .builder import Bone, along, flip, rounded, settle, swap_side, vec
+from .taper import Slice, skin
 
 
 def _dress(bones, parts, sizes, material, bend, axis, joints, name, muscle: float = 0.0) -> None:
@@ -31,39 +31,41 @@ def _dress(bones, parts, sizes, material, bend, axis, joints, name, muscle: floa
         u = u / max(1, last) * (len(rows) - 1)
         return np.array([np.interp(u, range(len(rows)), [r[j] for r in rows]) for j in (0, 1)])
 
-    def overlap(i, other):
-        """What two pieces need at a joint to stay closed on the outside when they bend. A block in the joint closes it by itself."""
-        now = size(i)
-        if joints and 0 <= other <= last:
-            return max(now) / 8
-        turn = math.degrees(math.acos(max(-1.0, min(1.0, float(line[i] @ line[other]))))) if 0 <= other <= last else 0.0
-        return max(now) / 2 * math.tan(math.radians(min(90.0, bend + turn)) / 2)
-
-    def piece(bone, a, b, first, end, material, more):
-        if max(first) < detail.pick(9.0, 4.0, 2.5):    # nobody sees the round edges of a thin one
-            lean(bone, a, b, first, end, material, axis, more)
-        else:
-            Slice(a, b, first, end, axis).build(bone, material, 0.12, more)
-    for i, (a, b) in enumerate(zip(points, points[1:])):
-        more = (overlap(i, i - 1), overlap(i, i + 1))
-        if flat or detail == ir.Detail.LITE:
-            bones[i].beam(a, b, tuple(size(i)), kinds[i], axis=axis, extend=more)
-            continue
-        if not muscle:
-            lean(bones[i], a, b, size(i - 0.5), size(i + 0.5), kinds[i], axis, more)
-            continue
-        # A limb: thick below the joint, where its muscle is, and thin where the next one begins
-        thick, after = size(i) * (1 + muscle * 0.3), np.minimum(size(i), size(i + 1)) if i < last else size(i)
-        if i == 0 and joints:                          # a haunch or a shoulder that runs out into the body, instead of a post that stands beside it
-            Slice(a - line[0] * max(thick) * 0.38, a, thick * 0.76, thick, axis).build(bones[0], kinds[0], 0.0, (0.0, 0.0))          # sharp: slanting edges stick out of its top as horns
-            more = (0.0, more[1])
-        piece(bones[i], a, b, thick, (size(i) + after) / 2 * (1 - muscle * 0.3), kinds[i], more)
-    if joints:
-        for i in range(1, len(parts)):
-            # Between where the part above ends and this one begins, or a knee is a ball on a stick
-            across = ((size(i - 1) + np.minimum(size(i - 1), size(i))) / 2 * (1 - muscle * 0.3) + size(i) * (1 + muscle * 0.3)) / 2 * 1.02
-            block = {"z": (*across, across[1]), "y": (across[0], across[1], across[1]), "x": (across[1], *across)}[axis]
-            bones[i].joint(tuple(float(v) for v in block), kinds[i - 1], rotation=along((0, 0, 0), tuple(line[i - 1] + line[i]), (1, 1), axis)[2])
+    if flat or detail == ir.Detail.LITE:
+        for i, (a, b) in enumerate(zip(points, points[1:])):
+            more = [0.0, 0.0]
+            for k, other in enumerate((i - 1, i + 1)):          # what two pieces need at a joint to stay closed on the outside when they bend; a block in the joint does that by itself
+                turn = math.degrees(math.acos(max(-1.0, min(1.0, float(line[i] @ line[other]))))) if 0 <= other <= last else 0.0
+                more[k] = max(size(i)) / 8 if joints and 0 <= other <= last else max(size(i)) / 2 * math.tan(math.radians(min(90.0, bend + turn)) / 2)
+            bones[i].beam(a, b, tuple(size(i)), kinds[i], axis=axis, extend=tuple(more))
+            if joints and i:
+                across = (np.minimum(size(i - 1), size(i)) + size(i)) / 2 * 1.02
+                block = {"z": (*across, across[1]), "y": (across[0], across[1], across[1]), "x": (across[1], *across)}[axis]
+                bones[i].joint(tuple(float(v) for v in block), kinds[i - 1], rotation=along((0, 0, 0), tuple(line[i - 1] + line[i]), (1, 1), axis)[2])
+    else:
+        pieces = []                                    # (bone, slice): one skin over all of them, that bends in the joints
+        for i, (a, b) in enumerate(zip(points, points[1:])):
+            if not muscle:
+                pieces.append((i, Slice(a, b, size(i - 0.5), size(i + 0.5), axis)))
+                continue
+            # A limb: thick below the joint, where its muscle is, and thin where the next one begins
+            thin = np.minimum(size(i), size(min(last, i + 1))) * (1 - muscle * 0.12)
+            begin = np.minimum(size(i - 1), size(i)) * (1 - muscle * 0.12) if i else size(0) * (1 + muscle * 0.3)
+            thick = size(i) * (1 + muscle * (0.3 if i == 0 else 0.15))
+            if i == 0 and joints:                      # a haunch or a shoulder that runs out into the body, instead of a post that stands beside it
+                pieces.append((0, Slice(a - line[0] * max(thick) * 0.38, a, begin * 0.72, begin, axis)))
+            if np.linalg.norm(b - a) > 1.2 * max(thick) and np.abs(thick - thin).max() > 0.4:
+                middle = a + (b - a) * (0.3 if i else 0.4)
+                pieces += [(i, Slice(a, middle, begin, thick, axis)), (i, Slice(middle, b, thick, thin, axis))]
+            else:
+                pieces.append((i, Slice(a, b, begin, thin, axis)))
+        skin([(bones[i], kinds[i], one) for i, one in pieces], 0.14, bend=0.0 if joints else bend)
+        for k, (i, one) in enumerate(pieces):
+            if joints and k and pieces[k - 1][0] != i:          # a round hinge within the skin: nothing of it shows before the limb bends
+                wide, deep = (float(v) for v in one.first)
+                around = {"y": "x", "z": "x", "x": "z"}[axis]
+                block = {"y": (wide * 0.86, deep * 0.9, deep * 0.9), "z": (wide * 0.86, deep * 0.9, deep * 0.9), "x": (wide * 0.9, wide * 0.9, deep * 0.86)}[axis]
+                rounded(bones[i], block, kinds[i - 1], None, along((0, 0, 0), tuple(line[i - 1] + line[i]), (1, 1), axis)[2], around, 0.27 * min(block))
 
 
 @dataclass

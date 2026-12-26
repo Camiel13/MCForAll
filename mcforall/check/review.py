@@ -82,7 +82,7 @@ def review(e: ir.Entity) -> dict:
     parts = [{"name": p.name, "twin": p.twin, "boxes": p.boxes, "bones": len(p.bones)} for p in one_side(branches(m))]
     loose = [[describe_box(m, (m.bones[solids.bone[k]].name, int(solids.cube[k]))) + f" of bone {m.bones[solids.bone[k]].name!r}" for k in g]
              for g in solids.groups()[1:]]
-    return named(e, {"entity": e.name, "detail": m.detail.name.lower(), "boxes": m.cube_count, "budget": budget(m, surface)[0], "parts": parts,
+    return named(e, {"entity": e.name, "detail": m.detail.name.lower(), "boxes": m.weight, "budget": budget(m, surface)[0], "parts": parts,
             "bare": bare_faces(m, surface, solids)[:WORST], "loose": loose, "movement": movement(e),
             "overlap": [{"bone": h.bone, "into": h.into, "clip": h.clip, "time": h.time, "depth": h.depth, "area": h.area} for h in overlap.find(e)],
             "rest": [{"bone": h.bone, "into": h.into, "depth": h.depth, "area": h.area} for h in overlap.at_rest(e)[:WORST]]})

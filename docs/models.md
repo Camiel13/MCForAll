@@ -343,6 +343,7 @@ Skeleton, bone names, clips and hitboxes must be the same on every level; only b
 | `standard` | 240 | 2 |
 | `epic` | 600 | 4 |
 
+The sides of a loft, a horn or a dressed limb are skin: boxes of which only the outside is there. Four of those count as one box.
 Try another level with `mcfa preview --detail epic`. The project's own level is in `mcfa.toml`.
 
 ## Looking at a model

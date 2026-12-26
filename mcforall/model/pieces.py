@@ -5,8 +5,8 @@ from dataclasses import replace
 import numpy as np
 
 from . import ir
-from .geometry import face_corners
-from .pose import around, bone_matrices, rotation_matrix
+from .geometry import NORMALS, face_corners
+from .pose import around, bone_matrices, euler, rotation_matrix
 
 OUT = 7.01                                                 # pixels that a part may stick out of its block: more is not possible on Bedrock
 SIDES = ("north", "east", "south", "west")
@@ -108,13 +108,27 @@ def crossing(model: ir.Model) -> bool:
     return any(not s and (min(a[0], a[2]) < -8 - OUT or max(b[0], b[2]) > 8 + OUT or a[1] < -OUT or b[1] > 16 + OUT) for _, _, s, a, b in _reach(model))
 
 
+def _flipped(cube: ir.Cube) -> ir.Cube:
+    """Skin of which a part is cut out keeps its picture as it is: turned halfway round and mirrored is upside down, and the cut is where it was."""
+    if not cube.edge:
+        return cube
+    face, (u, v, w, h) = next(iter(cube.uv.items()))
+    turn = rotation_matrix(*cube.rotation) if cube.rotation else np.eye(3)
+    center = np.array(cube.origin) + np.array(cube.size) / 2
+    if cube.rotation:
+        center = turn @ (center - cube.pivot) + cube.pivot
+    half = np.diag([1.0 if n else -1.0 for n in NORMALS[face]])
+    return replace(cube, origin=tuple(float(c - s / 2) for c, s in zip(center, cube.size)), pivot=tuple(map(float, center)),
+                   rotation=tuple(float(np.round(a, 4)) + 0.0 for a in euler(turn @ half)), uv={face: (u + w, v, -w, h)}, edge=tuple((1 - a, b) for a, b in cube.edge))
+
+
 def upside_down(model: ir.Model) -> ir.Model:
     """Mirrored from above to below, with the pictures on its sides upright."""
     up = lambda p: None if p is None else (p[0], 16 - p[1], p[2])                                            # noqa: E731
     turn = lambda r: None if r is None else (-r[0], r[1], -r[2])                                             # noqa: E731
     return replace(model, clips={}, bones=[replace(b, pivot=up(b.pivot), rotation=turn(b.rotation), locators={}, cubes=[
-        replace(c, origin=(c.origin[0], 16 - c.origin[1] - c.size[1], c.origin[2]), pivot=up(c.pivot), rotation=turn(c.rotation),
-                uv={{"up": "down", "down": "up"}.get(f, f): x for f, x in c.uv.items()}) for c in b.cubes]) for b in model.bones])
+        _flipped(replace(c, origin=(c.origin[0], 16 - c.origin[1] - c.size[1], c.origin[2]), pivot=up(c.pivot), rotation=turn(c.rotation),
+                uv={{"up": "down", "down": "up"}.get(f, f): x for f, x in c.uv.items()})) for c in b.cubes]) for b in model.bones])
 
 
 def turned(model: ir.Model, quarters: int) -> ir.Model:

@@ -12,6 +12,7 @@ from .tones import few
 
 MIRROR = {"north": "north", "south": "south", "up": "up", "down": "down", "east": "west", "west": "east"}
 MAX_SIDE = 4096
+CUT = 3                # times as many texels in a side that is cut, each way
 TILE_COLORS = 10       # on a side of a block; half of those of the game have 9 or fewer
 UNDER_LIGHT = 0.2      # how much of a color stays below its own light. The game adds the two, so with all of it orange turns yellow, and purple white
 
@@ -77,7 +78,24 @@ def _paint(model: str, bone, box, face: str, width: int, height: int, density: f
         out[..., :3] = few(np.clip(out[..., :3], 0, 255), TILE_COLORS, still)
     out = np.round(np.clip(out, 0, 255)).astype(np.uint8)
     out[out[..., 3] < 26] = 0                          # below the game's cutout limit nothing is drawn
+    if box.edge:                                       # with smaller texels along an edge that runs askew, or it has teeth
+        fine = CUT if max(width, height) * CUT <= 1024 else 1
+        gone = _beyond(box.edge, width * fine, height * fine)
+        rough = gone.reshape(height, fine, width, fine).any((1, 3))
+        if (rough == gone.reshape(height, fine, width, fine).all((1, 3))).all():
+            out[rough] = 0
+        else:
+            out = out.repeat(fine, 0).repeat(fine, 1)
+            out[gone] = 0
     return out
+
+
+def _beyond(edge, width: int, height: int) -> np.ndarray:
+    """(height, width): the texels of a side that lie outside its edge."""
+    u, v = np.meshgrid((np.arange(width) + 0.5) / width, (np.arange(height) + 0.5) / height)
+    points = np.array(edge)
+    side = [(q[0] - p[0]) * (v - p[1]) - (q[1] - p[1]) * (u - p[0]) for p, q in zip(np.roll(points, 1, 0), points)]
+    return ~(np.all([s >= -1e-9 for s in side], axis=0) | np.all([s <= 1e-9 for s in side], axis=0))
 
 
 def _hidden(bone, solid: dict[int, bool]) -> set[tuple[int, str]]:
@@ -209,7 +227,7 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
         (x, y), (h, w) = places[area], art.shape[:2]
         uvs.setdefault(id(box), {})[face] = (x + w, y, -w, h) if flip else (x, y, w, h)
     out = [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation,
-                   [ir.Cube(c.origin, c.size, uvs[id(c)], c.inflate, c.rotation, c.pivot) for c in b.cubes if id(c) in uvs],
+                   [ir.Cube(c.origin, c.size, uvs[id(c)], c.inflate, c.rotation, c.pivot, c.edge) for c in b.cubes if id(c) in uvs],
                    dict(b.locators), b.light, b.foot, b.visible_when, list(b.others), dict(b.looks)) for b in bones]
     glow = sheet[..., 4:].copy()
     return ir.Model(name, detail, out, clips, sheet[..., :4].copy(), glow if glow.any() else None)

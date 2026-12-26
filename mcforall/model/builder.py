@@ -58,6 +58,7 @@ class Box:
     mirror_of: "Box | None" = None
     soft: bool = False                                 # part of a rounded shape: its edges are steps of a curve
     way: str | None = None                             # "x", "y" or "z": how the whole shape runs that this box is a piece of, for wood grain
+    edge: "tuple | None" = None                        # for a box of which one side is there, as skin: the corners of what is left of that side, as (part of its width, part of its height)
 
 
 class Bone:
@@ -230,6 +231,12 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
                 frame[:, k] *= -1
             angles = tuple(float(np.round(v, 3)) + 0.0 for v in euler(turn @ frame))
             settle(bone, extent, material, tuple(middle + turn @ shift), angles)
+    if every:                                          # and where three slanting sides meet
+        from .taper import corner
+        half = np.array(size) / 2
+        for way in np.array(np.meshgrid((1, -1), (1, -1), (1, -1))).T.reshape(-1, 3):
+            points = [way * [half[j] - (0 if j == k else _off(off, k, j)) for j in range(3)] for k in range(3)]
+            corner(bone, material, [middle + turn @ p for p in points], turn @ way)
     for box in bone.cubes[first:]:
         box.soft, box.way = True, "xyz"[long]
     return bone
@@ -353,7 +360,7 @@ class Model:
             for c in b.cubes:
                 origin = (-c.origin[0] - c.size[0] + 0.0, *c.origin[1:])
                 copy.cubes.append(Box(origin, c.size, {MIRROR[f]: m for f, m in c.faces.items()}, c.inflate, flip(c.rotation, True),
-                                      flip(c.pivot), None, c))
+                                      flip(c.pivot), None, c, edge=c.edge and tuple((1 - u, v) for u, v in c.edge)))
             copy.locators = {swap_side(n): flip(p) for n, p in b.locators.items()}
             copy.looks = {swap_side(n): flip(p) for n, p in b.looks.items()}
             copy.others = [swap_side(n) for n in b.others]

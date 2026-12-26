@@ -3,7 +3,7 @@ avoids them."""
 import numpy as np
 
 from . import ir
-from .bake import MIRROR, _paint
+from .bake import MIRROR, _beyond, _paint
 from .geometry import NORMALS, face_corners
 from .pose import Surface, around, rotation_matrix
 from .solid import Solids, closed
@@ -70,6 +70,9 @@ class Clash:
                     if min(c.size) + 2 * c.inflate < 1e-3:
                         art = _paint("", b, source, MIRROR[face] if flip else face, max(1, round(across)), max(1, round(down)), 1.0)[..., 3] > 0
                         art = art[:, ::-1] if flip else art
+
+                    if c.edge:
+                        art = ~_beyond(c.edge, 4 * max(1, round(across)), 4 * max(1, round(down)))
 
                     def shown(u, v, art=art):
                         if art is None:

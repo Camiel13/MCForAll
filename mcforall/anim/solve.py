@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from ..model import ir
+from ..model.geometry import outline
 from ..model.pose import around, bone_poses, euler, rotation_matrix, sample
 
 
@@ -282,7 +283,7 @@ def _corners(bone) -> np.ndarray:
     out = []
     for box in bone.cubes:
         low, size = np.array(box.origin) - box.inflate, np.array(box.size) + 2 * box.inflate
-        points = np.array([low + size * (i & 1, i >> 1 & 1, i >> 2) for i in range(8)])
+        points = outline(box) if box.edge else np.array([low + size * (i & 1, i >> 1 & 1, i >> 2) for i in range(8)])
         if box.rotation:
             points = (points - box.pivot) @ rotation_matrix(*box.rotation).T + box.pivot
         out.append(points)
@@ -356,10 +357,12 @@ def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
     names = [b.name for b in bones]
     up = 1.0 if bones[-1].pivot[2] > bones[0].pivot[2] else -1.0   # a tail points backwards, a neck forwards
     shapes = []
-    for b in bones:
+    for b, after in zip(bones, [*bones[1:], None]):
         points = _corners(b)
-        away = np.linalg.norm(points - b.pivot, axis=1)
-        shapes.append(np.c_[points[away >= away.max() * 0.6], np.ones((away >= away.max() * 0.6).sum())])
+        along = np.array(after.pivot if after else points.mean(0) if len(points) else b.pivot, float) - b.pivot
+        away = (points - b.pivot) @ along
+        far = away >= away.max(initial=0) * 0.6        # its end: what lies at its own joint it cannot lift
+        shapes.append(np.c_[points[far], np.ones(far.sum())])
 
     wants = [max(floor, min(floor + ease * (len(names) - 1 - i), float(s[:, 1].min()))) for i, s in enumerate(shapes)]
 

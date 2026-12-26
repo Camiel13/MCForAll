@@ -4,7 +4,7 @@ Works for bones of the builder and of the IR alike: both have `cubes` with an or
 """
 import numpy as np
 
-from .geometry import NORMALS, face_corners
+from .geometry import NORMALS, face_corners, outline
 from .pose import around, rotation_matrix
 
 THIN = 0.05        # pixels from the middle to a side below which a box is a skin
@@ -15,9 +15,13 @@ class Solids:
 
     def __init__(self, bones):
         bone, cube, center, turn, half = [], [], [], [], []
+        self.skins = {}                                # box -> (corners of the one side that it has, the way that this looks)
         for i, b in enumerate(bones):
             for j, c in enumerate(b.cubes):
                 m = around(c.pivot, rotation_matrix(*c.rotation)) if c.rotation else np.eye(4)
+                if c.edge:
+                    face = next(iter(getattr(c, "uv", None) or c.faces))
+                    self.skins[len(bone)] = outline(c) @ m[:3, :3].T + m[:3, 3], m[:3, :3] @ np.array(NORMALS[face], float)
                 bone.append(i)
                 cube.append(j)
                 center.append(m[:3, :3] @ (np.array(c.origin) + np.array(c.size) / 2) + m[:3, 3])
@@ -47,9 +51,13 @@ class Solids:
         return lambda points: (self.depth((points - middle) @ turn.T + self.center[k], near) > 0).any(1) if len(near) else np.zeros(len(points), bool)
 
     def corners(self) -> np.ndarray:
-        """(n, 8, 3): the corners of every box."""
+        """(n, 8, 3): the corners of every box. Of skin: those of the side that is there, some of them more than once."""
         signs = np.array([[1 if i >> a & 1 else -1 for a in range(3)] for i in range(8)], float)
-        return self.center[:, None] + np.einsum("nij,nkj->nki", self.turn, signs * self.half[:, None])
+        out = self.center[:, None] + np.einsum("nij,nkj->nki", self.turn, signs * self.half[:, None])
+        for k, (shape, _) in self.skins.items():
+            if len(shape) <= 8:
+                out[k] = shape[np.minimum(np.arange(8), len(shape) - 1)]
+        return out
 
     def touching(self, gap: float = 0.3) -> np.ndarray:
         """(n, n): which boxes touch or come within `gap` pixels of each other (separating axes)."""

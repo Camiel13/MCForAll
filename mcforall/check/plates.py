@@ -19,10 +19,13 @@ class Plates:
         faces = [[] for _ in clash.model.bones]
         for i, corners, normal, shown in clash._painted():
             faces[i].append((corners, normal, shown))
+        single = {(b, c) for b, bone in enumerate(clash.model.bones) for c, cube in enumerate(bone.cubes) if cube.edge}         # the skin of something round, no plate of its own
         for k in range(len(s)):
             thin = int(s.half[k].argmin())
             wide = [a for a in range(3) if a != thin]
             if 2 * s.half[k][thin] >= THIN or min(s.half[k][wide]) < 1:
+                continue
+            if (int(s.bone[k]), int(s.cube[k])) in single:
                 continue
             i, through, middle = int(s.bone[k]), s.turn[k][:, thin], s.center[k]
             for corners, normal, shown in faces[i]:

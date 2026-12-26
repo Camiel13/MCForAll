@@ -831,8 +831,8 @@ def budget(m: ir.Model, surface: Surface | None = None) -> tuple[int, int, str]:
 def _budget(where: str, m: ir.Model, surface: Surface):
     boxes, limit, kind = budget(m, surface)
     level = m.detail.name.lower()
-    if m.cube_count > boxes:
-        yield Issue("warn", where, f"{m.cube_count} boxes is over the {level} budget of {boxes} for {kind}", "use fewer boxes on this level")
+    if m.weight > boxes:
+        yield Issue("warn", where, f"{m.weight} boxes is over the {level} budget of {boxes} for {kind}", "use fewer boxes on this level")
     h, w = m.texture.shape[:2]
     if w * h > limit * limit:
         yield Issue("warn", where, f"its texture is {w}x{h}; phones do well up to {limit}x{limit} for {kind} on {level}",

@@ -51,6 +51,7 @@ class Cube:
     inflate: float = 0.0
     rotation: tuple[float, float, float] | None = None
     pivot: tuple[float, float, float] | None = None
+    edge: tuple | None = None                          # one side of it is there, as skin: the corners of what is not cut out, as (part of its width, part of its height)
 
 
 @dataclass
@@ -126,6 +127,11 @@ class Model:
     @property
     def cube_count(self) -> int:
         return sum(len(b.cubes) for b in self.bones)
+
+    @property
+    def weight(self) -> int:
+        """What it costs to draw, in boxes: four single sides, such as those of a rounded body, count as one."""
+        return round(sum(0.25 if c.edge else 1 for b in self.bones for c in b.cubes))
 
     def bone(self, name: str) -> Bone:
         return next(b for b in self.bones if b.name == name)

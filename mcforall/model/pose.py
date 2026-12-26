@@ -165,6 +165,12 @@ class Surface:
         self.corners, self.normals = np.array(corners).reshape(-1, 3, 3), np.array(normals).reshape(-1, 3)
         self.bone, self.cube, self.face, self.uv = np.array(bone, int), np.array(cube_of, int), names, np.array(uv, int).reshape(-1, 4)
         self.thin, self.flat = np.array(thin, bool), np.array(flat, bool)
+        edges = [model.bones[i].cubes[j].edge for i, j in zip(bone, cube_of)]
+        self.places = None                             # (n, corners, 2): where the corners are, as parts of the face; only when some are not in the corners
+        if any(edges):
+            most = max(4, *(len(e) for e in edges if e))
+            whole = ((0, 0), (1, 0), (0, 1), (1, 1))
+            self.places = np.array([[(e or whole)[min(k, len(e or whole) - 1)] for k in range(most)] for e in edges], float)
 
     def at(self, clip: Clip | None = None, t: float = 0.0):
         """(corners, normals) of every face at a moment."""
@@ -177,6 +183,8 @@ class Surface:
         return corners, normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
 
     def points(self, clip: Clip | None = None, t: float = 0.0) -> np.ndarray:
-        """(n, 4, 3): all four corners of every face at a moment."""
+        """(n, 4 or more, 3): all corners of every face at a moment. Of skin that is cut off along a line: those of what is left, some of them more than once to get as many."""
         c, _ = self.at(clip, t)
-        return np.concatenate([c, (c[:, 1] + c[:, 2] - c[:, 0])[:, None]], axis=1)
+        if self.places is None:
+            return np.concatenate([c, (c[:, 1] + c[:, 2] - c[:, 0])[:, None]], axis=1)
+        return c[:, :1] + self.places[..., :1] * (c[:, 1] - c[:, 0])[:, None] + self.places[..., 1:] * (c[:, 2] - c[:, 0])[:, None]
