@@ -9,7 +9,9 @@ import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.Piece;
 import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.Spots;
+import mcforall.runtime.fx.Stage;
 import mcforall.runtime.rig.Animator;
+import mcforall.runtime.rig.Lively;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -42,6 +44,11 @@ final class EffectPlayer {
         Vec3 at();
 
         Vec3 forward();
+
+        /** How many times as lively as usual it is. */
+        default float livelier() {
+            return 1;
+        }
     }
 
     private static final class Running {
@@ -52,7 +59,7 @@ final class EffectPlayer {
         final float[] owed;
         final int seed;
         float ahead = Float.NaN;                       // see EffectPayload
-        boolean loops;
+        boolean loops, rises;                          // rises: what is lighter than air goes up
         Vec3 last;
         double age, total;                             // seconds since it began, or since it last began again; and since it was made
 
@@ -122,20 +129,40 @@ final class EffectPlayer {
             if (on[i] || d == null || !shows(m, a)) continue;
             on[i] = true;
             int which = i;
+            Stage.Spot first = m.spot(a);
+            if (first == null && a.ground()) {         // no ground there: perhaps later
+                on[i] = false;
+                continue;
+            }
             Running r = new Running(d, new Source() {
+                private Stage.Spot spot = first;
+                private int seen = m.tickCount;
+                private float livelier = 1;
+
                 @Override
                 public Vec3 at() {
-                    if (shows(m, a)) return m.locator(a.at());
+                    if (!shows(m, a)) spot = null;
+                    else if (!a.ground()) spot = m.spot(a);
+                    else if (m.tickCount != seen && (m.tickCount % 10 == 0 || m.getDeltaMovement().lengthSqr() > 1e-4)) spot = m.spot(a);          // the ground does not change so often
+                    if (m.tickCount != seen && !a.stirs().by().isEmpty()) livelier = Lively.stirred(livelier, m.wants(a.stirs()), 0.05f);
+                    seen = m.tickCount;
+                    if (spot != null) return spot.at();
                     on[which] = false;
                     return null;
                 }
 
                 @Override
                 public Vec3 forward() {
-                    return m.locatorDirection(a.at());
+                    return spot == null ? null : spot.way();
+                }
+
+                @Override
+                public float livelier() {
+                    return livelier;
                 }
             }, m, 1f, d.length(), m.getId(), 0);
             r.loops = true;
+            r.rises = a.rises();
             started++;
             RUNNING.add(r);
         }
@@ -156,9 +183,11 @@ final class EffectPlayer {
             if (s.at() >= r.age - 1e-6 && s.at() < r.age + TICK - 1e-6) sound(s, at, r.entity);
         }
         boolean more = false;
-        float many = many();
+        float many = many() * r.source.livelier();
+        Vec3 looks = forward;
         for (int k = 0; k < r.owed.length; k++) {
             Emitter e = r.effect.emitters().get(k);
+            forward = r.rises && e.more().rises() ? new Vec3(0, 1, 0) : looks;
             double end = e.start() + (e.length() < 0 ? r.length : e.length());
             if (e.paths().length > 0) {
                 if (e.start() < r.age - 1e-6) continue;
@@ -179,7 +208,7 @@ final class EffectPlayer {
             } else if (r.age < end - 1e-6) {
                 more = true;
                 if (r.age < e.start() - 1e-6) continue;
-                r.owed[k] += e.rate() * (float) TICK * (e.attach() ? 1 : many); // a glow of few particles would flicker
+                r.owed[k] += e.rate() * (float) TICK * (e.attach() ? r.source.livelier() : many); // a glow of few particles would flicker
                 int n = (int) r.owed[k];
                 r.owed[k] -= n;
                 // Spread over the tick, so that a fast stream has no gaps
@@ -259,9 +288,16 @@ final class EffectPlayer {
             return new Circle(o, across, axis.cross(across), axis, first);
         }
 
-        /** Its place from the middle after so many seconds, at part {@code u} of its life. */
-        Vec3 place(double seconds, float u) {
-            double angle = Math.toRadians(first + orbit.turn() * seconds), far = Emitter.at(orbit.radius(), 1, 0, u);
+        /** The same around something that looks another way now. */
+        Circle along(Vec3 forward) {
+            if (!orbit.around().equals("forward")) return this;
+            Vec3 side = Piece.side(forward);
+            return new Circle(orbit, side, forward.cross(side), forward, first);
+        }
+
+        /** Its place from the middle after so many seconds, at part {@code u} of its life. {@code more}: degrees that it went further than usual. */
+        Vec3 place(double seconds, float u, double more) {
+            double angle = Math.toRadians(first + orbit.turn() * seconds + more), far = Emitter.at(orbit.radius(), 1, 0, u);
             return a.scale(Math.cos(angle) * far).add(b.scale(Math.sin(angle) * far)).add(axis.scale(Emitter.at(orbit.rise(), 1, 0, u)));
         }
     }

@@ -23,7 +23,7 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa menu my_mod:shop @a                     opens a screen of a mod, for you or for others
 /mcfa fly @e[type=my_mod:wolf] up            take off (down: land), for creatures with fly()
 /mcfa fog place pond my_mod:swamp -20 60 -20 20 72 20    a fog zone between two corners (also: list, remove pond)
-/mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent)
+/mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent); out of the ground when that place is in a block
 /mcfa items                                  a chest with one of every item and creature, to take from
 /mcfa give my_mod:wolf @s                    the item that puts one in the world
 /mcfa wild my_mod:wolf                       where it appears by itself, and whether it can here

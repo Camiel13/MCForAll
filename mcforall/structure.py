@@ -79,6 +79,7 @@ class Plan:
         self.blocks: dict[tuple, str] = {}
         self.chests: dict[tuple, Chest] = {}
         self.entities: list[tuple] = []                                  # (name, (x, y, z), yaw)
+        self.effects: list[tuple] = []                                   # (effect, (x, y, z), on)
         self.doors: dict[tuple, Door] = {}
         self.land = False                                                # each column of it lies on the ground, as a street
         self.named: set[str] = set()                                     # blocks that were asked for and may be nowhere
@@ -218,6 +219,14 @@ class Plan:
         self.entities.append((name, tuple(float(v) for v in at), float(yaw)))
         return self
 
+    def effect(self, effect, at, on: "str | None" = None) -> "Plan":
+        """An effect that goes on there for ever: smoke from a chimney, sparks above an anvil, mist over a pool. effect: a name from mod.effect, or `fx...`; damage in it does not repeat. at: where it comes
+        out, (2.5, 6, 3.5) is on top of the block at y=5. on: "ground" lets it come out of the ground above or below that place, for what stands on hills. The picture of the structure shows it."""
+        if len(at) != 3 or on not in (None, "ground"):
+            raise McfaError("structure.Plan.effect", f"at={at!r}, on={on!r} is not possible", 'use a place, (2.5, 6, 3.5), and on="ground" or nothing')
+        self.effects.append((effect, tuple(float(v) for v in at), on))
+        return self
+
     def door(self, at, facing: str = "north", leads: "str | None" = None, kind: str = "door", block: str = "air") -> "Plan":
         """Where other rooms can stand against this one, for `mod.structure(..., rooms={...})`. The game puts two doors against each other that look at each other.
 
@@ -263,6 +272,9 @@ class Plan:
         for name, (px, py, pz), yaw in other.entities:                   # a block goes from its corner, so what stands in it turns around the middle of block 0
             i, k = moved(px - 0.5, pz - 0.5)
             self.entities.append((name, (x + i + 0.5, y + py, z + k + 0.5), ((-yaw if mirror else yaw) + 90 * turn) % 360))
+        for effect, (px, py, pz), on in other.effects:
+            i, k = moved(px - 0.5, pz - 0.5)
+            self.effects.append((effect, (x + i + 0.5, y + py, z + k + 0.5), on))
         return self
 
 

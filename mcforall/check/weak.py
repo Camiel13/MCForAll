@@ -318,7 +318,7 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
     out, types = [], {getattr(b, "type", None) for b in e.behavior}
     events = [b.params["event"] for b in e.behavior if getattr(b, "type", None) == "mcforall:on"]
     if e.scenery:
-        if not e.model.clips and not e.attached and not events:
+        if not e.model.clips and not e.attached and not e.lively and not events:
             out.append("it never does anything: a slow clip, a light, or on(\"used\", ...) makes it part of the world")
         return out
     if not e.alive:

@@ -6,10 +6,13 @@ import numpy as np
 
 from ..behavior import ATTACKS, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
+from ..fx.effect import MARKS
 from ..fx.parts import Glow, Haze
 from ..model import ir
 from ..model.builder import swap_side
+from ..model.lively import named as named_by
 from ..model.pose import Surface, bone_matrices, sample
+from ..preview.sources import EMPTY, block, sources
 from ..project import Mod
 from ..sound import loudness
 from . import logic, named, overlap
@@ -45,7 +48,7 @@ def check(mod: Mod) -> list[Issue]:
     """All issues of a mod, errors first."""
     if not (mod.entities or mod.items or mod.structures or mod.effects or mod.fogs or mod.sounds or mod.pieces or mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes or mod.statuses or mod.enchantments or mod.menus):
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
-    out = [i for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
+    out = [replace(i, cause=named_by(e, i.cause), fix=named_by(e, i.fix)) for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
     out += [Issue(*found) for found in named.find(mod)]
     for where, what, names in mod._late():
@@ -151,6 +154,14 @@ def _structures(mod: Mod):
                 cell = tuple(int(v // 1) for v in at)
                 if plan.blocks.get(cell, "minecraft:air").partition("[")[0].removeprefix("minecraft:") in SOLID:
                     yield Issue("warn", where, f"{name!r} stands inside {plan.blocks[cell]} at {cell}", "let it stand one block higher, or make room with \"air\"")
+            for x in sources(mod, plan):
+                here, spot = block(plan, x.at), "({:g}, {:g}, {:g})".format(*(round(v, 1) for v in x.at))
+                if x.ground:
+                    continue
+                if here.removeprefix("minecraft:") in SOLID:
+                    yield Issue("warn", where, f"the effect {x.effect!r} at {spot} comes out inside {here}, so nobody sees where it comes from", 'move it out of that block, or let it look for the ground: on="ground"')
+                elif x.bare and x.at[1] > 1.5 and all(block(plan, (x.at[0] + a, x.at[1] + b, x.at[2] + c)) in EMPTY for a in (-1, 0, 1) for b in (-1.5, -0.5, 0.5, 1) for c in (-1, 0, 1)):
+                    yield Issue("warn", where, f"the effect {x.effect!r} at {spot} hangs in the air, with no block beside it", 'let it come out of something, or let it look for the ground: on="ground"')
 
 
 def _rooms(s: ir.Structure, where: str):
@@ -304,13 +315,17 @@ def _deed(mod: Mod, where: str, b, reach: float):
             yield Issue("warn", where, f"a ray of {reach:g} blocks has about {live:.0f} particles at once", f"use an effect with {int(PARTICLES * RAY / reach)} or fewer, or a shorter reach")
 
 
-def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False, swims: bool = False):
+def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False, swims: bool = False, e: "ir.Entity | None" = None):
     """An attack that somebody put together: the marks that its steps wait for, and what they do."""
     for s in b.params["steps"]:
         what, marks, until = f"{where}, attack {b.params['clip']!r}, at({s.params['marks'][0]!r})", s.params["marks"], s.params["until"]
         yield from _deed(mod, what, s, b.params["range"][1])
         if clip is None:
             continue
+        hand = s.params["from"] or b.params["at"]
+        if e is not None and hand and s.params["at"] == "hand" and s.params["effect"] and s.params["marks"][0] in clip.marks and (high := _high(mod, e, s.params["effect"], hand, clip, clip.marks[s.params["marks"][0]])):
+            yield Issue("warn", what, f"a part of its effect lies on the ground, and {hand!r} is {high[0]:.1f} blocks above that: " + ("nobody sees it" if high[1] <= 0 else f"only {high[1]:.0%} of it is left"),
+                        'write at="feet" in this step for around itself, or to="spot" for where its enemy stands', never=high[1] <= 0)
         if missing := [m for m in (*marks, *([until] if until else ())) if m not in clip.marks]:
             yield Issue("error", what, f"clip {clip.name!r} has no mark {missing[0]!r}, so this never {'ends' if missing[0] == until else 'happens'}",
                         f"add clip.mark({missing[0]!r}, at=...)" + (f", or use one of: {', '.join(sorted(clip.marks))}" if clip.marks else ""))
@@ -372,7 +387,7 @@ def _behavior(mod: Mod, e: ir.Entity):
             if owner == mod.id and short not in mod.effects:
                 yield Issue("error", where, f"{key}: there is no effect {short!r}", "add it with mod.effect, or give fx.explosion(...)")
         if b.type == "mcforall:attack":
-            yield from _steps(mod, where, b, clips.get(p["clip"]), "mcforall:fly" in types, "mcforall:swim" in types)
+            yield from _steps(mod, where, b, clips.get(p["clip"]), "mcforall:fly" in types, "mcforall:swim" in types, e)
             yield from _lands(where, e, b, clips.get(p["clip"]))
         if b.type == "mcforall:throw" and p["clip"] in clips and "throw" not in clips[p["clip"]].marks:
             yield Issue("error", where, f"clip {p['clip']!r} has no mark 'throw', so it never lets go", 'add clip.mark("throw", at=...)')
@@ -564,6 +579,51 @@ def _enemies(mod: Mod, e: ir.Entity, behaviors: list) -> bool:
     return any(b.params.get("summon") in own and b.type != "mcforall:on" or b.params.get("become") in own for o in mod.entities.values() if o is not e for x in o.behavior if hasattr(x, "parts") for b in x.parts())
 
 
+LOOSE = 2.0                                            # blocks that a source may be beside what it belongs to
+
+
+def wide(effect) -> float:
+    """How far around its place an effect begins, in blocks."""
+    out = [0.0]
+    for x in effect.emitters:
+        out += [x.area if isinstance(x.area, (int, float)) else max(x.area, default=0)] if x.area else []
+        out += [at_most(x.orbit.radius)] if x.orbit else []
+        out += [100.0] if x.attach and not x.orbit or x.paths or x.spots else []
+    return max(out)
+
+
+def at_most(keys) -> float:
+    return max(v for _, v in keys) if isinstance(keys, (list, tuple)) else max(keys.values()) if isinstance(keys, dict) else float(keys)
+
+
+def _loose(e: ir.Entity, at: str) -> float:
+    """Blocks between a locator and what is nearest of the model, or its hitbox."""
+    from ..model.solid import Solids
+    boxes = [b for b in e.model.bones if b.cubes]
+    if not boxes:
+        return 0.0
+    bone = next(b for b in e.model.bones if at in b.locators)
+    spot = (bone_matrices(e.model, None, 0)[bone.name] @ np.append(np.array(bone.locators[at], float), 1.0))[:3]
+    corners = Solids(boxes).corners().reshape(-1, 8, 3)
+    low, high = corners.min(1), corners.max(1)
+    half = e.width * 8
+    low, high = np.vstack([low, (-half, 0, -half)]), np.vstack([high, (half, e.height * 16, half)])
+    return float(np.linalg.norm(np.maximum(np.maximum(low - spot, spot - high), 0), axis=1).min()) / 16
+
+
+def _high(mod: Mod, e: ir.Entity, name: str, at: str, clip, t: float) -> "tuple | None":
+    """(height, share that is left) of what lies on the ground in an effect that begins at a locator too high above it, or None when all is well."""
+    from ..preview.effects import CLIMBS
+    effect = mod.effects.get((name or "").removeprefix(f"{mod.id}:"))
+    marks = [x for x in effect.emitters if x.facing in MARKS] if effect else []
+    bone = next((b for b in e.model.bones if at in b.locators), None)
+    if not marks or bone is None:
+        return None
+    height = float((bone_matrices(e.model, clip, t)[bone.name] @ np.append(np.array(bone.locators[at], float), 1.0))[1]) / 16
+    left = max(1 - (height - CLIMBS) / max(at_most(x.size) / 2, 1e-3) for x in marks)
+    return (height, max(0.0, left)) if left < 0.5 else None
+
+
 def _attached(mod: Mod, e: ir.Entity):
     """What it always carries: lights, effects and fog."""
     from ..model.builder import RESERVED_FLAGS
@@ -571,6 +631,8 @@ def _attached(mod: Mod, e: ir.Entity):
     for a in e.attached:
         if a.at not in locators:
             yield Issue("error", where, f"effects: {a.at!r} is not a locator", "add it with bone.locator(name, (x, y, z))")
+        if a.effect in mod.effects and a.at in locators and not a.ground and (far := _loose(e, a.at)) > max(LOOSE, wide(mod.effects[a.effect])):
+            yield Issue("warn", where, f"effects: what comes out of {a.at!r} comes out of nothing, {far:.1f} blocks beside the model", 'move the locator to the model; or, when it has to come out of the land there, fx.loop(..., on="ground")')
         if a.effect and a.effect not in mod.effects:
             yield Issue("error", where, f"effects: there is no effect {a.effect!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
     for f in e.fogs:

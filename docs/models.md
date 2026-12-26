@@ -41,6 +41,7 @@ mod.entity("golem", golem, width=0.8, height=1.5)
 - **Skin without thickness:** a box with one size 0 and one face, such as `box((20, 0, 12), {"up": skin})`. It shows from
   both sides. Cut its outline with `mat.cut(material, shape)`.
 - **Two boxes in one plane flicker** in the game. The tool lets the smaller one grow by 0.03 pixels, also between bones and inside clips, so you can put boxes on each other as they come.
+- **A locator looks forward**, and what comes out of it goes that way. `bone.locator("exhaust", (0, 6, 8), looks="back")` looks another way: `"back"`, `"up"`, `"down"`, `"left"`, `"right"` or `(x, y, z)`.
 - **A bone where a locator is asked** stands for the middle of its boxes, for a light the middle of what glows there, and for a seat the top: `fx.light("lamp")`, `seats="back"`.
 - **Flag-driven bone visibility:** pass `visible_when="flag"` (or `"!flag"` to hide when set) to `bone(...)`, for example
   `body.bone("saddle", pivot=..., visible_when="saddled")`. Child bones inherit the condition and `model.mirror(...)` preserves it.

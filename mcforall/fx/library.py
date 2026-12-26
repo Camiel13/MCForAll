@@ -64,7 +64,7 @@ def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=N
     """
     core, hot, middle, dark, smoke, _ = _palette(palette)
     v, w = length * 2.0, width
-    return Effect([
+    return Effect([replace(e, rises=False) for e in (
         particles("puff", film="life", rate=_many(14), start=0.12, spread=8 * w, ahead=length * 0.12, speed=(v * 0.6, v * 0.85), drag=1.9, gravity=-2.2,
                   life=(0.9, 1.6), size={0: 0.4 * w, 1: 2.4 * w}, color={0: (smoke, 0), 0.3: (smoke, 0.6), 1: (smoke, 0.4)},
                   spin=60, collide=True, inherit=0.5),
@@ -79,7 +79,7 @@ def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=N
         particles("glow", rate=24, speed=(v * 0.2, v * 0.5), life=(0.1, 0.16), size=1.7 * w, color={0: (middle, 0.5), 1: (middle, 0)}, inherit=1),
         particles("ember", rate=_many(26), spread=13 * w, speed=(v * 0.5, v * 1.1), drag=1.4, gravity=5, life=(0.6, 1.3),
                   size={0: 0.14, 1: 0.06}, color={0: core, 0.5: hot, 1: (middle, 0.4)}, collide=True, inherit=0.6),
-    ], sounds=[(0.0, sound, 1.6, 1.0)] if sound else [], glow=(13, 0.2, length * 0.45))
+    )], sounds=[(0.0, sound, 1.6, 1.0)] if sound else [], glow=(13, 0.2, length * 0.45))
 
 
 def _phases(size: float, palette) -> dict:
@@ -458,10 +458,12 @@ def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, 
 
 
 @_any_order
-def aura(sprite="star", color="#ffe9a0", radius: float = 1.0, height: float = 1.6, rate: float = 14, size: float = 0.22, turn: float = 90, arms: int = 0, life: float = 1.6) -> Effect:
+def aura(sprite="star", color="#ffe9a0", radius: float = 1.0, height: float = 1.6, rate: float = 14, size: float = 0.22, turn: float = 90, arms: int = 0, life: float = 1.6, around: str = "up") -> Effect:
     """Something that goes around a creature or a thing and rises: a blessing, a curse, fireflies, a whirl of leaves. height: how far it rises, below 0
-    comes down, 0 is a halo. turn: degrees per second. arms: 2 or 3 draw spirals, 0 is everywhere. For `effects=[fx.loop(fx.aura(...), "middle")]`."""
-    orbit = Orbit(radius={0: radius * 0.9, 0.5: radius, 1: radius * 0.8}, rise={0: 0, 1: height}, turn=0 if arms else turn, arms=arms, sweep=(1 if turn >= 0 else -1) * 360 if arms else 0)
+    comes down, 0 is a halo. turn: degrees per second. arms: 2 or 3 draw spirals, 0 is everywhere. around: "up" stays level, "forward"
+    is square to the way that its locator looks and turns along with it: a halo behind a head, a ring around a wrist. For `effects=[fx.loop(fx.aura(...), "middle")]`; on a part that
+    moves by itself, see fx.lively, it goes along."""
+    orbit = Orbit(radius={0: radius * 0.9, 0.5: radius, 1: radius * 0.8}, rise={0: 0, 1: height}, turn=0 if arms else turn, arms=arms, sweep=(1 if turn >= 0 else -1) * 360 if arms else 0, around=around)
     return Effect([particles(sprite, rate=_many(rate * (3.5 if arms else 1)), orbit=orbit, area=0 if arms else radius * 0.12, life=(life * 0.8, life), attach=True,
                              size={0: size * 0.4, 0.3: size, 1: size * 0.4}, color=_fading("fx.aura", color, 0.9, 0.15), spin=60)], length=2.0)
 

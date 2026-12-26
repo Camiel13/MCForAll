@@ -96,7 +96,7 @@ public final class Pose {
     public Vec3 direction(String name) {
         Rig.Locator l = rig.locators.get(name);
         if (l == null) return null;
-        Vector3f d = matrix(l.bone()).transformDirection(new Vector3f(0, 0, -1)).normalize();
+        Vector3f d = matrix(l.bone()).transformDirection(new Vector3f(l.looks())).normalize();
         return new Vec3(d.x, d.y, -d.z);
     }
 

@@ -210,6 +210,6 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
         uvs.setdefault(id(box), {})[face] = (x + w, y, -w, h) if flip else (x, y, w, h)
     out = [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation,
                    [ir.Cube(c.origin, c.size, uvs[id(c)], c.inflate, c.rotation, c.pivot) for c in b.cubes if id(c) in uvs],
-                   dict(b.locators), b.light, b.foot, b.visible_when, list(b.others)) for b in bones]
+                   dict(b.locators), b.light, b.foot, b.visible_when, list(b.others), dict(b.looks)) for b in bones]
     glow = sheet[..., 4:].copy()
     return ir.Model(name, detail, out, clips, sheet[..., :4].copy(), glow if glow.any() else None)

@@ -65,6 +65,7 @@ class Bone:
     foot: bool = False                                 # stands on the ground; the checker watches it for sliding
     visible_when: str | None = None                    # entity flag condition ("flag" or "!flag") that shows this bone
     touches: list[str] = field(default_factory=list)   # bones that this one, and what hangs on it, may go through on purpose
+    looks: dict[str, tuple[float, float, float]] = field(default_factory=dict)         # which way a locator looks, for those that do not look ahead
 
 
 def is_visible(visible_when: str | None, flags=None) -> bool:
@@ -175,6 +176,7 @@ class Entity:
     death_clip: "str | None" = None
     attached: list = field(default_factory=list)       # fx.attached.Attached: lights and effects it always has
     fogs: list = field(default_factory=list)           # fx.attached.Around
+    lively: list = field(default_factory=list)         # fx.attached.Lively: parts that move by themselves
     alive: bool = True                                 # False: a thing. It does not turn red, cry out, push or get pushed as a creature does
     scenery: bool = False                              # nobody can hit, push or aim at it
     solid: "tuple[int, int, int] | None" = None        # blocks that scenery fills: wide, high, deep
@@ -257,9 +259,13 @@ def sway(e: Entity) -> "dict | None":
             "calm": [n for n, c in e.model.clips.items() if c.loop != "loop" and swung & set(c.tracks)], "aims": [n for n, c in e.model.clips.items() if c.aims]}
 
 
+STIRS = ("hurt", "attack", "speed")                    # what livens something up, besides flags
+
+
 def flags(entity: Entity) -> list[str]:
     """Every flag that changes something about this entity: its bones, and the lights, effects and fog that it carries."""
-    more = [a.when.lstrip("!") for a in (*entity.attached, *entity.fogs) if a.when]
+    more = [a.when.lstrip("!") for a in (*entity.attached, *entity.fogs, *entity.lively) if a.when]
+    more += [n.lstrip("!") for a in (*entity.attached, *entity.lively) for n in a.stirs if n not in STIRS]
     return list(dict.fromkeys([*entity.model.flags, *more]))
 
 
@@ -621,7 +627,7 @@ def scene_dict(entity: Entity, texture_file: str, glow_file: str | None = None) 
             "glow": glow_file if m.glow is not None else None,
             "flags": m.flags,
             "bones": [{
-                "name": b.name, "parent": b.parent, "pivot": b.pivot, "rotation": b.rotation, "locators": b.locators,
+                "name": b.name, "parent": b.parent, "pivot": b.pivot, "rotation": b.rotation, "locators": b.locators, **({"looks": b.looks} if b.looks else {}),
                 "light": b.light, "foot": b.foot, "visible_when": b.visible_when,
                 "cubes": [{"origin": c.origin, "size": c.size, "inflate": c.inflate, "rotation": c.rotation,
                            "pivot": c.pivot, "uv": c.uv} for c in b.cubes],

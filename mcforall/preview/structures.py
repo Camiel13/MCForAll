@@ -1,4 +1,5 @@
 """A structure from two sides, with every block in the color that it has, about. The real blocks are only in the game: `mcfa lab`."""
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -7,9 +8,12 @@ from PIL import Image
 from ..model import ir, mat
 from ..model.builder import Model
 from ..structure import state
+from .effects import TICK, Swarm, draw
 from .make import CORNERS, Shot, _save
-from .render import sheet
+from .render import fit, layers, sheet
+from .sources import grounded, sources, standing
 
+AFTER, MOST_SOURCES = 4.0, 24                                            # seconds that effects have gone on, and how many are drawn
 BLOCK = 4                                                                # pixels of the model for one block
 COLORS = [("deepslate", "#4a4a4f"), ("blackstone", "#2c2730"), ("nether_brick", "#2f181c"), ("mossy", "#707766"), ("sandstone", "#d9cd9c"), ("sand", "#dbd0a3"), ("terracotta", "#9a5f45"), ("quartz", "#ebe5dd"),
           ("prismarine", "#639c8f"), ("end_stone", "#dde0a5"), ("purpur", "#a97ba9"), ("obsidian", "#150f22"), ("copper", "#c06c50"), ("gold", "#f6d03c"), ("iron", "#d8d8d8"), ("diamond", "#62ebe3"),
@@ -110,6 +114,26 @@ def _map(plan, own: dict, cut: "int | None" = None) -> Image.Image:
     return out
 
 
+def _with_effects(mod, model, view, there, middle) -> Image.Image:
+    """The blocks, and what goes on there by itself as it is after a few seconds. Each effect is worked out once for every way that it goes."""
+    camera, swarms = fit(model, *view, [(None, 0.0)]), {}
+    image, near = layers(model, camera, (960, 960), ground=True)
+    small = BLOCK / 16
+    for x in there:
+        key = x.effect, tuple(round(v, 3) for v in x.way), x.rises
+        if key not in swarms:
+            swarms[key] = swarm = Swarm(standing(mod.effects[x.effect], x.rises), (-x.way[0], x.way[1], -x.way[2]), scale=small, floor=None)
+            loop = swarm.effect.length
+            for n in range(1, round(AFTER / TICK) + 1):
+                swarm.step()
+                if n % max(1, round(loop / TICK)) == 0:                      # it begins again, as in the game
+                    swarm.fired = [False] * len(swarm.fired)
+                    swarm.effect = replace(swarm.effect, emitters=[replace(e, start=e.start + loop) for e in swarm.effect.emitters])
+        spot = tuple((p - m0) * small * way for p, m0, way in zip(x.at, middle, (-1, 1, -1)))
+        image = np.array(draw(swarms[key], camera, (960, 960), origin=spot, under=(image, near)), np.float32)
+    return Image.fromarray(image.clip(0, 255).astype(np.uint8), "RGB").resize((480, 480), Image.Resampling.BOX)
+
+
 def preview_structure(mod, name: str, root: Path) -> Path:
     images, labels, s = [], [], mod.structures[name]
     own = {n: _middle(b.looks[0].texture) for n, b in mod.blocks.items()}
@@ -133,12 +157,14 @@ def preview_structure(mod, name: str, root: Path) -> Path:
             made = mat.color(c)
             for a, b in boxes:
                 size = tuple((q - p) * BLOCK for p, q in zip(a, b))
-                bone.box(size, made, center=tuple(((p + q) / 2 - m0) * BLOCK for p, q, m0 in zip(a, b, middle)))
+                x, y, z = (((p + q) / 2 - m0) * BLOCK for p, q, m0 in zip(a, b, middle))
+                bone.box(size, made, center=(-x, y, z))                      # the space of a model is a mirror of that of the world
         w, h, d = plan.size()
         e = ir.Entity(name, m.bake(), max(w, d) * BLOCK / 16, h * BLOCK / 16, None, 0, None, [])
+        there = [x if not x.ground else on and replace(x, at=on) for x in sources(mod, plan) for on in [x.ground and grounded(plan, x.at)]]
         for k in (0, 1):
-            images.append(Shot().draw(e, *CORNERS[k], 480))
-            labels.append(f"{what}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks")
+            images.append(_with_effects(mod, e.model, CORNERS[k], [x for x in there if x][:MOST_SOURCES], middle) if any(there) else Shot().draw(e, *CORNERS[k], 480))
+            labels.append(f"{what}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks" + (f", {len(there)} effect{'s' * (len(there) != 1)}" if there else ""))
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
     return _save(sheet(images, labels, 2), out / f"structure_{name}.png")

@@ -43,7 +43,6 @@
 - A mark on the ground (`facing="ground"`) shows on the side of a block what is above its edge, so a line of a sign becomes a stripe there. On a wall that was hit it lies with `facing="surface"`; on Bedrock without the
   edges of what stands out of that wall, and nobody checked there that the picture is not mirrored. It does not lie on a creature or a body: a picture cannot follow a skin that moves on Bedrock. A spot
   on a creature is a part of its model that `visible_when` shows. On Bedrock it keeps the place where it began: it does not follow blocks that change under it.
-- Fog on Bedrock changes in twelve steps: that game cannot let one fog go over into another.
 - Baked physics knows only the ground that a clip was made for: flat, or a step up or down on some sides. The game chooses between the clips for `death`, but a slope or a wall that none of them has
   still goes through the pieces.
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
@@ -52,11 +51,17 @@
 - Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
 - Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
-- With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
-  a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.
 
 - A model from a file (`Model.from_file`) loses what Bedrock or our clips do not have: meshes, half see-through pixels, moving textures, inverse kinematics that was not baked. `mcfa check` names each of them. It was tried on projects of Blockbench 4.10 and 5.0 and
   on files of Bedrock; what older ones write was read in the source of Blockbench.
+
+## Known: effects, light and fog
+
+- `fx.lively` on Bedrock swings after clips and the body, not after a head that looks at somebody, and an effect with `stirs` stays the same. `on="ground"` comes from the server there, in steps. How they look was not checked.
+- Particles go from far to near within one mod; those of two mods, or of the game, come one after the other. Bedrock has an order of its own.
+- Fog on Bedrock changes in twelve steps: that game cannot let one fog go over into another.
+- With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
+  a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.
 
 ## Known: items, blocks and structures
 

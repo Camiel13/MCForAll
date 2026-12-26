@@ -31,8 +31,8 @@ mod.entity("toad", toad, width=0.6, height=0.5, behavior=[b.hunt(players="hurt")
 - **Always**, for as long as a creature is there: `mod.entity(..., effects=[fx.loop("dust", "vent")])`, with the name of a locator or a bone, or the bone itself. An effect alone comes out of its body. See [light](light.md) and [fog](fog.md).
 - Palettes: `fire`, `frost`, `soul`, `poison`, `void`, or six colors of your own: core, hot, middle, dark, smoke, dust.
 - `fx.particles` is the building block, and there are general ones with a sprite and a color: see [your own effects](#your-own-effects).
-- **In a place, for good**: `/mcfa ambient place vent my_mod:dust ~ ~ ~` lets it go on there; it is saved with the world. `/mcfa ambient list` and
-  `/mcfa ambient remove vent`.
+- **In a place, for good**: `/mcfa ambient place vent my_mod:dust ~ ~ ~` lets it go on there; it is saved with the world. Inside a block it comes out of the ground above that, and the
+  answer says so, or how far it hangs above the ground. `/mcfa ambient list` and `/mcfa ambient remove vent`. In a structure: `plan.effect(...)`, see [structures](structures.md).
 - **Soft edges**: clouds, smoke, fire and glows fade out just before the ground, a wall or a creature, so that no line shows where they meet. `soft=` on
   `fx.particles` says how far before, as a share of the size; 0 is a hard edge. Java only: on Bedrock ground mist starts a little higher instead.
 - Look at it with `mcfa preview --effect blast` (a sheet by day and by night, with a small cross where the effect starts; `--moving 4` lets it fly along, for a trail), then in the
@@ -85,7 +85,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 |---|---|
 | `fx.burst(sprite, color, count, size, speed, spread, gravity)` | some that fly apart: a hit, coins, hearts, feathers |
 | `fx.trail(sprite, color, rate, size, life)` | what something that moves leaves behind |
-| `fx.aura(sprite, color, radius, height, turn, arms)` | around a creature or a thing; with `arms` a spiral, with `height=0` a halo |
+| `fx.aura(sprite, color, radius, height, turn, arms, around)` | around a creature or a thing; with `arms` a spiral, with `height=0` a halo; `around="forward"` stands up behind it |
 | `fx.gather(sprite, color, radius, seconds)` | drawn in from all sides, before something big |
 | `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
 | `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground, up and down over the blocks |
@@ -116,9 +116,65 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
   hole and up a wall, weaker the further it is from the height of its middle. It looks for the ground up to 1.5 blocks under the effect. Higher in the air there is less of it, and then nothing. Soot does not
   stay on water. `facing="level"` floats flat in the air instead, `ahead` blocks high. On Bedrock a mark on uneven ground does not turn, and what a creature always carries, or
   comes in a stream, lies level.
-- **Which way**: from a clip or a locator it goes where that looks; what the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes
-  where you look, or up from the console. What burns, explodes or splashes goes up in any case: `up=True` on `fx.particles`.
+- **Which way**: from a clip or a locator it goes where that looks: forward, unless `bone.locator("exhaust", (0, 6, 8), looks="back")` says `"back"`, `"up"`, `"down"`, `"left"`, `"right"` or `(x, y, z)`. It turns
+  along with the bone. What the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes where you look, or up from the console. What burns, explodes or splashes goes up in any
+  case: `up=True` on `fx.particles`. Smoke, puffs, clouds and flames that something always carries (`fx.loop`) go up by themselves when neither the locator nor its bone says which way; `up=False` stops that.
+- **What is before what**: particles are drawn from far to near, so smoke hides a light behind it, and a light before it stays whole. On Bedrock the game decides.
 - Good ones have **layers**: something bright and short, something colored that lasts, and a few slow ones that stay behind. Add them with `+` and `.after()`.
+
+## Parts that move by themselves, and where effects come out
+
+`fx.lively(bone, ...)` lets a part of a model live on its own, whatever clip plays and also between two clips: a halo, runes that float around somebody, a rotor, a wheel, a crystal. Clips stay as they are.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+seer = Model("seer")
+robe = seer.bone("robe", pivot=(0, 0, 0))
+robe.box((8, 14, 6), mat.cloth("#3a3560"), center=(0, 7, 0))
+head = seer.bone("head", pivot=(0, 14, 0))
+head.box((6, 6, 6), mat.color("#c9a184"), center=(0, 17, 0))
+halo = head.bone("halo", pivot=(0, 23, 4))
+for turn in range(0, 180, 30):
+    halo.box((14, 1, 0.6), mat.glow("#ffd86a"), center=(0, 23, 4), rotation=(0, 0, turn))
+halo.locator("rim", (0, 23, 4))
+head.touches("robe")                                                               # its chin goes into the collar, on purpose
+runes = seer.bone("runes", pivot=(0, 9, 0))                                         # an empty middle, with four stones around it
+for x, z in ((10, 0), (-10, 0), (0, 10), (0, -10)):
+    runes.box((2, 3, 2), mat.glow("#8fd8ff"), center=(x, 9, z))
+seer.clip("idle", 3, loop=True).rotate(head, {0: (0, 0, 0), 1.5: (6, 0, 0), 3: (0, 0, 0)}, ease="smooth")
+mod.entity("seer", seer, width=0.7, height=1.4, look=head, behavior=[b.wander()], effects=[
+    fx.lively(halo, turn=20, around="forward", bob=1, wobble=5),                     # turns behind the head, and swings after it
+    fx.lively(runes, turn=60, bob=(1.5, 4), pulse=0.1, lag=0.25, stirs={"hurt": 4, "speed": 2}),     # faster and brighter as it runs, and wild when it is hit
+    fx.loop(fx.aura("star", "#ffe9a0", radius=0.6, height=0, around="forward"), "rim")])            # goes along with the halo
+
+copter = Model("copter")
+hull = copter.bone("hull", pivot=(0, 6, 0))
+hull.box((8, 6, 14), mat.metal("#8a93a0"), center=(0, 6, 0)).locator("exhaust", (0, 6, 7), looks="back")
+rotor = hull.bone("rotor", pivot=(0, 10, 0))
+rotor.box((26, 0.5, 2), mat.color("#2c3038"), center=(0, 10, 0))
+copter.clip("hover", 2, loop=True).rotate(hull, {0: (0, 0, 0), 1: (3, 0, 0), 2: (0, 0, 0)}, ease="smooth")
+mod.entity("copter", copter, width=0.9, height=0.7, behavior=[b.fly(), b.wander()], effects=[
+    fx.lively(rotor, turn=1080, when="!broken"),                                     # runs down as soon as the flag is on
+    fx.loop(fx.trail("smoke", ["#8a8f98", "#5a5f68"], rate=8, size=0.4, life=0.8), "exhaust")])
+
+spring = Model("spring")
+stone = spring.bone("stone")
+stone.box((10, 3, 10), mat.stone("#7d7468"), center=(0, 1.5, 0))
+for k, (x, z) in enumerate(((40, 10), (-30, 25), (5, -45))):
+    stone.locator(f"crack{k}", (x, 2, z))                                            # blocks away from it, where the land may be higher or lower
+mod.scenery("spring", spring, width=0.7, height=0.3, effects=[fx.loop(fx.steam(), f"crack{k}", on="ground") for k in range(3)])
+```
+
+- **What it does**: `turn` degrees per second around its pivot, `around` "up", "forward" or "side" as the bone lies; `bob` pixels up and down; `wobble` degrees to and fro; `pulse` swells and shrinks, and what glows on it goes
+  along. The last three also take how long that lasts: `bob=(1.5, 4)`.
+- **It hangs after what carries it**: `lag` seconds, 0.1 for something that floats close by, 0.3 for something that drifts. It swings on when that stops, and never comes loose. Without `bob` and `wobble` it is fastened, as a rotor is.
+- **What livens it up**: `stirs={"hurt": 3, "attack": 2, "speed": 1.5, "angry": 3}` says how many times as fast it goes, and brighter too: at a blow, during a clip that plays once, by how fast it goes, or while a flag is on.
+  What floats answers to a blow and an attack by itself. `fx.loop(..., stirs={...})` does it for an effect: more particles, and what orbits goes faster (Java).
+- **Give it a bone of its own** with the pivot in its middle. What hangs on that bone goes along, also locators with effects and lights. `mcfa preview --clip` shows how it swings after the clip.
+- **Out of the ground**: `fx.loop(effect, at, on="ground")` looks for the surface above or below its place, up to 16 blocks away, as the land is there. Without ground there is nothing, and the log of the server says so.
+- `mcfa check` says it when an effect comes out of nothing, more than two blocks beside its model, and when something that lies on the ground (`fx.warn`, `fx.circle`) starts from a locator that is too high: then nobody would see it.
+  Write `at="feet"` in that step. The log of the server says it when something that stands still has an effect inside a block.
 
 ## From here to there
 

@@ -2,11 +2,13 @@
 import hashlib
 import json
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from ..model import ir
+from ..model.lively import shapes, strongest as strongest_of, swung
 from ..project import Mod
 from .blocks import bedrock_blocks
 from .effects import bedrock_effects
@@ -18,7 +20,7 @@ from .java import titles
 from .menus import pieces, small
 from .rubble import bedrock_rubble
 from .status import font_page
-from . import swaying
+from . import enlivening, swaying
 from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
@@ -117,11 +119,11 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     files[f"render_controllers/{e.name}.render_controllers.json"] = json_bytes({"format_version": "1.8.0", "render_controllers": controllers})
 
     used = {name for c in m.clips.values() for *_, name, _ in c.effects}
-    carried = sorted({a.effect for a in e.attached if a.effect})
+    carried = sorted({a.effect for a in e.attached if a.effect and not a.ground})
     if any(_played(mod, n) for n in (*used, *carried)):       # with an empty list the game shows nothing of the creature
         description["particle_effects"] = {f"{n}_{i}": f"{mod.id}:{n}_{i}" for n in sorted(used) for i in _played(mod, n)} \
             | {f"{n}_{i}_loop": f"{mod.id}:{n}_{i}_loop" for n in carried for i in _played(mod, n)}
-    if m.clips or e.look or carried or e.turns_freely() or e.flinches() or ir.sway(e):
+    if m.clips or e.look or carried or e.turns_freely() or e.flinches() or ir.sway(e) or e.lively:
         animations, scripts, machines = _animations(mod, e, prefix, list(lights))
         description["animations"], description["scripts"] = animations, scripts
         extra = {}
@@ -131,12 +133,15 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
             extra[f"{prefix}.jolt"] = {"loop": True, "bones": {JOLT: {"rotation": [f"-{number(e.flinches())} * {JOLTED}", 0, 0]}}}
         if ir.sway(e):
             extra[f"{prefix}.sway"] = swaying.animation(e, SWAY)
+        if e.lively:
+            extra[f"{prefix}.lively"] = enlivening.animation(e)
         if e.look:
             extra[f"{prefix}.look"] = {"loop": True, "bones": {
                 bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
                                     f"math.clamp(q.target_y_rotation, {-e.look.yaw:g}, {e.look.yaw:g}) * {share:g} * v.look", 0]}
                 for bone, share in e.look.bones}}
-        file = animation_file(m, prefix, _clip_fields(mod, e, list(lights)))
+        clips = {n: replace(c, tracks={**c.tracks, **swung(e, c)}) for n, c in m.clips.items()} if e.lively else m.clips
+        file = animation_file(replace(m, clips=clips), prefix, _clip_fields(mod, e, list(lights)))
         file["animations"].update(extra)
         files[f"animations/{e.name}.animation.json"] = json_bytes(file)
         if machines:
@@ -172,7 +177,8 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
         main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
     out["controllers"] = {render: main_controller}
     bone_map = {b.name: b for b in m.bones}
-    strongest, own = _lights(m, e.model.clips), f"{v.name}_" if v.name else ""
+    alive, own = enlivening.lit(e), f"{v.name}_" if v.name else ""
+    strongest = _lights(m, e.model.clips, {n: strongest_of(s) for s in shapes(e) for n in s["lights"]})
     for light, (bones, top) in strongest.items():
         # One more pass per light with only its own bones, over the first. This is what the game draws the spots of its warden with
         key = f"glow_{light or 'steady'}"
@@ -187,7 +193,8 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
             step = "glow0" if i == 0 else f"{key}_most"
             out["textures"][own + step] = f"{textures}_{step}"
             files[f"{textures}_{step}.png"] = png_bytes(_lit(m.texture, m.glow * float(strength)))
-            how = 1.0 if top is None else f"math.clamp({f'(v.lit_{light} - 1) / {number(top - 1)}' if i else f'v.lit_{light}'}, 0, 1)"
+            now = f"v.lit_{light} * {alive[light]}" if light in alive else f"v.lit_{light}"
+            how = 1.0 if top is None else f"math.clamp({f'({now} - 1) / {number(top - 1)}' if i else now}, 0, 1)"
             out["controllers"][f"{render}_{key}{'_most' if i else ''}"] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
     return out, files, shape, strongest
 
@@ -224,13 +231,15 @@ def _vis_expr(mod_id: str, condition: str | None):
     return f"q.property('{mod_id}:{condition}')"
 
 
-def _lights(m: ir.Model, clips: dict) -> dict:
-    """Per light, with the clips of the creature: its glowing bones and how strong it gets, or None when no clip changes it."""
+def _lights(m: ir.Model, clips: dict, alive: dict) -> dict:
+    """Per light, with the clips of the creature: its glowing bones and how strong it gets, or None when nothing changes it. alive: light -> how many times as strong it gets by itself."""
     out = {}
     glowing = set(glowing_bones(m))
     for b in m.bones:
         if b.name in glowing:
             keys = [v for c in clips.values() for _, v in c.lights.get(b.light, [])]
+            if b.light in alive:
+                keys = [max([1.0, *keys]) * alive[b.light]]
             light = b.light if keys else None
             out.setdefault(light, ([], max([1.0, *keys]) if keys else None))[0].append(b.name)
     return out
@@ -269,13 +278,19 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
                     continue
                 at = min(start + emitter.start, clip.length)
                 streams.setdefault(f"{at:g}" if at else "0.0", []).append(
-                    {"effect": f"{name}_{i}", "locator": locator, "pre_effect_script": f"v.time = {number(max(0.05, end - at))};"})
+                    {"effect": f"{name}_{i}", "locator": locator, "pre_effect_script": " ".join([f"v.time = {number(max(0.05, end - at))};", *_goes(e, locator, False).values()])})
         if streams:
             out["particle_effects"] = dict(sorted(streams.items(), key=lambda kv: float(kv[0])))
         if timeline:
             out["timeline"] = dict(sorted(timeline.items(), key=lambda kv: float(kv[0])))
         return out
     return fields
+
+
+def _goes(e: ir.Entity, at: str, rises: bool) -> dict:
+    """Which way an emitter goes, when that is not ahead."""
+    way = (0, 1, 0) if rises else next((b.looks[at] for b in e.model.bones if at in b.looks), None)
+    return {"pre_effect_script": " ".join(f"v.f{k} = {number(v)};" for k, v in zip("xyz", way))} if way else {}
 
 
 def _played(mod: Mod, name: str) -> list:
@@ -333,12 +348,15 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if ir.sway(e):
         animations["sway"] = f"{prefix}.sway"
         animate.append("sway")
+    if e.lively:
+        animations["lively"] = f"{prefix}.lively"
+        animate.append("lively")
     for i, a in enumerate(e.attached):                 # goes on for as long as the state lasts
-        if a.effect:
+        if a.effect and not a.ground:                  # what looks for the ground comes from the server
             on = _vis_expr(mod.id, a.when) if a.when else "true"
             machines[f"{name}.has{i}"] = {"initial_state": "off", "states": {
                 "off": {"transitions": [{"on": on}]},
-                "on": {"particle_effects": [{"effect": f"{a.effect}_{k}_loop", "locator": a.at} for k in _played(mod, a.effect)],
+                "on": {"particle_effects": [{"effect": f"{a.effect}_{k}_loop", "locator": a.at, **_goes(e, a.at, a.rises and mod.effects[a.effect].emitters[k].rises)} for k in _played(mod, a.effect)],
                        "transitions": [{"off": f"!({on})"}] if a.when else []}}}
             if not a.when:
                 del machines[f"{name}.has{i}"]["states"]["on"]["transitions"]
@@ -353,6 +371,9 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
     if ir.sway(e):
         first.append(swaying.FIRST)
         each += swaying.swaying(e)
+    if e.lively:
+        first += enlivening.first(e)
+        each += enlivening.living(e, mod.id)
     scripts = {**({"initialize": first} if first else {}), **({"pre_animation": each} if each else {}), "animate": animate}
     return animations, scripts, machines
 

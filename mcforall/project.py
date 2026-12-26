@@ -324,7 +324,7 @@ class Mod:
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
         or fx.explosion(...)) when it is gone. effects: lights, effects and fog that it always has, such as
-        `[fx.light("lantern"), fx.loop("steam", "vent"), fx.fog_around("smoke")]`; an effect alone comes out of its body. Clips called "hurt" and "death" play by themselves.
+        `[fx.light("lantern"), fx.loop("steam", "vent"), fx.fog_around("smoke")]`; an effect alone comes out of its body. fx.lively(ring, turn=30) in it lets a part of the model move by itself. Clips called "hurt" and "death" play by themselves.
 
         Its place in the world: title: its name for players, or one per language, `{"en_us": "Fire fox", "nl_nl": "Vuurvos"}`. voice:
         `behavior.voice(...)`. drops: a list of `behavior.drop(...)` or names of items. xp: experience for who kills it. wild:
@@ -339,7 +339,7 @@ class Mod:
         `rig.chain` that points back or down, and `()` is none. weight: how heavy it moves: how long it takes to get going and to halt, how far it leans into a bend and gives way when it lands. 1 is what fits
         its size, 2 twice as heavy, 0 none of that. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
-        from .fx.attached import Around, Attached
+        from .fx.attached import Around, Attached, Lively
         from .fx.effect import Effect
         where = f"entity {name!r}"
         self._name(where, name, {**self.entities, **self.items})
@@ -353,7 +353,7 @@ class Mod:
             default_clip = moves.get("idle") or next((c.name for c in baked.clips.values() if c.loop == "loop"), None)
         if on_death is not None and not isinstance(on_death, str):
             on_death = self._inner_effect(f"{name}_death", on_death)
-        attached, fogs = [], []
+        attached, fogs, lively = [], [], []
         for i, a in enumerate(effects):
             if isinstance(a, Effect):                  # one without a place comes out of its middle
                 a = Attached(next((b.name for b in baked.bones if b.cubes), baked.bones[0].name), a)
@@ -361,8 +361,10 @@ class Mod:
                 fogs.append(a)
             elif isinstance(a, Attached):
                 attached.append((i, a))
+            elif isinstance(a, Lively):
+                lively.append(a)
             else:
-                raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...) or fx.fog_around(...)")
+                raise McfaError(where, f"effects: {a!r} is not something it can carry", "use fx.light(...), fx.loop(...), fx.lively(...) or fx.fog_around(...)")
         behavior = [self._behavior(name, i, b) for i, b in enumerate(behavior)]
         types = {getattr(b, "type", None) for b in behavior}
         if alive is False and types & WILL:
@@ -379,6 +381,7 @@ class Mod:
         _shining(baked, [a.at for _, a in attached if a.level or any(map(_halo, getattr(a.effect, "emitters", ())))])
         _points(baked, seats, [*(a.at for _, a in attached), *(n for b in behavior for n in getattr(b, "locators", ())), *(x[3] for c in baked.clips.values() for x in c.effects)])
         attached = [a if a.effect is None or isinstance(a.effect, str) else replace(a, effect=self._inner_effect(f"{name}_{a.at}_{i}", _around(baked, a))) for i, a in attached]
+        attached = [replace(a, rises=_undecided(baked, a.at)) for a in attached]
         self.entities[name] = Entity(name, baked, float(width), float(height), None if health is None else float(health), float(speed), default_clip,
                                      seats, moves, _look(where, baked, look), list(behavior),
                                      _parts(where, baked, hitboxes), on_death,
@@ -386,6 +389,7 @@ class Mod:
                                      title=_title(where, name, title), voice=self._voice(where, name, voice), drops=_drops(where, drops), xp=int(xp),
                                      wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes), flinch=flinch,
                                      sways=_sways(where, baked, sways, look), weight=float(weight) if isinstance(weight, (int, float)) and 0 <= weight <= 5 else _heavier(where, weight))
+        _enliven(where, self.entities[name], lively)
         if flinch and not alive:
             raise McfaError(where, "flinch is for a creature, and this is a thing", "add alive=True, or leave flinch out")
         if flinch and (not 0 < flinch <= 45 or self.entities[name].turns_freely()):
@@ -759,7 +763,24 @@ class Mod:
             raise McfaError(where, f"deep={deep!r} is not possible", "use 1 to 20")
         rooms = {n: read(f"rooms[{n!r}]", p) for n, p in (rooms or {}).items()}
         self.structures[name] = Structure(name, plans, wild, kinds[ground or ("leave" if wild and (wild.cave or wild.water) else "smooth")], rooms, read("ends", ends) if ends is not None else [], deep)
+        self._sources(name)
         return name
+
+    def _sources(self, name: str) -> None:
+        """What goes on in a plan by itself comes out of something that nobody sees."""
+        from .fx import loop
+        from .model.builder import Model
+        from .model.mat import color
+        made = {}
+        for _, plan in self.structures[name].every():
+            for effect, at, on in plan.effects:
+                key = effect if isinstance(effect, str) else id(effect), on
+                if key not in made:
+                    m, made[key] = Model("source"), f"{name}_effect{len(made) + 1}"
+                    m.bone("source").locator("out", (0, 0, 0)).box((0.1, 0.1, 0.1), color("#808080"), center=(0, 0.05, 0))          # a model has to have something; nobody can see this
+                    self.scenery(made[key], m, width=0.2, height=0.2, effects=[loop(effect, "out", on=on)])
+                plan.entity(made[key], at)
+            plan.effects = []
 
     def _inner_effect(self, name: str, effect) -> str:
         if id(effect) not in self._given:
@@ -989,6 +1010,37 @@ def _points(model, seats, others) -> None:
             x, y, z = (corners.min(0) + corners.max(0)) / 2
             place = (x, corners[:, 1].max() if name in seats else y, z)
         bones[name].locators[name] = tuple(round(float(v), 4) for v in place)
+
+
+def _undecided(model, at: str) -> bool:
+    """Whether nobody said which way a place looks: not with `looks=`, and none of the bones above it is turned."""
+    bones = {b.name: b for b in model.bones}
+    bone = next((b for b in model.bones if at in b.locators), None)
+    if bone is None or at in bone.looks:
+        return False
+    while bone:
+        if any(abs(v) > 1e-6 for v in bone.rotation):
+            return False
+        bone = bones.get(bone.parent)
+    return True
+
+
+def _enliven(where, e, lively) -> None:
+    """Give what lives by itself the bones that it moves with, on every way that the entity can look."""
+    from .model.lively import enliven
+    known = {b.name for b in e.model.bones}
+    for o in lively:
+        if o.at not in known:
+            raise McfaError(where, f"fx.lively: there is no bone {o.at!r}", f"use one of: {', '.join(sorted(known))}")
+        if o.at in [p.at for p in e.lively]:
+            raise McfaError(where, f"fx.lively: {o.at!r} twice", "say all of it in one: fx.lively(ring, turn=30, bob=1)")
+        if next(b for b in e.model.bones if b.name == o.at).foot:
+            raise McfaError(where, f"fx.lively: {o.at!r} stands on the ground", "use a part that floats or turns, and no foot")
+        for v in e.ways():
+            enliven(v.model, o.at, bool(o.turn), bool(o.pulse[0] or o.stirs))
+        if o.turn:                                     # what can be hit goes around with it
+            e.parts = [replace(p, bone=f"{o.at}_turns") if p.bone == o.at else p for p in e.parts]
+        e.lively.append(o)
 
 
 def _look(where, model, look) -> Look | None:

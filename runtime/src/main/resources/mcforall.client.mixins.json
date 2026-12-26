@@ -17,8 +17,10 @@
     "QuadParticleGroupMixin",
     "QuadParticleRenderStateMixin",
     //? end
-    //? if <1.21.4
+    //? if <1.21.9
     //~ "ParticleEngineMixin",
+    //? end
+    //? if <1.21.4
     //~ "ItemModelShaperMixin",
     //? end
     //? if >=1.21.5 <26.4

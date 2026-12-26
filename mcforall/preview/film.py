@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from ..fx.parts import Camera as Film, Fade, Flash, Title, eased, rgba
 from ..model import ir
+from ..model.lively import shown as alive
 from ..model.pose import bone_matrices, on_base
 from .effects import Swarm, draw
 from .render import Camera, layers, sheet, to_world
@@ -126,7 +127,7 @@ def storyboard(mod, name: str, times=None) -> "Path | None":
     around = films[0].around == "viewer"
     if entity and not around:
         model, base = entity.model, entity.model.clips.get(entity.default_clip)
-        played = on_base(clip, base)
+        played = alive(entity, on_base(clip, base))
         bone = next(b for b in model.bones if locator in b.locators or b.name == locator)
         spot = np.array(bone.locators.get(locator, bone.pivot), float)
 

@@ -8,6 +8,7 @@ from .sprites import Sprite, check_name, gives_light
 
 FACINGS = ("camera", "ground", "surface", "level", "speed", "forward", "upright")
 MARKS = ("ground", "surface")          # those lie on the blocks
+LIGHTER = ("smoke", "puff", "cloud", "flame", "fire")                       # than air
 TALLEST = 8.0      # how many times as long as it is wide a particle can be; the same number as in EffectParticle.java
 # How far before the ground, a wall or a creature a sprite begins to fade, as a share of its size
 SOFT = {"cloud": 0.5, "smoke": 0.35, "puff": 0.35, "flame": 0.2, "glow": 0.15, "flash": 0.15}
@@ -90,6 +91,7 @@ class Emitter:
     up: bool = False                                   # whatever way the effect goes
     spots: list = field(default_factory=list)          # for a mark: one at each of these places, as (ahead, right) in blocks
     hollow: float = 0.0                                # of a glow that is carried: how much of it, from the middle, is before the thing that gives the light. Only Bedrock needs it
+    rises: bool = False                                # lighter than air, and nobody said which way: it goes up when what carries it does not say either
 
     def aspect(self, size: float, speed: float) -> float:
         """How many times as long as it is wide it is, at a size and a speed."""
@@ -126,7 +128,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
               size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: "bool | str" = False,
               inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
               orbit: "Orbit | None" = None, angle: "float | None" = None, film: "float | str" = 0.0, bounce: float = 0.0, sway=None, stretch: float = 0.0, tall: float = 1.0,
-              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: bool = False, spots=()) -> Emitter:
+              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: "bool | None" = None, spots=()) -> Emitter:
     """One kind of particle in an effect.
 
     sprite: glow, flame, fire, smoke, puff, cloud, spark, ember, ring, flash, chunk, beam, shaft, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, scorch, heart
@@ -151,7 +153,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     speed or upright. stretch: with facing="speed" it is as much longer as it goes in so many seconds: 0.05 makes sparks into streaks. trail: what it
     leaves on its way, itself `fx.particles(..., rate=20)`: smoke behind a piece of debris. end: what comes when its life is over, `fx.particles(..., burst=12)`: the stars of a
     rocket, the splash of a drop. Both go up when they have a speed, or everywhere with spread=180. along: the lines of `paths` go
-    the way of the effect (forward is z) and reach to where it is aimed: see fx.arc. there: it begins at that far end. up: it goes up, whatever way the effect is played: smoke, a flame.
+    the way of the effect (forward is z) and reach to where it is aimed: see fx.arc. there: it begins at that far end. up: True goes up, whatever way the effect is played, and False never by itself (default:
+    smoke, puffs, clouds and flames that do not fall go up when a creature or a thing always carries them, from a locator that does not say which way it looks).
     spots: for a mark on the ground (facing="ground", burst=1): one at each of these places, `[(ahead, right), ...]` in blocks over the ground, up and down with it: the shape of
     a blow that comes, see fx.warn.
     """
@@ -214,7 +217,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    None if height is None else float(height), bool(attach),
                    [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
                    None if angle is None else float(angle), float(film), float(bounce), collide == "end", (float(sway[0]), float(sway[1])) if sway else None, float(stretch), float(tall),
-                   max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up), spots)
+                   max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up), spots,
+                   rises=up is None and str(sprite) in LIGHTER and gravity <= 0 and not (flat or orbit or paths or facing in (*MARKS, "forward")))
 
 
 @dataclass(init=False, repr=False)

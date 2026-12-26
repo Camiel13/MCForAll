@@ -17,6 +17,7 @@ import mcforall.runtime.rig.Animator;
 import mcforall.runtime.fx.Surface;
 import mcforall.runtime.rig.Pose;
 import mcforall.runtime.rig.Rig;
+import mcforall.runtime.rig.Lively;
 import mcforall.runtime.rig.Sway;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -117,6 +118,7 @@ public class CarriedMob extends PathfinderMob {
     private float steering;                                // degrees that it turned in the last tick, to the right
     private int steered;                                   // the tick in which that was
     private Sway sway;
+    private Lively[] lively;
     private Vec3 push = Vec3.ZERO;                         // what its feet add to its speed in this tick
     private float lean, leanO;                             // degrees that it leans up now, and a tick ago
     private Quaternionfc sent;                             // how it lay when the game last told where it was
@@ -1265,19 +1267,48 @@ public class CarriedMob extends PathfinderMob {
         }
     }
 
+    /** Where one of the things that it always has comes out, and which way that goes. Null when there is no such place. */
+    public Stage.Spot spot(EntityDefinition.Attached a) {
+        Vec3 at = isRemoved() ? null : locator(a.at());
+        if (at != null && a.ground()) at = mcforall.runtime.fx.Ground.at(level(), at);
+        return at == null ? null : new Stage.Spot(at, a.ground() ? new Vec3(0, 1, 0) : locatorDirection(a.at()));
+    }
+
+    private static final Set<String> TOLD = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Says once when something that stands still has an effect that nobody can see come out of anything. */
+    private void hidden(EntityDefinition d) {
+        for (EntityDefinition.Attached a : d.attached()) {
+            Vec3 at = a.effect() == null ? null : locator(a.at());
+            if (at == null) continue;
+            String wrong = a.ground() ? spot(a) == null ? "finds no ground within 16 blocks" : null : mcforall.runtime.fx.Ground.buried(level(), at) ? "is inside a block, so nobody sees where it comes from; let it look for the ground with fx.loop(..., on=\"ground\")" : null;
+            if (wrong != null && TOLD.add(d.id() + " " + a.at())) {
+                McForAll.LOGGER.warn("[MCForAll] {}: its effect {} at {} ({} {} {}) {}", d.id(), a.effect(), a.at(), Mth.floor(at.x), Mth.floor(at.y), Mth.floor(at.z), wrong);
+            }
+        }
+    }
+
+    /** How lively something on it should be now. */
+    public float wants(Lively.Stirs stirs) {
+        return stirs.wants(flags(), !isDeadOrDying(), hurtTime > 0, animator != null && animator.acts() != null, (float) (walkingSpeed() / getScale() / definition().brisk()));
+    }
+
     /** The lights and the fog that it always has. The picture of a light is an effect that clients play themselves. */
     private void carry(ServerLevel level) {
         EntityDefinition d = definition();
         if (d.attached().isEmpty() && d.fogs().isEmpty() || isRemoved()) return;
+        if (tickCount == 40 && thing()) hidden(d);
         Set<String> flags = flags();
         for (int i = 0; i < d.attached().size(); i++) {
             EntityDefinition.Attached a = d.attached().get(i);
             if (!EntityDefinition.holds(a.when(), flags)) continue;
             EffectDefinition has = a.effect() == null ? null : Effects.get(a.effect());
             if (has != null && (tickCount + getId()) % Math.max(2, Math.round(has.length() * 20)) == 0) {
-                java.util.function.Supplier<Stage.Spot> where = () -> isRemoved() || locator(a.at()) == null ? null : new Stage.Spot(locator(a.at()), locatorDirection(a.at()));
+                java.util.function.Supplier<Stage.Spot> where = () -> spot(a);
                 Effects.lines(level, has, where);
                 Stage.play(level, has.quiet(), where, true, 1f, has.length(), this, this, p -> false, p -> true);
+                Stage.Spot out = a.ground() ? where.get() : null;
+                if (out != null) Effects.play(level, has.bare(), out.at(), out.way(), 0, 1f, null, p -> !Effects.plays(p), null, has.length());      // no animation of Bedrock can look for the ground
                 for (EffectDefinition.Cue s : has.sounds()) {
                     Effects.later(level, s.at(), () -> {
                         if (!isRemoved()) Effects.sound(level, s, position());
@@ -1285,8 +1316,9 @@ public class CarriedMob extends PathfinderMob {
                 }
             }
             if (a.level() <= 0) continue;
-            Vec3 at = locator(a.at());
-            if (at == null) continue;
+            Stage.Spot there = spot(a);
+            if (there == null) continue;
+            Vec3 at = there.at();
             int dim = 0;
             if (a.flicker() > 0) {                     // another strength every few ticks, the same for everyone
                 long moment = (level.getGameTime() + getId() * 7L) / Math.max(4, d.lightEvery() * 2L);
@@ -1384,11 +1416,24 @@ public class CarriedMob extends PathfinderMob {
         float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, yHeadRotO, yHeadRot) - body);
         double now = (tickCount - 1 + partialTick) / 20.0, speed = walkingSpeed() / getScale();
         ClipState s = clipState();
-        if (d.sway() == null || s.posed()) return animator.update(s, now, speed, head, getXRot(partialTick));
+        if (d.sway() == null || s.posed()) return enliven(animator.update(s, now, speed, head, getXRot(partialTick)), now, partialTick, body, s.posed());
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
         sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
-        return animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover")));
+        return enliven(animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover"))), now, partialTick, body, false);
+    }
+
+    /** Whatever moves by itself on it, on top of its clips. */
+    private Pose enliven(Pose pose, double now, float partialTick, float yaw, boolean posed) {
+        List<Lively.Shape> all = definition().lively();
+        if (all.isEmpty() || posed) return pose;
+        if (lively == null || lively.length != all.size()) {
+            lively = new Lively[all.size()];
+            for (int i = 0; i < lively.length; i++) lively[i] = new Lively(all.get(i), definition().rig(), Mth.frac(getId() * 0.618f + i * 0.37f) * 20);
+        }
+        Vec3 at = getPosition(partialTick);
+        for (Lively one : lively) one.move(pose, now, at.x, at.y, at.z, yaw, getScale(), wants(one.stirs()));
+        return pose;
     }
 
     /** The pose for a picture of it on the screen. */

@@ -75,6 +75,7 @@ class Bone:
         self.cubes: list[Box] = []
         self.lofts: list[slice] = []                  # which of them are one shape in slices, from shape.loft
         self.locators: dict[str, tuple] = {}
+        self.looks: dict[str, tuple] = {}
         self.others: list[str] = []                    # bones that it may go through, see touches
 
     def bone(self, name: str, pivot, rotation=(0, 0, 0), density: "float | None" = None, light: "str | None" = None,
@@ -138,9 +139,19 @@ class Bone:
         """
         return rounded(self, (size,) * 3 if isinstance(size, (int, float)) else size, material, at, rotation)
 
-    def locator(self, name: str, at) -> "Bone":
-        """Mark a point that moves with this bone, for seats and effects."""
-        self.locators[name] = vec(at, f"locator {name!r}")
+    def locator(self, name: str, at, looks=None) -> "Bone":
+        """Mark a point that moves with this bone, for seats and effects. looks: the way that an effect goes from here: "forward" (default), "back", "up", "down", "left" or "right" as the
+        model itself has them, or (x, y, z). An exhaust looks "back", a chimney "up"; it turns along with the bone. Smoke, steam and fire that something always carries go up when this says nothing."""
+        where = f"locator {name!r}"
+        self.locators[name] = vec(at, where)
+        self.looks.pop(name, None)
+        if looks is not None:
+            if isinstance(looks, str) and looks not in LOOKS:
+                raise McfaError(where, f"looks={looks!r} is not known", f"use {', '.join(LOOKS)}, or (x, y, z)")
+            way = vec(LOOKS.get(looks) if isinstance(looks, str) else looks, where + " looks")
+            if math.hypot(*way) < 1e-6:
+                raise McfaError(where, "looks=(0, 0, 0) is no way", 'use "up", or (0, 1, -1) for a slant')
+            self.looks[name] = tuple(round(v / math.hypot(*way), 5) + 0.0 for v in way)
         return self
 
     def touches(self, *bones) -> "Bone":
@@ -202,6 +213,7 @@ def rounded(bone: Bone, size, material, center=None, rotation=None, axis: "str |
     return bone
 
 
+LOOKS = {"forward": (0, 0, -1), "back": (0, 0, 1), "up": (0, 1, 0), "down": (0, -1, 0), "left": (1, 0, 0), "right": (-1, 0, 0)}
 RESERVED_FLAGS = ("base", "action", "seq", "pose", "turn_x", "turn_y", "turn_z", "variant", "size")     # Bedrock properties that carry clips and turns
 
 
@@ -293,6 +305,7 @@ class Model:
                 copy.cubes.append(Box(origin, c.size, {MIRROR[f]: m for f, m in c.faces.items()}, c.inflate, flip(c.rotation, True),
                                       flip(c.pivot), None, c))
             copy.locators = {swap_side(n): flip(p) for n, p in b.locators.items()}
+            copy.looks = {swap_side(n): flip(p) for n, p in b.looks.items()}
             copy.others = [swap_side(n) for n in b.others]
             copies[b] = copy
         return copies[bone]

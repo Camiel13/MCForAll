@@ -7,6 +7,7 @@ from ..behavior import FILLED, _asked
 from ..fx.parts import Glow
 from ..model import ir
 from ..model.hull import body
+from ..model.lively import brisk, glows, shapes
 from ..model.pose import Surface
 from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
@@ -111,7 +112,7 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
     """What the runtime needs to know about one entity."""
     look = e.look or ir.Look([])
     return {
-        "format": 14,
+        "format": 15,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -129,15 +130,22 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
                    "damage": number(p.damage)} for p in e.parts],
         "on_death": f"{mod.id}:{e.on_death}" if e.on_death else None,
         "hurt_clips": _takes(e, e.hurt_clip), "death_clips": _takes(e, e.death_clip),
-        "attached": [{"at": a.at, "effect": f"{mod.id}:{a.effect}" if a.effect else None, "when": a.when, "flicker": number(a.flicker),
+        "attached": [{"at": a.at, "effect": f"{mod.id}:{a.effect}" if a.effect else None, "when": a.when, "flicker": number(a.flicker), **({"ground": True} if a.ground else {}), **({"rises": True} if a.rises else {}),
+                      **({"stirs": {n: number(v) for n, v in a.stirs.items()}} if a.stirs else {}),
                       "level": a.level or max([g.level for g in mod.effects[a.effect].of(Glow)], default=0) if a.effect else a.level} for a in e.attached],
         "light_every": e.model.detail.pick(6, 3, 2),
         "fogs": [{"fog": a.fog if ":" in a.fog else f"{mod.id}:{a.fog}", "radius": number(a.radius), "when": a.when} for a in e.fogs],
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
         "life": _life(mod, e),
         "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else []} for v in e.ways()], "sizes": numbers(e.sizes),
-        "flinch": number(e.flinches()), "heavy": number(ir.heavy(e)), "roams": ir.roams(e), "sway": _sway(e),
+        "flinch": number(e.flinches()), "heavy": number(ir.heavy(e)), "roams": ir.roams(e), "sway": _sway(e), "brisk": number(brisk(e)),
+        "lively": [_lively(s) for s in shapes(e)],
     }
+
+
+def _lively(s: dict) -> dict:
+    return {"bone": s["bone"], "axis": s["axis"], "turn": number(s["turn"]), "bob": numbers(s["bob"]), "wobble": numbers(s["wobble"]), "pulse": numbers(s["pulse"]), "glows": number(glows(s)), "lag": number(s["lag"]),
+            "room": number(s["room"]), "stirs": {n: number(v) for n, v in s["stirs"].items()}, "when": s["when"], "lights": s["lights"]}
 
 
 def _sway(e: ir.Entity) -> "dict | None":
@@ -345,7 +353,7 @@ def rig(mod: Mod, e: ir.Entity) -> dict:
         return [number(v) for t, value in keys for v in (t, *value)]
     return {
         "bones": [[b.name, index[b.parent] if b.parent else -1, numbers(b.pivot), numbers(b.rotation), b.light] for b in m.bones],
-        "locators": {n: [b.name, numbers(p)] for b in m.bones for n, p in b.locators.items()},
+        "locators": {n: [b.name, numbers(p), *([numbers(b.looks[n])] if n in b.looks else [])] for b in m.bones for n, p in b.locators.items()},
         "clips": [{
             "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look), **({"blend": number(ir.leaving(e, c))} if ir.leaving(e, c) != ir.BLEND else {}),
             "tracks": [[index[bone], CHANNEL[channel], flat(keys)] for bone, tracks in c.tracks.items() for channel, keys in tracks.items()],

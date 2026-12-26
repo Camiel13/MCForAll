@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.rig.Animator;
 import mcforall.runtime.rig.Rig;
+import mcforall.runtime.rig.Lively;
 import mcforall.runtime.rig.Sway;
 import net.minecraft.resources.Identifier;
 
@@ -24,7 +25,7 @@ import java.util.Set;
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
  * {@code life}: how it takes part in the world. {@code smallest, largest}: between which sizes one is made, 1 as the model is.
  * {@code heavy}: ticks that it needs to get up to speed on foot, or 0. {@code roams}: actions that leave its legs alone, so that it can walk on. {@code sway}: how its body answers to its real
- * movement, or null.
+ * movement, or null. {@code brisk}: blocks per second when it goes as fast as it can. {@code lively}: parts of it that move by themselves.
  */
 public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
@@ -32,8 +33,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span,
-                               float heavy, Set<String> roams, Sway.Shape sway) {
-    public static final int FORMAT = 14;
+                               float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively) {
+    public static final int FORMAT = 15;
 
     /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
     public record Variant(String name, float weight, Set<String> glowing) {
@@ -46,8 +47,11 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
     /** A hitbox that follows a bone. {@code x, y, z}: its middle in model pixels at rest. Sizes in blocks. */
     public record Part(String name, int bone, float x, float y, float z, float width, float height, float damage) {}
 
-    /** A light or effect that it always has on a locator. {@code effect}: or null. {@code when}: a flag, "!flag" or null. */
-    public record Attached(String at, Identifier effect, int level, float flicker, String when) {}
+    /**
+     * A light or effect that it always has on a locator. {@code effect}: or null. {@code when}: a flag, "!flag" or null. {@code ground}: it comes out of the ground there. {@code rises}: nobody said
+     * which way that place looks, so what is lighter than air goes up.
+     */
+    public record Attached(String at, Identifier effect, int level, float flicker, String when, boolean ground, boolean rises, Lively.Stirs stirs) {}
 
     /** A ball of fog around it. */
     public record Fog(Identifier fog, float radius, String when) {}
@@ -82,7 +86,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat(), json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
                 json.has("span") ? json.get("span").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
                 json.has("roams") ? Set.copyOf(strings(json.getAsJsonArray("roams"))) : Set.of(),
-                !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")));
+                !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")), json.get("brisk").getAsFloat(),
+                json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList());
     }
 
     private static List<Variant> variants(JsonObject json) {
@@ -130,7 +135,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
             JsonObject o = e.getAsJsonObject();
             String effect = textOrNull(o, "effect");
             out.add(new Attached(o.get("at").getAsString(), effect == null ? null : Identifier.parse(effect), o.get("level").getAsInt(),
-                    o.get("flicker").getAsFloat(), textOrNull(o, "when")));
+                    o.get("flicker").getAsFloat(), textOrNull(o, "when"), o.has("ground"), o.has("rises"), Lively.Stirs.parse(o)));
         }
         return List.copyOf(out);
     }

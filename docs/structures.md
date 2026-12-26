@@ -4,7 +4,7 @@
 chooses a place, turns the plan to one of four sides and brings the ground to its feet. Everybody sees it, on Java and on Bedrock, with or without the mod.
 
 ```python
-from mcforall import Model, behavior as b, item, mat, mod, structure
+from mcforall import Model, behavior as b, fx, item, mat, mod, structure
 
 mod.item("rune", item.draw(".GGGGG..", "GSSSSSG.", "GSBSBSG.", "GSSBSSG.", "GSBSBSG.", "GSSBSSG.", "GSSSSSG.", ".GGGGG..", G="#4a4d55", S="#7d818c", B="#6fd8e8"), lore="Still warm")
 
@@ -25,6 +25,7 @@ hut.rows((0, 6, 0), ["#########", *["#       #"] * 7, "#########"], **{"#": "sto
 hut.set((4, 4, 4), "lantern[hanging=true]")
 hut.chest((4, 1, 7), [b.drop("rune", (1, 2)), b.drop("emerald", (2, 6), chance=0.7), b.drop("golden_apple", chance=0.2)])
 hut.entity("watcher", (2.5, 1, 6.5)).entity("skeleton", (6.5, 1, 4.5))
+hut.effect(fx.steam(), (4.5, 10, 4.5)).effect(fx.mist("#a8d8e8"), (4.5, 1, 4.5))    # out of the top of the roof, and over the floor
 
 ruin = structure.Plan().paste(hut).worn(seed=4, stone_bricks={"mossy_stone_bricks": 0.3, "cracked_stone_bricks": 0.2, "air": 0.15}, stone_brick_slab={"air": 0.5})
 
@@ -38,10 +39,12 @@ mod.structure("shrine", [hut, (ruin, 3)], wild=b.scatter(["plains", "#is_forest"
 - **Age**: `worn(...)` replaces a share of a block by others, always the same ones for the same `seed`.
 - **Loot**: `chest(at, [...])` with items of the game and your own. Each has its own chance, and every chest throws its own dice.
 - **Who lives there**: `entity(name, at)`, of your mod or of the game. They stay.
+- **What goes on there**: `effect(effect, at)` for smoke out of a chimney, mist over a pool or sparks above an anvil, for as long as the place exists. `on="ground"` lets it come out of the land there. `mcfa check` says it when one is
+  inside a block or hangs in the air. Players without the mod see particles of the game.
 - **How often**: `b.scatter(biomes, chunks=300)` is about one in so many chunks. With `place="cave"` it lies between the heights that you give, with `place="water"` on the bottom.
 - Give a list of plans, `[hut, (ruin, 3)]`, and each place gets one of them; here a ruin comes three times as often.
 
-`mcfa look` draws a plan from two sides, with a color for each block. In the game, `/place structure my_mod:shrine` puts one down, and `/locate structure my_mod:shrine` finds the nearest. As with structures of the
+`mcfa look` draws a plan from two sides, with a color for each block, and with its effects. In the game, `/place structure my_mod:shrine` puts one down, and `/locate structure my_mod:shrine` finds the nearest. As with structures of the
 game, only new land gets them.
 
 ## Rooms: dungeons and villages

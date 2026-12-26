@@ -9,6 +9,7 @@ from ..check.overlap import buried, find, moments
 from ..export.files import json_bytes, png_bytes
 from ..model import ir
 from ..errors import McfaError
+from ..model.lively import shown
 from ..model.parts import branches, one_side
 from ..model.pose import Surface, bone_matrices, looking, on_base
 from ..model.solid import Solids
@@ -92,6 +93,7 @@ def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, 
     base, view = m.clips.get(entity.default_clip), shot.view or (145, 18)
     for c in [m.clips[clip]] if clip else m.clips.values():
         c = on_base(c, base)
+        c = c if shot.overlap else shown(entity, c)
         at = list(times) if times else [c.length * i / frames for i in range(frames)]
         # One camera that holds the whole clip, so movement between frames is real movement
         moments = [(c, float(t)) for t in (*at, *np.linspace(0, c.length, 9))]
@@ -113,7 +115,7 @@ def overlap_sheet(entity: ir.Entity, path: Path, shot: Shot = Shot()) -> "Path |
 def trail_sheet(entity: ir.Entity, clip: str, names, root: Path, shot: Shot = Shot()) -> Path:
     """The paths of bones or locators through a clip in one picture, from its left side and from in front. A bone is followed in the middle of its boxes."""
     m = entity.model
-    c = on_base(m.clips[clip], m.clips.get(entity.default_clip))
+    c = shown(entity, on_base(m.clips[clip], m.clips.get(entity.default_clip)))
     times = np.linspace(0, c.length, min(60, max(2, round(c.length * 20))) + 1)
     places = [_place(m, n) for n in names]
     mats = [bone_matrices(m, shot.pose(entity, c), float(t)) for t in times]

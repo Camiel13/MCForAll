@@ -52,7 +52,7 @@ public final class EffectParticle extends SingleQuadParticle {
 //? else
 //~ public final class EffectParticle extends net.minecraft.client.particle.Particle {
 //? end
-    private static final float TICK = 0.05f;
+    private static final float TICK = 0.05f, THICK = 0.25f;
     //? if >=26.4
     //~ /** Colors are already multiplied by their opacity, so light (opacity 0) and smoke (1) can be drawn in one go, in order. */
     //~ private static RenderPipeline pipeline(net.minecraft.client.renderer.oit.OitStage stage) {
@@ -130,7 +130,7 @@ public final class EffectParticle extends SingleQuadParticle {
     private Vec3 middle;
     private Vec3 anchor;
     private final Mark mark;                             // how it lies on the ground, or null
-    private float seconds, owed;
+    private float seconds, owed, further;                // further: degrees that it went around more than usual
 
     /** One piece of a line. */
     EffectParticle(ClientLevel level, EffectDefinition effect, Emitter e, Piece piece, float scale) {
@@ -152,7 +152,7 @@ public final class EffectParticle extends SingleQuadParticle {
     }
 
     private Vec3 around(float seconds) {
-        return middle.add(circle.place(seconds, Math.min(1, seconds / life)).scale(scale));
+        return middle.add(circle.place(seconds, Math.min(1, seconds / life), further).scale(scale));
     }
 
     private void go(Vec3 speed) {
@@ -206,6 +206,16 @@ public final class EffectParticle extends SingleQuadParticle {
         if (mark != null) mark.look(level, at, e.widest() * scale / 2, e.swims());
     }
 
+    /**
+     * How far it is from the eye, for the order in which they are drawn. What lies on the ground is under all the rest. Light is as thick as it is wide, so it counts from a quarter of its size nearer: else
+     * a puff that floats through the middle of it puts it out for a moment.
+     */
+    double far(Vec3 eye, float partialTick) {
+        if (mark != null) return Double.MAX_VALUE;
+        double far = Math.sqrt(eye.distanceToSqr(Mth.lerp(partialTick, xo, x), Mth.lerp(partialTick, yo, y), Mth.lerp(partialTick, zo, z)));
+        return emitter.light() ? far - THICK * scale * Emitter.at(emitter.size(), 1, 0, Math.min(1, seconds / life)) : far;
+    }
+
     /** All the room that it takes, for who wants to know whether it is in view. */
     public net.minecraft.world.phys.AABB whole() {
         double far = line > 0 ? line / 2 : Emitter.at(emitter.size(), 1, 0, Math.clamp(seconds / life, 0f, 1f)) * scale / 2 * (emitter.more().stretch() > 0 ? EffectDefinition.TALLEST : emitter.more().tall()) * 1.42;
@@ -228,6 +238,11 @@ public final class EffectParticle extends SingleQuadParticle {
             if (now == null) {
                 remove();
                 return;
+            }
+            if (circle != null) {
+                Vec3 looks = source.forward();
+                if (looks != null) circle = circle.along(looks);
+                further += circle.orbit().turn() * (source.livelier() - 1) * TICK;
             }
             if (anchor != null && circle != null) middle = middle.add(now.subtract(anchor));
             else if (anchor != null) setPos(x + now.x - anchor.x, y + now.y - anchor.y, z + now.z - anchor.z);

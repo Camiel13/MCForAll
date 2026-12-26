@@ -83,9 +83,9 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
      * {@code film}: pictures per second, -1 for once in its life, 0 for one that stays. {@code gone}: it ends where it hits something. {@code sway}: blocks and seconds, or null.
      * {@code stretch}: it is as much longer as it goes in so many seconds. {@code tall}: how many times as high as it is wide. {@code along}: the length of its lines, when those
      * go the way of the effect. {@code there}: it begins at the end of those. {@code upward}: it goes up, whatever way the effect goes. {@code trail}, {@code end}: what it leaves on its way and when it is over, or null.
-     * {@code spots}: blocks ahead and to the right, for each of the marks that it is, or null; see {@link Spots}.
+     * {@code spots}: blocks ahead and to the right, for each of the marks that it is, or null; see {@link Spots}. {@code rises}: it goes up when what carries it does not say which way.
      */
-    public record More(float film, float bounce, boolean gone, float[] sway, float stretch, float tall, float along, boolean there, boolean upward, Emitter trail, Emitter end, float[] spots) {}
+    public record More(float film, float bounce, boolean gone, float[] sway, float stretch, float tall, float along, boolean there, boolean upward, Emitter trail, Emitter end, float[] spots, boolean rises) {}
 
     /**
      * Goes around the place it came out of. {@code radius} and {@code rise} (along the axis): blocks over its life, as time and value in a row.
@@ -102,6 +102,11 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
     /** Only what can go on for ever: its particles and sounds, and what it moves. */
     public EffectDefinition quiet() {
         return with(parts.stream().filter(p -> p instanceof Part.Force).toList());
+    }
+
+    /** Only its particles. */
+    public EffectDefinition bare() {
+        return new EffectDefinition(id, sheet, sheetWidth, sheetHeight, length, emitters, List.of(), List.of());
     }
 
     private EffectDefinition with(List<Part> parts) {
@@ -151,7 +156,7 @@ public record EffectDefinition(Identifier id, Identifier sheet, float sheetWidth
         for (int i = 0; i < place.length; i++) place[i] = (int) sprite[i];
         More more = new More(maybe(e, "film"), maybe(e, "bounce"), e.has("gone"), e.has("sway") ? floats(e, "sway") : null, maybe(e, "stretch"), 1 + maybe(e, "tall"), maybe(e, "along"),
                 e.has("there"), e.has("up"), e.has("trail") ? emitter(e.getAsJsonObject("trail")) : null, e.has("end") ? emitter(e.getAsJsonObject("end")) : null,
-                e.has("spots") ? floats(e, "spots") : null);
+                e.has("spots") ? floats(e, "spots") : null, e.has("rises"));
         return new Emitter(place, e.get("light").getAsBoolean(), number(e, "rate"), (int) number(e, "burst"), number(e, "start"),
                 e.get("length").isJsonNull() ? -1 : number(e, "length"), number(e, "spread"), number(e, "area"), e.get("flat").getAsBoolean(),
                 number(e, "ahead"), speed[0], speed[1], number(e, "drag"), number(e, "gravity"), life[0], life[1], floats(e, "size"),

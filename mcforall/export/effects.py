@@ -85,7 +85,7 @@ def _emitter(e: Emitter, art) -> dict:
         "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
         # What most do not have is only there when they do
         **{k: number(v) for k, v in (("film", e.film), ("bounce", e.bounce), ("stretch", e.stretch), ("tall", e.tall - 1), ("along", e.along)) if v},
-        **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"spots": [number(v) for p in e.spots for v in p]} if e.spots else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
+        **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"rises": True} if e.rises else {}), **({"spots": [number(v) for p in e.spots for v in p]} if e.spots else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
         **{k: _emitter(child, art) for k, child in (("trail", e.trail), ("end", e.end)) if child}}
 
 
@@ -124,7 +124,7 @@ def bedrock_fogs(mod: Mod) -> dict[str, bytes]:
 
 def bedrock_effects(mod: Mod) -> dict[str, bytes]:
     files, art = bedrock_fogs(mod), sheet(mod)
-    looping = {a.effect for entity in mod.entities.values() for a in entity.attached if a.effect}
+    looping = {a.effect for entity in mod.entities.values() for a in entity.attached if a.effect and not a.ground}
     texture = f"textures/particle/{mod.id}"
     if art:
         files[f"{texture}.png"] = png_bytes(art.bedrock)

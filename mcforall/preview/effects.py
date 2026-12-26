@@ -9,6 +9,7 @@ from ..fx.sprites import Sheet
 from .render import BACKGROUND, Camera, _ground
 
 TICK = 0.05
+THICK = 0.25
 CLIMBS, LIES = 1.5, 0.02   # blocks: how far under an effect the ground may be, and how far above it a picture lies
 
 
@@ -160,6 +161,15 @@ def _any(random):
     return side, tuple(np.cross(axis, side)), axis
 
 
+def far_first(live, eye, scale: float = 1.0) -> list:
+    """In the order in which they are drawn, as FarFirst.java has it: what lies on the ground, and then from far to near, so that smoke hides what is behind it and nothing else.
+    Light is as thick as it is wide, so it counts from a quarter of its size nearer: else a puff that floats through the middle of it puts it out for a moment."""
+    def far(p):
+        e = p["emitter"]
+        return math.inf if e.facing in MARKS else float(np.linalg.norm(p["at"] - eye)) - (THICK * scale * at(e.size, p["age"] / p["life"]) if e.light else 0)
+    return sorted(live, key=far, reverse=True)
+
+
 def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, origin=(0.0, 1.0, 0.0),
          world_light: float = 1.0, mark_origin: bool = False, under=None) -> Image.Image:
     """Draw a swarm as it is now, with its origin at a place in blocks. under: what is there already, from `render.layers`."""
@@ -178,7 +188,7 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
     if world_light < 1:
         image[near > 0] *= world_light
     sheet = swarm.sheet.java.astype(np.float32) / 255
-    for p in swarm.live:                               # in the order in which they began, as the game draws them
+    for p in far_first(swarm.live, eye - np.array(origin), swarm.scale):
         e = p["emitter"]
         u = p["age"] / p["life"]
         half, color = at(e.size, u) * swarm.scale / 2, at(e.color, u)

@@ -25,7 +25,7 @@ public final class Rig {
     public record Bone(String name, int parent, float px, float py, float pz, float rx, float ry, float rz, int light) {}
 
     /** A point that moves with a bone. */
-    public record Locator(int bone, float x, float y, float z) {}
+    public record Locator(int bone, float x, float y, float z, float[] looks) {}
 
     /** An effect that comes out of a locator from {@code start} to {@code end} seconds. */
     public record EffectCue(float start, float end, Identifier effect, String locator) {}
@@ -72,6 +72,8 @@ public final class Rig {
             return (float) Math.clamp(t, 0.0, length);
         }
     }
+
+    private static final float[] AHEAD = {0, 0, -1};
 
     public final List<Bone> bones;
     public final List<String> lights;
@@ -120,7 +122,7 @@ public final class Rig {
         for (Map.Entry<String, JsonElement> e : json.getAsJsonObject("locators").entrySet()) {
             JsonArray l = e.getValue().getAsJsonArray();
             float[] p = floats(l.get(1));
-            locators.put(e.getKey(), new Locator(index.get(l.get(0).getAsString()), p[0], p[1], p[2]));
+            locators.put(e.getKey(), new Locator(index.get(l.get(0).getAsString()), p[0], p[1], p[2], l.size() > 2 ? floats(l.get(2)) : AHEAD));
         }
         List<Clip> clips = new ArrayList<>();
         for (JsonElement e : json.getAsJsonArray("clips")) {

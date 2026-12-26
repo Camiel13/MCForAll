@@ -326,8 +326,14 @@ final class McfaCommand {
             c.getSource().sendFailure(Component.literal("There is no effect " + id + "; there are: " + Effects.all().keySet()));
             return 0;
         }
-        StandingEffects.place(c.getSource().getLevel(), name, id, Vec3Argument.getVec3(c, "place"), new Vec3(0, 1, 0), scale, every);
-        c.getSource().sendSuccess(() -> Component.literal("Effect " + id + " goes on as " + name), true);
+        ServerLevel level = c.getSource().getLevel();
+        Vec3 asked = Vec3Argument.getVec3(c, "place"), ground = mcforall.runtime.fx.Ground.at(level, asked);
+        boolean out = ground != null && mcforall.runtime.fx.Ground.buried(level, asked);
+        double high = ground == null ? 16 : asked.y - ground.y;
+        StandingEffects.place(level, name, id, out ? ground : asked, new Vec3(0, 1, 0), scale, every);
+        String where = out ? String.format(Locale.ROOT, "; that place is in a block, so it comes out of the ground above it, at y=%.1f", ground.y)
+                : high > 1.5 ? String.format(Locale.ROOT, "; it hangs in the air, %s blocks above the ground", ground == null ? "more than 16" : String.format(Locale.ROOT, "%.1f", high)) : "";
+        c.getSource().sendSuccess(() -> Component.literal("Effect " + id + " goes on as " + name + where), true);
         return 1;
     }
 
