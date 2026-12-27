@@ -49,8 +49,9 @@ DEEP = 64                                              # layers of stone below i
 FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("stone", DEEP), ("dirt", 2), ("grass_block", 1))],
         "biome": "minecraft:plains"}
 VOID = {"layers": [{"block": "minecraft:air", "height": 1}], "biome": "minecraft:plains"}
-FLAT_WORLD, HALL = "flat", "hall"                      # endless grass for trials, and nothing but a corridor with platforms to show things: hall.py
-WORLDS = {FLAT_WORLD: ("world", FLAT, "game.txt"), HALL: ("hall", VOID, "game-hall.txt")}      # folder, ground, and the file that says for which game it is
+HIGH = 104                                             # the same in a world to give away, which begins where every world does: with grass above 40, or slimes come
+FLAT_WORLD, HALL, PLAY = "flat", "hall", "play"        # endless grass for trials, nothing but a corridor with platforms to show things: hall.py, and one to give away: handout.py
+WORLDS = {FLAT_WORLD: ("world", FLAT, "game.txt"), HALL: ("hall", VOID, "game-hall.txt"), PLAY: ("play", {**FLAT, "layers": [{**x, "height": HIGH} if x["block"] == "minecraft:stone" else x for x in FLAT["layers"]]}, "game-play.txt")}      # folder, ground, and the file that says for which game it is
 PROPERTIES = {
     "server-ip": "127.0.0.1", "server-port": JAVA_PORT, "enable-rcon": "true", "rcon.port": RCON_PORT, "broadcast-rcon-to-ops": "false",
     "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false", "function-permission-level": 3,
@@ -413,13 +414,14 @@ def _ready(log: str, bedrock: bool) -> bool:
 
 
 def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False,
-                 shipped: bool = False, world: str = FLAT_WORLD) -> float:
+                 shipped: bool = False, world: str = FLAT_WORLD, land: str = "flat", seed: str = "", mode: str = "creative", prepare=None) -> float:
     """Start the server with these server jars; returns the seconds it took.
 
     bedrock: with Geyser, which takes more memory. phone_host and raknet need it, so they switch it on.
     phone_host: the address a phone uses to reach this computer. raknet: also accept the older Bedrock connection,
     without a login check, for test programs. shipped: the jars hold every other mod they need, so nothing is added.
     world: "flat" or "hall". Each keeps what is in it while the other one runs; fresh begins this one again.
+    For PLAY: land "flat" or "normal", its seed, how players begin, and what else to do with the folder of a new world.
     """
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
@@ -449,12 +451,15 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     if fresh or _read(folder / about).decode() != marked:     # a world does not go back to an older game
         shutil.rmtree(folder / level, ignore_errors=True)
     new_world = not (folder / level).is_dir()
-    if new_world and world != HALL:
+    if new_world and prepare:
+        prepare(folder / level)
+    if new_world and world == FLAT_WORLD:              # not in one to give away: the game asks whoever opens it whether they know what they are doing
         _deeper(folder / level / "datapacks" / "deep", game)
     _mods(folder, mods)
     (folder / "eula.txt").write_text("eula=true\n")
     password = secrets.token_hex(16)
-    (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, "level-name": level, "generator-settings": json.dumps(ground), "rcon.password": password}.items()))
+    (folder / "server.properties").write_text("".join(f"{k}={v}\n" for k, v in {**PROPERTIES, **(_own(seed, mode) if world == PLAY else {}), "level-name": level, "generator-settings": json.dumps(ground) if land == "flat" else "{}",
+                                                                                         **({} if land == "flat" else {"level-type": "minecraft\\:normal", "generate-structures": "true"}), "rcon.password": password}.items()))
     config = folder / "config"
     (config / "Geyser-Fabric").mkdir(parents=True, exist_ok=True)
     loader = config / "fabric_loader_dependencies.json"
@@ -477,13 +482,22 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     if refused:
         _end(SERVER, 20)
         raise McfaError("lab server", f"phones cannot connect: {refused[1]}", "give this computer's own Wi-Fi address to --phone-host")
-    if new_world:
+    if new_world and world != PLAY:
         command(*RULES)
         if world == HALL:
             from . import hall
             hall.begin()
     _tidy(SERVER)
     return time.monotonic() - began
+
+
+def _own(seed: str, mode: str) -> dict:
+    """What a world has that is not for trials."""
+    return {"level-seed": seed, "gamemode": mode, "spawn-protection": 16}
+
+
+def server_log() -> str:
+    return _log(SERVER)
 
 
 def _deeper(pack: Path, game: str) -> None:

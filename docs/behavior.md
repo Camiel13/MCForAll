@@ -303,6 +303,8 @@ gets the boxes, at rest, to show.
 
 ## Your own behavior
 
+For something small a command does: `run=` in a step or in `b.on` runs it as the creature, from its feet and in the direction that it looks, so `run="summon pig ^ ^ ^2"` puts a pig in front of it.
+
 A building block in Java is a class with `tick`, `mark` (a clip mark passed) and `save`/`load`, registered by name:
 
 ```java

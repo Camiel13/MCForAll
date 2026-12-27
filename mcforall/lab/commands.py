@@ -48,6 +48,13 @@ def add_parser(sub, project) -> None:
     s.add_argument("--world", choices=["flat", "hall"], help="where it starts the server: the hall (default), or on grass")
     s.add_argument("--install", type=Path, metavar="FOLDER", help="also copy the client jars to this mods folder")
     s.add_argument("--try", dest="try_all", action="store_true", help="first run what is behind every sign, and report what fails")
+    s = add("world", _world, "put the mod and a world to play in into somebody's own game: they start it and begin")
+    s.add_argument("folder", type=Path, help="the folder of that game, with `mods` and `saves` in it")
+    s.add_argument("--name", help="of the world (default: the name of the mod). One that is there already stays as it is, and only gets the new files of the mod")
+    s.add_argument("--land", choices=["flat", "normal"], default="flat", help="flat: open grass with 64 blocks of ground (default). normal: the world of the game, with its structures")
+    s.add_argument("--seed", default="", help="for --land normal")
+    s.add_argument("--mode", choices=["survival", "creative", "adventure"], default="survival", help="how a player begins (survival). Commands are on")
+    s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to put with it")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
     s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, `rules`, or these tests from tests/*.py of the project")
     s.add_argument("--own", action="store_true", help="only the tests that the project brings itself, in tests/*.py")
@@ -161,6 +168,12 @@ def _build(args) -> tuple[list, list]:
     return mods, [build(mod, DIST if shipped else LAB, whole=shipped) for mod in mods]
 
 
+def _to_give(mods) -> list[Path]:
+    """The client files for a game that is not of the lab, with everything inside that they need."""
+    from ..export.build import DIST, build
+    return [build(mod, DIST, whole=True)["client"] for mod in mods]
+
+
 def _files(mod) -> dict:
     """The files that the lab runs."""
     from ..export.build import DIST, LAB, files
@@ -256,12 +269,28 @@ def _showcase(args):
     if args.op and not started:
         lines += [f"{name} is no operator yet: join first, and then run this again" for name in lab.op(args.op)]
     if args.install:
-        result["installed"], result["old"] = showcase.install([b["client"] for b in built], args.install.expanduser())
+        result["installed"], result["old"] = showcase.install(_to_give(mods), args.install.expanduser())
         lines.append(f"copied to {args.install}: {', '.join(result['installed'])}")
         lines += [f"warning: {name} in that folder has another MCForAll runtime inside: build it again, or take it away" for name in result["old"]]
     lines += [f"{len(result['stands'])} stands with {result['signs']} signs: {', '.join(result['stands'])}", *result["problems"], f"join with Java at localhost:{lab.JAVA_PORT}"]
     events.emit(args.root, "showcase", "ok" if not result["problems"] else "error", stands=len(result["stands"]))
     return result, "\n".join(lines), not result["problems"]
+
+
+def _world(args):
+    from . import handout
+    handout.game_folder(args.folder)                   # before a build that takes a while
+    mods, built = _build(args)
+    title = args.name or mods[0].name
+    result = handout.install(mods, [b["server"] for b in built], _to_give(mods), args.folder, title, args.land, args.seed, args.mode)
+    lines = [f"copied to {Path(result['world']).parent.parent / 'mods'}: {', '.join(result['installed'])}",
+             f"a new world: {result['world']}" if result["new"] else f"the world {result['world']} was there already and stays as it is: another --name makes a new one"]
+    lines += [f"warning: {name} in that folder has another MCForAll runtime inside: build it again, or take it away" for name in result["old"]]
+    if result["new"]:
+        lines.append(f"who comes in for the first time: {len(result['begins_with'])} commands, " + ("of play.mcfunction" if any((m.root / handout.FILE).is_file() for m in mods) else "one of everything in the mod; write them yourself in play.mcfunction"))
+    lines.append(f"start that game with Fabric for Minecraft {paths.VERSIONS['minecraft']}, and choose Singleplayer, {handout.folder_name(title)}")
+    events.emit(args.root, "world", "ok", new=result["new"])
+    return result, "\n".join(lines), True
 
 
 def _report(args, trial, run):

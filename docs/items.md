@@ -115,7 +115,7 @@ you make your own out of these. Some that work:
 | shotgun | `on("used", throw="arrow", count=6, spread=8, speed=50)` |
 | healing totem | `on("held", every=2, heal=1, effect=...)` |
 | shockwave hammer | `on("hit", radius=4, push=12, lift=8, effect=fx.wave(...))` |
-| whistle | `on("used", summon="my_wolf", most=1, sound=...)`: one with `b.tame` or `b.ride` belongs to the player |
+| whistle | `on("used", summon="my_wolf", most=1, sound=...)`: it looks at the player, and one with `b.tame` or `b.ride` belongs to the player |
 
 ### When it did not work
 

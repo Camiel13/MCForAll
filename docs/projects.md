@@ -14,6 +14,7 @@ mcfa lab start                    # a test world with this mod
 mcfa lab test                     # tries everything in the mod in the real game
 mcfa lab start --world hall       # an empty world with platforms, for photos and films: `mcfa lab stand`
 mcfa lab showcase                 # a world in which a person tries everything by clicking on signs
+mcfa lab world FOLDER             # the mod and a world to play in, in somebody's own game: see install.md
 ```
 
 Every command has `--project` and `--detail`, and `--json` for a program: `mcfa describe behavior.hunt --json` gives every parameter with its type, default, limits, choices and meaning, and a mistake
@@ -52,6 +53,9 @@ warn: entity 'egg', clip 'hatch', bone 'shard4' at 1.00s: it goes 60.0 pixels in
 Movement, textures and checks that took long are kept in `.mcfa/kept`, under everything that went into them. A change of one clip works out that clip again, another color only the texture, and a line that
 changes no answer nothing at all. It holds at most 400 MB, and you can throw it away at any moment: then everything is worked out once more.
 
+What takes long the first time, the most first: the check of a clip, which grows with how many boxes move times how long the clip is, and above all with thin plates that lie close together, such as feathers;
+`chains`, `keep_clear` and baked physics; a large texture at `epic`. While you try things, `--detail lite` is quicker, and `mcfa preview wolf --clip bite` works out only that.
+
 A function in your content counts with all that it uses: numbers, other functions, other content files. One that reads something of which the tool cannot see whether it changed, with `open` or `getattr` for instance, is worked out every time.
 Read such a file at the top of the content file, and give what was in it to the function.
 
@@ -72,6 +76,7 @@ my_mod/
   mcfa.toml               id, name, version, detail level
   content/*.py            everything the mod contains; run in alphabetical order, may import each other
   tests/*.py              what has to happen in this mod, played by `mcfa lab test`; only if you want them, see lab.md
+  play.mcfunction         what a player begins with in `mcfa lab world`, only if you want it; see install.md
   showcase/*.mcfunction   scenes for `mcfa lab showcase`, only if you want them; see lab.md
   bedrock-pack.lock.json  made by build, keep it in git
   dist/                   the results

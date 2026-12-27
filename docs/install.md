@@ -9,8 +9,32 @@
 - Exact versions: `mcforall/versions.json`.
 - Server and players need the same version of Minecraft, and the jars that were built for it.
 - Fabric API is inside both, and Geyser, Floodgate, ViaFabric and cloud inside the server jar: see `mcforall/export/bundle.py`. Not with `--no-bundle`.
-- Both jars hold the runtime. Each only loads on its own side.
+- Both jars hold the runtime. A server only loads the server jar, and the game of a player only the client jar.
+- **Playing alone** needs only the client jar: a world of one's own has everything of the mod, creatures and rules too. Friends who join that world over the network need the client jar as well.
 - Several MCForAll mods can be installed together. Fabric Loader takes the newest runtime among them and loads it once.
+
+## A world to begin in
+
+`mcfa lab world FOLDER` puts a mod in the game of somebody who wants to try it, with a world where they can begin at once. FOLDER is the folder of that game: the one with `mods` in it, which a launcher opens
+for an instance. They start their game, choose Singleplayer and the world with the name of the mod. Fabric Loader has to be there already.
+
+```
+mcfa lab world ~/games/fabric                                  # open grass, 100 blocks of ground, survival, commands on
+mcfa lab world ~/games/fabric --land normal --seed 7 --name "Wolf woods" --mode creative
+```
+
+- A player who comes in for the first time gets one of everything in the mod. Choose it yourself with a file `play.mcfunction` in the project: commands, one per line, as that player and from where they stand.
+- Run it again after a change: the mod in that game becomes the new one, and the world stays as it is. Another `--name` makes another world. It never changes or deletes a world that is there.
+- It makes the world with the server of the lab, which has to be off. The world is for the version of Minecraft that you build for.
+
+```
+# play.mcfunction
+mcfa give my_mod:ember_staff @s 1 hotbar.0
+give @s bread 16
+setblock ~2 ~ ~3 campfire
+summon my_mod:wolf ~ ~ ~8
+title @s title "Tame the wolf"
+```
 
 ## Geyser
 
