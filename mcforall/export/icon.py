@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 
 from ..errors import McfaError
+from ..kept import kept
 from ..model import ir, tones
 from ..preview import render
 from .files import png_bytes
@@ -27,6 +28,11 @@ def picture(e: ir.Entity, size: int = SIZE) -> np.ndarray:
 
 def still(model: ir.Model, size: int = SIZE, clip=None, flags=(), roll: float = 0, block: bool = False) -> np.ndarray:
     """A picture of a model as in `picture`. block: as the game shows a block: from a corner, and without an outline. roll: degrees that it leans to the right, for a tool that is held by its lower left corner."""
+    looks = [model.bones, model.texture, model.glow, clip and (clip.length, clip.loop, clip.tracks, clip.lights)]
+    return kept("still", (looks, size, sorted(flags), roll, block), lambda: _still(model, size, clip, flags, roll, block))
+
+
+def _still(model: ir.Model, size: int, clip, flags, roll: float, block: bool) -> np.ndarray:
     if not model.cube_count:
         return np.zeros((size, size, 4), np.uint8)
     finer = FINER if size <= SIZE else 3

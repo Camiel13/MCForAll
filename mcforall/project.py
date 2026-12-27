@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import paths
+from . import kept, paths
 from .describe import advice, near
 from .errors import McfaError, Mistakes
 from .model.ir import Detail, Entity, Look
@@ -1224,6 +1224,7 @@ def _opened(root: Path, detail: str | None, minecraft: str | None) -> tuple[Mod,
                 parse_detail(detail or data.get("detail", "standard")), root)
         m.minecraft = paths.use(minecraft or versions(root)[0])
         m.versions = [minecraft] if minecraft else versions(root)
+        kept.use(m.cache("kept"))
         m.bundle = data.get("bundle", True)
         writers = data.get("authors", [])
         m.about = About(authors=tuple([writers] if isinstance(writers, str) else map(str, writers)),

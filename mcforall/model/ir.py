@@ -3,6 +3,7 @@
 Space: model pixels (16 = one block), as in Bedrock geometry files. +Y is up and the model looks
 towards -Z. The model's own right hand is at -X. Rotations are degrees in file convention, see pose.py.
 """
+import fnmatch
 import math
 import re
 from dataclasses import dataclass, field
@@ -85,6 +86,12 @@ def is_visible(visible_when: str | None, flags=None) -> bool:
 BLEND = 0.25                                           # seconds between two clips, when nothing else was asked
 
 
+MEANT = {                                              # what mcfa check says of a clip, and can be so on purpose
+    "ground": "goes into the ground", "overlap": "goes through another part", "slide": "slides over the ground", "reach": "does not come where it should",
+    "snap": "turns at once", "shake": "trembles", "jump": "jumps when the loop starts over", "wings": "stands or walks with its wings spread", "patter": "takes many small steps",
+}
+
+
 @dataclass
 class Clip:
     """Tracks are linear between keys: {bone: {channel: [(time, (x, y, z)), ...]}}. Easing is already sampled.
@@ -110,6 +117,11 @@ class Clip:
     blend: "float | None" = None                       # None: what fits the size of what has it
     aims: bool = False                                 # in the air the whole of it points where it goes: a dive
     ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
+    meant: dict[str, list[str]] = field(default_factory=dict)                    # what is so on purpose, one of MEANT -> names of bones, with * for any text
+
+    def means(self, what: str, bones=()) -> bool:
+        """Whether this is so on purpose, for one of these bones."""
+        return any(p == "*" or any(fnmatch.fnmatchcase(b, p) for b in bones) for p in self.meant.get(what, ()))
 
 
 @dataclass

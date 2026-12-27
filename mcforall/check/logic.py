@@ -77,6 +77,7 @@ class _Play:
         self.numbers = sorted(n for n in self.compared if not n.startswith(OF_SOMEBODY))
         self.of_player = sorted(n for n in self.compared if n.startswith(OF_SOMEBODY))
         self.once = [b for b in self.list if b.type == "mcforall:on" and b.params["event"] in ("spawn", "when")]
+        self.turn = {id(b): k for k, b in enumerate(self.once)}
         self.slot = {n: i for i, n in enumerate([*self.flags, *self.numbers])}
         self.first = len(self.slot)                    # where what has been begins
         self.mine = {n: i for i, n in enumerate(self.of_player)}
@@ -169,8 +170,8 @@ class _Play:
         for b in self.list:
             q = b.params
             if b.type == "mcforall:on":
-                if b in self.once:
-                    i = self.first + next(k for k, o in enumerate(self.once) if o is b)
+                if id(b) in self.turn:
+                    i = self.first + self.turn[id(b)]
                     if q["event"] == "when" and not self.holds(b, w, p):
                         if w[i]:
                             yield None, ((*w[:i], 0, *w[i + 1:]), p, page)

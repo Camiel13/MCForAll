@@ -5,15 +5,18 @@ not inside one of that bone at rest, and does not lie around the joint of the tw
 only movement can be wrong here. An author can state that two parts belong in each other with `bone.touches(...)`. What is in each other at rest as well is told
 by `mcfa review`, and thin plates that cross are found by plates.py.
 """
+import functools
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..kept import kept, mark
 from ..model import ir
 from ..model.clash import DEEP, Clash
 from ..model.parts import branches
+from ..model.planes import shape
 from ..model.pose import bone_poses, looking, on_base, sample
-from .plates import LEAST, Plates
+from .plates import Plates
 
 AREA, SHOWS = 4.0, 1.0     # square pixels, and depth of the deepest point, that make a finding
 RATE, FINE = 10, 20    # moments per second: to find something, and then to find its worst moment
@@ -87,19 +90,39 @@ def _times(clip: ir.Clip, rate: float, own: "ir.Clip | None" = None) -> np.ndarr
 
 
 def find(e: ir.Entity) -> list[Hit]:
-    """Every pair of parts that goes through each other, the worst first. The result is kept on the model."""
+    """Every pair of parts that goes through each other, the worst first. The result is kept on the model, and that of every clip in the project: see kept.py."""
     cached = getattr(e.model, "_overlap", None)
     if cached is not None:
         return cached
-    o = Clash(e.model)
-    shown = list(moments(e))
-    if not shown:
-        return []
-    times = [_between(o, c, _times(c, RATE, e.model.clips.get(name))) for c, name, _ in shown]
+    m, clips = e.model, {}
+    for clip, name, head in moments(e):
+        clips.setdefault(name, []).append((clip, head))
+    parts = functools.cache(lambda: (o := Clash(m), Plates(o)))
+    solid = mark(shape(m), [[b.touches, [_cut(m.texture[..., 3], c) for c in b.cubes]] for b in m.bones])
+    hits = [h for name, shown in clips.items()
+            for h in kept("overlap", (solid, name, [(c and (c.length, c.loop, c.tracks, c.loose), head) for c, head in shown], m.clips[name].tracks if name in m.clips else None),
+                          lambda: _in_clip(*parts(), name, shown, m.clips.get(name)))
+            if name not in m.clips or not m.clips[name].means("overlap", (h.bone, h.into))]
+    m._overlap = _joined(m, hits)
+    return m._overlap
+
+
+def _cut(alpha: np.ndarray, cube: ir.Cube) -> list:
+    """Per side what is cut out of a box, and nothing about its colors: those may change without looking for all of this again."""
+    out = []
+    for u, v, w, h in cube.uv.values():
+        side = alpha[v:v + h, u:u + w] if w > 0 else alpha[v:v + h, u + w:u][:, ::-1]
+        out.append((w, h) if (side == 255).all() else side)
+    return out
+
+
+def _in_clip(o: Clash, plates: Plates, name: str, shown: list, own: "ir.Clip | None") -> list[Hit]:
+    """What goes wrong in one clip. shown: (that clip, head) for every way in which the game shows it. One clip at a time: a table of all moments of all clips and all pairs of bones takes gigabytes."""
+    times = [_between(o, c, _times(c, RATE, own)) for c, _ in shown]
     owner = np.concatenate([np.full(len(t), k) for k, t in enumerate(times)])
     when = np.concatenate(times)
-    poses = np.concatenate([_poses(e.model, c, t) for (c, _, _), t in zip(shown, times)])
-    names, hits = [b.name for b in e.model.bones], []
+    poses = np.concatenate([_poses(o.model, c, t) for (c, _), t in zip(shown, times)])
+    names, hits = [b.name for b in o.model.bones], []
     for (a, b), (kinds, like, at) in (o.near(poses) if len(o.pairs) else {}).items():
         meets = np.nonzero((o.depth(a, b, poses[kinds], COARSE) > 0).any(1))[0]
         if not len(meets):
@@ -109,36 +132,25 @@ def find(e: ir.Entity) -> list[Hit]:
         area[meets], most[meets] = o.area(a, poses[kinds[meets]], deep > 0), deep.max(1)
         area, most = area[like], most[like]
         for k in np.unique(owner[at]):
-            clip, name, head = shown[k]
+            clip, head = shown[k]
             mine = np.nonzero(owner[at] == k)[0]
             worst = mine[int((area[mine] * most[mine]).argmax())]
             if area[worst] < AREA / 2 or {names[a], names[b]} & set(clip.loose):
                 continue
             t = float(when[at[worst]])
             finer = np.clip(t + np.arange(-2, 3) / FINE, 0, clip.length)
-            around = _poses(e.model, clip, finer)
+            around = _poses(o.model, clip, finer)
             d = o.depth(a, b, around)
             size = o.area(a, around, d > 0)
             best = int((size * d.max(1)).argmax())
             if size[best] >= AREA and d[best].max() >= SHOWS:
                 hits.append(Hit(names[a], names[b], name, round(float(finer[best]), 2), round(float(d[best].max()), 1), round(float(size[best])), head))
-    hits = _joined(e.model, hits + _crossing(o, shown, owner, when, poses))
-    e.model._overlap = hits
-    return hits
-
-
-def _crossing(o: Clash, shown, owner, when, poses) -> list[Hit]:
-    """The thin plates that cross, one finding for two bones in a clip."""
-    plates, names, best = Plates(o), [b.name for b in o.model.bones], {}
-    for p, q in plates.pairs():
-        a, b = plates.found[p][0], plates.found[q][0]
-        at = plates.near(p, q, poses)
-        long = plates.line(p, q, poses[at]) if len(at) else np.zeros(0)
-        for t in np.nonzero(long >= LEAST)[0]:
-            k = int(owner[at[t]])
-            if not {names[a], names[b]} & set(shown[k][0].loose) and long[t] > best.get((a, b, k), (0, 0))[0]:
-                best[a, b, k] = float(long[t]), float(when[at[t]])
-    return [Hit(names[a], names[b], shown[k][1], round(t, 2), 0.0, round(size), shown[k][2], plates=True) for (a, b, k), (size, t) in best.items()]
+    best = {}                                          # the thin plates that cross: one finding for two bones
+    for p, q, t, long in plates.meet(plates.pairs, poses):
+        a, b, k = int(plates.bone[p]), int(plates.bone[q]), int(owner[t])
+        if long > best.get((a, b, k), (0, 0))[0] and not {names[a], names[b]} & set(shown[k][0].loose):
+            best[a, b, k] = long, float(when[t])
+    return hits + [Hit(names[a], names[b], name, round(t, 2), 0.0, round(size), shown[k][1], plates=True) for (a, b, k), (size, t) in best.items()]
 
 
 def at_rest(e: ir.Entity) -> list[Hit]:
@@ -192,9 +204,9 @@ def _joined(m: ir.Model, hits: list[Hit]) -> list[Hit]:
     return sorted(out, key=lambda h: (-h.size, h.bone, h.into))
 
 
-def free_share(e: ir.Entity, hit: Hit) -> float:
+def free_share(e: ir.Entity, hit: Hit, o: Clash) -> float:
     """How much of the turn between the two bones, 0 to 1, leaves them free of each other at that moment."""
-    o, m = Clash(e.model), e.model
+    m = e.model
     clip = next(c for c, name, head in moments(e) if (name, head) == (hit.clip, hit.look))
     a, b = o.index[hit.bone], o.index[hit.into]
 

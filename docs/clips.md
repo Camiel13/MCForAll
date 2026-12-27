@@ -420,6 +420,28 @@ mod.entity("lynx", lynx, width=0.7, height=1.2, look=[*neck, head])
 
 `mcfa check` finds feet that slide or sink, feet that cannot come where they should, parts that go through each other ([models](models.md)), tails that go
 through the ground, walks that are too slow for their creature, loops that jump, bones that tremble, sudden snaps, unknown bones and scales of 0.
+
+What is meant to be so, you say in the clip itself. The warning names the word for it: `ground`, `overlap`, `slide`, `reach`, `snap`, `shake`, `jump`, `wings` or `patter`. After it come the bones, with `*` for any text; without bones it goes for the whole clip.
+
+```python
+from mcforall import Model, mat, mod
+
+egg = Model("egg")
+nest = egg.bone("nest").box((14, 3, 14), mat.color("#6b5236", grain=0.3), center=(0, 1.5, 0))
+for k in range(4):
+    x, z = ((4, 0), (0, 4), (-4, 0), (0, -4))[k]
+    egg.bone(f"shard{k}", (x, 4, z)).box((3 + 3 * (k % 2), 8, 6 - 3 * (k % 2)), mat.color("#e8dcc0", grain=0.1), center=(x, 7, z))
+idle = egg.clip("idle", 2, loop=True)
+hatch = egg.clip("hatch", 1.2, loop="hold")
+for k in range(4):
+    x, z = ((1, 0), (0, 1), (-1, 0), (0, -1))[k]
+    hatch.move(f"shard{k}", {0: (0, 0, 0), 0.4: (9 * x, 3, 9 * z), 1.2: (16 * x, -20, 16 * z)}, ease="in")
+hatch.on_purpose("ground", "shard*")               # the pieces sink away
+mod.entity("egg", egg, width=0.9, height=0.7, behavior=[])
+```
+
+For parts that lie in each other in every clip, such as a sword in its sheath, there is `bone.touches(...)`: see [models](models.md).
+
 `mcfa preview --clip fly --times 0 0.1 0.2` draws chosen moments, and `mcfa preview --clip bite --trail jaw` the path of a bone or locator, with a dot for every moment: a good
 blow is an arc, with its dots far apart just before the hit. `mcfa review` names clips that look stiff: a base in which the body or head never moves, and an action
 in which all bones are furthest at the same moment. In the game: `/mcfa play` and `/mcfa pose`, see [commands](commands.md).

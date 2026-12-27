@@ -1,7 +1,9 @@
 """Finds thin plates that cross each other in a clip: a cape and a tail fin, two sheets of paper, a blade and a shield. No point of a plate is inside another one, so clash.py does not see them.
 
-Of every plate a net of points on its middle is laid over the other one. Where two neighbours of the net are on different sides of it, the two cross there.
+Two plates that are not parallel meet on a straight line. How much of it lies on both is one small sum, so all plates and all moments are done at once.
 """
+import functools
+
 import numpy as np
 
 from ..model.clash import Clash
@@ -10,6 +12,7 @@ THIN = 2.0         # pixels: what is thinner is a plate here
 LEAST = 4.0        # pixels of the line on which two cross, that make a finding
 STEEP = 0.5        # sine of the angle between them: feathers of one wing lie nearly flat on each other, and may cross
 INSIDE = 0.5       # pixels from the edge that do not count
+MANY = 40000       # places in the table of who meets whom when, that are worked out at once: more takes a lot of memory
 
 
 class Plates:
@@ -35,28 +38,27 @@ class Plates:
                     half = np.linalg.norm(along) / 2, np.linalg.norm(across) / 2
                     self.found.append((i, middle, np.column_stack([along / (2 * half[0]), across / (2 * half[1]), through]), half, shown))
                     break
-        self.radius = np.array([np.hypot(*p[3]) for p in self.found])
-        self.nets = [self._net(p) for p in self.found]
+        n = len(self.found)
+        self.bone = np.array([f[0] for f in self.found], int)
+        self.middle, self.axes = np.array([f[1] for f in self.found]).reshape(n, 3), np.array([f[2] for f in self.found]).reshape(n, 3, 3)
+        self.half = np.array([f[3] for f in self.found]).reshape(n, 2)
+        self.whole = np.array([self._whole(f) for f in self.found], bool)
 
     @staticmethod
-    def _net(plate):
-        """The points of the net (rows, columns, xyz) at rest, and which of them are not cut out."""
-        _, middle, axes, half, shown = plate
-        nu, nv = (max(2, round(2 * h)) + 1 for h in half)
-        u, v = np.meshgrid(np.linspace(0, 1, nu), np.linspace(0, 1, nv))
-        there = shown(np.clip(u.ravel(), 0.01, 0.99), np.clip(v.ravel(), 0.01, 0.99)).reshape(u.shape)
-        return middle + ((u - 0.5) * 2 * half[0])[..., None] * axes[:, 0] + ((v - 0.5) * 2 * half[1])[..., None] * axes[:, 1], there
+    def _whole(plate) -> bool:
+        """Nothing is cut out of it."""
+        nu, nv = (max(2, round(2 * h)) + 1 for h in plate[3])
+        u, v = np.meshgrid(np.linspace(0.01, 0.99, nu), np.linspace(0.01, 0.99, nv))
+        return bool(plate[4](u.ravel(), v.ravel()).all())
 
-    def pairs(self):
-        """Plates of two bones that may not cross: not on purpose, not at a joint, and not at rest already."""
-        meant, out = self._meant(), []
+    @functools.cached_property
+    def pairs(self) -> np.ndarray:
+        """(plate, plate) of two bones that may not cross: not on purpose, not at a joint, and not at rest already."""
+        meant, n = self._meant(), len(self.found)
+        out = np.array([(p, q) for p in range(n) for q in range(p + 1, n) if (a := self.bone[p]) != (b := self.bone[q]) and (min(a, b), max(a, b)) not in meant and not self.o.joints(a, b)], int).reshape(-1, 2)
         still = np.eye(4)[None, None].repeat(len(self.o.model.bones), 1)
-        for p in range(len(self.found)):
-            for q in range(p + 1, len(self.found)):
-                a, b = self.found[p][0], self.found[q][0]
-                if a != b and (min(a, b), max(a, b)) not in meant and not self.o.joints(a, b) and self.line(p, q, still)[0] == 0:
-                    out.append((p, q))
-        return out
+        crossed = {(int(p), int(q)) for p, q, _, _ in self.meet(out, still, 1e-6)}
+        return np.array([pair for pair in out.tolist() if tuple(pair) not in crossed], int).reshape(-1, 2)
 
     def _meant(self) -> set:
         bones, index, parent = self.o.model.bones, self.o.index, self.o.parent
@@ -73,31 +75,52 @@ class Plates:
                     out.add((a, b))
         return out
 
-    def near(self, p: int, q: int, poses) -> np.ndarray:
-        """The moments at which they can meet."""
-        a, b = (np.einsum("tij,j->ti", poses[:, self.found[k][0], :3, :3], self.found[k][1]) + poses[:, self.found[k][0], :3, 3] for k in (p, q))
-        grown = max(1.0, float(np.linalg.norm(poses[:, [self.found[p][0], self.found[q][0]], :3, :3], axis=2).max()))
-        return np.nonzero(np.linalg.norm(a - b, axis=1) < (self.radius[p] + self.radius[q]) * grown)[0]
+    def meet(self, pairs: np.ndarray, poses, least: float = LEAST):
+        """Yield (plate, plate, moment, length in pixels) wherever two of these cross on a line of at least that length. poses: (moments, bones, 4, 4)."""
+        if not len(pairs):
+            return
+        m = poses[:, self.bone]                            # (moments, plates, 4, 4)
+        at = np.einsum("tpij,pj->tpi", m[..., :3, :3], self.middle) + m[..., :3, 3]
+        reach = np.hypot(*self.half.T) * np.linalg.norm(m[..., :3, :3], axis=2).max(-1)
+        for start in range(0, len(pairs), size := max(1, MANY // len(poses))):
+            p, q = pairs[start:start + size].T
+            t, k = np.nonzero(((at[:, p] - at[:, q]) ** 2).sum(-1) < (reach[:, p] + reach[:, q]) ** 2)
+            if len(t):
+                long = self._line(p[k], q[k], poses, t)
+                for i in np.nonzero(long >= least)[0]:
+                    yield int(p[k[i]]), int(q[k[i]]), int(t[i]), float(long[i])
 
-    def line(self, p: int, q: int, poses) -> np.ndarray:
-        """How long the line is on which two plates cross, in pixels, per moment. 0 when they lie nearly flat on each other."""
-        (a, _, mine, _, _), (b, middle, axes, half, shown), (net, there) = self.found[p], self.found[q], self.nets[p]
-        rel = np.linalg.inv(poses[:, b]) @ poses[:, a]
-        at = np.einsum("tij,rcj->trci", rel[:, :3, :3], net) + rel[:, None, None, :3, 3] - middle
-        x, y, z = (at @ axes[:, k] for k in range(3))
-        normal = rel[:, :3, :3] @ mine[:, 2]
-        steep = np.linalg.norm(np.cross(normal, axes[:, 2]), axis=1) > STEEP * np.linalg.norm(normal, axis=1)
-        out = np.zeros((len(poses), 2))
-        for k, (one, two) in enumerate((((slice(None), slice(None, -1)), (slice(None), slice(1, None))), ((slice(None, -1), slice(None)), (slice(1, None), slice(None))))):
-            z0, z1 = z[(slice(None), *one)], z[(slice(None), *two)]
-            cross = ((z0 < 0) != (z1 < 0)) & there[one] & there[two] & steep[:, None, None]
-            if not cross.any():
-                continue
-            t, r, c = np.nonzero(cross)
-            f = z0[t, r, c] / (z0[t, r, c] - z1[t, r, c])
-            u, v = (w[(slice(None), *one)][t, r, c] * (1 - f) + w[(slice(None), *two)][t, r, c] * f for w in (x, y))
-            hit = (np.abs(u) < half[0] - INSIDE) & (np.abs(v) < half[1] - INSIDE)
-            hit[hit] = shown(np.clip(u[hit] / (2 * half[0]) + 0.5, 0, 0.99), np.clip(v[hit] / (2 * half[1]) + 0.5, 0, 0.99))
-            size = np.linalg.norm(net[1, 0] - net[0, 0]) if k == 0 else np.linalg.norm(net[0, 1] - net[0, 0])      # between two of these lines of the net
-            np.add.at(out[:, k], t[hit], size)
-        return np.hypot(out[:, 0], out[:, 1])
+    def _line(self, p, q, poses, t) -> np.ndarray:
+        """Per row: how much of the line on which plates p and q meet at moment t lies on both, in pixels. 0 when they lie nearly flat on each other."""
+        rel = np.linalg.inv(poses[t, self.bone[q]]) @ poses[t, self.bone[p]]
+        base = self.axes[q].transpose(0, 2, 1)             # from here on everything is seen from q: x and y along it, z through it
+        mid = np.einsum("nij,nj->ni", base, np.einsum("nij,nj->ni", rel[:, :3, :3], self.middle[p]) + rel[:, :3, 3] - self.middle[q])
+        own = base @ rel[:, :3, :3] @ self.axes[p]         # one pixel along p, across it and through it
+        normal = own[:, :, 2]
+        steep = np.hypot(normal[:, 0], normal[:, 1]) > STEEP * np.linalg.norm(normal, axis=1)
+        # A place on p is mid + a * own[0] + b * own[1]. It is on q where z = 0, and that is a line in (a, b)
+        slope = own[:, 2, :2]
+        flat = (slope ** 2).sum(1)
+        steep &= flat > 1e-12
+        flat = np.where(steep, flat, 1.0)
+        begin = -mid[:, 2:] * slope / flat[:, None]
+        way = np.column_stack([-slope[:, 1], slope[:, 0]]) / np.sqrt(flat)[:, None]
+        there, along = mid[:, :2] + np.einsum("nij,nj->ni", own[:, :2, :2], begin), np.einsum("nij,nj->ni", own[:, :2, :2], way)
+        low, high = np.full(len(t), -np.inf), np.full(len(t), np.inf)
+        for place, step, limit in ((begin, way, self.half[p]), (there, along, self.half[q] - INSIDE)):
+            for i in (0, 1):
+                still = np.abs(step[:, i]) < 1e-9
+                by = np.where(still, 1.0, step[:, i])
+                one, two = (-limit[:, i] - place[:, i]) / by, (limit[:, i] - place[:, i]) / by
+                never = still & (np.abs(place[:, i]) > limit[:, i])
+                low = np.maximum(low, np.where(still, np.where(never, np.inf, -np.inf), np.minimum(one, two)))
+                high = np.minimum(high, np.where(still, np.where(never, -np.inf, np.inf), np.maximum(one, two)))
+        long = np.where(steep & (high > low), high - low, 0.0)
+        for k in np.nonzero((long > 0) & ~(self.whole[p] & self.whole[q]))[0]:              # what is cut out of one of them does not count
+            on = low[k] + (np.arange(n := max(2, int(np.ceil(2 * long[k])))) + 0.5) / n * long[k]
+            seen = np.ones(n, bool)
+            for plate, place, step in ((p[k], begin[k], way[k]), (q[k], there[k], along[k])):
+                u, v = ((place[:, None] + step[:, None] * on) / (2 * self.half[plate][:, None]) + 0.5).clip(0.01, 0.99)
+                seen &= self.found[plate][4](u, v)
+            long[k] *= seen.mean()
+        return long

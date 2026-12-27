@@ -4,6 +4,7 @@ import math
 import numpy as np
 
 from ..errors import McfaError
+from ..kept import UNKNOWN, kept
 from . import ir, shade
 from .geometry import FACE_SIZE, NORMALS, face_corners
 from .paint import Beside, Patch
@@ -152,9 +153,9 @@ def _shaded(arts, groups, fields) -> list[np.ndarray]:
     return [done[group] for group, _ in groups]
 
 
-def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0, moments=(), tile: int = 0) -> ir.Model:
+def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, ir.Clip], strength: float = 0.0, moments=(), tile: int = 0, marked=UNKNOWN, known=None) -> ir.Model:
     """bones: builder bones (see builder.py), parents first. strength: of the light and shadow painted over it, see shade.py. moments: (clip or None for rest, seconds) to work that
-    out at, and take the average of; without them it is that of rest."""
+    out at, and take the average of; without them it is that of rest. marked, known: the mark of these bones and what it calls them, see kept.py."""
     parts = shade.ranges(bones, turned=False)
     painted: dict[tuple[int, str], np.ndarray] = {}    # (box, face) -> texels
     shared: dict[tuple, np.ndarray] = {}
@@ -206,7 +207,9 @@ def bake(name: str, detail: ir.Detail, density: float, bones, clips: dict[str, i
     places, width, height = _pack([(a.shape[1], a.shape[0]) for a in areas])
     if strength:
         lights = [(b, box, face, *art.shape[:2], b.density or density) for b, (box, face, art, _) in zip(owners, uses)]
-        every = [shade.light(bones, lights, blocks, strength, clip and shade.moment(bones, clips[clip], t)) for clip, t in moments or [(None, 0.0)]]
+        # Another color does not change the light, and this takes the longest
+        every = [kept("light", (marked, lights, sorted((known or {}).get(i, "") for i in blocks), strength, clip and (clips[clip].length, clips[clip].loop, clips[clip].tracks), t),
+                      lambda: shade.light(bones, lights, blocks, strength, clip and shade.moment(bones, clips[clip], t)), known) for clip, t in moments or [(None, 0.0)]]
         fields = [sum(f) / len(every) for f in zip(*every)]
         # Faces that are only equal by chance get light of their own, when the texture stays as large as it is
         groups: dict = {}

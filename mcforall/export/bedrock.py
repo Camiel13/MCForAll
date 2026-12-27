@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..kept import kept
 from ..model import ir
 from ..model.lively import shapes, strongest as strongest_of, swung
 from ..project import Mod
@@ -192,7 +193,7 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
         for i, strength in enumerate(steps):
             step = "glow0" if i == 0 else f"{key}_most"
             out["textures"][own + step] = f"{textures}_{step}"
-            files[f"{textures}_{step}.png"] = png_bytes(_lit(m.texture, m.glow * float(strength)))
+            files[f"{textures}_{step}.png"] = kept("png", ("lit", m.texture, m.glow, float(strength)), lambda: png_bytes(_lit(m.texture, m.glow * float(strength))))
             now = f"v.lit_{light} * {alive[light]}" if light in alive else f"v.lit_{light}"
             how = 1.0 if top is None else f"math.clamp({f'({now} - 1) / {number(top - 1)}' if i else now}, 0, 1)"
             out["controllers"][f"{render}_{key}{'_most' if i else ''}"] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}

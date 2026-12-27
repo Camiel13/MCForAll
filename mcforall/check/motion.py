@@ -21,7 +21,7 @@ def slips(clip: ir.Clip, surface: Surface):
     if clip.loop != "loop" or not feet:
         return
     times = np.arange(0.0, clip.length + 1e-6, STEP)
-    points = np.array([surface.points(clip, float(t)) for t in times])           # (time, face, corner, xyz)
+    points = surface.path(clip, times)                                            # (time, face, corner, xyz)
     wanted = np.array([0.0, clip.speed * 16])                                     # the ground moves towards +Z
     speed = (points[1:, ..., (0, 2)] - points[:-1, ..., (0, 2)]) / np.diff(times)[:, None, None, None]
     error = np.linalg.norm(speed - wanted, axis=-1)
@@ -47,7 +47,7 @@ def sinks(clip: ir.Clip, base: "ir.Clip | None", surface: Surface):
         return
     shown = on_base(clip, base)
     times = np.arange(0.0, clip.length + 1e-6, STEP)
-    low = np.array([surface.points(shown, float(t))[..., 1].min(axis=1) for t in times])   # (time, face)
+    low = surface.path(shown, times)[..., 1].min(axis=2)                                   # (time, face)
     for k, bone in enumerate(surface.model.bones):
         mine = low[:, surface.bone == k]
         if mine.size and mine.min() < -SINK:

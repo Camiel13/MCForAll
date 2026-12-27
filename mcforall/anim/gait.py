@@ -1,4 +1,5 @@
 """Walking on planted feet. The feet stand still on the ground at the speed of the clip; the body moves over them."""
+import functools
 import math
 
 import numpy as np
@@ -322,7 +323,7 @@ def _tucked(leg, amount, back, up, toes):
         # As if the body stands still: the feet keep their place under it
         body, foot = scene.still(scene.bones[leg.bones[0].name].parent), leg.bones[-1].name
         high = plant(leg, lambda t: shift)(body)
-        low = lambda i, part: _lowest(leg, scene.matrices[i], scene.bones, part)
+        low = _lowest(leg, scene)
         at = lambda i, one: {k: one[k][i] for k in one}
         sunk = any(low(i, at(i, high)) < -DEEP for i, t in enumerate(scene.times) if amount(t) > 0)
         if all(amount(t) >= 1 for t in scene.times) and not sunk:
@@ -352,15 +353,24 @@ def _tucked(leg, amount, back, up, toes):
     return solver
 
 
-def _lowest(leg, matrices, bones, turns) -> float:
-    """How high the lowest joint or foot of a leg comes with these turns on top, in pixels above where it stands at rest."""
-    now, low = matrices[bones[leg.bones[0].name].parent], math.inf
-    for b in leg.bones:
-        above = matrices[bones[b.name].parent]
-        now = now @ np.linalg.inv(above) @ matrices[b.name] @ around(np.array(b.pivot, float), rotation_matrix(*turns.get((b.name, "rotation"), (0, 0, 0))))
-        shape = _corners(b)
-        if len(shape):
-            low = min(low, float((np.c_[shape, np.ones(len(shape))] @ now.T)[:, 1].min()) - min(0.0, float(shape[:, 1].min())))
+def _lowest(leg, scene):
+    """A function (number of the moment, turns on top): how high the lowest joint or foot of the leg comes with these, in pixels above where it stands at rest."""
+    shapes = [np.c_[c, np.ones(len(c))] for c in map(_corners, leg.bones)]
+    floors, pivots = [min(0.0, float(c[:, 1].min())) if len(c) else 0.0 for c in shapes], [np.array(b.pivot, float) for b in leg.bones]
+
+    @functools.cache
+    def steps(i):
+        """From the bone above to every bone of the leg, without the turns."""
+        m = scene.matrices[i]
+        return m[scene.bones[leg.bones[0].name].parent], [np.linalg.inv(m[scene.bones[b.name].parent]) @ m[b.name] for b in leg.bones]
+
+    def low(i, turns) -> float:
+        (now, own), out = steps(i), math.inf
+        for b, step, shape, floor, pivot in zip(leg.bones, own, shapes, floors, pivots):
+            now = now @ step @ around(pivot, rotation_matrix(*turns.get((b.name, "rotation"), (0, 0, 0))))
+            if len(shape):
+                out = min(out, float((shape @ now[1]).min()) - floor)
+        return out
     return low
 
 

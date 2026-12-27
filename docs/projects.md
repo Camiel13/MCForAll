@@ -35,6 +35,26 @@ Besides shapes it says what is easy to forget. Nothing of it has to be repaired:
 What can never work is another matter: an attack of a creature that never chooses an enemy, a phase or an answer that no order of events leads to (see [its logic](behavior.md#trying-its-logic-without-the-game)). `mcfa look`, `mcfa check`, `mcfa build` and `mcfa link` mark that with
 `never works`, and repeat it in their last lines.
 
+### Many of the same
+
+What says the same is one line, with the worst of them and where the others are, and what is rare stands above what is common:
+
+```
+warn: entity 'egg', clip 'hatch', bone 'shard4' at 1.00s: it goes 60.0 pixels into the ground
+  fix: raise the body or bend the part up; when it is meant to be so: clip.on_purpose('ground', 'shard4')
+  and 9 more like it: entities shell (5), egg (4); clip hatch; bones shard*
+```
+
+`mcfa check --all` names each one, and `--json` always does. Errors are never put together. What is so on purpose you say in that clip, and it is not told again: see [clips](clips.md#checking).
+
+### Only what changed takes time
+
+Movement, textures and checks that took long are kept in `.mcfa/kept`, under everything that went into them. A change of one clip works out that clip again, another color only the texture, and a line that
+changes no answer nothing at all. It holds at most 400 MB, and you can throw it away at any moment: then everything is worked out once more.
+
+A function in your content counts with all that it uses: numbers, other functions, other content files. One that reads something of which the tool cannot see whether it changed, with `open` or `getattr` for instance, is worked out every time.
+Read such a file at the top of the content file, and give what was in it to the function.
+
 ### Names of the game
 
 Every item, block, creature, status effect, biome, sound and tag that you name is looked up, for each version that the project is made for. One that no version has stops the build, one that is missing in some
@@ -55,7 +75,7 @@ my_mod/
   showcase/*.mcfunction   scenes for `mcfa lab showcase`, only if you want them; see lab.md
   bedrock-pack.lock.json  made by build, keep it in git
   dist/                   the results
-  .mcfa/                  previews, photos, scene export, event log
+  .mcfa/                  previews, photos, scene export, event log, and what the tool remembers; keep it out of git
 ```
 
 ```toml

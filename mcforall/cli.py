@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from . import events, paths
+from .check import brief
 from .errors import McfaError, Mistakes
 
 
@@ -21,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
             more = {"errors": [x.to_dict() for x in e.errors], "issues": [i.to_dict() for i in e.issues]} if several else {}
             print(json.dumps({"ok": False, "error": e.to_dict(), **more}))
         else:
-            lines = [f"error: {x}" for x in e.errors] + _issue_lines(e.issues) if several else [f"error: {e}"]
+            lines = [f"error: {x}" for x in e.errors] + brief.lines(e.issues) if several else [f"error: {e}"]
             if several:
                 lines.append(f"{args.command}: stopped, {len(e.errors)} mistake{'s' if len(e.errors) > 1 else ''}. What needs something that they would have made was left out of this")
             print("\n".join(lines), file=sys.stderr)
@@ -46,7 +47,7 @@ def _parser() -> argparse.ArgumentParser:
         return s
 
     add("new", _new, "start a project in a new folder", common).add_argument("name", type=Path)
-    add("check", _check, "find mistakes in the project", project)
+    add("check", _check, "find mistakes in the project", project).add_argument("--all", action="store_true", help="every one apart, also when many say the same")
     s = add("look", _look, "check, preview and review in one: mistakes, what deserves a look and pictures to open, of what changed since the last time", project)
     s.add_argument("names", nargs="*", metavar="name", help="only these entities, items, effects or sounds, changed or not")
     s.add_argument("--all", action="store_true", help="everything, changed or not")
@@ -135,17 +136,13 @@ def _issues(mod, args):
     return issues, errors
 
 
-def _issue_lines(issues):
-    return [f"{i.level}{', never works' if i.never and i.level == 'warn' else ''}: {i.where}: {i.cause}\n  fix: {i.fix}" for i in issues]
-
-
 def _check(args):
     from .check.checks import budget, verdict
     mod = open_project(args)
     issues, errors = _issues(mod, args)
     counts = {e.name: {"boxes": e.model.weight, "budget": budget(e.model)[0], "bones": len(e.model.bones),
                        "clips": list(e.model.clips), "texture": list(e.model.texture.shape[1::-1])} for e in mod.entities.values()}
-    lines = _issue_lines(issues) + [f"{n}: {c['boxes']}/{c['budget']} boxes, {c['bones']} bones, {len(c['clips'])} clips, "
+    lines = brief.lines(issues, args.all) + [f"{n}: {c['boxes']}/{c['budget']} boxes, {c['bones']} bones, {len(c['clips'])} clips, "
                                     f"texture {c['texture'][0]}x{c['texture'][1]}" for n, c in counts.items()]
     lines += verdict(issues, "check", f" ({mod.detail.name.lower()})")
     return {"issues": [i.to_dict() for i in issues], "entities": counts}, "\n".join(lines), not errors
@@ -283,9 +280,9 @@ def _build(args):
     mod = open_project(args)
     issues, errors = _issues(mod, args)
     if errors:
-        return {"issues": [i.to_dict() for i in issues]}, "\n".join(_issue_lines(issues) + ["build: stopped, fix the errors first"]), False
+        return {"issues": [i.to_dict() for i in issues]}, "\n".join(brief.lines(issues) + ["build: stopped, fix the errors first"]), False
     from .project import load, versions
-    wanted, lines = [mod.minecraft] if args.minecraft else versions(args.root), _issue_lines(issues)
+    wanted, lines = [mod.minecraft] if args.minecraft else versions(args.root), brief.lines(issues)
     for v in wanted[1:]:
         paths.use(v)                                   # refuses an unknown one before anything is written
     whole = mod.bundle and not args.no_bundle
@@ -314,11 +311,11 @@ def _link(args):
     mod = open_project(args)
     issues, errors = _issues(mod, args)
     if errors:
-        return {"issues": [i.to_dict() for i in issues]}, "\n".join(_issue_lines(issues) + ["link: stopped, fix the errors first"]), False
+        return {"issues": [i.to_dict() for i in issues]}, "\n".join(brief.lines(issues) + ["link: stopped, fix the errors first"]), False
     games = {v: mod if v == mod.minecraft else load(args.root, args.detail, v) for v in ([game] if game else versions(args.root))}
     out = link(games, folder)
     events.emit(args.root, "link", "ok", **out)
-    lines = [*_issue_lines(issues), f"{mod.name} is in {out['folder']}, for Minecraft {', '.join(games)}",
+    lines = [*brief.lines(issues), f"{mod.name} is in {out['folder']}, for Minecraft {', '.join(games)}",
              f"added to {out['build_file'].name}: {out['added']}" if out["added"] else f"{out['build_file'].name} reads it already",
              "in your Java, with `import mcforall.api.Mcfa;` and" + f" `import mcfa.{class_name(mod.id)};`:", *(f"  {x}" for x in example(mod).splitlines()),
              f"more in {out['about']}", *(verdict(issues, "link") if issues else [])]

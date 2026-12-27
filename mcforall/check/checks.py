@@ -1,4 +1,6 @@
 """Finds mistakes in a loaded mod before they show up in the game."""
+import fnmatch
+import functools
 import re
 from dataclasses import asdict, dataclass, replace
 
@@ -7,10 +9,12 @@ import numpy as np
 from ..anim.gait import QUICKEST, _natural
 from ..behavior import ATTACKS, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
+from ..kept import kept, mark
 from ..fx.effect import MARKS
 from ..fx.parts import Glow, Haze
 from ..model import ir
 from ..model.builder import swap_side
+from ..model.clash import Clash
 from ..model.lively import named as named_by
 from ..model.pose import Surface, bone_matrices, sample
 from ..model.solid import Solids
@@ -19,7 +23,7 @@ from ..project import Mod
 from ..sound import loudness
 from . import logic, named, overlap
 from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
-from ..model.planes import describe_box, flicker
+from ..model.planes import describe_box, flicker, shape
 
 PARTICLES = 400   # at once, for one effect; on epic half more
 RAY = 0.8         # blocks between the effects of a ray, as in OwnItems
@@ -38,6 +42,8 @@ class Issue:
     cause: str
     fix: str
     never: bool = False                                # a warning about something that can never work, whatever a player does
+    size: float = 0.0                                  # how bad it is, beside others that say the same
+    about: tuple = ()                                  # what can be so on purpose: one of ir.MEANT, the clip, and the bone if it is about one
 
     def __post_init__(self):
         self.fix = meant(self.cause, self.fix)
@@ -665,7 +671,7 @@ def _walk(where: str, e: ir.Entity):
     if real > clip.speed * FASTEST:
         yield Issue("warn", f"{where}, clip {clip.name!r}",
                     f"its feet slide: speed={e.speed:g} walks {real:.1f} blocks per second, and the clip is made for {clip.speed:g} and plays at most {FASTEST:g} times faster",
-                    f"make the clip for about {real:.1f} blocks per second, or lower the speed of the entity to {(clip.speed * 1.5 / 43) ** 0.5:.2f}")
+                    f"make the clip for about {real:.1f} blocks per second, or lower the speed of the entity to {(clip.speed * 1.5 / 43) ** 0.5:.2f}", about=("slide", clip.name))
     else:
         yield from _patter(where, e, real)
 
@@ -706,7 +712,8 @@ def _patter(where: str, e: ir.Entity, real: float):
         if many > PATTER * usual:
             pace = f'm.clip("{"run" if runs else "walk"}", **gait.pace(legs, {"" if not runs else chr(34) + "run" + chr(34) + ", "}speed={speed:.1f}))'
             yield Issue("warn", f"{where}, clip {clip.name!r}", f"its legs patter when it is {what}: at {speed:.1f} blocks per second they go around {many:.1f} times per second, and those of an animal of its size {usual:.1f} times",
-                        pace if what == "strolling" or runs else f"give it a clip for running, which it then plays by itself: {pace.replace('walk', 'run').replace('legs, ', 'legs, ' + chr(34) + 'run' + chr(34) + ', ')} with gait.run")
+                        pace if what == "strolling" or runs else f"give it a clip for running, which it then plays by itself: {pace.replace('walk', 'run').replace('legs, ', 'legs, ' + chr(34) + 'run' + chr(34) + ', ')} with gait.run",
+                        about=("patter", clip.name))
             return
 
 
@@ -731,11 +738,16 @@ def _spread(where: str, e: ir.Entity):
             wide, open_ = _span(e.model, wing, None, 0), [_span(e.model, wing, clip, clip.length * k / 4) for k in range(4)]
             if wide > 0 and (much := sum(open_) / 4 / wide) > OPEN:
                 yield Issue("warn", f"{where}, clip {clip.name!r}", f"it {'walks' if how == 'walk' else 'stands'} with its wings spread: they stick out for {much:.0%} of their span",
-                            "fold them against its body with wings.fold(clip, wings), and only open them for what they say: a threat, a stretch, taking off")
+                            "fold them against its body with wings.fold(clip, wings), and only open them for what they say: a threat, a stretch, taking off", about=("wings", clip.name))
 
 
 def _ways(e: ir.Entity):
     """A creature, and what is only wrong with one of its variants."""
+    seen = [{k: v for k, v in vars(m).items() if k not in ("_overlap", "chains")} for m in (w.model for w in e.ways())]
+    yield from kept("entity", ({k: v for k, v in vars(e).items() if k not in ("model", "variants")}, [v.name for v in e.variants], seen), lambda: list(_each_way(e)))
+
+
+def _each_way(e: ir.Entity):
     own = list(_entity(e))
     yield from own
     told = {(i.where, i.cause) for i in own}
@@ -746,6 +758,22 @@ def _ways(e: ir.Entity):
 
 
 def _entity(e: ir.Entity):
+    """What is wrong with one creature, without what a clip says to be so on purpose."""
+    clips, names = e.model.clips, {b.name for b in e.model.bones}
+    for i in _found(e):
+        if i.about:
+            what, clip, *bone = i.about
+            if clips[clip].means(what, bone):
+                continue
+            i = replace(i, fix=f"{i.fix}; when it is meant to be so: clip.on_purpose({', '.join(map(repr, (what, *bone)))})")
+        yield i
+    for c in clips.values():
+        for what, bones in c.meant.items():
+            if lost := [b for b in bones if b != "*" and not fnmatch.filter(names, b)]:
+                yield Issue("error", f"entity {e.name!r}, clip {c.name!r}, on_purpose({what!r})", f"there is no bone {lost[0]!r}", f"use one of: {', '.join(sorted(names))}")
+
+
+def _found(e: ir.Entity):
     where, m = f"entity {e.name!r}", e.model
     room = MAX_FLAGS - bool(e.variants) - e.sized()
     if len(ir.flags(e)) > room:
@@ -778,19 +806,27 @@ def _entity(e: ir.Entity):
         yield Issue("warn", where + (f", clip {clip!r}" if clip else ""), f"{place} share a plane ({face} side) and will flicker",
                     "move one a little, or give it inflate=0.02")
     yield from _overlaps(where, e)
-    yield from _hangs(where, e)
+    yield from kept("hangs", (where, shape(m), [(b.foot, b.touches) for b in m.bones], e.look and e.look.bones), lambda: list(_hangs(where, e)))
     for what, fix in m.told:
         yield Issue("warn", f"{where}, its file", what, fix)
+    here, base = mark(shape(m), [b.foot for b in m.bones]), m.clips.get(e.default_clip)
     wet = {e.moves.get("swim"), e.moves.get("float")} - {v for k, v in e.moves.items() if k not in ("swim", "float")}      # there is no ground below these
     for c in m.clips.values():
-        yield from _clip(where, m, c)
-        if c.name in wet:
-            continue
-        if not any(b not in {x.name for x in m.bones} for b in c.tracks):
-            yield from _feet(where, m, c, surface)
-            for bone, t, deepest in sinks(c, m.clips.get(e.default_clip), surface):
-                yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
-                            "raise the body or bend the part up")
+        yield from kept("clip_check", (here, where, _numbers(c), base and _numbers(base), c.name in wet), lambda: list(_one_clip(where, m, c, base, c.name in wet, surface)))
+
+
+def _numbers(c: ir.Clip) -> dict:
+    """All of a clip but what is heard, and what comes out of it."""
+    return {k: v for k, v in vars(c).items() if k not in ("sounds", "effects")}
+
+
+def _one_clip(where: str, m: ir.Model, c: ir.Clip, base: "ir.Clip | None", wet: bool, surface: Surface):
+    yield from _clip(where, m, c)
+    if not wet and not any(b not in {x.name for x in m.bones} for b in c.tracks):
+        yield from _feet(where, m, c, surface)
+        for bone, t, deepest in sinks(c, base, surface):
+            yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
+                        "raise the body or bend the part up", size=-deepest, about=("ground", c.name, bone))
 
 
 def _hangs(where: str, e: ir.Entity):
@@ -825,7 +861,7 @@ def _aside(b: ir.Bone) -> float:
 
 def _overlaps(where: str, e: ir.Entity):
     """Parts that go through each other in a clip, the worst first."""
-    hits = overlap.find(e)
+    hits, parts = overlap.find(e), functools.cache(lambda: Clash(e.model))
     for h in hits[:overlap.SHOWN]:
         head = f" with the head turned ({h.look[0]:g}, {h.look[1]:g})" if h.look else ""
         more = [f"also {_some(h.also)}"] if h.also else []
@@ -834,16 +870,16 @@ def _overlaps(where: str, e: ir.Entity):
         yield Issue("warn", f"{where}, clip {h.clip!r} at {h.time:.2f}s{head}",
                     (f"a plate of bone {h.bone!r} crosses one of {h.into!r}, over {h.area:g} pixels" if h.plates else
                      f"bone {h.bone!r} goes {h.depth:g} pixels into {h.into!r}, over {h.area:g} square pixels") + (f" ({'; '.join(more)})" if more else ""),
-                    _way_out(e, h))
+                    _way_out(e, h, parts) + f", or in this clip alone clip.on_purpose('overlap', {h.bone!r})", size=h.area * max(h.depth, 1))
     if len(hits) > overlap.SHOWN:
         yield Issue("warn", where, f"{len(hits) - overlap.SHOWN} more pairs of parts go through each other", "`mcfa preview --overlap` draws them all")
 
 
-def _way_out(e: ir.Entity, h: "overlap.Hit") -> str:
-    """What to do about it, with a number when there is one."""
+def _way_out(e: ir.Entity, h: "overlap.Hit", parts) -> str:
+    """What to do about it, with a number when there is one. parts: a function that gives the Clash of the model."""
     if h.plates:
         return f"move or turn one of them so that they pass beside each other; when it is meant to be so: bone.touches({h.into!r})"
-    share, on_purpose = overlap.free_share(e, h), f"; when it is meant to be so: bone.touches({h.into!r})"
+    share, on_purpose = overlap.free_share(e, h, parts()), f"; when it is meant to be so: bone.touches({h.into!r})"
     if h.look:
         clip = e.model.clips.get(h.clip)
         free = int(share * (clip.look if clip else 1) * 100) / 100
@@ -909,7 +945,7 @@ def _reach(where: str, c: ir.Clip):
         done |= {bone, twin}
         yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s",
                     f"it stays {miss:.1f} pixels away from its place{' (the other side too)' if twin != bone and c.short.get(twin, (0,))[0] >= FAR else ''}: "
-                    "the bones above it are too short for that, or cannot bend so far", _nearer(c, bone))
+                    "the bones above it are too short for that, or cannot bend so far", _nearer(c, bone), size=miss, about=("reach", c.name, bone))
 
 
 def _stands(m: ir.Model, clip, names, time: float) -> bool:
@@ -967,14 +1003,14 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
         for channel, keys in tracks.items():
             if channel == "rotation" and (shaken := _trembles(c, keys))[0] >= TIMES:
                 yield Issue("warn", place, f"it trembles: it turns back on every sample, {shaken[0]} times in a row, by up to {shaken[1]:.0f} degrees",
-                            "a movement that jumps between two answers does this: keep what it follows within reach, or give the bone keys of its own")
+                            "a movement that jumps between two answers does this: keep what it follows within reach, or give the bone keys of its own", size=shaken[1], about=("shake", c.name, bone))
                 continue
             first, last = keys[0][1], keys[-1][1]
             if c.loop == "loop" and max(abs(a - b) for a, b in zip(first, last)) > (0.01 if channel == "scale" else 0.1):
                 turns = channel == "rotation" and all(abs((a - b) % 360) < 0.1 or abs((a - b) % 360 - 360) < 0.1 for a, b in zip(first, last))
                 if not turns:
                     yield Issue("warn", place, f"the {channel} jumps when the loop starts over ({_fmt(last)} to {_fmt(first)})",
-                                "end with the same value as the start")
+                                "end with the same value as the start", size=max(abs(a - b) for a, b in zip(first, last)), about=("jump", c.name, bone))
             if channel == "scale" and any(v <= 0 for _, value in keys for v in value):
                 yield Issue("warn", place, "the scale reaches 0 or less", "stay above 0.001")
             if channel == "rotation":
@@ -983,10 +1019,10 @@ def _clip(where: str, m: ir.Model, c: ir.Clip):
                     if max(abs(p - q) for p, q in zip(a, b)) > MAX_TURN * (2 if blow or bone in steps else 1) * max(t1 - t0, 1e-6):
                         if bone in stretched:          # one cause for all bones of these legs
                             if not told:
-                                yield Issue("warn", f"{place} at {t0:g}s", "it snaps straight, because its foot or hand is out of reach", _nearer(c))
+                                yield Issue("warn", f"{place} at {t0:g}s", "it snaps straight, because its foot or hand is out of reach", _nearer(c), about=("snap", c.name, bone))
                             told = True
                         else:
-                            yield Issue("warn", f"{place} at {t0:g}s", f"it snaps from {_fmt(a)} to {_fmt(b)}", "spread the turn over more time")
+                            yield Issue("warn", f"{place} at {t0:g}s", f"it snaps from {_fmt(a)} to {_fmt(b)}", "spread the turn over more time", size=max(abs(p - q) for p, q in zip(a, b)), about=("snap", c.name, bone))
                         break
 
 
@@ -995,9 +1031,9 @@ def _feet(where: str, m: ir.Model, c: ir.Clip, surface: Surface):
         place = f"{where}, clip {c.name!r}, bone {bone!r}"
         if error > max(FOOT_SLIP, SLIP_SHARE * c.speed * 16) and bone not in c.fits:
             yield Issue("warn", f"{place} at {t:.2f}s", f"it slides {error:.0f} pixels per second over the ground",
-                        f"move the planted foot back at the clip's own speed ({c.speed:g} blocks per second)")
+                        f"move the planted foot back at the clip's own speed ({c.speed:g} blocks per second)", size=error, about=("slide", c.name, bone))
         if deepest < -1.0:
-            yield Issue("warn", place, f"it goes {-deepest:.1f} pixels into the ground", "lift the foot or the body")
+            yield Issue("warn", place, f"it goes {-deepest:.1f} pixels into the ground", "lift the foot or the body", size=-deepest, about=("ground", c.name, bone))
 
 
 def _fmt(v) -> str:

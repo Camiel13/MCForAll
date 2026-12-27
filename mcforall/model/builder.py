@@ -7,6 +7,7 @@ import numpy as np
 
 from ..anim.clip import ClipBuilder
 from ..errors import McfaError
+from ..kept import kept, mark
 from . import ir, mat
 from .bake import MIRROR, bake
 from .geometry import OF_BODY
@@ -302,6 +303,7 @@ class Model:
         self._chains: list = []                        # what rig.chain made
         self._told: list = []                          # what could not come along from a file
         self._paced = False                            # the speed of walking clips follows from the feet
+        self._marked = None                            # its skeleton, while it is baked
 
     @staticmethod
     def from_file(path, texture=None, glow=None, animations=None, feet=(), without=(), shade: float = 0.0, name: "str | None" = None) -> "Model":
@@ -425,9 +427,31 @@ class Model:
         """What bones and clips hold now, to see later whether something came after it was used: name -> numbers that change with it."""
         return {b.name: (len(b.cubes), len(b.locators)) for b in self._bones}, {c.name: c._so_far() for c in self._clips}
 
+    def _known(self) -> dict:
+        """What `skeleton` has the mark of: id -> its name. See kept.py."""
+        return {id(self): "model", id(self._bones): "bones", **{id(b): f"bone {b.name}" for b in self._bones}, **{id(c): f"box {b.name} {i}" for b in self._bones for i, c in enumerate(b.cubes)}}
+
+    def _skeleton(self):
+        """The mark of everything in the bones that a movement can depend on. Colors are not in it, only what they cut out of something thin."""
+        if self._marked is not None:
+            return self._marked
+        from .clash import cut
+        sides = lambda b, c: [(f, cut(b, c, f)) for f in c.faces]                       # noqa: E731
+        return mark(int(self.detail), [[{k: v for k, v in vars(b).items() if k not in ("model", "parent", "cubes", "density", "waist")}, b.parent,
+                                        [[{k: v for k, v in vars(c).items() if k != "faces"}, sides(b, c)] for c in b.cubes]] for b in self._bones], known=self._known())
+
     def bake(self) -> ir.Model:
         """Paint and pack the texture and return the finished intermediate model."""
-        made = bake(self.name, self.detail, self.density, self._bones, {c.name: c.build() for c in self._clips}, self.shade, self._light, self.tile)
+        self._marked = self._skeleton()
+        try:
+            clips = {c.name: c.build() for c in self._clips}
+            looks = [self.name, self.detail, self.density, self.shade, self._light, self.tile]
+            lit = {n: clips[n] for n, _ in self._light if n in clips}
+            painted = [[b.density, [(c.faces, c.share) for c in b.cubes]] for b in self._bones]
+            made = kept("texture", (self._marked, looks, {n: (c.length, c.loop, c.tracks) for n, c in lit.items()}, painted), lambda: bake(self.name, self.detail, self.density, self._bones, lit, self.shade, self._light, self.tile, self._marked, self._known()), self._known())
+        finally:
+            self._marked = None
+        made.clips = clips
         made.chains = list(self._chains)
         made.wings = [[b.name for b in w.bones] for w in self._wings]
         apart(made)

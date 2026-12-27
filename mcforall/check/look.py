@@ -12,7 +12,7 @@ from ..model import ir
 from ..project import Mod
 from ..sound import Sound
 from ..structure import Plan
-from . import weak
+from . import brief, weak
 from .checks import check, verdict
 from .review import lines, review
 
@@ -157,11 +157,11 @@ def text(r: dict, root: Path) -> list[str]:
     for t in r["things"]:
         what = "new" if t["new"] else ", ".join(t["changed"]) or "changed"
         out.append(f"{t['kind']} {t['name']} ({what if len(what) < 90 else str(len(t['changed'])) + ' parts changed'})")
-        out += [f"  {i.level}: {i.where.partition(', ')[2] or i.where}: {i.cause}\n    fix: {i.fix}" for i in t["issues"]]
+        out += [f"  {x}" for x in "\n".join(brief.lines(t["issues"], place=lambda i: i.where.partition(", ")[2] or i.where)).splitlines()]
         out += [f"  {line}" for line in t["review"]]
         out += [f"  open {p.relative_to(root)}" for p in t["images"]]
     if r["elsewhere"]:
         out.append("in what did not change:")
-        out += [f"  {i.level}: {i.where}: {i.cause}" for i in r["elsewhere"]]
+        out += [f"  {x}" for x in brief.lines(r["elsewhere"], fixes=False)]
     out.append(f"{len(r['things'])} changed, {len(r['same'])} the same" + (" (--all shows everything)" if r["same"] else ""))
     return out + verdict(r["issues"], "look", f"; since the last time {r['solved']} solved and {r['fresh']} new" if r["solved"] is not None else "")

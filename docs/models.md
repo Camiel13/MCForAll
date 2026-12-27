@@ -363,7 +363,7 @@ mcfa preview wolf --overlap                     # red where parts go through eac
 
 `mcfa check` reports parts that go through each other in a clip and do not at rest, at the worst moment, with how deep and over how many square pixels; also with
 the head turned as far as `look` allows, in every clip that leaves it free, and with thin plates that cross. It says how much of the turn stays free. A bend at a joint does not count, nor does a box with an open face (a bowl)
-or physics that falls apart. It also says when a head or a leg hangs loose from the body. What is meant to be so: `sword.touches("sheath")`, which goes for everything that hangs on that bone too.
+or physics that falls apart. It also says when a head or a leg hangs loose from the body. What is meant to be so: `sword.touches("sheath")`, which goes for everything that hangs on that bone too; or in one clip `clip.on_purpose("overlap", "sword")`.
 
 `mcfa review` tells what deserves a look and never fails: boxes used and the budget, boxes per part, the largest faces with next to nothing on them, and
 boxes that touch nothing, and parts that lie in each other before anything moves. A part is a limb of the body, or what hangs on a limb with a name of its own and three boxes or more, such as a head.

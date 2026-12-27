@@ -2,10 +2,12 @@
 import math
 
 from ..errors import McfaError
-from ..model.ir import REST, Clip
+from ..kept import kept
+from ..model.ir import MEANT, REST, Clip
 from ..model.pose import sample
 from .motion import flow
 
+LATER = ("model", "_lights", "_marks", "_sounds", "_effects", "_meant")            # what solvers do not look at
 RATE = 20  # samples per second for eased keys and functions
 TOLERANCE = {"rotation": 0.06, "position": 0.012, "scale": 0.002, "light": 0.01}  # keys this close to a straight line go
 EASE = {
@@ -46,10 +48,11 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
         self.aims = False                              # see wings.dive
         self._ground = None                            # what they fall on, when that is not flat
+        self._meant: dict[str, list[str]] = {}         # what is so on purpose
 
     def _so_far(self) -> tuple:
         return (self.length, self.loop, self.speed, self.look, self.blend, self.aims, sum(map(len, self._tracks.values())), sum(map(len, self._layers.values())),
-                *(len(x) for x in (self._solvers, self._lights, self._marks, self._sounds, self._effects)))
+                *(len(x) for x in (self._solvers, self._lights, self._marks, self._sounds, self._effects, self._meant)))
 
     def rotate(self, bone: str, keys, ease: str = "linear") -> "ClipBuilder":
         """Turn a bone. keys: {seconds: (x, y, z)} in degrees, where 0 is the rest pose, a function seconds -> (x, y, z), or one (x, y, z) for the whole clip. ease: see poses."""
@@ -117,6 +120,15 @@ class ClipBuilder:
         self._effects.append((start, self._moment(f"effect {effect!r:.40}", self.length if end is None else end), effect, getattr(locator, "name", locator)))
         return self
 
+    def on_purpose(self, what: str, *bones) -> "ClipBuilder":
+        """Say that something in this clip is meant to be so, and `mcfa check` is silent about it: `clip.on_purpose("ground", "shard*")` for pieces that fall away under the ground.
+
+        what: "ground", "overlap", "slide", "reach", "snap", "shake", "jump", "wings" or "patter", as the warning itself says. bones: only these, or their names, with * for any text; without them the whole clip."""
+        if what not in MEANT:
+            raise McfaError(f"clip {self.name!r}, on_purpose", f"there is no warning {what!r}", f"use one of: {', '.join(MEANT)}")
+        self._meant.setdefault(what, []).extend([getattr(b, "name", b) for b in bones] or ["*"])
+        return self
+
     def _moment(self, what: str, at: float) -> float:
         if not 0 <= at <= self.length + 1e-9:
             raise McfaError(f"clip {self.name!r}, {what}", f"{at:g}s is outside the clip", f"use 0 to {self.length:g}")
@@ -173,6 +185,12 @@ class ClipBuilder:
         return [self.length * i / n for i in range(n + 1)]
 
     def build(self) -> Clip:
+        tracks, short, fits = self._solved() if not self._solvers or self.model is None else kept("clip", (self.model._skeleton(), {k: v for k, v in vars(self).items() if k not in LATER}), self._solved, self.model._known())
+        return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
+                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self.blend, self.aims, self._ground, self._meant)
+
+    def _solved(self) -> tuple:
+        """The keys of every bone when all solvers have had their turn, and which feet and hands do not reach their place."""
         tracks = {b: dict(channels) for b, channels in self._tracks.items()}
         times, missed, fits = self.times(), {}, {}
 
@@ -194,8 +212,7 @@ class ClipBuilder:
                 fits |= scene.fits
         tracks = {b: {c: _reduced(keys, TOLERANCE[c]) for c, keys in channels.items()} for b, channels in tracks.items()}
         short = {b: (round(max(miss), 2), round(times[miss.index(max(miss))], 4)) for b, miss in missed.items() if max(miss) > 0.1}
-        return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self.blend, self.aims, self._ground)
+        return tracks, short, fits
 
 
 def _reduced(keys, tolerance: float):

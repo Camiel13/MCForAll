@@ -572,7 +572,7 @@ def pace(model, clip, feet) -> float:
     from .pose import Surface
     surface = Surface(model)
     times = np.linspace(0, clip.length, max(8, math.ceil(clip.length * 40)) + 1)
-    points = np.array([surface.points(clip, float(t)) for t in times])
+    points = surface.path(clip, times)
     step, found = times[1] - times[0], []
     index = {b.name: i for i, b in enumerate(model.bones)}
     for name in feet:

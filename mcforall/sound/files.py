@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import McfaError
+from ..kept import UNKNOWN, kept
 
 RATE = 44100
 NOTES = {"c": -9, "d": -7, "e": -5, "f": -4, "g": -2, "a": 0, "b": 2}
@@ -121,7 +122,7 @@ class Sound:
     @property
     def length(self) -> float:
         """Seconds."""
-        return len(self.samples) / RATE
+        return len(self.samples) / RATE if self._samples is not None else kept("length", (self.key or UNKNOWN,), lambda: len(self.samples) / RATE)
 
     @property
     def finished(self) -> np.ndarray:
@@ -288,9 +289,9 @@ class Sound:
         if self.ogg is not None:
             return self.ogg
         raw = None if self.key else self._raw()
-        kept = cache / f"{hashlib.sha256(self.key.encode() if self.key else raw).hexdigest()[:24]}.ogg" if cache else None
-        if kept and kept.is_file():
-            return kept.read_bytes()
+        file = cache / f"{hashlib.sha256(self.key.encode() if self.key else raw).hexdigest()[:24]}.ogg" if cache else None
+        if file and file.is_file():
+            return file.read_bytes()
         raw = raw or self._raw()
         tool = shutil.which("ffmpeg")
         if not tool:
@@ -300,9 +301,9 @@ class Sound:
                               "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-f", "ogg", "-"], input=raw, capture_output=True)
         if run.returncode or not run.stdout:
             raise McfaError("sound", f"ffmpeg failed: {run.stderr.decode(errors='replace').strip()[:200]}", "check that this ffmpeg has libvorbis")
-        if kept:
+        if file:
             cache.mkdir(parents=True, exist_ok=True)
-            kept.write_bytes(run.stdout)
+            file.write_bytes(run.stdout)
         return run.stdout
 
     def _raw(self) -> bytes:

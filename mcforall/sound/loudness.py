@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from ..errors import McfaError
+from ..kept import UNKNOWN, kept
 from .files import RATE, Sound
 
 CLIP_LEVEL = 0.999      # amplitude at or above this counts as clipped (catches int16 max and Vorbis overshoot)
@@ -112,6 +113,10 @@ def measure(sound: Sound, cache: "Path | None" = None, encoded: bool = True) -> 
     """Measure one Sound. When encoded=True and ffmpeg is available, measures the shipped .ogg output."""
     if sound.ogg is not None:
         return measure_ogg(sound.ogg)
+    return kept("loudness", (sound.key or UNKNOWN, encoded, bool(shutil.which("ffmpeg"))), lambda: _measured(sound, cache, encoded))
+
+
+def _measured(sound: Sound, cache: "Path | None", encoded: bool) -> SoundStats:
     raw = _stats_from_samples(sound.finished, RATE, 1, source="samples")
     if not raw.finite or raw.duration == 0.0 or not encoded or not shutil.which("ffmpeg"):
         return raw

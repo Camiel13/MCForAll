@@ -22,13 +22,19 @@ def glowing_bones(model: ir.Model) -> list[str]:
     return [b.name for b in model.bones if any(model.glows(c) for c in b.cubes)]
 
 
+def extent(model: ir.Model, many: int) -> tuple[float, float, float, float]:
+    """In blocks, over so many moments of every clip: how far it comes from the middle along an axis and in any direction, its lowest and its highest point."""
+    surface, out = Surface(model), []
+    for clip, times in [(None, [0.0]), *((c, np.linspace(0, c.length, many)) for c in model.clips.values())]:
+        x, y, z = np.moveaxis(surface.path(clip, times), -1, 0) / 16
+        out.append((max(np.abs(x).max(), np.abs(z).max()), np.hypot(x, z).max(), -y.min(), y.max()))
+    side, far, low, high = np.max(out, 0)
+    return float(side), float(far), -float(low), float(high)
+
+
 def bounds(model: ir.Model) -> tuple[float, float, list[float]]:
     """visible_bounds width, height and offset in blocks, wide enough for every clip."""
-    surface = Surface(model)
-    moments = [(None, 0.0)] + [(c, float(t)) for c in model.clips.values() for t in np.linspace(0, c.length, 13)]
-    p = np.concatenate([surface.points(c, t).reshape(-1, 3) for c, t in moments]) / 16
-    reach = float(np.abs(p[:, [0, 2]]).max())
-    low, high = float(p[:, 1].min()), float(p[:, 1].max())
+    reach, _, low, high = extent(model, 13)
     return math.ceil(reach * 2 + 1), math.ceil(high - low + 1), [0, number((high + low) / 2), 0]
 
 

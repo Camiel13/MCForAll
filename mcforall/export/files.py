@@ -7,6 +7,8 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
+from ..kept import kept
+
 
 def json_bytes(data, compact: bool = False) -> bytes:
     """compact: for large tables that nobody reads."""
@@ -25,7 +27,7 @@ def covering(light: np.ndarray, *, opacity: bool) -> np.ndarray:
 
 
 def png_bytes(texture: np.ndarray) -> bytes:
-    return _png(texture.tobytes(), texture.shape)
+    return kept("png", (texture,), lambda: _png(texture.tobytes(), texture.shape))
 
 
 @lru_cache(64)                       # Java and Bedrock get many of the same pictures, and small files take time to make

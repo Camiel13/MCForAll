@@ -11,6 +11,21 @@ from .solid import Solids, closed
 DEEP = 0.6         # pixels inside a box from which a point counts
 
 
+def cut(bone, box, face: str) -> "np.ndarray | None":
+    """Which pixels of a side are there, before there is a texture, or None for all of it. Only skins without thickness are painted for it: those are what gets cut."""
+    if min(box.size) + 2 * box.inflate >= 1e-3:
+        return None
+    a, b, c = np.array(face_corners(box.origin, box.size, box.inflate, face), float)
+    wide, high = (float(np.linalg.norm(p - a)) for p in (b, c))
+    if wide < 1e-3 or high < 1e-3:
+        return None
+    source, flip = box, False
+    while source.mirror_of is not None:
+        source, flip = source.mirror_of, not flip
+    art = _paint("", bone, source, MIRROR[face] if flip else face, max(1, round(wide)), max(1, round(high)), 1.0)[..., 3] > 0
+    return art[:, ::-1] if flip else art
+
+
 class Clash:
     """The points and boxes of a model at rest, ready to be put in many poses. For a finished model (IR), or while building
     for the bones of the builder: `Clash(bones=model._bones)`."""
@@ -18,6 +33,7 @@ class Clash:
     def __init__(self, model: "ir.Model | None" = None, bones=None):
         self.model = model or ir.Model("", None, [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation, b.cubes,
                                                           visible_when=b.visible_when, touches=b.others) for b in bones], {}, None)
+        self._made_from = (model or bones, bones and [len(b.cubes) for b in bones])            # for kept.py
         model = self.model
         self.solids = Solids(model.bones)
         self.index = {b.name: i for i, b in enumerate(model.bones)}
@@ -58,19 +74,12 @@ class Clash:
         for i, b in enumerate(self.model.bones):
             for c in b.cubes:
                 m = around(c.pivot, rotation_matrix(*c.rotation)) if c.rotation else np.eye(4)
-                source, flip = c, False
-                while source.mirror_of is not None:
-                    source, flip = source.mirror_of, not flip
                 for face in c.faces:
                     corners = np.array(face_corners(c.origin, c.size, c.inflate, face), float)
                     across, down = (float(np.linalg.norm(corners[k] - corners[0])) for k in (1, 2))
                     if across < 1e-3 or down < 1e-3:
                         continue
-                    art = None
-                    if min(c.size) + 2 * c.inflate < 1e-3:
-                        art = _paint("", b, source, MIRROR[face] if flip else face, max(1, round(across)), max(1, round(down)), 1.0)[..., 3] > 0
-                        art = art[:, ::-1] if flip else art
-
+                    art = cut(b, c, face)
                     if c.edge:
                         art = ~_beyond(c.edge, 4 * max(1, round(across)), 4 * max(1, round(down)))
 
@@ -170,7 +179,8 @@ class Clash:
         ball = rel[:, :3, :3] @ self.ball[a, :3] + rel[:, :3, 3]
         meet = np.nonzero(((ball - c) ** 2).sum(1) < (r + self.ball[a, 3] * np.linalg.norm(rel[:, :3, :3], axis=1).max(1)) ** 2)[0]
         at = points[free] @ rel[meet, :3, :3].transpose(0, 2, 1) + rel[meet, None, :3, 3]
-        t, p = np.nonzero(((at - c) ** 2).sum(-1) < r * r)
+        away = at - c
+        t, p = np.nonzero(np.einsum("tpk,tpk->tp", away, away) < r * r)
         if not len(t):
             return out
         near, t = at[t, p], meet[t]

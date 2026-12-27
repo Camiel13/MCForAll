@@ -14,7 +14,7 @@ from ..project import Mod
 from .effects import cues, java_effects, sound_id
 from .enchantments import enchantment_files
 from .files import covering, json_bytes, png_bytes
-from .geometry import glowing_bones, number, numbers
+from .geometry import extent, glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files, block_id
 from .items import BASE, _since as since, item_files, item_id, picture_files, stack
@@ -327,11 +327,8 @@ def faces(m: ir.Model) -> list[list]:
 
 def reach(e: ir.Entity) -> float:
     """How many blocks the model sticks out of the hitbox in any clip."""
-    surface = Surface(e.model)
-    moments = [(None, 0.0)] + [(c, float(t)) for c in e.model.clips.values() for t in np.linspace(0, c.length, 9)]
-    p = np.concatenate([surface.points(c, t).reshape(-1, 3) for c, t in moments]) / 16
-    side = float(np.hypot(p[:, 0], p[:, 2]).max()) - e.width / 2
-    return round(max(0.0, side, float(p[:, 1].max()) - e.height, -float(p[:, 1].min())), 2)
+    _, far, low, high = extent(e.model, 9)
+    return round(max(0.0, far - e.width / 2, high - e.height, -low), 2)
 
 
 def span(e: ir.Entity) -> float:
@@ -340,7 +337,7 @@ def span(e: ir.Entity) -> float:
     if not clips:
         return 0.0
     surface = Surface(e.model)
-    side = max(float(np.abs(surface.points(c, float(t))[..., 0]).max()) for c in clips for t in np.linspace(0, c.length, 9)) / 16
+    side = max(float(np.abs(surface.path(c, np.linspace(0, c.length, 9))[..., 0]).max()) for c in clips) / 16
     return round(max(0.0, side - e.width / 2), 2)
 
 
