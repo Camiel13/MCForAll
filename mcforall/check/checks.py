@@ -21,7 +21,7 @@ from ..model.solid import Solids
 from ..preview.sources import EMPTY, block, sources
 from ..project import Mod
 from ..sound import loudness
-from . import logic, named, overlap
+from . import crafts, logic, named, overlap
 from .motion import FOOT_SLIP, SLIP_SHARE, sinks, slips
 from ..model.planes import describe_box, flicker, shape
 
@@ -58,7 +58,7 @@ def check(mod: Mod) -> list[Issue]:
         return [Issue("error", "content", "the project defines nothing", "call mod.entity(...), mod.scenery(...), mod.item(...), mod.block(...), mod.effect(...) or mod.fog(...) in a content file")]
     out = [replace(i, cause=named_by(e, i.cause), fix=named_by(e, i.fix)) for e in mod.entities.values() for i in (*_ways(e), *_cues(mod, e), *_behavior(mod, e), *_life(mod, e), *_logic(mod, e), *_attached(mod, e))]
     out += [Issue("warn", f"entity {e.name!r}", cause, fix) for e, cause, fix in logic.trades(mod)]
-    out += [Issue(*found) for found in named.find(mod)]
+    out += [Issue(*found) for found in named.find(mod)] + [Issue(*found) for found in crafts.find(mod)]
     for where, what, names in mod._late():
         kind = where.partition(" ")[0]
         out.append(Issue("error", where, f"{what}{'s' * (len(names) > 1)} {', '.join(map(repr, names[:4]))}{' and more' if len(names) > 4 else ''} came or changed after mod.{kind}(...), so the game does not have that",
@@ -353,7 +353,7 @@ def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False,
 
 def _all(e: ir.Entity) -> list:
     """What it does, with the choices of a conversation and the offers of a shop. The steps of an attack are looked at with their clip."""
-    return [p for b in e.behavior for p in (b.parts() if getattr(b, "type", None) in ("mcforall:talk", "mcforall:trade", "mcforall:mind") else [b])]
+    return [p for b in e.behavior for p in (b.parts() if getattr(b, "type", None) in ("mcforall:talk", "mcforall:trade", "mcforall:mind", "mcforall:on") else [b])]
 
 
 def _behavior(mod: Mod, e: ir.Entity):
@@ -403,8 +403,8 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, "body() leaves no room for other behaviors but on() and collide()", "use only body(), and let another creature throw it")
         if b.type == "mcforall:on" and p["event"] == "hit" and not {"mcforall:body", "mcforall:collide"} & {*types}:
             yield Issue("error", where, 'on("hit", ...) never happens: only something with body() or collide() hits things', 'add behavior.body(...) or behavior.collide(...), or use on("hurt", ...)')
-        if b.type == "mcforall:on" and p["event"] == "low" and e.health is None:
-            yield Issue("error", where, 'on("low", ...) never happens: nothing can break this thing', "give it health=..., or use on(\"hurt\", ...)")
+        if b.type == "mcforall:on" and p["event"] in ("low", "dying") and e.health is None:
+            yield Issue("error", where, f'on("{p["event"]}", ...) never happens: nothing can break this thing', "give it health=..., or use on(\"hurt\", ...)")
         if b.type == "mcforall:body" and p["shape"] and p["shape"] != "model" and not p["hang"] and e.model.bones:
             p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
             middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))
@@ -495,7 +495,8 @@ def _life(mod: Mod, e: ir.Entity):
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
     changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
-    counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod)
+    counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod) | logic.brought(mod, e)
+    yield from _at_once(mod, where, e, behaviors)
     for b in behaviors:
         when, p = b.params.get("when"), b.params
         flags, numbers = ir.asked(when)
@@ -533,6 +534,33 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("warn", where, f"on({event!r}) never happens: nothing makes it choose an enemy", "add behavior.hunt()", never=True)
     if any(b.type == "mcforall:flee" and b.params["hurt"] and not b.params["when"] for b in behaviors) and any(not a.params.get("when") for a in attacks):
         yield Issue("warn", where, "it runs from whoever hurts it, so it hardly ever uses its attacks", 'use flee(hurt=False), or let a flag choose: flee(when="scared"), melee(..., when="!scared")')
+
+
+def _at_once(mod: Mod, where: str, e: ir.Entity, behaviors: list):
+    """What it becomes gets its numbers, and may do at once what should take a while."""
+    for b in behaviors:
+        other = mod.entities.get((b.params.get("become") or "").removeprefix(f"{mod.id}:"))
+        if other is None or other is e:
+            continue
+        then = {n: (how, x) for n, how, x in logic._parts(b.params.get("when")) if how in logic.COMPARE} | {n: ("==", x) for n, x in (b.params.get("set") or {}).items()}
+        then = {n: v for n, v in then.items() if logic.goes_along(b, n)}
+        for o in other.behavior:
+            asked = logic._parts(o.params.get("when")) if getattr(o, "type", "") == "mcforall:on" and o.params["event"] == "when" else []
+            if asked and all(how in logic.COMPARE and n in then and _follows(then[n], (how, x)) for n, how, x in asked):
+                name = asked[0][0]
+                yield Issue("warn", where, f"it becomes {other.name!r} and brings {name!r} along, so there {o.params['when']!r} is true at once and what waits for that happens in the same moment",
+                            f"let it begin clean: become={other.name!r}, keep=False; or give the number of each its own name, such as {name + '_' + other.name!r}", never=False)
+                break
+
+
+def _follows(known: tuple, asked: tuple) -> bool:
+    """Whether a number for which the first holds always does what the second asks."""
+    (have, a), (how, b) = known, asked
+    if have == "==":
+        return logic.COMPARE[how](a, b)
+    low = a + (have == ">") if have in (">", ">=") else None
+    high = a - (have == "<") if have in ("<", "<=") else None
+    return low is not None and (how in (">", ">=", "!=") and low >= b + (how != ">=")) or high is not None and (how in ("<", "<=", "!=") and high <= b - (how != "<="))
 
 
 def _logic(mod: Mod, e: ir.Entity):

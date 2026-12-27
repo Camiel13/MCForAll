@@ -9,6 +9,7 @@ Lists of items, creatures and biomes take names of the game with or without "min
 import inspect as _inspect
 import re
 from dataclasses import dataclass, field
+from dataclasses import replace as _replace
 
 from ..errors import McfaError
 from ..materials import material as _material
@@ -18,15 +19,15 @@ from .me import Me, Someone
 
 PLAYERS = ("always", "hurt", "never")
 SHAPES = ("box", "ball", "model", None)
-EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night", "hit", "when")
-ABOUT = ("used", "hurt", "kill", "target", "near", "away")   # events that can be about one player
+EVENTS = ("used", "hurt", "kill", "target", "calm", "low", "near", "away", "spawn", "every", "day", "night", "hit", "when", "dying")
+ABOUT = ("used", "hurt", "kill", "target", "near", "away", "dying")   # events that can be about one player
 NAME = r"[a-z][a-z0-9_]*"
 SHARED = r"(?:score|team|world)\.(?:[a-z][a-z0-9_-]*\.)?"      # numbers that belong to no creature: of a player, a team or the server, and of which mod
 OF_SOMEBODY = ("player.", "score.", "team.")
 FILLED = rf"\{{(?:(?:best|time) )?({SHARED}{NAME})\}}"            # a number in a text; {{player}} is a name
 ATTACKS = ("mcforall:melee", "mcforall:breath", "mcforall:throw", "mcforall:attack")
 DOING = ("is.busy", "is.flying", "is.swimming", "is.fighting")    # conditions that nothing has to turn on
-PICKS = ("mix", "turns", "first")
+PICKS = ("mix", "other", "turns", "first")
 # Ways to fight, as the settings that they stand for
 STYLES = {"brute": {"circle": 0, "rest": (0.6, 1.6)},
           "skirmish": {"keep": (3, 6), "circle": 0.9, "rest": (0.2, 0.8)},
@@ -269,11 +270,12 @@ def music(name: str, within: float = 40, fight: bool = True, when: "str | None" 
 def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None, toggle: "str | None" = None,
        drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
        item=(), use: "str | None" = None, cost: int = 1, gone: bool = False, within: float = 8, below: float = 0.5, every: float = 30, over: float = 5, chance: float = 1.0, cooldown: float = 0,
-       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False, say=None, earn: "str | None" = None, opens: "str | None" = None) -> Behavior:
+       add=None, set=None, variant: "str | None" = None, when: "str | None" = None, stay: bool = False, say=None, earn: "str | None" = None, opens: "str | None" = None, keep=True, one_of=()) -> Behavior:
     """When something happens, do something. Put as many of these in the list as you like.
 
     event: "used" (a player uses `item` on it: a name, a list, "empty" for a bare hand, or leave it out for anything; the first in the list that fits is the only one that a click gets), "hurt", "kill",
-    "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`), "near" and "away" (a player
+    "target" and "calm" (it gets an enemy; it has none any more), "low" (its health drops below the share `below`; who kills it with one blow skips that), "dying" (a blow would kill it, and it does not: it keeps one point of health and what `heal` adds, does this, and goes on. It happens once, or with
+    `cooldown` again after so many seconds: a knight that kneels, a robot that has to be repaired, `on("dying", become="second_form")`. `/kill` and the void do kill it), "near" and "away" (a player
     comes within `within` blocks; the last one leaves), "spawn" (once in its life), "every" (so many seconds), "day", "night",
     "hit" (something with `body` hits anything faster than `over` blocks per second, or something with `collide` runs into somebody), and "when" (what `when` says becomes true: `on("when", when="fed>=3", become="big_slime")`).
     chance, cooldown in seconds, and when decide whether it goes on: a flag ("angry", "!angry"), a number that it remembers ("fed>=3"), or some of those ("tame & fed<3"). use: "consume" takes the item, "wear" wears it
@@ -287,24 +289,30 @@ def on(event: str, clip: "str | None" = None, effect=None, sound=None, at: "str 
     "player." belongs to the player who uses, hurts, meets or fights it: `on("used", add="player.gifts")`, and `on("near", when="player.gifts>=5", flag="glad")`. Bones only know flags.
     variant: from now on it looks like this one of its `variants`, so a player can dye it: `on("used", item="black_dye", use="consume", variant="black")`.
     heal: health points. summon: `count` creatures beside it, while there are fewer than `most` within 32 blocks. become: turn into
-    another entity of this mod, which keeps its owner and name: a creature that grows, a chest that bites, a troll that turns to stone. gone: it disappears, as something that is picked. run: a command, as this creature and without output.
+    another entity of this mod: a creature that grows, a chest that bites, a troll that turns to stone. It keeps its owner, name, enemy and variant, but not its flags and its health. keep: which numbers that it remembers go along: True for all, so with add="turn"
+    in both the second one goes on counting where the first one was; False for none; or names, "fed" or ("fed", "player.gifts"). gone: it disappears, as something that is picked. run: a command, as this creature and without output.
     stay: it stands still while its clip plays. say: a line in the chat of the player that it is about, with numbers in it when you like: `say="{score.tasks} tasks done"`, see `rule.board`.
     earn: that player gets an advancement, one of `mod.advancement` or of the game. opens: a screen of `mod.menu` for that player.
+    one_of: things to do of which it does one each time, never the same twice in a row, with the names of above: `on("every", every=12, one_of=[{"clip": "roll"}, {"clip": "jump", "sound": "hop"}, {"add": "naps"}])`.
     """
     where = "behavior.on"
     if event not in EVENTS:
         raise McfaError(where, f"there is no event {event!r}", f"use {', '.join(EVENTS)}")
-    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant, say, earn, opens)) and not heal and not gone:
+    if not any(x is not None for x in (clip, effect, sound, flag, toggle, drop, summon, become, run, add, set, variant, say, earn, opens)) and not heal and not gone and not one_of:
         raise McfaError(where, f"nothing happens on {event!r}", "give clip, effect, sound, flag, toggle, add, set, variant, say, earn, opens, drop, heal, summon, become, gone or run")
     if event == "when" and not when:
         raise McfaError(where, "it does not say when", 'give what has to become true: on("when", when="fed>=3", ...)')
     if stay and not clip:
         raise McfaError(where, "it stays, but there is no clip to stay for", 'give the clip as well: on("spawn", clip="wake", stay=True)')
-    return _reaction(where, "mcforall:on", {"stay": bool(stay), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
-                     most, become, run, item, use, cost, gone, add, set, variant, when, say, earn, opens)
+    if one_of and (not isinstance(one_of, (list, tuple)) or len(one_of) < 2 or not all(isinstance(x, dict) and x for x in one_of)):
+        raise McfaError(where, f"one_of={one_of!r} is not possible", 'use a list of two or more things to do, such as [{"clip": "spin"}, {"clip": "jump", "say": "Hop!"}]')
+    steps = [_act(x, event in ABOUT, where) for x in one_of]
+    b = _reaction(where, "mcforall:on", {"stay": bool(stay), "within": within, "below": below, "every": every, "over": over, "chance": chance, "cooldown": cooldown}, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count,
+                     most, become, run, item, use, cost, gone, add, set, variant, when, say, earn, opens, keep)
+    return _replace(b, params={**b.params, "steps": steps}) if steps else b
 
 
-def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when, say, earn, opens) -> Behavior:
+def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run, item, use, cost, gone, add, set, variant, when, say, earn, opens, keep) -> Behavior:
     """What `on` and a choice in a conversation have in common: things that a creature does at once. Not for content files."""
     if use not in (None, "consume", "wear"):
         raise McfaError(where, f"use={use!r} is not known", 'use "consume" or "wear", or leave it out')
@@ -316,18 +324,24 @@ def _reaction(where: str, type: str, params: dict, event, clip, effect, sound, a
         if f is not None and not re.fullmatch(rf"!?{NAME}", str(f)):
             raise McfaError(where, f"{f!r} is not a flag", 'use a name such as "angry", or flag="!angry" to turn it off')
     add, set = _numbers(where, "add", add, event), _numbers(where, "set", set, event)
+    if keep is not True and become is None:
+        raise McfaError(where, "keep says what goes along when it becomes something else, and it becomes nothing", "give become= as well, or leave out keep")
+    if not isinstance(keep, bool):
+        keep = [keep] if isinstance(keep, str) else list(keep)
+        if wrong := [n for n in keep if not isinstance(n, str) or not re.fullmatch(rf"(player\.)?{NAME}", n)]:
+            raise McfaError(where, f"keep: {wrong[0]!r} is not a number that it remembers", 'use names such as "fed" or "player.gifts", or True for all and False for none')
     sets = tuple(f.lstrip("!") for f in (flag, toggle) if f)
     return Behavior(type, {
         **params, "event": event, "clip": clip, "effect": effect, "sound": sound, "at": at, "flag": flag, "toggle": toggle,
         "drop": _drop(where, drop), "heal": heal,
-        "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, "run": run and run.lstrip("/"),
+        "summon": summon and _names(where, summon, own=True)[0], "count": count, "most": most, "become": become, **({} if keep is True else {"keep": keep or []}), "run": run and run.lstrip("/"),
         "item": _names(where, item, ("empty",), own=True), "use": use, "cost": cost, "gone": bool(gone),
         "add": add, "set": set, "variant": variant, "when": _when(where, when, event in ABOUT), "say": _say(where, say, event in ABOUT), "earn": _earn(where, earn, event in ABOUT), "opens": _opens(where, opens, event in ABOUT)}, (clip,) if clip else (), (at,) if at else (), effects=("effect",), sounds=("sound",), kinds=("summon", "become"), items=("item",), sets=sets)
 
 
 def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: "str | None" = None, effect=None, sound=None, at: "str | None" = None, flag: "str | None" = None,
            toggle: "str | None" = None, drop=None, heal: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, become: "str | None" = None, run: "str | None" = None,
-           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None, say=None, earn: "str | None" = None, opens: "str | None" = None) -> Behavior:
+           gone: bool = False, add=None, set=None, variant: "str | None" = None, when: "str | None" = None, say=None, earn: "str | None" = None, opens: "str | None" = None, keep=True) -> Behavior:
     """One answer that a player can give in behavior.talk. label: what stands on the button, a text or one per language, `{"en_us": "Yes", "nl_nl": "Ja"}`.
 
     to: the page that comes next; shop=True: open its behavior.trade; without those two the conversation is over. cost: what the player pays for it, `("emerald", 3)` or "bread": the button names the
@@ -341,7 +355,7 @@ def choice(label, to: "str | None" = None, shop: bool = False, cost=None, clip: 
     if pays is None or pays and (not isinstance(pays["item"], str) or pays["item"][:1] == "#"):
         raise McfaError(where, f"cost={cost!r} is not possible", 'use one item with how many, such as ("emerald", 3)')
     return _reaction(where, "mcforall:choice", {"label": _words(where, "label", label, 60), "to": to, "shop": bool(shop)}, "used", clip, effect, sound, at, flag, toggle, drop, heal, summon, count, most, become, run,
-                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when, say, earn, opens)
+                     pays.get("item", ()), "consume" if pays else None, pays.get("cost", 1), gone, add, set, variant, when, say, earn, opens, keep)
 
 
 def talk(pages, *choices, title=None, item=(), when: "str | None" = None) -> Behavior:
@@ -480,7 +494,7 @@ def fight(style: "str | None" = None, keep=None, circle: "float | None" = None, 
     in the air, "pack" circles while one of them attacks. keep: blocks between it and its enemy, (least, most). circle: how much it steps around its enemy instead of standing and looking,
     0 to 1. air: the part of a fight that something with fly() spends in the air, 0 to 1 (default 0.6): 0 only takes off when there is no other way, 1 does not land.
     height: blocks above the ground there, (least, most). rest: seconds between two attacks, (least, most).
-    pick: how it chooses the next attack: "mix" takes what suits the moment and what it did not do for a while, and `weight=` of an attack makes that come more or less often; "turns" goes through
+    pick: how it chooses the next attack: "mix" takes what suits the moment and what it did not do for a while, and `weight=` of an attack makes that come more or less often; "other" does the same and never takes the same one twice in a row, while there is another; "turns" goes through
     them in the order of the list; "first" always takes the first of the list that is ready.
     area: blocks from its home(), or from where the fight began, that it does not leave by itself; 0 for no limit. pack: how many of its kind attack the same enemy at the same time, 0 for all.
     when: this way only holds then. Give more than one for phases, the one with a condition first: `fight("swoop", when="angry"), fight("brute")`."""
@@ -504,13 +518,13 @@ def fight(style: "str | None" = None, keep=None, circle: "float | None" = None, 
     return Behavior("mcforall:fight", {**p, "area": _within(where, "area", area, 0, 128), "pack": int(_within(where, "pack", p["pack"], 0, 16)), "when": _when(where, when)})
 
 
-def _act(what: dict, somebody: bool) -> Behavior:
-    """What me.do(...) in a mind does. Not for content files."""
+def _act(what: dict, somebody: bool, where: str = "me.do") -> Behavior:
+    """What me.do(...) in a mind does, and one of the things in on(one_of=...). Not for content files."""
     known = list(_inspect.signature(Me.do).parameters)[2:]
     if not set(what) <= set(known):
-        raise McfaError("me.do", f"it does not know {', '.join(sorted(set(what) - set(known)))}", f"use {', '.join(known)}")
+        raise McfaError(where, f"it does not know {', '.join(sorted(set(what) - set(known)))}", f"use {', '.join(known)}")
     if not somebody and (what.get("say") or what.get("earn") or what.get("opens")):
-        raise McfaError("me.do", "say, earn and opens are for a player, and it does not know which", "give that player first: me.do(me.enemy, say=...)")
+        raise McfaError(where, "say, earn and opens are for a player, and it does not know which", "give that player first: me.do(me.enemy, say=...)" if where == "me.do" else f"use an event with a player: {', '.join(ABOUT)}")
     b = on("used", **what)
     return Behavior("mcforall:act", {k: v for k, v in b.params.items() if k not in ("event", "within", "below", "every", "over", "chance", "cooldown", "item", "use", "cost", "when")}, b.clips, b.locators, b.effects, b.entities, b.sounds, b.kinds, (), b.sets)
 
@@ -587,12 +601,15 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
 def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0,
        lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
        leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None,
-       climb: float = 0) -> Behavior:
+       climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False) -> Behavior:
     """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
 
     to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; or "spot", the ground where its enemy stood when the clip began, so
     who keeps moving gets away. Default: "target" for what needs one, and "self" for a radius, a dash, and what it does to itself (heal, summon, flag, sounds). radius:
-    everyone within so many blocks around that place instead; around itself that is around the locator.
+    everyone within so many blocks around that place instead, all with the same damage; around itself that is around the locator.
+    ahead, aside: the place is so many blocks further on, seen from the creature, and to its right; below 0 back, and to its left. For "self" that is on the ground there: `at("slam", ahead=4, aside=-2, radius=2,
+    damage=8, effect=fx.wave(2))`. line: everyone between it and that place, within `radius` of the line, up to the first wall: a beam, a crack in the ground: `at("fire", ahead=16, line=True, radius=0.8, damage=6, ray=fx.burst())`.
+    cover: who stands behind a block does not feel it.
 
     What it does, all that you give: effect: a name or `fx...`. at: where that comes out: a locator, and it goes to the target; "spot", the place that it is for; or
     "feet", on the ground there. Default: the ground for "spot" and for a radius around itself, the target for "target", else the locator of the attack. A thing that is thrown and a ray
@@ -614,7 +631,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     marks = [mark] if isinstance(mark, str) else list(mark)
     if not marks or not all(isinstance(m, str) and m for m in marks):
         raise McfaError(where, f"{mark!r} is not a mark", 'use the name of a mark of the clip, such as "hit", or a list of names')
-    aims = teleport or ray is not None or throw or leap or at == "spot" or (damage or burn or inflict or push or lift) and not radius
+    moved = bool(ahead or aside)
+    aims = not moved and (teleport or ray is not None or throw or leap or at == "spot") or (damage or burn or inflict or push or lift) and not radius
     to = to or ("self" if dash or not aims else "target")
     if to not in ("target", "self", "spot"):
         raise McfaError(where, f"to={to!r} is not known", 'use "target", "self" or "spot"')
@@ -626,18 +644,25 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, "a leap goes to its target or to the spot, and does nothing else", 'put the blow in a step of its own at the mark where it lands: at("land", radius=3, damage=6)')
     if dash and to == "target":
         raise McfaError(where, "a dash goes to the target by itself", 'leave out to=, and use a radius for whom it runs into')
+    if moved and (to == "target" or leap or dash or climb):
+        raise McfaError(where, "ahead and aside are for a place, and this goes to somebody", 'use to="spot", where its enemy stood when the clip began, or to="self" with a radius')
+    if (line or cover) and not radius:
+        raise McfaError(where, f"{'line' if line else 'cover'} needs a radius", "say how far from it somebody still feels it, such as radius=0.8")
+    if line and not (moved or to == "spot"):
+        raise McfaError(where, "a line needs a place to go to", 'use ahead=16, or to="spot"')
     if damage and to == "self" and not radius:
         raise McfaError(where, "damage with to='self' would hurt itself", 'use to="target", or a radius for everyone around it')
     if fly not in (None, "up", "down"):
         raise McfaError(where, f"fly={fly!r} is not known", 'use "up" or "down"')
     if not (leap or dash or flag or fly or climb):
         _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
-    if ray is not None and to == "self" or teleport and to == "self":
+    if not moved and to == "self" and (ray is not None or teleport):
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="target" or to="spot"')
     place = at or ("feet" if to == "spot" or to == "self" and radius else "spot" if to == "target" and not throw and ray is None else "hand")
     flag = _when(where, flag, creature=False)
     params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
-              "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {})}
+              "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {}),
+              **({"ahead": _within(where, "ahead", ahead, -64, 64), "aside": _within(where, "aside", aside, -64, 64)} if moved else {}), **({"line": True} if line else {}), **({"cover": True} if cover else {})}
     return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
                 teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
 

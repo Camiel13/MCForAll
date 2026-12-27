@@ -33,6 +33,11 @@ public interface Behavior {
     /** It lost health, and lives. */
     default void hurt(CarriedMob mob, DamageSource source, float amount) {}
 
+    /** A blow takes its last health. True when it does not die of that: then the others are not asked. */
+    default boolean dying(CarriedMob mob, DamageSource source) {
+        return false;
+    }
+
     /** It hit something, this fast in blocks per second: a body a block, another body or who stood in its way, and what has {@link Collide} whoever it ran into. */
     default void hit(CarriedMob mob, double speed) {}
 

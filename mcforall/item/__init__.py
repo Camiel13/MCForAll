@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..behavior import Behavior, _deed, _names, _shared, _something, _within
+from ..behavior import Behavior, _deed, _names, _say, _shared, _something, _within
 from ..errors import McfaError
 from ..model.ir import Press, Wear
 
@@ -43,7 +43,7 @@ class Picture:
 def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0, lift: float = 0,
        throw: "str | None" = None, speed: float = 24, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False, run: "str | None" = None,
        reach: float = 24, radius: float = 0, spread: float = 0, cooldown: float = 0, every: float = 1, chance: float = 1.0, cost: "int | None" = None, when: "str | None" = None, add=None, set=None, say=None, earn: "str | None" = None, opens: "str | None" = None,
-       after: float = 0, take=None, sneak: "bool | None" = None, against: "str | None" = None) -> Behavior:
+       after: float = 0, take=None, sneak: "bool | None" = None, against: "str | None" = None, fails=None) -> Behavior:
     """When something happens with the item, do something. Put as many of these in `does=[...]` as you like.
 
     event: "used" (right click, or a tap on Bedrock), "hit" (a blow with it hurts a creature), "eaten" (needs food=...), "held" (every `every` seconds in a hand);
@@ -65,7 +65,9 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     "self" where the player looks: a dash, and below 0 a jump back. lift: the same, straight up. throw: `count` of an entity from the hand, at `speed` blocks per
     second and up to `spread` degrees aside, and with "aim" in an arc that ends there: one of this mod, such as a bomb with behavior.body(), or "snowball", "arrow", "small_fireball", or "itself": the item flies away, with cost=1 to have one less (Bedrock players see a snowball). summon: `count`
     creatures at that place, while fewer than `most` are within 32 blocks; one that can be tamed or ridden is the player's. teleport: the player goes there.
-    run: a command, as the player at that place, without output.
+    run: a command, as the player at that place, without output. When it is all that happens and it did nothing, as `execute unless ... run summon ...` can, it costs nothing and has no cooldown. With fails= that
+    goes for all of this reaction: the command comes first, and when it does nothing the player reads this line and the rest does not happen: `on("used", run="execute unless ... run summon ...", cost=1, effect="flash",
+    fails="Something is here already")`. fails: that line, also per language, or "" to say nothing. A function of the game counts as done, unless it says `return fail`.
 
     chance and cooldown (seconds) decide whether it goes on. cost: how much of the item it takes: one of the stack, or one use of something that `lasts`
     (default: 1 when it lasts, else 0). when, add, set: a condition on numbers of the player, their team or the server, and what changes in those: `on("used", add="score.casts")`,
@@ -100,7 +102,9 @@ def on(event: str, to: "str | None" = None, effect=None, at: "str | None" = None
     if (teleport or ray is not None) and to != "aim":
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="aim"')
     throw = "mcforall:itself" if throw == "itself" else throw
-    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **_shared(where, when, add, set, True, say, earn, opens)},
+    if fails is not None and not run:
+        raise McfaError(where, "fails is for when the command does nothing, and there is no run=", "give the command as well, or leave out fails")
+    return _deed(where, "mcforall:item", {"event": event, "to": to, "reach": reach, "cooldown": cooldown, "every": every, "chance": chance, "cost": cost, "after": after, "take": take, "sneak": sneak, "against": against, **({} if fails is None else {"fails": fails and _say(where, fails)}), **_shared(where, when, add, set, True, say, earn, opens)},
                 effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius)
 
 

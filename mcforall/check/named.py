@@ -182,24 +182,34 @@ def problem(mod, kind: str, name: str, version: str) -> "Problem | None":
     return Problem(f"there is no {word} {('#' if tag else '') + short!r}{HERE}", fix)
 
 
+def versions(mod) -> "tuple[dict, list]":
+    """({version: the mod as it is for that version}, mistakes that only are there in one of them). Only of a mod whose content is not the same for every version are there more than one."""
+    if (made := mod.__dict__.get("_each")) is not None:
+        return made
+    mods, wrong = {mod.minecraft: mod}, []
+    if mod.chooses and mod.root:
+        from ..project import load
+        try:
+            for v in mod.versions:
+                if v not in mods and v in paths.PINNED["minecraft"]:
+                    try:
+                        mods[v] = load(mod.root, mod.detail.name.lower(), v)
+                    except McfaError as e:
+                        wrong.append(("error", f"for Minecraft {v}, {e.where}", e.cause, e.fix, False))
+        finally:
+            paths.use(mod.minecraft)
+    mod.__dict__["_each"] = mods, wrong
+    return mods, wrong
+
+
 def find(mod) -> Iterator[tuple[str, str, str, str, bool]]:
     """(level, place, what is wrong, how to fix it, whether something never works) of all wrong names and commands, for every version that the mod is for."""
     wanted = [v for v in mod.versions if v in paths.PINNED["minecraft"]]
     for v in mod.versions:
         if v not in wanted:
             yield "error", "mcfa.toml", f"Minecraft {v} is not supported", f"use one of: {', '.join(paths.PINNED['minecraft'])}", False
-    mods, told = {mod.minecraft: mod}, {}
-    if mod.chooses and mod.root:                           # its content is not the same for every version
-        from ..project import load
-        try:
-            for v in wanted:
-                if v not in mods:
-                    try:
-                        mods[v] = load(mod.root, mod.detail.name.lower(), v)
-                    except McfaError as e:
-                        yield "error", f"for Minecraft {v}, {e.where}", e.cause, e.fix, False
-        finally:
-            paths.use(mod.minecraft)
+    (mods, wrong), told = versions(mod), {}
+    yield from wrong
     for v in wanted:
         m = mods.get(v, mod)
         for where, kind, name in dict.fromkeys(used(m)):

@@ -17,7 +17,7 @@ from .files import covering, json_bytes, png_bytes
 from .geometry import extent, glowing_bones, number, numbers
 from .icon import mod_icon, picture
 from .blocks import block_files, block_id
-from .items import BASE, _since as since, item_files, item_id, picture_files, stack
+from .items import BASE, _since as since, item_files, item_id, lore_key, picture_files, stack
 from .menus import menu_files
 from .status import status_files
 from .structures import loot, structure_files
@@ -66,6 +66,10 @@ def java_files(mod: Mod) -> dict[str, bytes]:
     for s in mod.statuses.values():
         for language, text in s.title.items():
             words.setdefault(language, {})[f"status.{mod.id}.{s.name}"] = text
+    for it in mod.items.values():
+        for i, line in enumerate(it.lore):
+            for language, text in line.items() if isinstance(line, dict) else ():
+                words.setdefault(language, {})[lore_key(mod, it, i)] = text
     for e in mod.enchantments.values():
         for language, text in e.title.items():
             words.setdefault(language, {})[f"enchantment.{mod.id}.{e.name}"] = text

@@ -89,7 +89,10 @@ public final class Stage {
             double far = p instanceof Part.Shake || p instanceof Part.Flash ? Scenes.away(player, spot.at()) : player.getEyePosition().distanceTo(spot.at()), reach = p.radius() * Math.max(scale, 0.1);
             Boolean in = p instanceof Part.Safe ? null : cast.has(player, p);
             if (Scenes.released(player, turn) || !to.test(player) || (in != null ? !in : reach > 0 ? far > reach : !about.test(player))) continue;
-            if (p instanceof Part.Safe) cast.add(player);
+            if (p instanceof Part.Safe) {
+                cast.add(player);
+                if (d.has(Part.Camera.class)) Scenes.take(player, turn);
+            }
             float strength = switch (p) {
                 case Part.Shake s -> shake(s, scale, reach > 0 ? 1 - far / reach : 1);
                 case Part.Flash f -> flash(f, spot.at(), reach > 0 ? 1 - far / reach : 1, Scenes.view(player));
@@ -113,6 +116,7 @@ public final class Stage {
                 boolean plays = Effects.plays(player), knows = !plays && Effects.other().knows(player);
                 if (p instanceof Part.Camera c && (plays || knows)) Scenes.film(player, c, at, ahead, scale, on, late);
                 if (plays) {
+                    Scenes.watches(player, Scenes.lasts(p) - late);
                     ServerPlayNetworking.send(player, new PartPayload(d.id(), index, at, ahead, scale, strength, on == null ? 0 : on.getId() + 1, late));
                 } else if (knows) {
                     Effects.other().screen(player, d, p, at, ahead, scale, strength, on, late);

@@ -132,7 +132,7 @@ class Me(Someone):
     def attack(self, name):
         """Begin one of its attacks, at its enemy. name: of its clip. True when it began: not while another plays, or before it rested."""
     def do(self, who=None, *, clip=None, stay=False, effect=None, sound=None, at=None, flag=None, toggle=None, drop=None, heal=0, summon=None, count=1, most=8, become=None, run=None, gone=False, add=None,
-           set=None, variant=None, say=None, earn=None, opens=None):
+           set=None, variant=None, say=None, earn=None, opens=None, keep=True):
         """All that behavior.on can do, with the same names, as in behavior.on: `me.do(clip="howl", sound="howl", summon="pup", count=2)`. who: the player that `say`, `earn`, `opens` and numbers of a player are about."""
     def call(self, word, within=24):
         """Tell the others of this mod something, which they get with `me.heard`. word: what it calls. within: blocks."""

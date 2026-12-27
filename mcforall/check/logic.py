@@ -38,6 +38,24 @@ def _parts(when: "str | None") -> list[tuple]:
     return out
 
 
+def goes_along(b: Behavior, number: str) -> bool:
+    """Whether this number stays when it becomes something else: behavior.on(become=..., keep=...)."""
+    keep = b.params.get("keep")
+    return keep is None or number in keep
+
+
+def brought(mod: Mod, e: ir.Entity, seen: tuple = ()) -> set[str]:
+    """The numbers that others bring along when they become this one, also those that they were given that way themselves."""
+    out = set()
+    for o in mod.entities.values():
+        parts = [b for x in o.behavior if isinstance(x, Behavior) for b in x.parts()]
+        ways = [b for b in parts if (b.params.get("become") or "").removeprefix(f"{mod.id}:") == e.name]
+        if ways and o is not e and o.name not in seen:
+            has = {n for b in parts for k in ("add", "set") for n in b.params.get(k) or ()} | brought(mod, o, (*seen, e.name))
+            out |= {n for n in has if any(goes_along(b, n) for b in ways)}
+    return out
+
+
 def _label(text) -> str:
     return repr(text if isinstance(text, str) else text["en_us"])
 
@@ -53,7 +71,7 @@ def _event(mod: Mod, b: Behavior) -> str:
         return f"attack at {p['marks'][0]!r}"
     if b.type in ("mcforall:talk", "mcforall:trade") or p["event"] == "used":
         return "used" + (f" with {_plain(mod, p['item'][0])}" + (f" ×{p['cost']}" if p.get("use") == "consume" and p["cost"] > 1 else "") if p["item"] else "")
-    return {"low": f"health below {p.get('below', 0.5):.0%}", "every": f"after {p.get('every', 0):g} s", "near": "a player comes near", "away": "the last player leaves", "kill": "kills somebody",
+    return {"dying": "a blow that would kill it", "low": f"health below {p.get('below', 0.5):.0%}", "every": f"after {p.get('every', 0):g} s", "near": "a player comes near", "away": "the last player leaves", "kill": "kills somebody",
             "target": "gets an enemy", "calm": "has no enemy any more", "spawn": "appears", "day": "it becomes day", "night": "it becomes night", "hit": "hits something", "when": f"when {p['when']}"}.get(p["event"], p["event"])
 
 
@@ -76,7 +94,7 @@ class _Play:
         self.flags = sorted(flags)
         self.numbers = sorted(n for n in self.compared if not n.startswith(OF_SOMEBODY))
         self.of_player = sorted(n for n in self.compared if n.startswith(OF_SOMEBODY))
-        self.once = [b for b in self.list if b.type == "mcforall:on" and b.params["event"] in ("spawn", "when")]
+        self.once = [b for b in self.list if b.type == "mcforall:on" and (b.params["event"] in ("spawn", "when") or b.params["event"] == "dying" and not b.params["cooldown"])]
         self.turn = {id(b): k for k, b in enumerate(self.once)}
         self.slot = {n: i for i, n in enumerate([*self.flags, *self.numbers])}
         self.first = len(self.slot)                    # where what has been begins
@@ -138,6 +156,8 @@ class _Play:
                         i = self.slot[name]
                         new.append(((*w1[:i], v, *w1[i + 1:]), p1))
             out = new
+        if b.type == "mcforall:on" and q.get("steps"):     # one of them comes with it
+            out = list(dict.fromkeys(x for s in q["steps"] for w1, p1 in out for x in self.after(s, w1, p1)))
         return out
 
     # Who gets a click
@@ -319,9 +339,7 @@ def play(mod: Mod, e: ir.Entity) -> Found:
     loose = outside(mod)
     for b in (x for m in behaviors if m.type == "mcforall:mind" for x in m.params["steps"]):          # what it writes itself can happen at any time
         loose |= {*b.sets, *(n for k in ("add", "set") for n in b.params.get(k) or ())}
-    for o in mod.entities.values():                    # who becomes this one brings its numbers along
-        if o is not e and any(b.params.get("become") in (e.name, f"{mod.id}:{e.name}") for x in o.behavior if isinstance(x, Behavior) for b in x.parts()):
-            loose |= {n for x in o.behavior if isinstance(x, Behavior) for b in x.parts() for k in ("add", "set") for n in b.params.get(k) or ()}
+    loose |= brought(mod, e)
     p = _Play(mod, e, loose)
     if not p.run(_fights(mod, e, [x for b in behaviors for x in b.parts()]), loose):
         return Found(known=False, states=len(p.before))

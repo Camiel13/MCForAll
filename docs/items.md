@@ -115,6 +115,26 @@ you make your own out of these. Some that work:
 | shockwave hammer | `on("hit", radius=4, push=12, lift=8, effect=fx.wave(...))` |
 | whistle | `on("used", summon="my_wolf", most=1, sound=...)`: one with `b.tame` or `b.ride` belongs to the player |
 
+### When it did not work
+
+A `run=` that is all that happens costs nothing when its command did nothing. With `fails=` that goes for the whole reaction: the command comes first, and when it does nothing the player reads that line, keeps the
+item, and hears and sees nothing of the rest. That is for what may only be there once, needs room, or needs the right ground:
+
+```python
+from mcforall import fx, item, mod
+
+seed = item.draw("..gg..", ".gGGg.", "..gg..", "..bb..", ".bBBb.", "..bb..", g="#3f8f3a", G="#7ed06a", b="#5a3a1e", B="#8a5f34")
+mod.item("pig_seed", seed, lore={"en_us": "One pig for every meadow", "nl_nl": "Eén varken per weide"},
+         does=[item.on("used", run="execute unless entity @e[type=pig,distance=..20] run summon pig ~ ~ ~2", cost=1, effect=fx.burst("spark", "#9ff06a", 12),
+                       sound="block.composter.ready", fails={"en_us": "There is a pig here already", "nl_nl": "Er is hier al een varken"})])
+```
+
+A function of the game counts as done, unless it says `return fail`. All reactions to one click happen, also when the first of them used up the last item; only one that costs something itself then stays away.
+
+`lore` is a line below the name, or a list of them. Each may be a text or one per language, just as `title`; Bedrock players read the English one.
+
+### Wear and cost
+
 `lasts` makes it wear down: by one for every use and every blow, or by `cost`. For things that stack, `cost=1` takes one. `damage` and `swings` are those of its blow: an iron sword has 6 and 1.6.
 Nobody hurts their own tamed creatures.
 

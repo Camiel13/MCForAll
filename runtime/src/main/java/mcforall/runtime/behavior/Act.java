@@ -1,5 +1,6 @@
 package mcforall.runtime.behavior;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import mcforall.runtime.CarriedMob;
 import mcforall.runtime.Life;
@@ -17,6 +18,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Something that a creature does at once, made of whatever was asked for: play a clip, an effect and a sound, set or toggle a
@@ -33,6 +36,7 @@ final class Act {
     private final double heal;
     private final int count, most;
     private final boolean gone;
+    private final Set<String> keep;                       // the numbers that go along when it becomes something else, or null for all
     private final Map<String, Integer> add, set;
     private final com.google.gson.JsonElement say;
 
@@ -56,6 +60,7 @@ final class Act {
         count = (int) Behaviors.clampFinite(p.number("count", 1), 1, 1, 32);
         most = (int) Behaviors.clampFinite(p.number("most", 8), 8, 1, 64);
         gone = json.has("gone") && json.get("gone").getAsBoolean();
+        keep = json.has("keep") ? json.getAsJsonArray("keep").asList().stream().map(JsonElement::getAsString).collect(Collectors.toUnmodifiableSet()) : null;
         add = Scores.numbers(json, "add");
         set = Scores.numbers(json, "set");
         say = json.get("say");
@@ -89,10 +94,12 @@ final class Act {
         if (drop != null) mob.drop(level, drop, 0);
         if (summon != null) call(mob, level);
         if (run != null) {
+            mob.looks();
             level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(mob).withLevel(level)
                     .withPosition(mob.position()).withRotation(mob.getRotationVector()).withSuppressedOutput(), run);
+            mob.turned();
         }
-        if (become != null) mob.become(level, become);
+        if (become != null) mob.become(level, become, keep);
         else if (gone) mob.discard();
     }
 

@@ -160,6 +160,11 @@ public final class Fight extends Goal {
         return a.open(mob) || style.pick == Style.Pick.TURNS && mob.flight() != null && a.opens(mob, !up());
     }
 
+    /** Whether it would do the same twice in a row, while it is one that does not and there is something else. */
+    private boolean again(Attack a, Style style) {
+        return a == last && style.pick == Style.Pick.OTHER && attacks.stream().anyMatch(o -> o != a && o.open(mob) && o.possible(mob));
+    }
+
     private void think(LivingEntity target, Style style, boolean sees) {
         Attack best = null;
         if (style.pick == Style.Pick.TURNS) {
@@ -176,6 +181,7 @@ public final class Fight extends Goal {
         } else {
             double most = 0;
             for (int i = 0; i < attacks.size(); i++) {
+                if (again(attacks.get(i), style)) continue;
                 double w = wish(i, target, sees) * (attacks.get(i) == next ? 1.3 : 1);                       // it does not change its mind for nothing
                 if (w <= most) continue;
                 most = w;
@@ -198,7 +204,7 @@ public final class Fight extends Goal {
         Attack go = next.ready(mob) && next.fits(mob, target) ? next : null;
         if (go == null && style.pick != Style.Pick.TURNS && mob.tickCount - Math.max(since, rests) > PATIENCE / 2) {
             for (Attack a : attacks) {
-                if (a.ready(mob) && a.fits(mob, target) && (a != last || mob.tickCount - rests > PATIENCE) && (go == null || a.used() < go.used())) go = a;
+                if (a.ready(mob) && a.fits(mob, target) && (a != last || mob.tickCount - rests > PATIENCE && !again(a, style)) && (go == null || a.used() < go.used())) go = a;
             }
         }
         if (go == null) return false;

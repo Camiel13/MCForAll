@@ -1,9 +1,11 @@
 package mcforall.runtime.fx;
 
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
@@ -26,6 +28,11 @@ import java.util.function.Predicate;
 public final class Scenes {
     /** The name in a {@link PartPayload} that gives everything back, instead of beginning something. */
     static final Identifier RELEASE = Identifier.fromNamespaceAndPath("mcforall", "release");
+    /** The same for the time on the server, in {@code on}: every {@link #BEAT_EVERY} ticks to who has something on their screen, and 0 when that is over. So a camera does not run ahead of a slow server. */
+    public static final Identifier BEAT = Identifier.fromNamespaceAndPath("mcforall", "beat");
+    /** And for a new scene that takes over: what the old one held is let go, and its picture stays until the new one has its own. */
+    public static final Identifier TAKE = Identifier.fromNamespaceAndPath("mcforall", "take");
+    private static final int BEAT_EVERY = 2;
     private static final float SETTLED = 1;              // seconds after coming in: then a client has its world, and we know what it understands
 
     /** The camera of one player. {@code off}: from the entity that it goes along with to the place of the effect. */
@@ -61,6 +68,7 @@ public final class Scenes {
     private static final Map<UUID, Film> FILMS = new HashMap<>();
     private static final Map<UUID, Safe> SAFE = new HashMap<>();
     private static final Map<UUID, Long> RELEASED = new HashMap<>();
+    private static final Map<UUID, Long> WATCHING = new HashMap<>();     // until which tick there is something on their screen
     private static final List<Begun> BEGUN = new ArrayList<>();
     private static long turns;
 
@@ -68,12 +76,14 @@ public final class Scenes {
 
     static void register() {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(entity instanceof ServerPlayer p && safe(p)) || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY));
+        ServerTickEvents.END_SERVER_TICK.register(Scenes::beat);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
             if (player.level() instanceof ServerLevel level) Effects.later(level, SETTLED, () -> join(player, level));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             FILMS.remove(handler.getPlayer().getUUID());
+            WATCHING.remove(handler.getPlayer().getUUID());
             SAFE.remove(handler.getPlayer().getUUID());
         });
     }
@@ -82,13 +92,52 @@ public final class Scenes {
         return level.getServer().getTickCount();
     }
 
+    // ---- one clock for the server and the screens
+
+    private static void beat(MinecraftServer server) {
+        long now = server.getTickCount();
+        if (WATCHING.isEmpty() || now % BEAT_EVERY != 0) return;
+        WATCHING.entrySet().removeIf(e -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
+            if (player == null) return true;
+            tell(player, BEAT, now < e.getValue() ? (int) now : 0);
+            return now >= e.getValue();
+        });
+    }
+
+    private static void tell(ServerPlayer player, Identifier what, int tick) {
+        ServerPlayNetworking.send(player, new PartPayload(what, 0, Vec3.ZERO, 0, 1, 0, tick, 0));
+    }
+
+    /** Something begins on the screen of a Java player that lasts so many seconds. */
+    static void watches(ServerPlayer player, float seconds) {
+        if (seconds <= 0 || !(player.level() instanceof ServerLevel level)) return;
+        if (WATCHING.merge(player.getUUID(), now(level) + (long) Math.ceil(seconds * 20), Math::max) != null) tell(player, BEAT, (int) now(level));
+    }
+
+    /** A new scene begins for this player. What another one still held or wanted to do is over. */
+    static void take(ServerPlayer player, long turn) {
+        UUID id = player.getUUID();
+        if (!FILMS.containsKey(id) && !SAFE.containsKey(id)) return;
+        RELEASED.merge(id, turn, Math::max);
+        SAFE.remove(id);
+        if (Effects.plays(player)) tell(player, TAKE, 0);
+        else if (Effects.other().knows(player)) Effects.other().take(player);
+    }
+
+    /** Where the camera of this player was when their film began. */
+    public static CameraPath.Pose from(ServerPlayer player) {
+        Film f = FILMS.get(player.getUUID());
+        return f == null ? eyes(player) : f.from;
+    }
+
     // ---- where they look from
 
     static void film(ServerPlayer player, Part.Camera camera, Vec3 at, float yaw, float scale, Entity on, float late) {
         if (!(player.level() instanceof ServerLevel level)) return;
         Entity along = camera.ofViewer() ? player : on;
         Vec3 origin = camera.ofViewer() ? player.position() : at;
-        FILMS.put(player.getUUID(), new Film(player, level, camera, origin, along == null ? Vec3.ZERO : origin.subtract(along.position()), along, eyes(player), yaw, scale, now(level) - Math.round(late * 20)));
+        FILMS.put(player.getUUID(), new Film(player, level, camera, origin, along == null ? Vec3.ZERO : origin.subtract(along.position()), along, view(player), yaw, scale, now(level) - Math.round(late * 20)));
     }
 
     private static CameraPath.Pose eyes(ServerPlayer player) {
@@ -148,6 +197,7 @@ public final class Scenes {
         RELEASED.put(id, turn());
         FILMS.remove(id);
         SAFE.remove(id);
+        WATCHING.remove(id);
         FogZones.unveil(player);
         if (Effects.plays(player)) ServerPlayNetworking.send(player, new PartPayload(RELEASE, -1, Vec3.ZERO, 0, 1, 0, 0, 0));
         else if (Effects.other().knows(player)) Effects.other().release(player);

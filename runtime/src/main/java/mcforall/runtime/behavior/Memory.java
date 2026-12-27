@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,6 +87,13 @@ public final class Memory {
     private static void put(Map<String, Integer> to, String name, int value) {
         if (value == 0) to.remove(name);
         else to.put(name, value);
+    }
+
+    /** Forget all other numbers. */
+    public void only(Set<String> names) {
+        own.keySet().retainAll(names);
+        for (Map<String, Integer> of : players.values()) of.keySet().removeIf(n -> !names.contains(OF_PLAYER + n));
+        players.values().removeIf(Map::isEmpty);
     }
 
     /** All of it as one line of text, empty when it remembers nothing. */

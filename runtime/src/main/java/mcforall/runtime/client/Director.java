@@ -7,6 +7,7 @@ import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.Part;
 import mcforall.runtime.fx.PartPayload;
+import mcforall.runtime.fx.Scenes;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
@@ -43,7 +44,11 @@ public final class Director {
     }
 
     private static final Map<String, Float> HIDDEN = new HashMap<>();
-    private static int ticks;
+    private static double clock, base, drift;             // ticks; what it is more than that of the server; how far it is ahead
+    private static float pace = 1;                        // how fast it goes now
+    private static boolean told;                          // whether the server tells its time now
+    private static int quiet;                             // ticks since it last did
+    private static CameraPath.Pose shown;
     private static ClientLevel world;
     private static Film film;
     private static CameraType view, before;
@@ -53,10 +58,27 @@ public final class Director {
 
     /** Seconds, that stand still when the game does. */
     static float now() {
-        return (ticks + Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true)) / 20f;
+        return (float) ((clock + pace * Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true)) / 20);
+    }
+
+    /** The time on the server. The screen goes along with that: what belongs together stays together, also when the server is slow for a moment. */
+    private static void beat(int tick) {
+        if (tick != 0 && !told) base = clock - tick;
+        told = tick != 0;
+        quiet = 0;
+        drift = told ? clock - base - tick : 0;
     }
 
     static void receive(PartPayload p) {
+        if (p.effect().equals(Scenes.BEAT)) {
+            beat(p.on());
+            return;
+        }
+        if (p.effect().equals(Scenes.TAKE)) {
+            noLook = noWalk = 0;
+            HIDDEN.clear();
+            return;
+        }
         EffectDefinition d = Effects.get(p.effect());
         Minecraft mc = Minecraft.getInstance();
         if (p.part() < 0) clear();
@@ -65,7 +87,11 @@ public final class Director {
             case Part.Shake s -> Shake.start(s, p.strength());
             case Part.Flash f -> Cover.start(f, p.strength());
             case Part.Fade f -> Cover.start(f, p.late());
-            case Part.Camera c -> film = new Film(c, p, mc.player);
+            case Part.Camera c -> {
+                CameraPath.Pose from = film == null ? null : shown;
+                film = new Film(c, p, mc.player);
+                film.from = from;                          // it goes on from where the last one was
+            }
             case Part.View v -> {
                 view = CameraType.valueOf(v.of().equals("third_person") ? "THIRD_PERSON_BACK" : v.of().toUpperCase(Locale.ROOT));
                 viewed = now() + v.seconds() - p.late();
@@ -82,7 +108,9 @@ public final class Director {
     }
 
     static void tick(ClientLevel level) {
-        ticks++;
+        clock += pace;
+        quiet++;
+        pace = told ? CameraPath.pace(drift, quiet) : 1;
         LocalPlayer player = Minecraft.getInstance().player;
         if (level != world || player == null || player.isDeadOrDying()) clear();
         world = level;
@@ -108,6 +136,8 @@ public final class Director {
     static void clear() {
         film = null;
         view = null;
+        shown = null;
+        told = false;
         noLook = noWalk = 0;
         HIDDEN.clear();
         Shake.clear();
@@ -123,7 +153,7 @@ public final class Director {
                 : new CameraPath.Pose(at, yaw, pitch);
         if (film.from == null) film.from = eyes;
         Vec3 origin = film.camera.follow() && film.on != null && !film.on.isRemoved() ? film.on.getPosition(partial).add(film.off) : film.at;
-        return CameraPath.at(film.camera, now() - film.since, origin, film.yaw, film.scale, film.from, eyes, player.level(), player);
+        return shown = CameraPath.at(film.camera, now() - film.since, origin, film.yaw, film.scale, film.from, eyes, player.level(), player);
     }
 
     public static boolean holdsHead() {

@@ -68,6 +68,9 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     /** What it is about: a place, the way it goes, and who is there, or null. */
     public record Aim(Vec3 at, Vec3 way, LivingEntity who) {}
 
+    /** Whom a deed with a radius reaches. {@code from}: everyone along the line from there to its place, or null for around its place. {@code cover}: not who is behind a block. */
+    public record Reach(Vec3 from, boolean cover) {}
+
     public static Deed of(JsonObject o) {
         return new Deed(id(o, "effect"), text(o, "at"), id(o, "ray"), Life.sound(o.get("sound")), (float) number(o, "damage"), (float) number(o, "heal"), (float) number(o, "burn"), Inflict.of(o),
                 number(o, "push") / 20, number(o, "lift") / 20, id(o, "throw"), number(o, "speed") / 20, number(o, "spread"), id(o, "summon"), (int) number(o, "count"), (int) number(o, "most"),
@@ -128,6 +131,11 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     /** All of it. {@code doer}: null for a block. {@code aim}: what it is for, which may be the doer itself. {@code hand}: where things and rays leave from, and which way it looks.
      * {@code done}: see touch. */
     public void run(LivingEntity doer, ServerLevel level, Aim aim, Aim hand, Set<LivingEntity> done) {
+        run(doer, level, aim, hand, done, null);
+    }
+
+    /** {@code reach}: whom it touches, or null for everyone around its place. */
+    public void run(LivingEntity doer, ServerLevel level, Aim aim, Aim hand, Set<LivingEntity> done, Reach reach) {
         Vec3 at = aim.at(), look = hand.way();
         LivingEntity who = aim.who();
         boolean self = who != null && who == doer;
@@ -142,24 +150,68 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         if (sound != null) {
             mcforall.runtime.fx.Sounds.play(level, sound, at, doer == null ? SoundSource.BLOCKS : doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f, p -> true);
         }
-        if (touches()) touch(doer, level, aim, look, done);
+        if (touches()) touch(doer, level, aim, look, done, reach);
         for (int i = 0; toss != null && i < count; i++) toss(doer, level, hand, self ? null : aim);
         if (summon != null) call(doer, level, self ? doer.position().add(new Vec3(look.x, 0, look.z).normalize().scale(doer.getBbWidth() / 2 + 1.7)) : at);
         if (teleport) go(doer, level, aim, look);
-        if (run != null) {
-            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(doer != null ? doer : who).withLevel(level)
-                    .withPosition(self ? doer.position() : at).withRotation(doer == null ? net.minecraft.world.phys.Vec2.ZERO : doer.getRotationVector()).withSuppressedOutput(), run);
-        }
+        if (run != null) command(doer, level, aim);
+    }
+
+    /** Its command alone. Whether it did something: a condition that does not hold, a creature that does not fit or a block that is there already is nothing.
+     * A function without return gives no answer, just as a condition that does not hold, so what ends in one counts as done. */
+    boolean command(LivingEntity doer, ServerLevel level, Aim aim) {
+        LivingEntity who = aim.who();
+        int[] said = {0, 0};
+        if (doer instanceof CarriedMob m) m.looks();
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withEntity(doer != null ? doer : who).withLevel(level)
+                .withPosition(who != null && who == doer ? doer.position() : aim.at()).withRotation(doer == null ? net.minecraft.world.phys.Vec2.ZERO : doer.getRotationVector()).withSuppressedOutput()
+                .withCallback((ok, n) -> said[ok ? 1 : 0]++), run);
+        if (doer instanceof CarriedMob m) m.turned();
+        return said[1] > 0 || said[0] == 0 && (!run.startsWith("execute ") || run.contains(" run function "));
+    }
+
+    /** Whether a command is all of it. */
+    boolean commands() {
+        return run != null && effect == null && ray == null && sound == null && !touches() && toss == null && summon == null && !teleport;
+    }
+
+    /** The same without its command. */
+    Deed quiet() {
+        return new Deed(effect, at, ray, sound, damage, heal, burn, inflict, push, lift, toss, speed, spread, summon, count, most, teleport, null, radius);
     }
 
     /** What it does to whom it is for, or to everyone around that place. {@code done}: who had it already and is left out, or null. */
-    public void touch(LivingEntity doer, ServerLevel level, Aim aim, Vec3 look, Set<LivingEntity> done) {
-        Vec3 middle = aim.at();
+    public void touch(LivingEntity doer, ServerLevel level, Aim aim, Vec3 look, Set<LivingEntity> done, Reach reach) {
+        Vec3 middle = aim.at(), from = reach == null || reach.from() == null ? middle : reach.from();
         List<LivingEntity> to = radius <= 0 ? aim.who() == null ? List.of() : List.of(aim.who())
-                : level.getEntitiesOfClass(LivingEntity.class, new AABB(middle, middle).inflate(radius),
+                : level.getEntitiesOfClass(LivingEntity.class, new AABB(from, middle).inflate(radius),
                         e -> e != doer && e.isAlive() && !e.isSpectator() && !(e instanceof CarriedMob m && m.definition().scenery())
-                                && e.getBoundingBox().distanceToSqr(middle) <= radius * radius);
+                                && (from == middle ? e.getBoundingBox().distanceToSqr(middle) <= radius * radius : along(e.getBoundingBox(), from, middle))
+                                && (reach == null || !reach.cover() || seen(level, doer, from == middle ? middle.add(0, 0.3, 0) : nearest(e.getBoundingBox().getCenter(), from, middle), e)));
         for (LivingEntity e : to) if (done == null || done.add(e)) touch(doer, level, e, look);
+    }
+
+    /** Whether a box is that near to a line. */
+    private boolean along(AABB box, Vec3 from, Vec3 to) {
+        AABB wide = box.inflate(radius);
+        if (!wide.contains(from) && !wide.contains(to) && wide.clip(from, to).isEmpty()) return false;
+        double steps = Math.ceil(from.distanceTo(to) / 0.25);                     // the corners of the wide box are further away than that
+        for (int i = 0; i <= steps; i++) if (box.distanceToSqr(from.lerp(to, i / Math.max(1, steps))) <= radius * radius) return true;
+        return false;
+    }
+
+    private static Vec3 nearest(Vec3 p, Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        return from.add(way.scale(Math.clamp(p.subtract(from).dot(way) / Math.max(1e-6, way.lengthSqr()), 0, 1)));
+    }
+
+    /** Whether no block is between a place and the feet, the middle or the head of somebody. */
+    private static boolean seen(ServerLevel level, LivingEntity doer, Vec3 from, LivingEntity e) {
+        for (double high : new double[]{0.1, 0.5, 0.95}) {
+            Vec3 to = e.position().add(0, e.getBbHeight() * high, 0);
+            if (level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, doer == null ? e : doer)).getType() == HitResult.Type.MISS) return true;
+        }
+        return false;
     }
 
     private void touch(LivingEntity doer, ServerLevel level, LivingEntity e, Vec3 look) {

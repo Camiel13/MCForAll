@@ -77,6 +77,10 @@ mod.item("dream_stone", item.draw(".PP.", "PLPP", "PPPP", ".PP.", P="#8a6ad0", L
 - `hud=True` leaves the HUD. `radius`, `around` and `follow` are those of the camera.
 - What you add lies over it: `fx.scene(...) + fx.title("The Old Cap").after(2)`.
 - Who joins in the middle comes in at the right moment, and who leaves gets everything back.
+- A new scene takes over from one that still goes on, also with other players around: the camera goes on from where it was, what the old one held is let go, and what it still wanted to do does not come any more. So for something
+  that takes nobody knows how long, let the last shot of the first scene wait with a long `hold=30`, and begin the second one at the moment that it is ready. A new `fx.fade` takes the place of an old one in the same way.
+- Its time is that of the server. When that is busy, such as while a large structure is put down, the picture waits for it, so the camera, the creatures, the blocks and the words stay together.
+- `back=1` flies in a straight line to the eyes of the player, also through a hill. From far away, or from below, `back=0` is better.
 - To stop it early: `/mcfa release <players>`, or `Mcfa.release(player)` from [Java](integrate.md). That gives camera, controls, HUD and view back at once.
 - `fx.safe` alone is for a moment in which somebody cannot defend themselves. Falling out of the world and `/kill` still work.
 

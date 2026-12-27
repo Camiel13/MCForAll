@@ -107,6 +107,11 @@ def definition(mod: Mod, it: ir.Item) -> dict:
             **({"press": {"pose": it.press.pose, "full": number(it.press.full), "guard": number(it.press.guard)}} if it.press else {})}
 
 
+def lore_key(mod: Mod, it: ir.Item, line: int) -> str:
+    """What a line below its name is called in the files with languages."""
+    return f"{'block' if it.block else 'item'}.{mod.id}.{it.name}.lore.{line}"
+
+
 def stack(mod: Mod, it: ir.Item) -> dict:
     """One of them, as the game writes it down in this version."""
     def text(**what):
@@ -119,7 +124,7 @@ def stack(mod: Mod, it: ir.Item) -> dict:
         if wait := max((b.params["cooldown"] for b in it.does), default=0):      # a group of its own, or every item of ours would wait
             out["minecraft:use_cooldown"] = {"seconds": number(wait), "cooldown_group": own}
     if it.lore:
-        out["minecraft:lore"] = [text(text=line, color="gray", italic=False) for line in it.lore]
+        out["minecraft:lore"] = [text(**({"text": line} if isinstance(line, str) else {"translate": lore_key(mod, it, i), "fallback": line["en_us"]}), color="gray", italic=False) for i, line in enumerate(it.lore)]
     if it.enchanted:
         from .enchantments import enchanted
         out["minecraft:enchantments"] = enchanted(mod, it)

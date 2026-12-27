@@ -50,6 +50,11 @@ public final class Scores {
             if (opens != null) Menus.ask(who, opens);
         }
 
+        /** Whether it changes or says nothing at all. */
+        boolean nothing() {
+            return set.isEmpty() && add.isEmpty() && (say == null || say.isJsonNull()) && earn == null && opens == null;
+        }
+
         /** Only those of the world, once for whatever number of players. */
         void world(MinecraftServer server) {
             change(server, null, true);

@@ -207,6 +207,11 @@ final class BedrockEffects implements Effects.Other {
     }
 
     @Override
+    public void take(ServerPlayer player) {
+        screen.take(player);
+    }
+
+    @Override
     public void release(ServerPlayer player) {
         GeyserConnection connection = connection(player);
         if (connection == null) return;

@@ -244,7 +244,7 @@ def _logic(args):
     found = {n: logic.play(mod, mod.entities[n]) for n in ([args.name] if args.name else mod.entities)}
     return ({"entities": {n: {"known": f.known, "states": f.states, "ways": [{"what": what.strip(), "way": way} for what, way in f.ways],
                               "issues": [{"level": level, "cause": cause, "fix": fix, "never": never} for level, cause, fix, never in f.issues]} for n, f in found.items()}},
-            "\n".join(line for n, f in found.items() for line in logic.text(mod, mod.entities[n], f)) or "this project has no entities")
+            "\n".join(line for n, f in found.items() for line in logic.text(mod, mod.entities[n], f)) or "this project has no entities", True)
 
 
 def _known(mod, names) -> None:

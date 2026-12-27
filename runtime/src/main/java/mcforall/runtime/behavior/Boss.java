@@ -18,6 +18,7 @@ final class Boss implements Behavior {
     private final BossEvent.BossBarColor color;
     private final BossEvent.BossBarOverlay parts;
     private ServerBossEvent bar;
+    private boolean gone;
 
     Boss(CarriedMob mob, Behaviors.Params p) {
         within = Behaviors.clampFinite(p.number("within", 40), 40, 4, 128);
@@ -29,7 +30,7 @@ final class Boss implements Behavior {
 
     @Override
     public void tick(CarriedMob mob) {
-        if (mob.tickCount % EVERY != 0 || !(mob.level() instanceof ServerLevel level)) return;
+        if (gone || mob.tickCount % EVERY != 0 || !(mob.level() instanceof ServerLevel level)) return;
         if (bar == null) {
             //? if >=26.1
             bar = new ServerBossEvent(java.util.UUID.randomUUID(), mob.getDisplayName(), color, parts);
@@ -48,6 +49,7 @@ final class Boss implements Behavior {
 
     @Override
     public void removed(CarriedMob mob) {
+        gone = true;                                       // in the tick in which it goes, the others in its list may still have their turn
         if (bar != null) bar.removeAllPlayers();
     }
 }

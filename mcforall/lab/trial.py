@@ -49,6 +49,14 @@ def clear(radius: int = 48) -> None:
     lab.clear(radius)
 
 
+def whole() -> int:
+    """Make the field as it was before the first test: whole ground, nobody there, noon, no rain, and no numbers of players or the world. Gives how many blocks were not as they should be."""
+    v, low, square = lab.VIEWER, lab.GROUND, "fill -16 {} -16 16 {} 16 minecraft:{}"
+    cmd("kill @e[type=!minecraft:player]", "time set noon", "weather clear", f"scoreboard players reset {v}", "scoreboard players reset world")
+    said = cmd(*(square.format(low + a, low + b, block) for a, b, block in ((-1, -1, "grass_block"), (-3, -2, "dirt"), (-24, -4, "stone"), (0, 20, "air"), (21, 40, "air"))))
+    return sum(int(n) for x in said for n in re.findall(r"filled (\d+)", x))
+
+
 @contextmanager
 def no_craters():
     """While this lasts, explosions leave the ground whole: what comes next would stand in the hole. Also a decorator."""

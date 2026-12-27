@@ -71,6 +71,9 @@ public final class Effects {
         /** Gives everything back that {@link #screen} took, now. */
         default void release(ServerPlayer player) {}
 
+        /** A new scene takes over: lets go of what the old one held, but its picture stays. */
+        default void take(ServerPlayer player) {}
+
         /** Go from one fog to another; null is clear air. */
         default void fog(ServerPlayer player, FogDefinition from, FogDefinition to) {}
     }
@@ -329,7 +332,7 @@ public final class Effects {
             double far = Math.sqrt(e.distanceToSqr(at)) / radius;
             if (far >= 1 || e.isSpectator() || e instanceof net.minecraft.world.entity.player.Player p && p.isCreative() || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))) continue;
             float seen = ServerExplosion.getSeenPercent(at, e);
-            float hit = (float) ((1 - far * 0.8) * seen);
+            float hit = (float) ((blast.even() ? 1 : 1 - far * 0.8) * seen);
             if (blast.damage() > 0 && hit > 0) e.hurtServer(level, damage, blast.damage() * hit);
             Vec3 away = e.getEyePosition().subtract(at);
             if (away.lengthSqr() > 1e-4) {

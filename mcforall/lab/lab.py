@@ -45,7 +45,8 @@ NEWER = {"-XX:+UseCompactObjectHeaders": 25, "--sun-misc-unsafe-memory-access=al
 NEED = {"server": 900, "client": 1100, "bedrock": 1800}  # MB that must be free before a start
 GROUND = -60                                           # feet height on the flat world
 
-FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("dirt", 2), ("grass_block", 1))],
+DEEP = 64                                              # layers of stone below it, so that a cellar, a mine or a hole fits
+FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("stone", DEEP), ("dirt", 2), ("grass_block", 1))],
         "biome": "minecraft:plains"}
 VOID = {"layers": [{"block": "minecraft:air", "height": 1}], "biome": "minecraft:plains"}
 FLAT_WORLD, HALL = "flat", "hall"                      # endless grass for trials, and nothing but a corridor with platforms to show things: hall.py
@@ -444,9 +445,12 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         mods += [download.helper(m) for m in paths.VERSIONS.get("geyser_with", [])]     # they translate for a Geyser of another version
     _room_for(SERVER)
     level, ground, about = WORLDS[world]
-    if fresh or _read(folder / about).decode() != game:       # a world does not go back to an older game
+    marked = game if world == HALL else f"{game}, {DEEP} deep"
+    if fresh or _read(folder / about).decode() != marked:     # a world does not go back to an older game
         shutil.rmtree(folder / level, ignore_errors=True)
     new_world = not (folder / level).is_dir()
+    if new_world and world != HALL:
+        _deeper(folder / level / "datapacks" / "deep", game)
     _mods(folder, mods)
     (folder / "eula.txt").write_text("eula=true\n")
     password = secrets.token_hex(16)
@@ -462,7 +466,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game, "world": world})
     live.begin(mods)
-    (folder / about).write_text(game)
+    (folder / about).write_text(marked)
     shutil.rmtree(folder / "tmp", ignore_errors=True)  # Geyser unpacks a library there at every start and leaves it; /tmp is often memory
     (folder / "tmp").mkdir()
     p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Dmcforall.live={live.folder()}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
@@ -480,6 +484,18 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
             hall.begin()
     _tidy(SERVER)
     return time.monotonic() - began
+
+
+def _deeper(pack: Path, game: str) -> None:
+    """The world begins so much lower than usual, and the ground stays at the height where it always was."""
+    with zipfile.ZipFile(download.client_jar(game)) as z:
+        land = json.loads(z.read("data/minecraft/dimension_type/overworld.json"))
+    for name, more in (("min_y", -DEEP), ("height", DEEP), ("logical_height", DEEP)):
+        land[name] += more
+    file = pack / "data/minecraft/dimension_type/overworld.json"
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps(land))
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "Deep ground", "pack_format": 48, "supported_formats": [48, 9999], "min_format": 48, "max_format": 9999}}))
 
 
 def world() -> str:

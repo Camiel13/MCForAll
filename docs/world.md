@@ -72,7 +72,8 @@ mod.entity(
 
 - **Events**: `used` (a player uses `item` on it; `"empty"` is a bare hand), `hurt`, `kill`, `target` and `calm` (it gets an enemy, it has none any
   more), `low` (health below the share `below`), `near` and `away` (a player comes `within` so many blocks, the last one leaves), `spawn`, `every`
-  so many seconds, `day` and `night`, `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, and `when`: what `when=` says becomes true.
+  so many seconds, `day` and `night`, `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, `when`: what `when=` says becomes true, and
+  `dying`: [a blow would kill it, and does not](#not-dead-yet).
 - **What it does**: `clip`, `effect`, `sound`, `flag` or `toggle`, `add` or `set` a [number](#what-it-remembers), `drop`, `heal`, `summon` with `count` and `most`, `variant` to look like another of its [variants](#not-all-the-same-and-young-ones), `become` another entity of the mod (a chest that bites, a troll that turns to stone), `gone=True` to
   disappear, or `run` a command such as `"effect give @p speed 10"`. For `used`, `use="consume"` takes the item and `"wear"` wears it down, by `cost`.
 - **A click gets one reaction**: the first `b.on("used", ...)` that fits what is in the hand and its `when`. So put the special ones, such as the third gift, before the usual one. Of every other event all reactions happen.
@@ -175,6 +176,27 @@ mod.scenery("altar", altar, width=1.0, height=1.5, solid=(1, 1, 1),
 `/mcfa wild crystal` says in which land it stands, and whether it could stand where you are. Land where players were before stays as it is, unless you ask for it with `b.scatter(..., old=True)`: then every piece of old land
 gets it once, when somebody comes there again. Places where players spent more than 20 minutes stay empty, so nothing appears in a house.
 
+### Not dead yet
+
+With `b.on("dying", ...)` the blow that takes its last health does not kill it. It keeps one point, gets what `heal=` adds, does what you say and goes on; the next time it dies, unless you give a `cooldown=`. `on("low", ...)` is something
+else: that happens while it still lives, so who kills it with one big blow skips it. What has to happen in any case, such as a second form, belongs in `dying`. With `one_of=` a reaction does one thing out of a list, and never the same twice in a row.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+m = Model("knight")
+m.bone("body", (0, 8, 0)).box((8, 12, 5), mat.metal("#8a93a0"), center=(0, 14, 0))
+m.clip("idle", 2, loop=True).rotate("body", {0: (0, 0, 0), 1: (2, 0, 0), 2: (0, 0, 0)}, ease="smooth")
+m.clip("kneel", 3).rotate("body", {0: (0, 0, 0), 0.6: (30, 0, 0), 2.4: (30, 0, 0), 3: (0, 0, 0)}, ease="smooth").move("body", {0: (0, 0, 0), 0.6: (0, -6, 0), 2.4: (0, -6, 0), 3: (0, 0, 0)}, ease="smooth")
+m.clip("salute", 1).rotate("body", {0: (0, 0, 0), 0.5: (-12, 0, 0), 1: (0, 0, 0)}, ease="smooth")
+m.clip("look", 1.5).rotate("body", {0: (0, 0, 0), 0.4: (0, 25, 0), 1.1: (0, -25, 0), 1.5: (0, 0, 0)}, ease="smooth")
+
+mod.entity("knight", m, width=0.8, height=1.3, health=20, behavior=[
+    b.wander(), b.hunt(),
+    b.on("dying", clip="kneel", stay=True, heal=9, flag="humble", effect=fx.burst("spark", "#ffe9a0", 20), sound="item.totem.use"),
+    b.on("every", every=8, one_of=[{"clip": "salute", "sound": "item.armor.equip_iron"}, {"clip": "look"}, {"effect": fx.burst("spark", "#cfd6e0", 6)}])])
+```
+
 ## What it remembers
 
 A flag is on or off. For everything that has more than two states a creature remembers whole numbers, by names that you choose. They all start at 0, and stay when the world is closed.
@@ -183,7 +205,30 @@ A flag is on or off. For everything that has more than two states a creature rem
 - `when` compares them: `>=`, `<=`, `==`, `!=`, `>` or `<`. `b.on("when", when="fed>=3", ...)` happens once, at the moment that it becomes true.
 - A name that begins with `player.` belongs to one player, and to this creature: who uses it, hurts it, is killed by it, becomes its enemy, or comes near. So `"player.gifts>=3"` is only true for who gave three.
 - A bone, a light and an effect only know flags: let `b.on("when", ..., flag="full")` turn one on.
-- `become` takes all of it along. `/mcfa number <who> fed` shows a number, and with a value behind it changes it.
+- `/mcfa number <who> fed` shows a number, and with a value behind it changes it.
+
+### What goes along when it becomes something else
+
+`become=` puts another entity of the mod in its place, with the same owner, name, enemy, variant and numbers. Its flags and its health do not go along: the new one begins with none and with full health. So a count goes on where it was,
+which is what you want for how often somebody fed it, and not for how long a form lasts: a second form that waits for `turn>=5` as well would be over in the same moment. `mcfa check` warns about that. `keep=` says which numbers go along:
+
+```python
+from mcforall import Model, behavior as b, mat, mod
+
+def slime(name, size, color):
+    m = Model(name)
+    m.bone("body").box((size, size, size), mat.color(color), center=(0, size / 2, 0))
+    return m
+
+# Every form lasts five seconds and counts by itself; how often it was fed stays
+mod.entity("blob", slime("blob", 8, "#5fae5a"), title="Blob", health=20, behavior=[
+    b.wander(), b.boss(), b.on("used", item="slime_ball", use="consume", add="fed"),
+    b.on("every", every=1, add="turn"), b.on("when", when="turn>=5", become="big_blob", keep="fed")])
+mod.entity("big_blob", slime("big_blob", 16, "#3f8f5a"), title="Big blob", health=60, behavior=[
+    b.wander(), b.boss(), b.on("every", every=1, add="turn"), b.on("when", when="turn>=5&fed>=3", gone=True), b.on("when", when="turn>=8", become="blob", keep=False)])
+```
+
+`keep=True` is all of them and the usual way, `keep=False` none, `keep=("fed", "player.gifts")` these two.
 
 ## Numbers of a player, a team and the server
 

@@ -78,7 +78,8 @@ class Glow(Part):
 
 @dataclass
 class Blast(Part):
-    """What an effect does to the world. damage: in the middle; it gets less with the distance, and blocks give cover.
+    """What an effect does to the world. damage: in the middle; at the edge of the radius a fifth of that is left, and blocks give cover.
+    even: the same damage everywhere within the radius, such as for a trap or a floor that burns.
     radius: in blocks. blocks: makes a crater (off by default): each block holds out as long as vanilla says, and nothing
     breaks while the game rule mobGriefing is off. fire: leaves fire behind, by the same rule."""
     kind = "blast"
@@ -87,6 +88,7 @@ class Blast(Part):
     knockback: float = 1.0
     blocks: bool = False
     fire: bool = False
+    even: bool = False
 
 
 @dataclass

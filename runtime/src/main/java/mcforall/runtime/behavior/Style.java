@@ -10,7 +10,7 @@ import java.util.List;
  * ground it does not leave. What a project does not say follows from its size and from its attacks, see {@link #resolve}.
  */
 public final class Style implements Behavior {
-    enum Pick { MIX, TURNS, FIRST }
+    enum Pick { MIX, OTHER, TURNS, FIRST }
 
     private static final double UNKNOWN = -1;
 

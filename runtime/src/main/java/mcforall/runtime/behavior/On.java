@@ -1,5 +1,8 @@
 package mcforall.runtime.behavior;
 
+import com.google.gson.JsonElement;
+import java.util.ArrayList;
+import java.util.List;
 import mcforall.runtime.CarriedMob;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -14,7 +17,8 @@ import net.minecraft.world.level.storage.ValueOutput;
  * When something happens it does an {@link Act}. {@code event}: "used" (a player uses {@code item} on it), "hurt", "kill",
  * "target" and "calm" (it gets an enemy, and has none any more), "low" (less than the share {@code below} of its health),
  * "near" and "away" (a player comes within {@code within} blocks, and the last one leaves), "spawn" (once in its life),
- * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), and "hit" (a body hits something faster than {@code over} blocks per second, or a creature somebody with {@link Collide}).
+ * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), "hit" (a body hits something faster than {@code over} blocks per second, or a creature somebody with {@link Collide}),
+ * and "dying" (a blow takes its last health, and it goes on). {@code steps}: others to do, of which it does one each time.
  */
 final class On implements Behavior {
     private final String event, when, use, key;
@@ -22,7 +26,8 @@ final class On implements Behavior {
     private final double within, below, chance, over;
     private final int every, cooldown, cost;
     private final Act act;
-    private int left, ready;
+    private final List<Act> either = new ArrayList<>();    // one of these each time, and not the same twice in a row
+    private int left, ready, took = -1;
     private Boolean was;
     private Player last;                                   // who was near
 
@@ -40,6 +45,7 @@ final class On implements Behavior {
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 0), 0, 0, 86400) * 20);
         cost = (int) Behaviors.clampFinite(p.number("cost", 1), 1, 1, 99);
         act = new Act(p);
+        if (p.json().has("steps")) for (JsonElement e : p.json().getAsJsonArray("steps")) either.add(new Act(new Behaviors.Params(e.getAsJsonObject(), either.size())));
         left = every;
     }
 
@@ -50,7 +56,15 @@ final class On implements Behavior {
     private void go(CarriedMob mob, Player who) {
         if (!may(mob, who)) return;
         ready = mob.tickCount + cooldown;
-        if (chance >= 1 || mob.getRandom().nextDouble() < chance) act.run(mob, who);
+        if (chance >= 1 || mob.getRandom().nextDouble() < chance) run(mob, who);
+    }
+
+    private void run(CarriedMob mob, Player who) {
+        act.run(mob, who);
+        if (either.isEmpty()) return;
+        int next = mob.getRandom().nextInt(took < 0 ? either.size() : either.size() - 1);
+        took = took >= 0 && next >= took ? next + 1 : next;
+        either.get(took).run(mob, who);
     }
 
     @Override
@@ -66,6 +80,19 @@ final class On implements Behavior {
     @Override
     public void hurt(CarriedMob mob, DamageSource source, float amount) {
         if (event.equals("hurt")) go(mob, source.getEntity() instanceof Player p ? p : null);
+    }
+
+    /** Once, or again after its cooldown. */
+    @Override
+    public boolean dying(CarriedMob mob, DamageSource source) {
+        if (!event.equals("dying") || was != null && cooldown == 0 || mob.tickCount < ready) return false;
+        Player who = source.getEntity() instanceof Player p ? p : null;
+        if (!mob.holds(when, who) || chance < 1 && mob.getRandom().nextDouble() >= chance) return false;
+        was = true;
+        ready = mob.tickCount + cooldown;
+        mob.setHealth(1);
+        run(mob, who);
+        return true;
     }
 
     @Override

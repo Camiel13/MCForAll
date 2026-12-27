@@ -807,8 +807,8 @@ public class CarriedMob extends PathfinderMob {
         return PlacingItem.of(definition());
     }
 
-    /** Turn into another creature, at the same place and with the same owner and name. */
-    public void become(ServerLevel level, Identifier other) {
+    /** Turn into another creature, at the same place and with the same owner and name. {@code keep}: the numbers that go along, or null for all of them. */
+    public void become(ServerLevel level, Identifier other, java.util.Set<String> keep) {
         EntityType<?> type = CarriedTypes.type(other);
         if (type == null || !(type.create(level, EntitySpawnReason.CONVERSION) instanceof CarriedMob m)) return;
         m.snapTo(getX(), getY(), getZ(), getYRot(), getXRot());
@@ -818,6 +818,7 @@ public class CarriedMob extends PathfinderMob {
         m.wild = wild;
         if (owner != null) m.setFlag("tame", true);
         m.memory().read(memory().write());
+        if (keep != null) m.memory().only(keep);
         m.variant(m.definition().variant(definition().variants().get(variant()).name()));
         if (home != null && m.home != null && home.place() != null) m.home.place(home.place());
         m.setCustomName(getCustomName());
@@ -945,6 +946,13 @@ public class CarriedMob extends PathfinderMob {
             worn += had - getHealth();
             setHealth(had);
         }
+        return true;
+    }
+
+    /** Whether the blow that takes its last health kills it: not when one of its reactions waits for that. */
+    boolean falls(DamageSource source) {
+        if (behaviors == null || isRemoved() || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return true;
+        for (Behavior b : behaviors) if (b.dying(this, source)) return false;
         return true;
     }
 
@@ -1231,9 +1239,40 @@ public class CarriedMob extends PathfinderMob {
         setAttached(McForAll.FLAGS, List.copyOf(next));
     }
 
+    private static final byte TURNED = 101;
+    private float looked = Float.NaN;                      // the way it looked when it was last asked, NaN before its first tick
+    private int turns;                                     // client: ticks in which its body goes along with it
+
+    /** Whether something else than itself turned it, such as a command: then its body looks that way at once, or its clip, its effects and a camera on it would go the old way. */
+    public void turned() {
+        if (level().isClientSide() || body != null || still() || isPassenger() || isVehicle()) return;
+        float now = getYRot();
+        if (!Float.isNaN(looked) && Math.abs(Mth.wrapDegrees(now - looked)) < 0.5f) return;
+        boolean first = Float.isNaN(looked);
+        looked = yBodyRot = yBodyRotO = yHeadRot = yHeadRotO = now;
+        if (!first) level().broadcastEntityEvent(this, TURNED);
+    }
+
+    /** From here on a turn is not its own, until {@link #turned}. */
+    public void looks() {
+        if (!Float.isNaN(looked)) looked = getYRot();
+    }
+
+    @Override
+    public void handleEntityEvent(byte id) {
+        if (id == TURNED) turns = 5;                       // it hears the new way in the same tick, and goes there in three
+        else super.handleEntityEvent(id);
+    }
+
     @Override
     public void tick() {
+        turned();
         super.tick();
+        looked = getYRot();
+        if (turns > 0 && level().isClientSide()) {
+            turns--;
+            yBodyRot = yBodyRotO = getYRot();
+        }
         if (passing() && definition().life().wild().monster() && level().getDifficulty() == Difficulty.PEACEFUL && !level().isClientSide()) discard();
         if (level().isClientSide()) {
             if (definition().turnsFreely() && !definition().leans()) followPlaces();
@@ -1263,10 +1302,14 @@ public class CarriedMob extends PathfinderMob {
         if (level() instanceof ServerLevel level) {
             playCues(level);
             if (tickCount <= 1 && body != null && getAttached(McForAll.TURN) instanceof Quaternionfc lay) body.lay(new Quaternionf(lay));
-            if (behaviors != null) for (Behavior b : behaviors) b.tick(this);
+            if (behaviors != null) for (Behavior b : behaviors) {
+                b.tick(this);
+                if (isRemoved()) return;                    // it became something else, or went away
+            }
             followOrder();
             carry(level);
         }
+        looked = getYRot();
     }
 
     /** Where one of the things that it always has comes out, and which way that goes. Null when there is no such place. */

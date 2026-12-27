@@ -433,7 +433,7 @@ class Mod:
         """Add an item to carry: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. `/mcfa give <mod id>:<name>` gives one, and it is in the creative menu of Java.
 
         picture: shapes of `art`, `item.draw(...)`, a Model, a bone of one (the staff that a creature holds, with what hangs on it), or the path of a square .png of 16, 32 or 64 pixels. tool: hold it by its lower left corner, as a sword; a model then has its
-        handle at the bottom. title: its name, or one per language. lore: lines of text below the name. glint: shine as if enchanted. stack: how many go
+        handle at the bottom. title: its name, or one per language. lore: a line of text below the name, or a list of them, each also per language: `lore={"en_us": "Still warm", "nl_nl": "Nog warm"}`. glint: shine as if enchanted. stack: how many go
         together, 1 to 99. lasts: how often it can be used before it breaks. damage: of a blow, two for a heart (a hand has 1, an iron sword 6); swings:
         blows per second (a hand 4, a sword 1.6). food: `(points, saturation)`: bread is (5, 6); add True to eat it when not hungry too. recipe: `item.recipe(...)`, `item.cooked(...)`, `item.cut(...)` or `item.smithed(...)`, or a list of them.
         wear: `item.wear("chest", mat.metal("#8a93a0"), armor=6)` to put it on. press: `item.press("bow", full=1.2)` when its button is held down: a bow, a staff that charges, a shield. held: how long an item that is a model is in a hand, in pixels (16 for a block);
@@ -459,7 +459,7 @@ class Mod:
             raise McfaError(where, f"wear={wear!r} is not possible", 'use item.wear("head", armor=2)')
         if held is not None and not (held == 0 or isinstance(held, (int, float)) and 2 <= held <= 64):
             raise McfaError(where, f"held={held!r} is not possible", "use 2 to 64 pixels, or 0 for flat")
-        lore = [lore] if isinstance(lore, str) else list(lore)
+        lore = _lore(where, lore)
         for b in (does := [does] if hasattr(does, "params") else list(does)):
             if getattr(b, "type", None) != "mcforall:item":
                 raise McfaError(where, f"does: {getattr(b, 'type', b)!r} is not for an item", 'use item.on("used", ...)')
@@ -724,7 +724,7 @@ class Mod:
         self.blocks[name] = Block(name, title, baked, [s for s, _ in made], [f for _, f in made], -1.0 if hardness is None else float(hardness), tool, level, _names(where, like)[0], drops, lights,
                                   bool(turns), not any(flat) if solid is None else bool(solid), float(slide), power, _names(where, ground, own=True), holds,
                                   [self._behavior(name, f"makes_{i}", b, "block") for i, b in enumerate(makes)], grows, wild, [self._behavior(name, i, b, "block") for i, b in enumerate(does)], corners, joins, flips, high, span, screen, fuel, mixed=turned)
-        self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0], 64, block=True), lore=[lore] if isinstance(lore, str) else list(lore), stack=int(stack), recipe=recipe, block=True)
+        self.items[name] = Item(name, title, flat[-1].art if flat[-1] else still(baked[0], 64, block=True), lore=_lore(where, lore), stack=int(stack), recipe=recipe, block=True)
         return name
 
     def structure(self, name: str, plan, wild=None, ground: "str | None" = None, rooms=None, ends=None, deep: int = 6):
@@ -908,6 +908,12 @@ def _title(where, name: str, title, what: str = "title") -> dict:
         if not re.fullmatch(LANGUAGE, str(language)) or not isinstance(text, str) or not text.strip() or "\n" in text:
             raise McfaError(where, f"{what}: {language!r}: {text!r} is not possible", 'use one line of text, or one per language such as {"en_us": "Fire fox", "nl_nl": "Vuurvos"}')
     return out
+
+
+def _lore(where, lore) -> list:
+    """Lines below a name: one, or some, each a text or one per language."""
+    from .behavior import _words
+    return [_words(where, "lore", line, 200) for line in ([lore] if isinstance(lore, (str, dict)) else lore)]
 
 
 def _art(where, root, art, rows: int):

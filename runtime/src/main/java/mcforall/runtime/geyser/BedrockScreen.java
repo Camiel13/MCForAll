@@ -134,6 +134,16 @@ final class BedrockScreen {
         return player.level().getServer().getTickCount();
     }
 
+    /** What the new scene does not hold as well is given back in the next tick. */
+    void take(ServerPlayer player) {
+        Held h = held.get(player.getUUID());
+        if (h == null) return;
+        long now = now(player);
+        h.noLook = Math.min(h.noLook, now);
+        h.noWalk = Math.min(h.noWalk, now);
+        h.hidden.replaceAll((element, until) -> Math.min(until, now));
+    }
+
     void show(ServerPlayer player, GeyserConnection c, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {
         long now = now(player), began = now - Math.round(late * 20);
         CameraData camera = c.camera();
@@ -176,7 +186,7 @@ final class BedrockScreen {
                 f.on = film.ofViewer() ? player : on;
                 f.at = film.ofViewer() ? player.position() : at;
                 f.off = f.on == null ? Vec3.ZERO : f.at.subtract(f.on.position());
-                f.from = eyes(player);
+                f.from = mcforall.runtime.fx.Scenes.from(player);
                 f.yaw = yaw;
                 f.scale = scale;
                 f.since = began;

@@ -214,7 +214,8 @@ mod.entity("keg", keg, width=0.5, height=0.65, health=4, on_death="mine")
   `phases=fx.PHASES`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
   Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
 - **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
-- **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing.
+- **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing. At the edge a fifth of it is left. For the same damage everywhere within the radius, put your own on it: `fx.Effect([], blast=fx.Blast(damage=8, radius=3, even=True))`, or use a
+  [step of an attack](behavior.md#an-attack-of-your-own) with a `radius`.
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
 - `fx.lightning(height, color, branches, damage, width, strikes, vanilla)` comes down on the place where you play it: a thin first line, the bolt, and `strikes` flashes in all, each
   along another way, with light that flickers. `vanilla=True` shows the ordinary bolt of the game, for both platforms, without its fire.

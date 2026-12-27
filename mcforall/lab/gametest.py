@@ -331,6 +331,9 @@ def _attacks(t, mod: Mod, kind: str, e):
         trial.clear()
         clip, (near, far) = p["clip"], p["range"]
         away = e.width / 2 + near + min(4.0, (far - near) * 0.6)
+        there = next((s.params["ahead"] for s in p["steps"] if s.params.get("ahead", 0) > 0 and not s.params["aside"] and s.params["to"] == "self"), None)
+        if there and near <= there <= far:                                  # the blow comes down at a place, so somebody has to stand there
+            away = there
         trial.cmd(f"summon minecraft:cow 0.5 {G} {0.5 + away:.1f} {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}", f"attribute {OTHER} minecraft:movement_speed base set 0",
                   f"attribute {OTHER} minecraft:max_health base set 400", f"data merge entity {OTHER} {{Health:300f}}")
         _summon(kind)
@@ -354,6 +357,8 @@ def _attacks(t, mod: Mod, kind: str, e):
         said, start, late = {}, trial.place(ME), {}
         floor = G + (2.0 if start[1] > G + 1 else 0.1)                      # who dives out of the air comes to its enemy, and stays in the air
         for s in (s.params for s in p["steps"]):
+            if s.get("aside"):                                              # nobody stands there
+                s = s | {"damage": 0, "burn": 0, "inflict": [], "push": 0, "lift": 0}
             for to, test in _outcomes(mod, s | {"heal": s["heal"] and not s["radius"]}, ME if s["to"] == "self" and not s["radius"] else OTHER, ME).items():
                 said.setdefault(f"{s['marks'][0]}: {to}", test)
             if s["leap"]:
@@ -657,16 +662,12 @@ def _reacts(t, mod, kind, e, at):
         flags, counts = {f: _flag(f) for f in b.sets}, {n: _count(n) for n in (*(p["add"] or ()), *(p["set"] or ()))}
         time.sleep(0.3)
         _happens(mod, event, p, e, at)
-        said = {
-            "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
-            "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
-            "drop": p["drop"] and p["drop"][1] and (lambda: _fell(mod, p["drop"][0]) or p["drop"][0] not in p["item"] and _has(mod, p["drop"][0])),       # who stands near picks it up
-            "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test,{NEAR}]")),
-            "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])},{NEAR}]")),
-            "gone": p["gone"] and not p["become"] and (lambda: not trial.passed(f"execute if entity {ME}")),
-            "use": p["use"] == "consume" and event == "used" and p["item"] and (lambda: trial.passed(f"execute if items entity {lab.VIEWER} weapon.mainhand *[count=1]")),
-            "clip": p["clip"] and not p["become"] and (lambda: (v := trial.find_entity(kind)) and list(e.model.clips).index(p["clip"]) in (v["action"], v["base"])),
-        }
+        said = _seen(mod, e, kind, b, p, flags)
+        if event == "dying" and not p["gone"] and not p["become"]:
+            said["lives"] = lambda: time.sleep(1.5) or trial.number(ME, "Health") >= 1          # who dies lies there for a second
+        if p.get("steps"):                                 # one of them: which one is up to it
+            each = [x for s in p["steps"] for x in _seen(mod, e, kind, s, {**p, **s.params}, {**flags, **{f: _flag(f) for f in s.sets}}).values() if x]
+            said[f"one of {len(p['steps'])}"] = each and (lambda: any(x() for x in each))
         for n, more in (p["add"] or {}).items():
             was = counts[n]
             t.check(f"on {event}: {n} {more:+d}", bool(trial.until(lambda: _count(n) == was + more, 6 + (p["every"] if event == "every" else 0), 0.05)), f"{was} to {_count(n)}")
@@ -674,8 +675,30 @@ def _reacts(t, mod, kind, e, at):
             t.check(f"on {event}: {n} = {value}", bool(trial.until(lambda: _count(n) == value, 6, 0.05)), _count(n))
         for what, test in said.items():
             if test:
-                t.check(f"on {event}: {what} {'' if p[what] is True else p[what] if isinstance(p[what], str) else p[what][0]}", bool(trial.until(test, 6 + (p["every"] if event == "every" else 0), 0.05)))
+                t.check(f"on {event}: {what} {'' if p.get(what) in (True, None) else p[what] if isinstance(p[what], str) else p[what][0]}", bool(trial.until(test, 6 + (p["every"] if event == "every" else 0), 0.05)))
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "time set noon")
+
+
+def _seen(mod, e, kind: str, b, p: dict, flags: dict) -> dict:
+    """How to see that a reaction did what it says: {what: a function that tells whether it happened}. What it does not do is something false. flags: how they were before."""
+    event = p["event"]
+    return {
+        "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
+        "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
+        "drop": p["drop"] and p["drop"][1] and (lambda: _fell(mod, p["drop"][0]) or p["drop"][0] not in p["item"] and _has(mod, p["drop"][0])),       # who stands near picks it up
+        "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test,{NEAR}]")),
+        "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])},{NEAR}]")),
+        "gone": p["gone"] and not p["become"] and (lambda: not trial.passed(f"execute if entity {ME}")),
+        "bar": (p["gone"] or p["become"]) and _named_apart(mod, e, p) and (lambda: e.title["en_us"] not in (bar[0] for bar in lab.client_view()["words"]["bars"])),      # it has to leave the screen with it
+        "use": p["use"] == "consume" and event == "used" and p["item"] and (lambda: trial.passed(f"execute if items entity {lab.VIEWER} weapon.mainhand *[count=1]")),
+        "clip": p["clip"] and not p["become"] and (lambda: (v := trial.find_entity(kind)) and list(e.model.clips).index(p["clip"]) in (v["action"], v["base"])),
+    }
+
+
+def _named_apart(mod, e, p: dict) -> bool:
+    """Whether it has a bar with its health, that cannot be taken for the bar of what it becomes."""
+    then = mod.entities.get((p["become"] or "").removeprefix(f"{mod.id}:"))
+    return any(b.type == "mcforall:boss" for b in e.behavior) and (then is None or then.title["en_us"] != e.title["en_us"])
 
 
 def _before(e, b) -> dict[str, int]:
@@ -745,6 +768,8 @@ def _happens(mod, event, p, e, at):
         trial.click(3)
     elif event in ("hurt", "target"):
         trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {lab.VIEWER}")
+    elif event == "dying":
+        trial.cmd(f"damage {ME} 100000 minecraft:mob_attack by {lab.VIEWER}")
     elif event == "low":
         trial.cmd(f"data merge entity {ME} {{Health:{max(0.5, e.health * p['below'] - 0.5)}f}}")
     elif event == "near":
@@ -1301,7 +1326,7 @@ def _thing(t, kind, e):
     elif e.health > 1:
         t.check("a blow counts", trial.until(lambda: trial.number(ME, "Health") < before, 2) is not None, f"{before:g} to {trial.number(ME, 'Health'):g}")
         time.sleep(0.6)
-        trial.cmd(f"damage {ME} 100000 minecraft:generic")
+        trial.cmd(f"kill {ME}" if any(b.type == "mcforall:on" and b.params["event"] == "dying" for b in e.behavior) else f"damage {ME} 100000 minecraft:generic")
         t.check("and it breaks", trial.until(lambda: not _there(), 4) is not None)
     trial.cmd(f"effect clear {lab.VIEWER}")
 
@@ -1339,6 +1364,8 @@ def _creature(t, kind, e, types):
     _summon(kind)
     _rest(3)
     at = trial.place(ME)
+    if any(b.type == "mcforall:on" and b.params["event"] in ("every", "when", "spawn") and (b.params["gone"] or b.params["become"]) for b in e.behavior) and not at:
+        return                                             # it went away as it should
     t.check("lives by itself for a while", len(at) == 3 and all(abs(v) < 1e3 for v in at) and at[1] > G - 0.1, [round(v, 1) for v in at])
     if "mcforall:fly" in types:
         trial.cmd(f"mcfa fly {ME} up")
@@ -2210,33 +2237,16 @@ def run(mods: list[Mod], only: "list[str] | None" = None, speed: float = SPEED) 
 def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
     t = trial.Trial("the mods in the game")
     trial.setup_viewer()
-    trial.cmd("gamerule advance_time false", f"tick rate {20 * SPEED:g}",
-              f"fill -16 {G - 1} -16 16 {G - 1} 16 minecraft:grass_block", f"fill -16 {G - 3} -16 16 {G - 2} 16 minecraft:dirt", f"fill -16 {G} -16 16 {G + 20} 16 minecraft:air")
+    trial.cmd("gamerule advance_time false", f"tick rate {20 * SPEED:g}")
+    trial.whole()
     for mod in mods:
-        for e in mod.entities.values():
-            if not only or e.name in only:
-                _entity(t, mod, e)
-        for it in mod.items.values():
-            if not only or it.name in only:
-                _use_item(t, mod, it)
-        for s in mod.statuses.values():
-            if not only or s.name in only:
-                _own_status(t, mod, s)
-        for e in mod.enchantments.values():
-            if not only or e.name in only:
-                _enchantment(t, mod, e)
-        for b in mod.blocks.values():
-            if not only or b.name in only:
-                _block(t, mod, b)
-        for m in mod.menus.values():
-            if not only or m.name in only:
-                _menu(t, mod, m)
-        for m in mod.pieces.values():
-            if not only or m.name in only:
-                _music(t, mod, m)
-        for s in mod.structures.values():
-            if not only or s.name in only:
-                _structure(t, mod, s)
+        for all_, test in ((mod.entities, _entity), (mod.items, _use_item), (mod.statuses, _own_status), (mod.enchantments, _enchantment), (mod.blocks, _block), (mod.menus, _menu), (mod.pieces, _music),
+                           (mod.structures, _structure)):
+            for x in all_.values():
+                if not only or x.name in only:
+                    test(t, mod, x)
+                    if changed := trial.whole():
+                        print(f"     {x.name} left {changed} other blocks on the field, which are gone again", flush=True)
         if (mod.all_rules or mod.boards or mod.advancements or mod.found or mod.stalls or mod.recipes) and (not only or "rules" in only):
             _rules(t, mod)
         if not only:

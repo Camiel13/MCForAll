@@ -78,9 +78,15 @@ public final class OwnItems {
     public record Press(String pose, int full, float guard) {}
 
     /** When it happens, what it is for and what it costs. {@code reach}: how far away what it aims at may be. See item.on in Python for the words.
-     * {@code after}: ticks that the button has to be held. {@code take}: another item that it uses up, or null. {@code sneak}: whether the player has to, or null. */
+     * {@code after}: ticks that the button has to be held. {@code take}: another item that it uses up, or null. {@code sneak}: whether the player has to, or null.
+     * {@code fails}: what to say when its command does nothing; then the rest does not happen either. */
     public record Act(int index, String event, boolean aim, double reach, int cooldown, int every, double chance, int cost, Deed deed, Scores.Change numbers,
-                      int after, String take, int takes, Boolean sneak, String against) {}
+                      int after, String take, int takes, Boolean sneak, String against, JsonElement fails) {
+        /** Whether its command comes first, and all of it depends on that. */
+        boolean first() {
+            return fails != null || deed.commands() && numbers.nothing();
+        }
+    }
 
     public static Map<Identifier, Kind> all() {
         return Collections.unmodifiableMap(ALL);
@@ -182,7 +188,7 @@ public final class OwnItems {
         boolean take = o.has("take") && !o.get("take").isJsonNull();
         return new Act(index, Deed.text(o, "event"), "aim".equals(Deed.text(o, "to")), Deed.number(o, "reach"), ticks(o, "cooldown"), Math.max(1, ticks(o, "every")), Deed.number(o, "chance"),
                 o.get("cost").isJsonNull() ? -1 : o.get("cost").getAsInt(), Deed.of(o), Scores.Change.of(o), o.has("after") ? ticks(o, "after") : 0,
-                take ? o.getAsJsonArray("take").get(0).getAsString() : null, take ? o.getAsJsonArray("take").get(1).getAsInt() : 0, o.has("sneak") && !o.get("sneak").isJsonNull() ? o.get("sneak").getAsBoolean() : null, Deed.text(o, "against"));
+                take ? o.getAsJsonArray("take").get(0).getAsString() : null, take ? o.getAsJsonArray("take").get(1).getAsInt() : 0, o.has("sneak") && !o.get("sneak").isJsonNull() ? o.get("sneak").getAsBoolean() : null, Deed.text(o, "against"), o.get("fails"));
     }
 
     private static int ticks(JsonObject o, String key) {
@@ -254,7 +260,7 @@ public final class OwnItems {
         ServerPlayer p = (ServerPlayer) who;
         EquipmentSlot slot = slot(p.getUsedItemHand());
         for (Act a : k.does().stream().filter(a -> (a.event().equals("pressed") ? held >= a.after() && (held - a.after()) % a.every() == 0 : a.event().equals("charged") && held == k.press().full())
-                && fits(p, a, null)).toList()) if (!stack.isEmpty()) go(p, stack, k, a, null, slot, 1);
+                && fits(p, a, null)).toList()) if (can(stack, k, a)) go(p, stack, k, a, null, slot, 1);
     }
 
     /** The game calls this when somebody lets the button go. What comes of it goes along with how far it was. */
@@ -264,7 +270,7 @@ public final class OwnItems {
         ServerPlayer p = (ServerPlayer) who;
         float share = Math.min(1f, held / (float) k.press().full());
         for (Act a : k.does().stream().filter(a -> a.event().equals("released") && held >= a.after() && fits(p, a, null)).toList())
-            if (!stack.isEmpty()) go(p, stack, k, a, null, slot(p.getUsedItemHand()), share);
+            if (can(stack, k, a)) go(p, stack, k, a, null, slot(p.getUsedItemHand()), share);
     }
 
     /** Whether a player holds this blow back. What is left of it comes as a blow of its own. */
@@ -402,8 +408,17 @@ public final class OwnItems {
     private static boolean all(ServerPlayer p, ItemStack stack, Kind k, String event, LivingEntity victim, EquipmentSlot slot) {
         boolean any = false;
         // Which ones hold is settled before the first one changes a number
-        for (Act a : k.does().stream().filter(a -> a.event().equals(event) && fits(p, a, victim)).toList()) if (!stack.isEmpty()) any |= go(p, stack, k, a, victim, slot, 1);
+        for (Act a : k.does().stream().filter(a -> a.event().equals(event) && fits(p, a, victim)).toList()) if (can(stack, k, a)) any |= go(p, stack, k, a, victim, slot, 1);
         return any;
+    }
+
+    /** The last one may be used up by what came before this. Then only what asks for nothing goes on. */
+    private static boolean can(ItemStack stack, Kind k, Act a) {
+        return !stack.isEmpty() || price(k, a) == 0 && (a.deed().toss() == null || !a.deed().toss().getPath().equals("itself"));
+    }
+
+    private static int price(Kind k, Act a) {
+        return a.cost() >= 0 ? a.cost() : k.lasts() > 0 ? 1 : 0;
     }
 
     static boolean fits(ServerPlayer p, Act a, LivingEntity victim) {
@@ -427,25 +442,28 @@ public final class OwnItems {
         Deed.Aim aim = !a.aim() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p)
                 : victim != null ? new Deed.Aim(victim.getBoundingBox().getCenter(), p.getLookAngle(), victim) : Deed.look(p, a.reach());
         if (aim == null) return false;
+        boolean goes = a.chance() >= 1 || p.getRandom().nextDouble() < a.chance() * strong;
+        if (goes && a.first() && !commanded(p, level, a, aim)) return false;
         if (a.cooldown() > 0) {
             READY.put(key, now + a.cooldown());
             if (kind(stack) == k) p.getCooldowns().addCooldown(stack, a.cooldown());           // an enchantment does not stop the thing that it is on
         }
-        if (a.chance() < 1 && p.getRandom().nextDouble() >= a.chance() * strong) return false;
+        if (!goes) return false;
         boolean was = busy;
         busy = true;
         thrower = k;
         thrown = stack;
         try {
             if (a.take() != null && !p.hasInfiniteMaterials()) mcforall.runtime.behavior.Talk.take(p, a.take(), a.takes());
-            (share < 1 ? a.deed().times(share) : strong > 1 ? a.deed().level(strong) : a.deed()).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
+            Deed deed = a.first() ? a.deed().quiet() : a.deed();
+            (share < 1 ? deed.times(share) : strong > 1 ? deed.level(strong) : deed).run(p, level, aim, slot.isArmor() ? new Deed.Aim(p.getBoundingBox().getCenter(), p.getLookAngle(), p) : hand(p, slot), null);
             a.numbers().run(level.getServer(), p);
         } finally {
             busy = was;
             thrower = null;
             thrown = null;
         }
-        int cost = a.cost() >= 0 ? a.cost() : k.lasts() > 0 ? 1 : 0;
+        int cost = price(k, a);
         if (cost > 0 && k.lasts() > 0) stack.hurtAndBreak(cost, p, slot);
         else if (cost > 0) {
             int used = Math.min(cost, stack.getCount());
@@ -453,6 +471,19 @@ public final class OwnItems {
             left(p, k, used);
         }
         return true;
+    }
+
+    /** Its command, before the rest. When that does nothing, the player hears why and pays nothing. */
+    private static boolean commanded(ServerPlayer p, ServerLevel level, Act a, Deed.Aim aim) {
+        boolean was = busy;
+        busy = true;
+        try {
+            if (a.deed().command(p, level, aim)) return true;
+        } finally {
+            busy = was;
+        }
+        mcforall.runtime.behavior.Words.tell(a.fails(), p, p);
+        return false;
     }
 
     /** The hand that holds it, and where the player looks. */

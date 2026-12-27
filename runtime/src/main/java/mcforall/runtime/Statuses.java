@@ -165,6 +165,7 @@ public final class Statuses {
         ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, before, taken, blocked) -> {
             if (!blocked) hurt(victim, source);
         });
+        ServerLivingEntityEvents.ALLOW_DEATH.register((victim, source, amount) -> !(victim instanceof CarriedMob m) || m.falls(source));
         ServerLivingEntityEvents.AFTER_DEATH.register((victim, source) -> {
             if (source.getEntity() instanceof LivingEntity by && by != victim) all(by, "hit", victim);
         });

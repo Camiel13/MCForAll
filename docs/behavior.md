@@ -109,7 +109,7 @@ mod.entity("harrier", m, width=0.9, height=0.9, health=40, speed=0.25, behavior=
 - **In the air**: `air=0.6` is the part of the fight that it flies, `height=(5, 9)` how high. `0` only takes off when there is no other way, `1` does not land.
 - **An attack for the air or for the ground**: `where="air"` or `where="ground"` on an attack, so that a player can see from where it is what may come. When it has nothing to do where it is, it takes off or comes down
   by itself instead of waiting there.
-- **Which attack**: `pick="mix"` is the usual way, and `weight=2` on an attack makes that one come twice as often. `"turns"` goes through the list in order, for a fight that players can learn. `"first"` takes the first of the list that is ready.
+- **Which attack**: `pick="mix"` is the usual way, and `weight=2` on an attack makes that one come twice as often. `"other"` never takes the same one twice in a row, while there is another that it may do. `"turns"` goes through the list in order, for a fight that players can learn. `"first"` takes the first of the list that is ready.
 - **How fast**: `rest=(0.4, 1.2)` seconds between two attacks.
 - **Phases**: more than one `b.fight`, the one with `when=` first.
 - **Something that none of this covers**: write [a will of its own](mind.md), and let it use this with `me.usual()` for the rest.
@@ -206,7 +206,9 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 ```
 
 - **For whom**: `to="target"` is its enemy, when there is no wall in between; `"self"` is itself; `"spot"` is where its enemy stood when the clip began, so who keeps
-  moving gets away. With `radius` it is for everyone around that place.
+  moving gets away. With `radius` it is for everyone around that place, all with the same damage.
+- **Somewhere else**: `ahead=4, aside=-2` is four blocks further on than its feet, and two to its left; with `to="spot"` than that place. `line=True` is for everyone between it and that place, within `radius` of the line and up to the first
+  wall. `cover=True` spares who stands behind a block.
 - **How long**: `until="off"` goes on up to that mark. With `every=0.2` all of it happens again and again; without it, whoever comes within `radius` in the meantime is touched once.
 - **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; in the air and in the water both go straight through it, so a leap from above is a dive, after which it sweeps on past its enemy and up again; `teleport=True` appears behind
   its enemy.
@@ -224,6 +226,9 @@ Some that work:
 | pull closer | `at("pull", push=-14, lift=4, ray=...)` |
 | call for help | `at("call", summon="minion", count=3, most=6)` |
 | shield or rage | `at("roar", to="self", inflict=[("resistance", 6, 2), ("speed", 6)], flag="angry")` |
+| three blows next to each other | `at("one", ahead=4, aside=-3, radius=1.6, damage=7, effect=fx.wave(2))`, and the same at `"two"` with `aside=0` and at `"three"` with `aside=3` |
+| a beam to walk out of | `at("aim", to="self", effect=fx.warn(seconds=1, lane=(16, 1.6)))`, `at("fire", ahead=16, line=True, radius=0.8, damage=9, ray=fx.burst("spark", "#ff5030", 4))` |
+| a blast to hide from | `at("burst", radius=12, damage=14, cover=True, effect=fx.explosion(3))` |
 | blink and stab | `at("gone", teleport=True, effect=...)`, `at("stab", radius=2, damage=6)` |
 
 What the clip shows, such as smoke from a mouth, stays in the clip: `clip.effect(...)`.

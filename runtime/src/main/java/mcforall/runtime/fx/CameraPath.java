@@ -48,7 +48,17 @@ public final class CameraPath {
         }
     }
 
+    private static final int SILENT = 10, LOST = 600;     // client ticks without a word of the server: it hangs; it is gone
+    private static final double STEP = 1.5, BEHIND = 10;  // ticks that the two may differ; so many ahead the picture stands still
+
     private CameraPath() {}
+
+    /** How fast the time on a screen goes when it is so many ticks ahead of the server, which said something so many ticks ago. */
+    public static float pace(double ahead, int quiet) {
+        if (quiet > LOST) return 1;
+        if (quiet > SILENT) return 0;
+        return Math.abs(ahead) < STEP ? 1 : (float) Math.clamp(1 - ahead / BEHIND, 0, 2);
+    }
 
     /**
      * At {@code t} seconds, or null when it is over. {@code origin}, {@code yaw}: what the shots are measured from. {@code from}: where the camera was.
