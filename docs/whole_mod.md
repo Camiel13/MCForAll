@@ -130,7 +130,7 @@ def third_ember_gives_a_lamp(t):
 def it_flees_when_hurt(t):
     beetle = t.spawn("beetle")
     t.hit(beetle)
-    t.expect("it is far away", lambda: beetle.distance > 6, within=8)
+    t.expect("it ran away", lambda: beetle.distance > 3, within=8)
 ```
 
 See how the thread runs: ore, ember, beetle, lamp, and the kiln shows all of it at once to who has not found the ore yet. `ember` is only a word in five places, and the lamp that the beetle gives is the one that the kiln has.

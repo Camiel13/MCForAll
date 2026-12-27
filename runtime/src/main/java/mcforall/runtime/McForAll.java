@@ -79,6 +79,10 @@ public final class McForAll implements ModInitializer {
         });
         ServerLifecycleEvents.SERVER_STARTED.register(Runs::check);
         ServerLifecycleEvents.SERVER_STARTED.register(Guests::at);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            Guests.at(null);
+            mcforall.runtime.behavior.Talk.end();
+        });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> Scores.begin(server));
     }
 

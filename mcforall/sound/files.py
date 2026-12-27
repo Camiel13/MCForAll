@@ -13,7 +13,7 @@ from ..kept import UNKNOWN, kept
 
 RATE = 44100
 NOTES = {"c": -9, "d": -7, "e": -5, "f": -4, "g": -2, "a": 0, "b": 2}
-_SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+_SELF = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(Path(__file__).parent.glob("*.py")))).hexdigest()[:16]        # in the key of every sound: what was made by older code is made again
 
 
 def _limits(what: str, value, least, most) -> None:
@@ -24,16 +24,25 @@ def _limits(what: str, value, least, most) -> None:
 
 
 def level(x) -> np.ndarray:
-    """As loud as every other sound: the peak at 0.85, and lower for a tone that goes on, which an ear takes as louder than a tick."""
+    """As loud as every other sound: the peak at 0.85, and lower for a tone that goes on, which an ear takes as louder than a tick. Only what has short
+    peaks is pressed together for it: what goes on keeps its shape, however often it comes by here."""
     x = _soft_ends(_only(np.asarray(x, float), 25, RATE)) if len(x) else x          # nobody hears lower, and it costs loudness
     top = np.abs(x).max() if len(x) else 0
     if top <= 1e-9 or not np.isfinite(top):
         return x
-    x = np.tanh(x / top * 1.4) / np.tanh(1.4) * 0.85
-    x = _soft_ends(x - x.mean())
+    x = x / top * 0.85
+    if (loud := _power(x)) < 0.24:                     # its peaks keep it quiet
+        x = np.tanh(x / 0.85 * 1.4) / np.tanh(1.4) * 0.85
+        x = _soft_ends(x - x.mean())
+        loud = _power(x)
+    return x * min(1.0, 0.24 / (loud + 1e-9))
+
+
+def _power(x) -> float:
+    """RMS of its loudest 0.4 seconds."""
     size = min(len(x), int(0.4 * RATE))
     power = np.concatenate([[0.0], np.cumsum(x * x)])
-    return x * min(1.0, 0.24 / (np.sqrt((power[size:] - power[:-size]).max() / size) + 1e-9))
+    return float(np.sqrt((power[size:] - power[:-size]).max() / size))
 
 
 def _only(x, low: float, high: float) -> np.ndarray:
@@ -72,6 +81,8 @@ def _keys(where: str, v, n: int, hz: bool = False) -> np.ndarray:
     else:
         try:
             points = sorted((float(at), read(x)) for at, x in v)
+            if not points:
+                raise ValueError
         except (TypeError, ValueError):
             raise McfaError(where, f"{v!r} is not a number and not a list of keys", "write 300, or [(0, 200), (0.4, 900), (1, 150)] with 0 for the start and 1 for the end") from None
         out = np.interp(np.linspace(0, 1, n), [p[0] for p in points], [p[1] for p in points])
@@ -181,7 +192,7 @@ class Sound:
             if not 0 <= low < high:
                 raise McfaError("sound.only", f"low={low}, high={high} is not possible", "low has to be below high, both in Hz")
             return self._changed(f"only {low} {high}", lambda x: _only(x, low, high))
-        ends = [_keys("sound.only", v if v else 1, 400, hz=True) for v in (low, min(high, 20000) if isinstance(high, (int, float)) else high)]
+        ends = [_keys("sound.only", v, 400, hz=True) for v in (low or 1, 20000 if high is None else min(high, 20000) if isinstance(high, (int, float)) else high)]
         if (ends[1] <= ends[0]).any():
             raise McfaError("sound.only", "high is not above low everywhere", "give keys that do not cross, both in Hz")
         return self._changed(f"only {low} {high}", lambda x: _swept(x, lambda u, f: 1 / np.sqrt((1 + (_at(ends[0], u) / np.maximum(f, 1)) ** 6) * (1 + (f / _at(ends[1], u)) ** 6))))

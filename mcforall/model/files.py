@@ -344,6 +344,7 @@ def _project(model, data: dict, sheets: Sheets, told: Told, path: Path, where: s
             if stretch != (1.0, 1.0, 1.0):
                 middle, half = [(a + b) / 2 for a, b in zip(low, high)], [(s / 2 + inflate) * k for s, k in zip(size, stretch)]
                 low, high, inflate = [m - h for m, h in zip(middle, half)], [m + h for m, h in zip(middle, half)], 0.0
+                low, high = [min(p) for p in zip(low, high)], [max(p) for p in zip(low, high)]              # stretched below 0 it lies the other way around, in the same place
                 size = tuple(b - a for a, b in zip(low, high))
             corner = place((high[0], low[1], low[2]))
             turned = (-turn[0] + 0.0, -turn[1] + 0.0, turn[2]) if any(turn) else None

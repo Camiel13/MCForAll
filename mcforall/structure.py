@@ -4,6 +4,7 @@ A Plan is filled in with a few calls, one over the other: boxes, walls, balls, r
 looks north, as models do. The layer y=0 takes the place of the ground, and what has y=1 stands on it; y=-1 and below is under the ground. Blocks are names of the game, with their
 state when that matters: "stone_bricks", "oak_stairs[facing=east]", "lantern[hanging=true]". None leaves what is there, "air" makes room.
 """
+import copy
 import math
 import random
 import re
@@ -104,7 +105,7 @@ class Plan:
     def set(self, at, block) -> "Plan":
         """One block, or the same block in a list of places."""
         name = _block("structure.Plan.set", block)
-        for p in [at] if isinstance(at[0], (int, float)) else at:
+        for p in [at] if len(at) and isinstance(at[0], (int, float)) else at:
             self._put(_place("structure.Plan.set", p), name)
         return self
 
@@ -133,7 +134,7 @@ class Plan:
         where = "structure.Plan.ball"
         rx, ry, rz = (radius,) * 3 if isinstance(radius, (int, float)) else radius
         if min(rx, ry, rz) <= 0 or max(rx, ry, rz) > WIDE:
-            raise McfaError(where, f"radius={radius!r} is not possible", f"use more than 0, up to {WIDE // 2}")
+            raise McfaError(where, f"radius={radius!r} is not possible", f"use more than 0, up to {WIDE}")
         cx, cy, cz = center
         name, core = _block(where, block), _block(where, inside)
 
@@ -250,6 +251,8 @@ class Plan:
     def paste(self, other: "Plan", at=(0, 0, 0), turn: int = 0, mirror: bool = False) -> "Plan":
         """Put another plan in this one, with its (0, 0, 0) at `at`. turn: quarters of a turn clockwise, seen from above. mirror: west and east changed, before it turns."""
         x, y, z = _place("structure.Plan.paste", at)
+        if other is self:
+            other = copy.deepcopy(self)
         turn %= 4
         names = {s: (SIDES[(4 - i) % 4] if mirror else s) for i, s in enumerate(SIDES)}
         names = {s: SIDES[(SIDES.index(v) + turn) % 4] for s, v in names.items()}

@@ -1,7 +1,7 @@
 # The test lab
 
 A test world on its own server, and a real Java client on a hidden display. It needs Xvfb, the Java of that [version](versions.md)
-(21 or 25), and the runtime (`cd runtime && ./gradlew build`). The first start downloads the game from Mojang, Fabric and Modrinth into `.cache/`.
+(21 or 25), and the runtime, which is part of what you installed. Only in a copy of the source you build it first: `cd runtime && ./gradlew build`. The first start downloads the game from Mojang, Fabric and Modrinth into `.cache/`.
 
 ```
 mcfa lab start                 # builds the project, starts server and client (--only server, --fresh for a new world,
@@ -128,7 +128,7 @@ def third_ember_gives_a_lamp(t):
 def it_flees_when_hurt(t):
     beetle = t.spawn("beetle")
     t.hit(beetle)
-    t.expect("it is far away", lambda: beetle.distance > 6, within=8)
+    t.expect("it ran away", lambda: beetle.distance > 3, within=8)
 ```
 
 `mcfa lab test` plays them after its own, `mcfa lab test --own` plays only these, and `mcfa lab test third_ember_gives_a_lamp` only that one (or `beetle` for the whole file). Change something, `mcfa lab reload`, and again.

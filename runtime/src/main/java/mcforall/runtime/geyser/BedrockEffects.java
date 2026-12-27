@@ -174,7 +174,7 @@ final class BedrockEffects implements Effects.Other {
 
     /** Starts a particle of a pack. {@code on}: the id that Bedrock knows an entity by, from which {@code at} is then measured, or -1. Returns whether it went out. */
     private boolean send(GeyserConnection connection, ServerPlayer player, String name, Vec3 at, long on, String... variables) {
-        if (!packetReady) return false;
+        if (!packetReady || player.hasDisconnected()) return false;
         try {
             Object p = packetCtor.newInstance();
             setIdentifier.invoke(p, name);
@@ -186,6 +186,7 @@ final class BedrockEffects implements Effects.Other {
             failures = 0;
             return true;
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            if (player.hasDisconnected()) return false;      // it left just now: that says nothing about the others
             if (++failures >= MAX_FAILURES) {
                 packetReady = false;
                 warnFallback("sending failed " + failures + " times in a row: " + (e.getCause() != null ? e.getCause() : e));
@@ -225,7 +226,8 @@ final class BedrockEffects implements Effects.Other {
     /** Geyser only covers a view completely. A sheet of light before the eyes, that goes along with them, can be as weak as it has to be, and fades as on Java. */
     private void flash(GeyserConnection connection, ServerPlayer player, EffectDefinition effect, Part.Flash f, float strength) {
         Vec3 before = player.getViewVector(1f).scale(FLASH_AWAY).add(0, player.getEyeHeight(), 0);
-        if (send(connection, player, effect.id().getNamespace() + ":screen_flash", before, connection.entities().byJavaId(player.getId()).geyserId(), variable("time", f.seconds()), variable("strength", strength),
+        var self = connection.entities().byJavaId(player.getId());                       // not there yet for who just came in
+        if (self != null && send(connection, player, effect.id().getNamespace() + ":screen_flash", before, self.geyserId(), variable("time", f.seconds()), variable("strength", strength),
                 variable("r", (f.color() >> 16 & 255) / 255f), variable("g", (f.color() >> 8 & 255) / 255f), variable("b", (f.color() & 255) / 255f))) return;
         if (strength < 0.3f) return;
         connection.camera().sendCameraFade(CameraFade.builder().color(new Color(f.color())).fadeInSeconds(0f).fadeHoldSeconds(0f)

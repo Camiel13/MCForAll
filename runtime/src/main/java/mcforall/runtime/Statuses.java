@@ -74,6 +74,7 @@ public final class Statuses {
 
     private static final class Has {
         int left, level, age;
+        boolean ends;
         final Map<Integer, Integer> ready = new java.util.HashMap<>();             // act -> the age at which it may happen again
 
         Has(int left, int level, int age) {
@@ -209,7 +210,8 @@ public final class Statuses {
 
     private static boolean end(LivingEntity e, Kind k) {
         Has had = held(e).get(k.id());
-        if (had == null) return false;
+        if (had == null || had.ends) return false;
+        had.ends = true;                                   // what happens at its end may take it away as well
         act(e, k, "end", null);                            // while it is still there, for its level
         held(e).remove(k.id());
         change(e, k, 0);

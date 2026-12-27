@@ -99,6 +99,13 @@ final class EffectPlayer {
         RUNNING.add(r);
     }
 
+    /** Out of the world: nothing of it stays behind. */
+    static void clear() {
+        RUNNING.clear();
+        CARRIED.clear();
+        world = null;
+    }
+
     /** Once per tick, after the entities have moved. */
     static void tick(ClientLevel level) {
         Director.tick(level);

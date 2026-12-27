@@ -359,13 +359,16 @@ def _bot(args):
     return {"ok": ok, "checks": checks, "lines": text.splitlines()}, text, ok
 
 
-def _start(args):
+def _start(args, made=None):
     from . import lab, showcase
     others = lab.other_mods(args.others)
-    mods, built = _build(args)
+    mods, built = made or _build(args)
     if lab.alive(lab.SERVER):
         args.world = lab.world()                       # only the client is new
-        args.began = (lab.remembered() or {}).get("built", 0)
+        last = lab.remembered() or {}
+        args.began = last.get("built", 0)
+        for k in ("bedrock", "raknet", "phone_host"):      # and the server stays as it was started, also for the next restart
+            setattr(args, k, getattr(args, k, None) or last.get(k))
     else:
         showcase.forget(mods, args.world)
     _remember(args, args.world)
@@ -453,12 +456,12 @@ def _restart(args):
     args.minecraft = args.minecraft or last.get("minecraft")
     args.shipped, args.world = last.get("shipped", False), args.world or last.get("world", lab.FLAT_WORLD)
     args.others = [Path(p) for p in last.get("others", [])]
-    _build(args)                                       # a mistake in the project must not stop a lab that works
+    made = _build(args)                                # a mistake in the project must not stop a lab that works
     lab.stop()
     args.only = running[0] if len(running) == 1 else None
     args.fresh = args.accept_eula = False
     args.bedrock, args.phone_host, args.raknet, args.audio = last["bedrock"], last["phone_host"], last["raknet"], last.get("audio", False)
-    return _start(args)
+    return _start(args, made)
 
 
 def _stop(args):

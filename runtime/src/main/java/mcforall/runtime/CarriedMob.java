@@ -567,6 +567,7 @@ public class CarriedMob extends PathfinderMob {
     private static final double DEEP = 2;                // blocks: further up or down makes no difference to who falls there
     private Rig.Clip dies;                               // how it dies, once that is so
     private Vec3 order;
+    private int ordered;                                 // the tick in which it was sent there
     private boolean carries;                             // others can stand on it; no initial value, for the game asks before the constructor is done
     private Vec3 asked;                                  // where it was when went() was called
     private static final double LEAP = 16;               // blocks in one tick, squared: nothing goes that fast, so it was put there
@@ -578,6 +579,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** Walk there, or fly there when it is in the air. Wandering waits until it arrives. */
     public boolean go(Vec3 place) {
+        if (!place.equals(order)) ordered = tickCount;
         order = place;
         goOn();
         return true;
@@ -596,7 +598,9 @@ public class CarriedMob extends PathfinderMob {
             order = null;
             return;
         }
-        boolean air = flight != null && flight.airborne(), there = swimming() ? swim.arrived() : !air && getNavigation().isDone();
+        boolean fresh = tickCount - ordered <= 2;          // what it was doing ends only now, and stands still at its end: say it again
+        if (fresh) goOn();
+        boolean air = flight != null && flight.airborne(), there = !fresh && (swimming() ? swim.arrived() : !air && getNavigation().isDone());
         if (position().distanceToSqr(order) < (air ? 4 : 2.5) || there || isVehicle() || getTarget() != null) {
             order = null;
             if (air || swimming()) halt();
@@ -820,6 +824,7 @@ public class CarriedMob extends PathfinderMob {
         m.memory().read(memory().write());
         if (keep != null) m.memory().only(keep);
         m.variant(m.definition().variant(definition().variants().get(variant()).name()));
+        if (definition().sized() && m.definition().sized()) m.size(size);
         if (home != null && m.home != null && home.place() != null) m.home.place(home.place());
         m.setCustomName(getCustomName());
         m.setTarget(getTarget());
@@ -939,6 +944,7 @@ public class CarriedMob extends PathfinderMob {
         rests = tickCount + 10;
         hardest = amount;
         if (body != null) body.struck(source);
+        wear();                                        // or two blows in one tick could take its last health without killing it
         float had = getHealth();
         if (!definition().breaks()) return true;
         if (!super.hurtServer(level, source, amount)) return false;
@@ -947,6 +953,12 @@ public class CarriedMob extends PathfinderMob {
             setHealth(had);
         }
         return true;
+    }
+
+    /** Take off what the last blow did. That is always less than it has. */
+    private void wear() {
+        if (worn > 0) setHealth(getHealth() - worn);
+        worn = 0;
     }
 
     /** Whether the blow that takes its last health kills it: not when one of its reactions waits for that. */
@@ -1281,10 +1293,7 @@ public class CarriedMob extends PathfinderMob {
             chooseClips();
             if (stays != null && !stays.equals(action())) stay(null);
         }
-        if (worn > 0) {
-            setHealth(getHealth() - worn);
-            worn = 0;
-        }
+        wear();
         if (thing()) setAirSupply(getMaxAirSupply());
         if (still() && level() instanceof ServerLevel level) {
             yBodyRot = yHeadRot = getYRot();

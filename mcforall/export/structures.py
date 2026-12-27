@@ -182,5 +182,5 @@ def _compound(d: dict) -> bytes:
     out = b""
     for k, v in d.items():
         t, data = _tag(v)
-        out += struct.pack(">bH", t, len(k)) + k.encode() + data
+        out += struct.pack(">bH", t, len(name := k.encode())) + name + data
     return out + b"\x00"

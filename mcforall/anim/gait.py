@@ -223,8 +223,9 @@ def hop(clip, body, legs=(), high: float = 8.0, jumps: int = 1, stand: float = 0
     jumps: per loop. stand: share of the time on the ground. lean: degrees that it looks up when it leaves, and down when it lands. step: the sound of landing.
     """
     where = f"hop in clip {clip.name!r}"
-    if not 0.15 <= stand <= 0.85 or jumps < 1 or high <= 0:
-        raise McfaError(where, f"high={high}, jumps={jumps}, stand={stand} is not possible", "use a height above 0, one jump or more, and 0.15 to 0.85 of the time on the ground")
+    if not 0.15 <= stand <= 0.85 or jumps < 1 or jumps != int(jumps) or high <= 0:
+        raise McfaError(where, f"high={high}, jumps={jumps}, stand={stand} is not possible", "use a height above 0, one whole jump or more, and 0.15 to 0.85 of the time on the ground")
+    jumps = int(jumps)
     period, air = clip.length / jumps, 1 - stand
     low, top = _reach(body)
     tall = min(b.joints[0][1] - b.joints[-1][1] for b in legs) if legs else top - low

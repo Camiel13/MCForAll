@@ -67,6 +67,8 @@ def blink(clip, eyes, every: float = 3.2, seed: int = 0, shut: float = 0.08):
         start = (k + 0.15 + 0.5 * chance) * gap
         for again in range(2 if double > 0.7 and gap > 1.6 else 1):
             t = start + again * (2 * move + shut + 0.08)
+            if t + 2 * move + shut > clip.length:      # no time left for a second one
+                break
             keys |= {t: 0.0, t + move: 1.0, t + move + shut: 1.0, t + 2 * move + shut: 0.0}
     for lid, side in zip(eyes.lids, (1, -1)):
         x, y, z = eyes.shut

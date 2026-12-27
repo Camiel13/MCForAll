@@ -576,9 +576,15 @@ def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
     more, now = {whole(mod, n): v for n, v in (p.get("add") or {}).items()}, {whole(mod, n): v for n, v in (p.get("set") or {}).items()}
     was = {n: _score(n) for n in more}
     text = trial.plain(p.get("say") or "")
-    chat = lab.client_view()["words"]["chat"].count(text) if text else 0
+
+    said = lab.client_view()["words"]["said"]
+
+    def heard() -> bool:
+        words = lab.client_view()["words"]
+        new = words["said"] - said
+        return new > 0 and any(text in x for x in words["chat"][-new:])
     return {k: test for k, test in {
-        f"say {text!r}": text and (lambda: any(text in x for x in lab.client_view()["words"]["chat"][-20:]) and lab.client_view()["words"]["chat"].count(text) >= chat),
+        f"say {text!r}": text and heard,
         **{f"{n} {v:+d}": (lambda n=n, v=v: (_score(n) - was[n]) * v > 0) for n, v in more.items()},
         **{f"{n} = {v}": (lambda n=n, v=v: _score(n) == v) for n, v in now.items()},
         f"earn {p.get('earn')}": p.get("earn") and (lambda: _earned(mod, p["earn"])),
@@ -699,7 +705,8 @@ def _reacts(t, mod, kind, e, at):
         _happens(mod, event, p, e, at)
         said = _seen(mod, e, kind, b, p, flags)
         if event == "dying" and not p["gone"] and not p["become"]:
-            said["lives"] = lambda: time.sleep(1.5) or trial.number(ME, "Health") >= 1          # who dies lies there for a second
+            done = time.monotonic() + 1.5                  # who dies lies there for a second. No sleep in the check itself: a short clip would be over
+            said["lives"] = lambda: time.monotonic() > done and trial.number(ME, "Health") >= 1
         if p.get("steps"):                                 # one of them: which one is up to it
             each = [x for s in p["steps"] for x in _seen(mod, e, kind, s, {**p, **s.params}, {**flags, **{f: _flag(f) for f in s.sets}}).values() if x]
             said[f"one of {len(p['steps'])}"] = each and (lambda: any(x() for x in each))
@@ -2174,10 +2181,10 @@ def _found(t, mod: Mod):
                 trial.cmd(f"setblock 3 {G} 6 {owner}:{what}")
                 way = f"mine 3 {G} 6 minecraft:diamond_pickaxe"
             trial.cmd(f"clear {v}")
-            for at in range(0, tries, 40):
+            for at in range(0, tries, 30):                     # no more than there are places for
                 if not left:
                     break
-                trial.cmd(*[f"loot give {v} {way}"] * 40)
+                trial.cmd(*[f"loot give {v} {way}"] * 30)
                 had = {n: trial.cmd(f"execute if items entity {v} container.* {_as_item(mod, n)}")[0] for n in left}
                 left -= {n for n, said in had.items() if "passed" in said.lower()}
                 trial.cmd(f"clear {v}", "kill @e[type=minecraft:item]")
@@ -2258,7 +2265,7 @@ def _boards(t, mod: Mod):
             seen = trial.until(lambda: any(text in x for x in words()["side"][1:]), 4) is not None
             first = seen or not any(o.type == b.type and o is not b for o in mod.boards[:i])
             if first:
-                t.check(f"board {title}: {text}", seen and title in words()["side"][0], words()["side"])
+                t.check(f"board {title}: {text}", seen and title in (words()["side"] or [""])[0], words()["side"])
             else:
                 print(f"not checked: board {title}: {text}, because another board comes first", flush=True)
     show()

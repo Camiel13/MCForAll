@@ -99,6 +99,11 @@ public final class Talk implements Behavior {
         return true;
     }
 
+    /** The world is gone, and with it everybody who was talking. */
+    public static void end() {
+        OPEN.clear();
+    }
+
     private void open(ServerPlayer p, String name) {
         Page page = pages.get(name);
         if (page == null) return;

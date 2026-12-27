@@ -584,7 +584,7 @@ def warn(radius: float = 2.5, seconds: float = 1.2, color: str = "#ff4a2a", lane
     if lane and cone:
         raise McfaError(where, "a lane and a cone at once", "give one of them, or add two warnings with +")
     if not 0.2 <= seconds <= 30:
-        raise McfaError(where, f"seconds={seconds!r} is not possible", "use 0.2 to 30: shorter than half a second nobody can act on")
+        raise McfaError(where, f"seconds={seconds!r} is not possible", "use 0.2 to 30, and more than half a second when somebody has to get away")
 
     def mark(sprite, size, colors, start=0.0, spots=()):
         return particles(sprite, burst=1, start=start, life=round(seconds - start, 3), facing="ground", angle=0, size=size, color=colors, spots=spots)

@@ -303,10 +303,15 @@ def _lands(where: str, e: ir.Entity, b, clip: "ir.Clip | None"):
 
 def _items(mod: Mod):
     """What items do, and whether there is something to see of them."""
+    from ..export.held import straightened
+    from ..export.items import VERSIONS, _since
     for it in mod.items.values():
         where = f"item {it.name!r}"
         if (it.picture[..., 3] > 127).mean() < 0.05:
             yield Issue("warn", where, "its picture is nearly empty", "draw it larger: from edge to edge, as the items of the game")
+        if it.model is not None and it.held and (n := straightened(it.model, _since)):
+            yield Issue("warn", where, f"Minecraft {VERSIONS['minecraft']} cannot turn {n} of its boxes that way, so it is a flat picture in a hand there",
+                        "turn a box around one axis by 45 degrees at most" + ("" if _since("1.21.11") else ", or build for 1.21.11 or newer"))
         for b in it.does:
             yield from _deed(mod, f"{where}, on({b.params['event']!r})", b, b.params["reach"])
         yield from _waits(mod, where, it.does)
@@ -498,7 +503,7 @@ def _life(mod: Mod, e: ir.Entity):
     types = {b.type for b in behaviors}
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
-    changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e)) | mod.from_outside
+    changed = {n for b in behaviors for n in b.sets} | logic.outside(mod)
     counted = mod.from_outside | {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod) | logic.brought(mod, e)
     yield from _at_once(mod, where, e, behaviors)
     for b in behaviors:

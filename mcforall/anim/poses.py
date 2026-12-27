@@ -95,7 +95,7 @@ def play(clip, keys: dict, ease, lag: float) -> None:
     for kind in ("turns", "moves"):
         for name in [b.name for b in model._bones if any(b.name in getattr(p, kind) for _, p in stops)]:
             path = [(t, getattr(p, kind).get(name, (0.0, 0.0, 0.0))) for t, p in stops]
-            if ease == "flow":
+            if "flow" in eases.values():
                 line = _sampled(path, "flow")
             else:
                 line = []

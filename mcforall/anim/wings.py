@@ -86,7 +86,7 @@ def _beside(wing, wings, fold):
     model = wing.arm.model
 
     def solver(scene):
-        known, size = model.__dict__.setdefault("_folds", {}), tuple(len(b.cubes) for b in model._bones)
+        known, size = model.__dict__.setdefault("_folds", {}), tuple((len(b.cubes), *b.others) for b in model._bones)
         if (wing.name, size) not in known:
             known[wing.name, size] = fold_room(model, wing, lambda room: _pose(wing, 1.0, room=room), wings, known.get((swap_side(wing.name), size)))
         room, out = known[wing.name, size], {}

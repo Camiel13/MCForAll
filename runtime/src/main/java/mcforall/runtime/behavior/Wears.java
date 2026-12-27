@@ -62,7 +62,7 @@ final class Wears implements Behavior {
 
     @Override
     public void removed(CarriedMob mob) {
-        if (worn.isEmpty() || !mob.isDeadOrDying() || !(mob.level() instanceof ServerLevel level)) return;
+        if (worn.isEmpty() || !mob.isDeadOrDying() || mob.getRemovalReason() == null || !mob.getRemovalReason().shouldDestroy() || !(mob.level() instanceof ServerLevel level)) return;
         mob.spawnAtLocation(level, worn);
         worn = ItemStack.EMPTY;
     }

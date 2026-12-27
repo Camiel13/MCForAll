@@ -8,8 +8,8 @@ import math
 import numpy as np
 
 from ..errors import McfaError
-from .files import RATE, Sound, _at, _hz, _keys, _swept, level
-from .synth import _SELF, _band, _later, _slow, _time
+from .files import _SELF, RATE, Sound, _at, _hz, _keys, _swept, level
+from .synth import _band, _later, _slow, _time
 
 KINDS = {   # overtones as (times the pitch, loudness, how much sooner it dies), and whether it goes on for as long as you blow
     "pure": (((1, 1, 1),), True),

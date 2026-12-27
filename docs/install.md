@@ -6,9 +6,9 @@
 | Java player | Fabric Loader, `<id>-<version>+<minecraft>-client.jar` |
 | Bedrock player | nothing |
 
-- Exact versions: `mcforall/versions.json`.
+- Exact versions: `mcfa versions`, and the `included-mods.txt` inside each jar.
 - Server and players need the same version of Minecraft, and the jars that were built for it.
-- Fabric API is inside both, and Geyser, Floodgate, ViaFabric and cloud inside the server jar: see `mcforall/export/bundle.py`. Not with `--no-bundle`.
+- Fabric API is inside both, and Geyser, Floodgate, ViaFabric and cloud inside the server jar. Not with `--no-bundle`.
 - Both jars hold the runtime. A server only loads the server jar, and the game of a player only the client jar.
 - **Playing alone** needs only the client jar: a world of one's own has everything of the mod, creatures and rules too. Friends who join that world over the network need the client jar as well.
 - Several MCForAll mods can be installed together. Fabric Loader takes the newest runtime among them and loads it once.
@@ -52,7 +52,7 @@ title @s title "Tame the wolf"
 **Use the server jar, not the `.mcpack`.** The jar gives its pack to Geyser by itself. The pack alone is not enough: the
 mod on the server tells Geyser which entity to show. A copy in Geyser's `packs` folder does no harm: it is skipped.
 
-What the server needs per version of Minecraft is in the [README](../README.md#bedrock-players). The lab does it by itself.
+What the server needs per version of Minecraft is in the [README](../README.md#versions). The lab does it by itself.
 
 ## Other mods that add entity types
 

@@ -2,6 +2,7 @@
 
 It uses its own ports, display, game folder and offline player, and only ever stops processes it started itself.
 """
+import contextlib
 import hashlib
 import json
 import math
@@ -164,7 +165,8 @@ def _end(name: str, patience: float) -> None:
     for sig, wait in ((signal.SIGTERM, patience), (signal.SIGKILL, 10)):
         if not pid:
             break
-        os.kill(pid, sig)
+        with contextlib.suppress(ProcessLookupError):      # it went just now
+            os.kill(pid, sig)
         pid = None if _until(lambda: not alive(name), wait) else pid
     state = _state()
     state.pop(name, None)
@@ -432,7 +434,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
         raise McfaError("lab server", f"Bedrock players cannot join Minecraft {paths.VERSIONS['minecraft']} here", "see `mcfa versions`, or start without them")
     if not _eula().is_file():
         raise McfaError("lab server", "the Minecraft EULA is not accepted yet", "read https://aka.ms/MinecraftEULA and, if you agree, add --accept-eula once")
-    for kind, port in ((socket.SOCK_STREAM, JAVA_PORT), (socket.SOCK_STREAM, RCON_PORT), (socket.SOCK_DGRAM, BEDROCK_PORT)):
+    for kind, port in ((socket.SOCK_STREAM, JAVA_PORT), (socket.SOCK_STREAM, RCON_PORT), *([(socket.SOCK_DGRAM, BEDROCK_PORT)] if bedrock else [])):
         with socket.socket(socket.AF_INET, kind) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -631,6 +633,7 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
         _spawn("display", ["Xvfb", DISPLAY, "-screen", "0", f"{SIZE[0]}x{SIZE[1]}x24", "-fbdir", str(folder), "+extension", "GLX", "-nolisten", "tcp"],
                folder, folder / "display.log")
         if not _until(lambda: Path(f"/tmp/.X11-unix/X{DISPLAY[1:]}").exists(), 10):
+            _end("display", 5)
             remove_audio_sink(sink)
             raise McfaError("lab client", "the hidden display did not start", f"see {folder / 'display.log'}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("WAYLAND_DISPLAY")}
@@ -856,7 +859,8 @@ def alike(one, two, few: int = 60) -> bool:
 
 
 OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair|Services public key|java\.net\.\w*Timeout|UnknownHostException: \S*(mojang|minecraftservices)\.com"
-                     r"|XBOX AUTHENTICATION IS DISABLED|using Bedrock edition proxies|disable-xbox-auth")      # the viewer and the bot have no account, and there may be no network
+                     r"|XBOX AUTHENTICATION IS DISABLED|using Bedrock edition proxies|disable-xbox-auth"
+                     r"|#+ GL ERROR #+$|\]: @ \w[\w ]*$|Standard cursor shape unavailable")        # the viewer and the bot have no account, there may be no network, and a hidden display has one mouse pointer. A real error of the graphics has a line of its own that says which
 ERRORS = re.compile(r"/(ERROR|FATAL)\]|^(?!\s+at ).*Exception|^\s+at (knot//)?mcforall\.|Caused by")     # Java's own steps can have Exception in their name
 
 

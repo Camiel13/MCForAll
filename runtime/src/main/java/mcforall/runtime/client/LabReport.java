@@ -29,6 +29,7 @@ import java.nio.file.StandardCopyOption;
  */
 final class LabReport {
     private static final java.util.Deque<String> CHAT = new java.util.ArrayDeque<>();
+    private static int said;                             // how many lines of chat there were, also those that are no longer in the list
     private static final int ASLEEP = 3;                   // frames per second
     private static long until;
     private static int frames = ASLEEP;
@@ -40,6 +41,7 @@ final class LabReport {
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME.register((text, overlay) -> {
             if (overlay) return true;
             CHAT.addLast(text.getString());
+            said++;
             if (CHAT.size() > 20) CHAT.removeFirst();
             return false;                                  // not on the photos
         });
@@ -116,6 +118,7 @@ final class LabReport {
         o.add("side", side);
         o.add("bars", bars);
         o.add("chat", chat);
+        o.addProperty("said", said);
         return o;
     }
 

@@ -38,6 +38,8 @@ def slither(clip, chain, wide: "float | None" = None, waves: float = 1.2, way: s
         points.append(2 * points[-1] - points[-2])
     sizes = [float(np.linalg.norm((b - a) * (1, 0, 1))) or 1e-6 for a, b in zip(points, points[1:])]
     whole, back = sum(sizes), math.copysign(1.0, points[-1][2] - points[0][2])
+    if not waves > 0:
+        raise McfaError(where, f"waves={waves!r} is not possible", "use a number above 0: how many bends it has from its head to its end")
     wide = whole * 0.11 / max(waves, 0.5) if wide is None else wide
     passed = clip.speed * 16 * clip.length             # how far the ground goes by in one loop
     if cycles is None:

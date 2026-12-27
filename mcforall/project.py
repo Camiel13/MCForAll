@@ -395,7 +395,7 @@ class Mod:
         _enliven(where, self.entities[name], lively)
         if flinch and not alive:
             raise McfaError(where, "flinch is for a creature, and this is a thing", "add alive=True, or leave flinch out")
-        if flinch and (not 0 < flinch <= 45 or self.entities[name].turns_freely()):
+        if flinch and (not isinstance(flinch, (int, float)) or not 0 < flinch <= 45 or self.entities[name].turns_freely()):
             raise McfaError(where, f"flinch={flinch!r} is not possible", "use 0 to 45 degrees; what physics turn, or leans when it swims, has none")
         return self.entities[name]
 
@@ -625,7 +625,7 @@ class Mod:
         through (default: only for plants). slide: 0 to 1, 1 is ice. power: of redstone that it gives, 0 to 15. ground: what it has to stand on: `["#dirt", "farmland"]`; "#dirt" is earth with anything on it, such as grass, in every version.
         holds: 9 to 54 places for items, in a screen as that of a chest, or the name of a `mod.menu`, with the places of that screen. makes: a list of `block.makes(...)`. fuel: what a machine burns, with the seconds that one of it lasts: `{"coal": 80, "#logs": 15}`; without it a machine needs none. grows: `block.grows(minutes=20)`. wild: `block.vein(...)` or `block.patch(...)`: where new land has it.
         flips: against a ceiling it hangs upside down (default: only stairs and slabs). high: nobody jumps over it (default: only fences).
-        mixed: it lies turned one way here and another way there, as stone and sand of the game, so that a field of them shows no pattern (default: only what is loose all over: mat.stone, soil, cobble, ore, leaves,
+        mixed: it lies turned one way here and another way there, as stone and sand of the game, so that a field of them shows no pattern (default: only what is the same on its four sides and loose all over: mat.stone, soil, cobble, ore, leaves,
         and what is mixed of those). Bedrock players see all of them the same way around.
         does: a list of `block.on(...)`. recipe: `item.recipe(...)`, `item.cut(...)` or another, or a list of them. lore, stack: as of an item. Structures take it by its name. Players on Java need the mod to join a server with blocks of its own."""
         from .block import plant, shapes
@@ -651,7 +651,7 @@ class Mod:
             models.append(one)
         whole = len(given) == 1 and not (joins or bends or turns) and not isinstance(given[0], (Picture, Model))
         from .model.mat import _loose
-        turned = whole and (all(map(_loose, given[0].values())) if isinstance(given[0], dict) else callable(given[0]) and _loose(given[0])) if mixed is None else bool(mixed)
+        turned = whole and (_even(given[0]) and all(map(_loose, given[0].values())) if isinstance(given[0], dict) else callable(given[0]) and _loose(given[0])) if mixed is None else bool(mixed)
         if turned and not whole:
             raise McfaError(where, "mixed is for a whole block that looks the same wherever it stands", "leave it out for a Model, a plant, a machine, and with turns=True")
         from .model import pieces
@@ -850,6 +850,14 @@ class Mod:
             if clip not in model.clips or model.clips[clip].loop != "loop":
                 raise McfaError(where, f"{clip!r} for {name!r} is not a looping clip of the model", "make it with loop=True")
         return out
+
+
+def _even(sides: dict) -> bool:
+    """Whether the four sides of a block are the same, so that nobody sees which way it lies."""
+    from .model.geometry import OF_BODY
+    given = {OF_BODY.get(k, k): v for k, v in sides.items()}
+    first, *others = (given.get(k, given.get("*")) for k in ("north", "south", "west", "east"))
+    return all(v is first or not callable(v) and v == first for v in others)
 
 
 def _variants(where, model, variants) -> list:

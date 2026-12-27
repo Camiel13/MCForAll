@@ -104,11 +104,12 @@ class Collector:
 
     def _contents(self) -> set[tuple]:
         m = self.mod
-        return {(kind, name) for kind, all_ in (("entity", m.entities), ("item", m.items), ("effect", m.effects), ("fog", m.fogs), ("sound", m.sounds)) for name in all_}
+        return {(kind, name) for kind, all_ in (("entity", m.entities), ("item", m.items), ("effect", m.effects), ("fog", m.fogs), ("sound", m.sounds), ("block", m.blocks), ("structure", m.structures), ("status", m.statuses),
+                                                     ("menu", m.menus), ("music", m.pieces), ("advancement", m.advancements), ("enchantment", m.enchantments)) for name in all_}
 
     def certain(self, where: str, cause: str) -> bool:
         """Whether a finding of the checker is about something that was made as it was meant."""
-        named = re.match(r"(entity|item|effect|fog|sound) '([^']+)'", where)
+        named = re.match(r"(entity|item|effect|fog|sound|block|structure|status|menu|music|advancement|enchantment) '([^']+)'", where)
         return not self.quotes(cause) and (named is None or (named[1], named[2]) not in self.uncertain)
 
     def find_spec(self, name, path=None, target=None):

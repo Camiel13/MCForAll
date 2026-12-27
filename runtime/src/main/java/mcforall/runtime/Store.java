@@ -22,6 +22,9 @@ import java.util.List;
 final class Store extends BaseContainerBlockEntity {
     private NonNullList<ItemStack> things;
     private int busy = -1, done;                           // which thing it makes, and for how many ticks already
+    private ItemStack made;                                // what it makes now, and of what that was read
+    private OwnBlocks.Make madeOf;
+    private OwnItems.Kind madeAs;
     private int fire, lit;                                 // ticks that its fuel still burns, and that this one burns in all
 
     Store(BlockPos pos, BlockState s) {
@@ -114,7 +117,7 @@ final class Store extends BaseContainerBlockEntity {
         if (burns && ++done >= all.get(busy).ticks()) {
             OwnBlocks.Make m = all.get(busy);
             for (int i = 0; i < m.of().size(); i++) take(m.of().get(i), m.counts().get(i));
-            put(OwnBlock.item(m.gives(), m.count(), level), true);
+            put(made(m, level), true);
             stop();
             for (int i = 0; busy < 0 && i < all.size(); i++) if (can(all.get(i), level)) busy = i;                 // go on without a pause, so its light does not flicker
             setChanged();
@@ -170,12 +173,12 @@ final class Store extends BaseContainerBlockEntity {
             ItemStack t = things.get(i);
             if (t.isEmpty() || out(i) || pass == 0 && kind().makes().get(busy).of().stream().anyMatch(id -> is(t, id))) continue;
             for (OwnBlocks.Fuel f : all) if (f.what().has(t)) {
-                boolean bucket = t.is(net.minecraft.world.item.Items.LAVA_BUCKET) && t.getCount() == 1;
+                boolean needed = kind().makes().get(busy).of().stream().anyMatch(id -> is(t, id)), bucket = t.is(net.minecraft.world.item.Items.LAVA_BUCKET) && t.getCount() == 1;
                 t.shrink(1);
                 if (bucket) things.set(i, new ItemStack(net.minecraft.world.item.Items.BUCKET));
                 fire = lit = f.ticks();
                 setChanged();
-                return kind().makes().get(busy).of().stream().noneMatch(id -> is(t, id)) || can(kind().makes().get(busy), (ServerLevel) level);
+                return !needed || can(kind().makes().get(busy), (ServerLevel) level);
             }
         }
         return false;
@@ -184,6 +187,17 @@ final class Store extends BaseContainerBlockEntity {
     private void stop() {
         busy = -1;
         done = 0;
+    }
+
+    /** What comes out, read once and not every tick. Another one after `mcfa lab reload` changed the item. */
+    private ItemStack made(OwnBlocks.Make m, ServerLevel level) {
+        OwnItems.Kind now = OwnItems.all().get(Identifier.parse(m.gives()));
+        if (made == null || m != madeOf || now != madeAs) {
+            made = OwnBlock.item(m.gives(), m.count(), level);
+            madeOf = m;
+            madeAs = now;
+        }
+        return made.copy();
     }
 
     private boolean can(OwnBlocks.Make m, ServerLevel level) {
@@ -195,7 +209,7 @@ final class Store extends BaseContainerBlockEntity {
             for (int k = 0; k < things.size(); k++) if (!out(k) && is(things.get(k), id)) has += things.get(k).getCount();
             if (has < asked) return false;
         }
-        return put(OwnBlock.item(m.gives(), m.count(), level), false);
+        return put(made(m, level), false);
     }
 
     private static boolean is(ItemStack stack, String id) {

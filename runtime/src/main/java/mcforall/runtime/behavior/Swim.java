@@ -25,7 +25,8 @@ import java.util.List;
  */
 public final class Swim implements Behavior {
     private static final int GASPS = 20 * 15, STALLED = 40, DEEP = 48;
-    private static final int LEAP = 80, LOOK = 20, MOST = 500;      // ticks between two searches for a way, and how many places one looks at
+    private static final int LEAP = 80, LOOK = 20, SOON = 5, MOST = 500;      // ticks between two searches for a way, also when it suddenly goes elsewhere, and how many places one looks at
+    private static final double ELSEWHERE = 4;           // blocks
     private static final double SLIDE = 0.3, AIMS = 0.15; // of what goes another way than its nose, lost in a tick; of its speed, the most that it goes sideways while it looks at somebody
     private static final float LEANS = 4;                // degrees per tick
 
@@ -240,11 +241,20 @@ public final class Swim implements Behavior {
         return true;
     }
 
+    /** Whether there is water all along that line: over a bank or a sill there is room, but nothing to swim in. */
+    private boolean wet(Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        int steps = Mth.ceil(way.length() / 0.5);
+        for (int i = 1; i < steps; i++) if (!water(BlockPos.containing(from.add(way.scale((double) i / steps)).add(0, 0.05, 0)))) return false;
+        return true;
+    }
+
     /** Where to go now to come to the goal, around what is in between. */
     private Vec3 next() {
         Vec3 at = mob.position();
         boolean moved = planned == null || planned.distanceToSqr(goal) > 1;
-        if (mob.tickCount - looked >= LOOK && (moved || !way.isEmpty() || stalled > 5) || moved && way.isEmpty() && planned == null) {
+        boolean elsewhere = planned != null && !way.isEmpty() && planned.distanceToSqr(goal) > ELSEWHERE * ELSEWHERE;       // it changed its mind: do not first go on around the old corner
+        if (mob.tickCount - looked >= (elsewhere ? SOON : LOOK) && (moved || !way.isEmpty() || stalled > 5) || moved && way.isEmpty() && planned == null) {
             looked = mob.tickCount;
             planned = goal;
             Vec3 to = surface ? new Vec3(goal.x, at.y, goal.z) : goal;
@@ -264,7 +274,7 @@ public final class Swim implements Behavior {
         Vec3 here = at;
         while (!all.isEmpty()) {
             int far = all.size() - 1;
-            while (far > 0 && !straight(here, all.get(far))) far--;
+            while (far > 0 && !(straight(here, all.get(far)) && wet(here, all.get(far)))) far--;
             out.add(here = all.get(far));
             all = all.subList(far + 1, all.size());
         }

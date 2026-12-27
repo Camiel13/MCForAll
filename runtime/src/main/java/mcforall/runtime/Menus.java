@@ -216,7 +216,12 @@ public final class Menus {
                 List<ItemStack> was = all == null ? List.of() : all.getOrDefault(kind.id.toString(), List.of());
                 for (int i = 0; i < was.size(); i++) {
                     if (i < own.getContainerSize()) own.getItems().set(i, was.get(i).copy());
-                    else if (!was.get(i).isEmpty()) who.getInventory().add(was.get(i).copy());                   // it had more places before
+                    else if (!was.get(i).isEmpty()) {              // it had more places before
+                        ServerPlayer p = who;
+                        ItemStack stack = was.get(i).copy();
+                        p.getInventory().add(stack);               // as much as fits
+                        if (!stack.isEmpty()) p.drop(stack, false);
+                    }
                 }
             }
             return own;

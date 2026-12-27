@@ -212,7 +212,7 @@ mod.entity("kite", m, width=0.9, height=0.6, health=6, behavior=[b.fly(speed=7, 
 # tests/kite.py
 def it_stays_up(t):
     kite = t.spawn("kite")
-    ground = kite.at[1]
+    ground = -60                          # of the world for tests. The kite is already on its way up
     t.expect("it goes up", lambda: kite.at[1] > ground + 2.5, within=10)
     t.never("it comes down when nobody told it to", lambda: kite.at[1] < ground + 1, during=60)
 ```

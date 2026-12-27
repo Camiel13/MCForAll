@@ -1,15 +1,12 @@
 """Creature and fire sounds built from noise and vibrating throats. The same parameters always give the same sound."""
 import functools
-import hashlib
 import inspect
-from pathlib import Path
 
 import numpy as np
 
 from ..errors import McfaError
-from .files import RATE, Sound, level
+from .files import _SELF, RATE, Sound, level
 
-_SELF = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _later(make):
@@ -61,13 +58,13 @@ def _room(x, rng, length: float = 0.5, amount: float = 0.25):
     return np.r_[x, np.zeros(len(tail))] + amount * np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail, n), n)
 
 
-def _done(x, loud: float, fade: float = 0.03) -> Sound:
+def _done(x, fade: float = 0.03) -> Sound:
     """The same loudness for every sound, without clicks at the ends."""
     x = x - x.mean()
     x[:64] *= np.linspace(0, 1, 64)
     n = min(len(x), int(fade * RATE))
     x[-n:] *= np.linspace(1, 0, n)
-    return Sound(np.tanh(x / (np.abs(x).max() + 1e-9) * 1.4) / np.tanh(1.4) * loud)
+    return Sound(level(x))
 
 
 @_later
@@ -90,7 +87,7 @@ def roar(length: float = 2.2, pitch: float = 1.0, rough: float = 1.0, seed: int 
     body = closed * (1 - mouth) + opened * mouth
     body = np.tanh(body * 1.6) + 0.5 * _band(np.sin(phase * 0.5) * mouth, 20, 140)
     loud = _curve(u, (0, 0), (0.06, 0.75), (0.2, 1), (0.6, 0.85), (1, 0)) * (1 + 0.12 * _slow(rng, t, 9))
-    return _done(_room(body * loud, rng, 0.7, 0.5), 0.8, 0.25)
+    return _done(_room(body * loud, rng, 0.7, 0.5), 0.25)
 
 
 @_later
@@ -103,7 +100,7 @@ def wing_beat(length: float = 0.55, size: float = 1.0, seed: int = 1) -> Sound:
     edge = _band(rng.normal(size=len(t)), 700 / size, 2100 / size) * np.exp(-((u - 0.3) / 0.1) ** 2) * 0.22
     flap = np.sin(2 * np.pi * np.cumsum(_curve(u, (0, 85), (0.5, 42), (1, 34)) / size) / RATE) * np.exp(-((u - 0.32) / 0.13) ** 2)
     skin = 1 + 0.5 * np.sin(2 * np.pi * 31 * t) * (u > 0.35) * np.exp(-((u - 0.5) / 0.15) ** 2)
-    return _done(air / np.abs(air).max() * skin + edge + flap * 0.75, 0.8, 0.12)
+    return _done(air / np.abs(air).max() * skin + edge + flap * 0.75, 0.12)
 
 
 @_later
@@ -121,7 +118,7 @@ def fire(length: float = 2.0, size: float = 1.0, seed: int = 1) -> Sound:
         pops[i:i + len(piece)] += piece * np.exp(-np.arange(len(piece)) / (n / 5))
     burst = 1 + 0.9 * np.exp(-((t - 0.09) / 0.07) ** 2)
     loud = _curve(t, (0, 0), (0.07, 1), (length * 0.85, 0.9), (length, 0))
-    return _done((rush * burst + hiss + _band(pops, 500, 7000) * 0.8) * loud, 0.85, 0.2)
+    return _done((rush * burst + hiss + _band(pops, 500, 7000) * 0.8) * loud, 0.2)
 
 
 @_later
@@ -137,7 +134,7 @@ def explosion(size: float = 3.0, seed: int = 1) -> Sound:
     rubble = _band(rng.normal(size=len(t)) * np.maximum(0, _slow(rng, t, 45)) ** 2, 180, 1900) * _curve(t, (0, 0), (0.12, 0.5), (0.3, 1), (length, 0)) ** 2
     rubble = np.tanh(rubble / (rubble.std() + 1e-9) * 0.5) * 0.3 * np.exp(-t / (length / 2.5))
     blast = np.tanh((crack + blow + boom) * 1.5) * (0.55 + 0.45 * np.exp(-t / 0.25))
-    return _done(_room(blast + rubble, rng, 0.9, 0.4), 0.8, 0.3)
+    return _done(_room(blast + rubble, rng, 0.9, 0.4), 0.3)
 
 
 @_later
@@ -151,7 +148,7 @@ def snap(length: float = 0.28, size: float = 1.0, seed: int = 1) -> Sound:
         u = np.maximum(0, t - at - delay)
         clack += np.sin(2 * np.pi * tone / size * u) * np.exp(-u / 0.016) * (u > 0) * loud
         clack += _band(rng.normal(size=len(t)) * np.exp(-u / 0.004) * (u > 0), 900, 6000) * loud
-    return _done(breath + clack, 0.85)
+    return _done(breath + clack)
 
 
 @_later
@@ -161,7 +158,7 @@ def thud(length: float = 0.4, size: float = 1.0, seed: int = 1) -> Sound:
     blow = np.sin(2 * np.pi * np.cumsum((34 + 60 * np.exp(-t / 0.03)) / size ** 0.5) / RATE) * np.exp(-t / (0.09 * size ** 0.5))
     earth = _band(rng.normal(size=len(t)), 60, 500) * np.exp(-t / 0.05) * 1.5
     grit = _band(rng.normal(size=len(t)), 900, 3500) * np.exp(-t / 0.09) * 0.16
-    return _done(blow + earth + grit, 0.85, 0.08)
+    return _done(blow + earth + grit, 0.08)
 
 
 @_later
@@ -196,7 +193,7 @@ def zap(length: float = 0.35, size: float = 1.0, seed: int = 1) -> Sound:
     crackle = _band(rng.normal(size=len(t)) * np.maximum(0, _slow(rng, t, 420)) ** 2, 1500 / size ** 0.5, 12000)
     loud = np.exp(-t / (length / 2.2)) * np.minimum(1, t / 0.002) if length < 1 else np.minimum(1, t / 0.05) * np.minimum(1, (length - t) / 0.1)
     tick = _band(rng.normal(size=len(t)), 900, 10000) * np.exp(-t / 0.006)
-    return _done(_band(buzz * jumps, 180 / size ** 0.5, 7000) * 0.7 * loud + crackle / (crackle.std() + 1e-9) * 0.35 * loud * jumps + tick * 1.6, 0.8, 0.03)
+    return _done(_band(buzz * jumps, 180 / size ** 0.5, 7000) * 0.7 * loud + crackle / (crackle.std() + 1e-9) * 0.35 * loud * jumps + tick * 1.6, 0.03)
 
 
 @_later
@@ -233,7 +230,7 @@ def sparkle(length: float = 1.4, pitch: float = 1050.0, rise: float = 1.0, many:
             if f * k < 15000:
                 x[start:] += np.sin(2 * np.pi * f * k * s) * np.exp(-s * fast) * np.minimum(1, s / 0.0015) * loud * rng.uniform(0.4, 1)
     air = _band(rng.normal(size=len(t)), 4000, 11000) * _curve(t, (0, 0), (length * 0.6, 1), (length + 0.7, 0)) * 0.03
-    return _done(_room(x / (np.abs(x).max() + 1e-9) + air, rng, 0.8, 0.45), 0.75, 0.3)
+    return _done(_room(x / (np.abs(x).max() + 1e-9) + air, rng, 0.8, 0.45), 0.3)
 
 
 @_later
@@ -261,4 +258,4 @@ def splash(size: float = 1.0, seed: int = 1) -> Sound:
         u = np.maximum(0, t - at)
         wide = rng.uniform(0.012, 0.05) * big ** 0.5
         x += np.sin(2 * np.pi * f * (u + u * u / wide * 0.12)) * np.exp(-u / wide) * (u > 0) * rng.uniform(0.15, 0.7)
-    return _done(x, 0.85, 0.15)
+    return _done(x, 0.15)

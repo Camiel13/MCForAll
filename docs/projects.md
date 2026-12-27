@@ -155,7 +155,8 @@ Both jars also hold every other mod they need, listed in their `included-mods.tx
 ViaFabric and cloud. They are downloaded once. Without them: `--no-bundle`, or `bundle = false` in `mcfa.toml`. The lab does not use `dist/`, but
 builds small files in `.mcfa/lab/`.
 
-Where they go: [install](install.md). Every [version of Minecraft](versions.md) needs its runtime once: `cd runtime && ./gradlew build -Pminecraft=<version>`.
+Where they go: [install](install.md). Every [version of Minecraft](versions.md) needs its runtime. What you installed holds them all; in a copy of the source you build one with
+`cd runtime && ./gradlew build -Pminecraft=<version>`.
 
 Building twice gives the same bytes. Bedrock players only download a pack again when its version changes, so the pack
 version goes up by itself with every change of content. `bedrock-pack.lock.json` remembers it: without that file the

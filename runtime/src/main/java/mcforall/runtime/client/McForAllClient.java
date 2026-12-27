@@ -62,6 +62,7 @@ public final class McForAllClient implements ClientModInitializer {
             Tunes.clear();
             StatusHud.set(java.util.List.of());
             Director.clear();
+            EffectPlayer.clear();
         }));
         ClientTickEvents.END_LEVEL_TICK.register(EffectPlayer::tick);
         ClientTickEvents.END_LEVEL_TICK.register(level -> {

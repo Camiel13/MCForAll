@@ -14,7 +14,7 @@ SPACING = 2.5       # pixels between the points that are looked at
 
 def solid(model) -> Clash:
     """The boxes of a model that is being built, worked out once for all clips."""
-    key = [len(b.cubes) for b in model._bones]
+    key = [(len(b.cubes), *b.others) for b in model._bones]
     if getattr(model, "_solid", (None,))[0] != key:
         model._solid = key, Clash(bones=model._bones)
     return model._solid[1]

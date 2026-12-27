@@ -322,12 +322,10 @@ def _fights(mod: Mod, e: ir.Entity, behaviors: list) -> bool:
 def outside(mod: Mod) -> set[str]:
     """Flags and numbers that a command somewhere in the mod changes, for whatever creature, or something outside it."""
     out: set[str] = set(mod.from_outside)
-    for one in (*mod.entities.values(), *mod.items.values(), *mod.blocks.values()):
-        for b in getattr(one, "behavior", None) or ():
-            for p in b.parts() if hasattr(b, "parts") else ():
-                run = p.params.get("run")
-                if isinstance(run, str) and re.search(r"\bmcfa (flag|number)\b", run):
-                    out |= set(re.findall(r"[a-z][a-z0-9_.]*", run))
+    for p in mod._deeds():
+        run = p.params.get("run")
+        for line in [run] if isinstance(run, str) else run if isinstance(run, (list, tuple)) else ():
+            out |= {n.lstrip("!") for n in re.findall(r"\bmcfa (?:flag|number)s? +(?:@\w(?:\[[^\]]*\])?|\S+) +(!?[a-z][a-z0-9_.]*)", str(line))}
     return out
 
 

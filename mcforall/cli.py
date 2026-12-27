@@ -2,6 +2,7 @@
 import argparse
 import json
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -125,7 +126,7 @@ def _new(args):
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(text, encoding="utf-8")
     events.emit(target, "new", "ok", id=id)
-    return {"path": target, "id": id}, f"created {target}\nnext: cd {args.name} && mcfa preview && mcfa build", True
+    return {"path": target, "id": id}, f"created {target}\nnext: cd {shlex.quote(str(args.name))} && mcfa look", True
 
 
 def _issues(mod, args):
