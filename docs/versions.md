@@ -15,7 +15,7 @@ Older versions have fewer items, blocks, creatures and biomes. `mcfa check` know
 from mcforall import item, mod
 
 gem = item.draw(".RR.", "RRRR", ".RR.", R="#d03018")
-mod.item("ember", gem, recipe=item.recipe("CC", "CC", C="copper_ingot" if mod.minecraft.startswith("1.21") else "copper_nugget"))
+mod.item("ember", gem, recipe=item.recipe("CCC", C="copper_ingot" if mod.minecraft.startswith("1.21") else "copper_nugget"))
 ```
 
 Each version needs its own runtime, a Java mod that travels inside yours. In a copy of the repository the first `mcfa build` for that version builds it, with Java 25; a release has them all inside.

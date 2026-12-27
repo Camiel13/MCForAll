@@ -48,8 +48,14 @@ final class Plans {
             c.getSource().sendFailure(Component.literal(id + " could not be put there"));
             return 0;
         }
-        c.getSource().sendSuccess(() -> Component.literal(id + " stands at " + BlockPos.containing(at).toShortString()), true);
+        int high = plan.getSize().getY(), below = Math.min(high, level.getMinY() - place.getY()), above = Math.min(high, place.getY() + high - level.getMinY() - level.getHeight());
+        String lost = lost(below, "lowest", "below") + lost(above, "highest", "above");
+        c.getSource().sendSuccess(() -> Component.literal(id + " stands at " + BlockPos.containing(at).toShortString() + lost), true);
         return 1;
+    }
+
+    private static String lost(int layers, String which, String side) {
+        return layers <= 0 ? "" : ". Not there, because it is " + side + " the world: its " + which + (layers == 1 ? " layer" : " " + layers + " layers");
     }
 
     private static BlockPos corner(ServerLevel level, Identifier id) {

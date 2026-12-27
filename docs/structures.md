@@ -48,7 +48,7 @@ mod.structure("shrine", [hut, (ruin, 3)], wild=b.scatter(["plains", "#is_forest"
 game, only new land gets them.
 
 **A plan at a moment of your own**: `/mcfa structure my_mod:shrine ~ ~-1 ~ 90` puts it down with its own `(0, 0, 0)` at that place, turned to the right, so what you drew there comes there: a house out of an item, a bridge that
-folds out, a crater. For an item: `item.on("used", to="aim", run="mcfa structure my_mod:shrine ~ ~-1 ~")`. The game's own `/place template` counts from the lowest corner of what is in the plan, which changes when you add a block.
+folds out, a crater. For an item: `item.on("used", to="aim", run="mcfa structure my_mod:shrine ~ ~-1 ~")`. The game's own `/place template` counts from the lowest corner of what is in the plan, which changes when you add a block. It says so when layers of the plan are below or above the world, where nothing can stand.
 One plan of a list has a number: `my_mod:shrine_2`. Rooms do not come along: that is what `/place structure` does.
 
 ## Rooms: dungeons and villages

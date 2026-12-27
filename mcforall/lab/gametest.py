@@ -196,11 +196,11 @@ def _use_item(t, mod: Mod, it):
             if not seconds:
                 trial.cmd(f"mcfa inflict {target} {mod.id}:{name.split(':')[-1]} 60" if name.split(":")[-1] in mod.statuses else f"effect give {target} {name} 60")
         said = _outcomes(mod, p, target)
-        key = "shift" if p["sneak"] else None
+        key, seen = "shift" if p["sneak"] else None, set()
         if p["event"] == "used":
             trial.press(0.05, key=key) if key else trial.click(3)
         elif p["event"] in ("pressed", "charged", "released"):
-            trial.press(it.press.full + 0.4 if p["event"] != "pressed" else p["after"] + 0.3, key=key)
+            trial.press(it.press.full + 0.4 if p["event"] != "pressed" else p["after"] + 0.3, key=key, during=lambda: _look(said, seen))
         elif p["event"] == "landed":
             throws = next((x.params for x in it.does if x.params["throw"]), None)
             if throws is None:                             # an arrow, for a bow of the game
@@ -219,8 +219,7 @@ def _use_item(t, mod: Mod, it):
             trial.cmd(f"effect give {lab.VIEWER} minecraft:hunger 2 200 true")
             _rest(1.5)
             trial.press(2.2)
-        for what, test in said.items():
-            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "held" else 0), 0.05) is not None)
+        _watch(t, said, 4 + (p["every"] if p["event"] == "held" else 0), f"on {p['event']}: ", seen)
         if p["take"]:
             t.check(f"  uses up {p['take'][0]}", not _has(mod, p["take"][0]))
         cost = p["cost"] if p["cost"] is not None else int(it.lasts > 0)
@@ -298,8 +297,7 @@ def _wear(t, mod: Mod, it, name: str):
         said = _outcomes(mod, p, OTHER if p["to"] == "aim" or p["radius"] else lab.VIEWER)
         if p["event"] == "struck":
             trial.cmd(f"damage {lab.VIEWER} 1 minecraft:mob_attack by {OTHER}")
-        for what, test in said.items():
-            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "worn" else 0), 0.05) is not None)
+        _watch(t, said, 4 + (p["every"] if p["event"] == "worn" else 0), f"on {p['event']}: ")
 
 
 def _wears(t, mod: Mod, kind: str, e):
@@ -455,8 +453,7 @@ def _own_status(t, mod: Mod, s):
             trial.cmd(f"damage {OTHER} 1 minecraft:player_attack by {lab.VIEWER}")
         else:
             trial.cmd(f"damage {lab.VIEWER} 1 minecraft:mob_attack by {OTHER}")
-        for what, test in said.items():
-            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] == "every" else 0), 0.05) is not None)
+        _watch(t, said, 4 + (p["every"] if p["event"] == "every" else 0), f"on {p['event']}: ")
     trial.cmd(stop, f"effect give {lab.VIEWER} minecraft:instant_health 1 6 true", f"mcfa inflict {lab.VIEWER} {me} 1")
     t.check("goes away in time", trial.until(lambda: not _suffers(mod, lab.VIEWER, me), 3) is not None)
     trial.cmd(give, f"effect clear {lab.VIEWER}")
@@ -524,10 +521,23 @@ def _enchantment(t, mod: Mod, e):
         elif p["event"] == "landed":
             trial.cmd(f"item replace entity {lab.VIEWER} hotbar.7 with minecraft:arrow 4")
             trial.press(1.3)
-        for what, test in said.items():
-            t.check(f"on {p['event']}: {what}", trial.until(test, 4 + (p["every"] if p["event"] in ("held", "worn") else 0), 0.05) is not None)
+        _watch(t, said, 4 + (p["every"] if p["event"] in ("held", "worn") else 0), f"on {p['event']}: ")
     trial.clear()
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"effect clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "gamerule natural_health_regeneration true")
+
+
+def _look(said: dict, seen: set) -> bool:
+    """Look once at everything that was not seen yet. Whether all of it has been seen."""
+    seen |= {what for what, test in said.items() if what not in seen and test()}
+    return len(seen) == len(said)
+
+
+def _watch(t, said: dict, seconds: float, before: str = "", seen: "set | None" = None) -> None:
+    """Check that all of this happens. They are watched together: a fire of one second is over before a slow blow has been seen. seen: what was there already."""
+    seen = set() if seen is None else seen
+    trial.until(lambda: _look(said, seen), seconds, 0.05)
+    for what in said:
+        t.check(f"{before}{what}", what in seen)
 
 
 def _outcomes(mod: Mod, p: dict, who: str, doer: str = lab.VIEWER) -> dict:
@@ -673,9 +683,8 @@ def _reacts(t, mod, kind, e, at):
             t.check(f"on {event}: {n} {more:+d}", bool(trial.until(lambda: _count(n) == was + more, 6 + (p["every"] if event == "every" else 0), 0.05)), f"{was} to {_count(n)}")
         for n, value in (p["set"] or {}).items():
             t.check(f"on {event}: {n} = {value}", bool(trial.until(lambda: _count(n) == value, 6, 0.05)), _count(n))
-        for what, test in said.items():
-            if test:
-                t.check(f"on {event}: {what} {'' if p.get(what) in (True, None) else p[what] if isinstance(p[what], str) else p[what][0]}", bool(trial.until(test, 6 + (p["every"] if event == "every" else 0), 0.05)))
+        _watch(t, {f"{what} {'' if p.get(what) in (True, None) else p[what] if isinstance(p[what], str) else p[what][0]}": test for what, test in said.items() if test},
+               6 + (p["every"] if event == "every" else 0), f"on {event}: ")
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "time set noon")
 
 

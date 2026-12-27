@@ -63,7 +63,7 @@ WOOD, STEEL, GOLD = mat.wood("#8a6038"), mat.metal("#c9ced6"), mat.metal("#e8b83
 
 # a tool goes from the lower left to the upper right: blade, handle, and the guard on top of both
 mod.item("dawn_sword", art.blade((5, 5), (15, 15), 3.2) + art.rod([(1.5, 1.5), (4.5, 4.5)], 2.6, WOOD) + art.rod([(2.5, 7.5), (7.5, 2.5)], 2.2, GOLD),
-         tool=True, damage=7, swings=1.6, lasts=800, recipe=item.recipe("G", "G", "S", G="gold_ingot", S="stick"))
+         tool=True, damage=7, swings=1.6, lasts=800, recipe=item.recipe("G", "G", "B", G="gold_ingot", B="blaze_rod"))
 mod.item("war_hammer", art.rod([(1.5, 1.5), (13, 13)], 2.6, WOOD) + art.plate([(6.5, 12.5), (10, 15.8), (15.8, 10), (12.5, 6.5)], mat.stone("#8a8f98")),
          tool=True, damage=9, swings=0.9, recipe=item.recipe("SS", " T", S="stone", T="stick"))
 

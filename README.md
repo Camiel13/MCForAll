@@ -94,7 +94,7 @@ The first build for a version of Minecraft downloads the game and takes a few mi
 | Java player | [Fabric Loader](https://fabricmc.net/use/installer/) and the `-client.jar` |
 | Bedrock player | nothing, from Minecraft 26.1 |
 
-Fabric API and Geyser are inside these files. More about ports and servers: [installing on a server](docs/install.md).
+Fabric API and Geyser are inside these files. More about ports, servers, and a world to try your mod in: [installing](docs/install.md).
 
 ## Documentation
 
