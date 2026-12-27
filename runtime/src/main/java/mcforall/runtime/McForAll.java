@@ -78,6 +78,7 @@ public final class McForAll implements ModInitializer {
             if (FabricLoader.getInstance().isModLoaded("geyser-fabric")) startGeyser();
         });
         ServerLifecycleEvents.SERVER_STARTED.register(Runs::check);
+        ServerLifecycleEvents.SERVER_STARTED.register(Guests::at);
         ServerLifecycleEvents.SERVER_STARTED.register(server -> Scores.begin(server));
     }
 

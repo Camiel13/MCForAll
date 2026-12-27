@@ -529,7 +529,7 @@ def middle(name: "str | None" = None) -> tuple[int, int]:
 def needs_flat(what: str) -> None:
     """Trials walk, dig and fly around 0, 0, and need ground everywhere."""
     if alive(SERVER) and world() != FLAT_WORLD:
-        raise McfaError(what, "it needs ground everywhere, and the lab runs with the hall", "run `mcfa lab restart --world flat`")
+        raise McfaError(what, "it needs ground everywhere, and the lab runs with another world", "run `mcfa lab restart --world flat`")
 
 
 def _mods(folder: Path, jars: list[Path]) -> None:
@@ -752,6 +752,8 @@ def client_view() -> dict:
     if not alive(CLIENT):
         raise McfaError("lab", "the client is not running", "run `mcfa lab start`")
     wake()
+    if not report().is_file():
+        raise McfaError("lab", "the client is still starting", "wait until `mcfa lab start` says that it is ready")
     return json.loads(report().read_text())
 
 

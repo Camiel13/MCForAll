@@ -61,7 +61,7 @@ final class Horizon {
                 Map<Integer, Shown> mine = shown.get(player.getUUID());
                 Shown s = mine == null ? null : mine.get(id);
                 if (s == null && player.distanceToSqr(m) < (EDGE - 8) * (EDGE - 8) && Scenes.view(player).at().distanceToSqr(m.position()) < (EDGE - 8) * (EDGE - 8)) continue;
-                if (Math.max(m.getBbHeight(), m.getBbWidth()) < LARGE) continue;
+                if (Math.max(m.getBbHeight(), m.getBbWidth() + 2 * m.definition().span() * m.getScale()) < LARGE) continue;      // with its wings
                 GeyserEntity entity = connection.entities().byJavaId(id);
                 if (entity == null) {
                     if (mine != null) mine.remove(id);

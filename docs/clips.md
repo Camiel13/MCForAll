@@ -50,7 +50,7 @@ A clip does not know that the creature turns, halts or lands just then. The game
 - it leans into a bend, on foot a little and in the air a lot; its nose goes up and down when it climbs, dives, gets going or halts
 - it gives way for a moment when it lands
 - tails, tentacles and other chains that point back or down swing after it, and swing out when it stands still again
-- wings beat faster when it climbs, and slower when it goes down
+- wings beat faster when it climbs, and slower when it goes down (on Java; on Bedrock they always beat as fast as the clip)
 - on foot it takes its time to get going and to halt: a fox two ticks, an elephant half a second
 
 Two settings of `mod.entity` change it. `sways=[tail, left_ear, right_ear]` says what swings, with chains, bones or their names: `()` is nothing, and leaving it out is every `rig.chain` that points

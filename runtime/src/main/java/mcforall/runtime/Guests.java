@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.event.registry.RegistryAttributeHolder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -20,10 +21,16 @@ import java.util.Set;
  * and then do not see those creatures. With blocks or items of another mod Fabric keeps its say: Geyser would show the wrong ones.
  */
 public final class Guests {
+    private static final int MOST_CHUNKS = 12;           // the most that the settings of a Bedrock server take
     private static Set<EntityType<?>> strange = Set.of();
     private static boolean hides, said;
+    private static volatile MinecraftServer here;
 
     private Guests() {}
+
+    static void at(MinecraftServer server) {
+        here = server;
+    }
 
     static void strange(Set<EntityType<?>> types) {
         strange = types;
@@ -43,6 +50,15 @@ public final class Guests {
         if (needed.isEmpty()) return hides = true;
         //? end
         return false;
+    }
+
+    /**
+     * How many chunks around a Bedrock player its game keeps things moving. Geyser always says 4, and what flies or walks further away stands still in its pose there. A Java player gets the number of the
+     * server itself, so it is the same here, within what a Bedrock server can say.
+     */
+    public static int moves(int before) {
+        MinecraftServer server = here;
+        return server == null ? before : Math.clamp(server.getPlayerList().getSimulationDistance(), before, Math.max(before, MOST_CHUNKS));
     }
 
     public static boolean hidden(Entity e, ServerPlayer from) {

@@ -103,6 +103,31 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
             _pool(e, away=True)
 
 
+def _shines(t, mod: Mod):
+    """Who was away and comes back sees the light of a creature again: the land comes with a light of its own, and that may not wipe out this one."""
+    e = next((e for e in mod.entities.values() if any(a.level >= 8 and not a.when for a in e.attached)), None)
+    if e is None:
+        return
+    kind, eye = f"{mod.id}:{e.name}", (0.5 + e.width / 2 + 1.5, G + max(e.height / 2, 0.5), 0.5)
+    t.section(f"the light of {kind}")
+    trial.clear()
+    trial.cmd(f"gamemode spectator {lab.VIEWER}")
+    _summon(kind, "" if e.scenery or any(b.type == "mcforall:body" for b in e.behavior) else ",NoAI:1b")
+    lit = lambda: lab.client_view()["light"]
+    trial.look(*eye, (0.5, eye[1], 0.5), floor=False)
+    before = trial.until(lambda: lit() >= 4 and lit(), 6)
+    if not t.check("lights up what is around it", before, lit()):
+        return
+    seen = []
+    for i in range(3):
+        trial.look(600 + 40 * i, G + 60, 0, (0, G, 0), floor=False)
+        time.sleep(1.5)
+        trial.look(*eye, (0.5, eye[1], 0.5), floor=False)
+        seen.append(trial.until(lambda: lit() >= before - 1, 20) is not None)
+    t.check("also for who was away and comes back", all(seen), seen)
+    trial.clear()
+
+
 def _flows(t, mod: Mod):
     """A picture between two ticks shows a moment between them, or everything moves at 20 pictures per second on any computer."""
     def stirs(c):                                                           # degrees or pixels that something goes back and forth: a snake may lie quite still
@@ -1440,8 +1465,8 @@ def _pulls(t, name: str, effect):
     lab.wake(f.start + lasts + 3)
     time.sleep(0.6)
     trial.cmd(f"mcfa effect {name} 0.5 {G + 0.5} 0.5")
-    most, until = 0.0, time.monotonic() + f.start + lasts + 0.7
-    while time.monotonic() < until:
+    most, until = 0.0, time.monotonic() + f.start + lasts + (0.7 if f.seconds else 3)     # one blow either reaches them or not, also a client that is slow just then
+    while time.monotonic() < until and (f.seconds or most < want):
         x, _, z = trial.place(lab.VIEWER)
         most = max(most, (far - math.hypot(x - 0.5, z - 0.5)) * (1 if into else -1))
     t.check(f"{name} moves a player {f.way}", most >= want, f"{most:.1f} blocks, at least {want:.1f} expected")
@@ -2268,6 +2293,7 @@ def _run(mods: list[Mod], only: "list[str] | None") -> trial.Trial:
             _rules(t, mod)
         if not only:
             _flows(t, mod)
+            _shines(t, mod)
             _effects(t, mod)
             _fogs(t, mod)
     t.section("afterwards")

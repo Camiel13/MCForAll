@@ -1,6 +1,7 @@
 {
   "required": true,
   "package": "mcforall.runtime.mixin",
+  "plugin": "mcforall.runtime.WithGeyser",
   "compatibilityLevel": "JAVA_${java}",
   "mixins": [
     //? if <1.21.3
@@ -18,6 +19,7 @@
     "ProjectileMixin",
     "ServerPlayerMixin",
     "FlyingAccessor",
+    "GeyserSessionMixin",
     //? if >=1.21.6
     "TalkMixin",
     //? end

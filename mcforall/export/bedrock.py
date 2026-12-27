@@ -30,6 +30,16 @@ SWAY = "mcfa_sway"  # the same for what leans and gives way as it moves
 JOLT = "mcfa_jolt"  # the same for what leans back from a blow
 # How far, from 0 to 1, as in Jolt.java: up in 0.06 seconds, and then less and less
 JOLTED = "(q.hurt_time > 8.8 ? (10 - math.min(10, q.hurt_time)) / 1.2 : math.exp((q.hurt_time - 8.8) / 2.2) * math.min(1, q.hurt_time / 2))"
+# How to get off, which Bedrock says itself, but only of its own creatures; of others it shows the bare key. The second is for a touch screen, where a button does it
+GET_OFF = {
+    "en_US": ("Press :_input_key.sneak: to dismount", "Tap dismount to get off"),
+    "de_DE": ("Zum Absteigen :_input_key.sneak: drücken", "Zum Absteigen auf den Absteigen-Knopf tippen"),
+    "es_ES": ("Pulsa :_input_key.sneak: para desmontar", "Toca el botón de desmontar para bajar"),
+    "fr_FR": ("Appuyez sur :_input_key.sneak: pour descendre", "Touchez le bouton pour descendre"),
+    "it_IT": ("Premi :_input_key.sneak: per scendere", "Tocca il pulsante per scendere"),
+    "nl_NL": ("Druk op :_input_key.sneak: om af te stappen", "Tik op de afstapknop om af te stappen"),
+    "pt_BR": ("Pressione :_input_key.sneak: para desmontar", "Toque no botão para desmontar"),
+}
 LIGHTS = 14         # how quickly a light goes to its new strength: the part of the way per second
 
 
@@ -54,11 +64,24 @@ def pack_files(mod: Mod) -> dict[str, bytes]:
         files["textures/item_texture.json"] = json_bytes({"resource_pack_name": mod.id, "texture_name": "atlas.items", "texture_data": icons})
     if icon := mod_icon(mod):
         files["pack_icon.png"] = icon
-    languages = {f"{n[:-2]}{n[-2:].upper()}" if n[-3] == "_" else n: t for n, t in titles(mod).items()}
-    files["texts/languages.json"] = json_bytes(list(languages))
-    for language, names in languages.items():
-        files[f"texts/{language}.lang"] = ("\n".join(f"entity.{mod.id}:{name}.name={text}" for name, text in names.items()) + "\n").encode()
+    files.update(_texts(mod))
     return files
+
+
+def _texts(mod: Mod) -> dict[str, bytes]:
+    """What Bedrock itself says about our creatures, per language: their names, and how to get off."""
+    names = {f"{n[:-2]}{n[-2:].upper()}" if n[-3] == "_" else n: t for n, t in titles(mod).items()}
+    ridden = [e.name for e in mod.entities.values() if e.seats]
+    files = {}
+    for language in sorted({*names, *(GET_OFF if ridden else ())}):
+        lines = [f"entity.{mod.id}:{name}.name={text}" for name, text in {**names["en_US"], **names.get(language, {})}.items()]
+        press, tap = GET_OFF.get(language, GET_OFF["en_US"])
+        for name in ridden:
+            # No page says whether the game asks with the name of the mod or without. Its own boat and minecart, where jumping gets you off, keep their text
+            for key in (f"{mod.id}:{name}", *(() if name in ("boat", "minecart") else (name,))):
+                lines += [f"action.hint.exit.{how}{key}={tap if how == 'scheme.' else press}" for how in ("", "console.", "scheme.")]
+        files[f"texts/{language}.lang"] = ("\n".join(lines) + "\n").encode()
+    return {"texts/languages.json": json_bytes([n[6:-5] for n in files]), **files}
 
 
 ARMOR = {"head": ("helmet", "helmet"), "chest": ("chestplate", "chest"), "legs": ("leggings", "leg"), "feet": ("boots", "boot")}     # shapes and layers of the game itself
@@ -263,14 +286,10 @@ def _lights(m: ir.Model, clips: dict, alive: dict) -> dict:
 
 def _clip_fields(mod: Mod, e: ir.Entity, lights):
     """Extra fields per clip: its clock, and the strength of every light that changes somewhere."""
-    pose, size = f"q.property('{mod.id}:pose')", f" / q.property('{mod.id}:size')" if e.sized() else ""
-    sways, flown = ir.sway(e), {e.moves.get("fly"), e.moves.get("hover"), e.moves.get("narrow")}
-    beat = sways["beat"] if sways else 0
+    pose, size, sways = f"q.property('{mod.id}:pose')", f" / q.property('{mod.id}:size')" if e.sized() else "", ir.sway(e)
 
     def fields(clip: ir.Clip) -> dict:
         rate = f" * math.clamp(q.ground_speed / {clip.speed:g}{size}, 0, 3)" if clip.speed else ""
-        if beat and not clip.speed and clip.name in flown:
-            rate = f" * math.clamp(1 + (q.is_on_ground ? 0 : q.vertical_speed) * {number(beat)}, 0.7, 1.6)"
         out = {"anim_time_update": f"({pose} < 0) ? (q.anim_time + q.delta_time{rate}) : {pose}"}
         if clip.loop != "loop":
             out["override_previous_animation"] = True

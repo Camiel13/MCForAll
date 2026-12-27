@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .. import paths
 from ..errors import McfaError
+from ..export.java import span
 from ..fx.parts import Part, Rubble
 from . import lab, trial
 
@@ -31,7 +32,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
     """What the bot should see."""
     return {
         "packs": [str(p) for p in packs], "port": lab.BEDROCK_PORT, "version": paths.VERSIONS["bedrock_client"], "ground": lab.GROUND, "viewer": lab.VIEWER,
-        "mcfa": [sys.executable, "-m", "mcforall"],
+        "mcfa": [sys.executable, "-m", "mcforall"], "chunks": min(12, max(4, lab.PROPERTIES["simulation-distance"])),
         "entities": [_entity(m, e) for m in mods for e in m.entities.values()],
         "blocks": [{"id": f"{m.id}:{n}", "looks": _looks(m, b)} for m in mods for n, b in m.blocks.items()],
         "items": [{"id": f"{m.id}:{n}", "press": _press(m, it)} for m in mods for n, it in m.items.items()],
@@ -42,11 +43,15 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "ahead": [{"id": f"{m.id}:{n}", "far": max(a for e in x.emitters for a, _ in e.spots)} for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.spots for e in x.emitters)],
         "collides": [{"id": f"{m.id}:{n}", "speed": b.params["above"] + 10, "away": 1.2 + e.width / 2} for m in mods for n, e in m.entities.items() for b in e.behavior
                      if b.type == "mcforall:collide" and b.params["who"] != "creatures" and b.params["per"] and not b.params["when"] and not b.params["hitboxes"]],
-        "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width, e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
+        "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width + 2 * span(e), e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
+        "rides": [{"id": f"{m.id}:{n}", "clips": list(e.model.clips), "flies": [c for k in ("fly", "hover", "narrow") if (c := e.moves.get(k))]}
+                  for m in mods for n, e in m.entities.items() if e.seats and "fly" in e.moves and any(b.type == "mcforall:ride" for b in e.behavior)][:2],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
-        "music": [{"id": f"{m.id}:{n}", "sound": f"{m.id}:music.{n}.0"} for m in mods for n, x in m.pieces.items() if x.tracks],
+        "music": [{"id": f"{m.id}:{n}", "sound": f"{m.id}:music.{n}.0", "returns": x.by_itself,
+                   "wait": 8 + (math.ceil(sum(t.length + x.pause for t in x.tracks)) if x.by_itself else 0)}        # it may play already, and then only its next beginning is heard
+                  for m in mods for n, x in m.pieces.items() if x.tracks],
         "menus": [x for m in mods for x in _menus(m)],
         "stalls": [x for m in mods for x in _stalls(m)],
         "rooms": [x for m in mods for s in m.structures.values() for x in _rooms(m, s)],

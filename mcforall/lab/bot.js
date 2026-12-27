@@ -17,6 +17,7 @@ camera.find(x => x.name === 'fade').type = ['option', ['container', [
 const cmd = (...c) => execFileSync(spec.mcfa[0], [...spec.mcfa.slice(1), 'lab', 'cmd', ...c], { encoding: 'utf8' }).trim()
 const sha = b => createHash('sha256').update(b).digest('hex')
 const G = spec.ground, ME = `@a[name=!${spec.viewer}]`     // Floodgate puts a dot before its name
+const ONE = ME.replace(']', ',limit=1]')                       // for commands that take one entity
 let failed = 0
 const show = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail === '' ? '' : ': ' + detail}`) }
 const plain = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? Number(x) : x)
@@ -58,6 +59,12 @@ client.once('resource_packs_info', p => {
   answer('send_packs', 'downloading', ids)
   client.queue('client_cache_status', { enabled: false })
 })
+// The names of the properties of each creature, in the order in which their numbers come
+const props = new Map()
+client.on('sync_entity_property', p => {
+  const n = p.nbt?.value ?? p.nbt
+  if (n?.type?.value) props.set(n.type.value, (n.properties?.value?.value ?? []).map(x => x.name?.value))
+})
 client.once('start_game', () => client.queue('request_chunk_radius', { chunk_radius: 6, max_radius: 6 }))
 
 client.once('connect_allowed', () => client.connect())
@@ -75,6 +82,7 @@ async function main () {
   const registry = until('item_registry', 'list of items').catch(() => null)
   const world = await until('start_game', 'world')
   show('a Bedrock player gets into the world', true, `protocol ${client.options.version}`)
+  show('and its game moves creatures as far away as the server does', world.server_chunk_tick_range === spec.chunks, `${world.server_chunk_tick_range} chunks`)
   const list = plain((await ids).nbt)
   const got = [...packs.values()].map(p => sha(p.data))
   for (const path of spec.packs) show(`${path.split('/').pop()} arrives byte for byte`, got.includes(sha(fs.readFileSync(path))))
@@ -217,13 +225,13 @@ async function main () {
   }
   // Music goes along with the player
   for (const m of spec.music) {
-    const starts = until('play_sound', 'music', p => p.name === m.sound, 8000), ends = until('stop_sound', 'end', p => p.name === m.sound, 20000)
+    const starts = until('play_sound', 'music', p => p.name === m.sound, m.wait * 1000), ends = until('stop_sound', 'end', p => p.name === m.sound, 20000)
     ends.catch(() => {})
     cmd(`mcfa music ${m.id} ${ME}`)
     const here = await comes(`the music ${m.id} plays`, starts, p => `loudness ${p.volume}`)
     if (here) show('  and goes along with the player', here.attach_options != null)
     cmd(`mcfa music stop ${ME}`)
-    if (here) await comes('  and stops', ends)
+    if (here && !m.returns) await comes('  and stops', ends)          // what fits this place or hour begins again by itself
   }
   // A screen is a chest whose pictures are items; a player taps one, and the server does something
   const kinds = spec.menus.length ? new Map(((await registry)?.itemstates || []).map(i => [i.name, i.runtime_id])) : null
@@ -398,6 +406,26 @@ async function main () {
     show('  and at 30 blocks it is itself again', seen.scale === 1 && Math.abs(seen.z - 30.5) < 0.1, plain(seen))
     client.off('add_entity', add).off('move_entity', move).off('move_entity_delta', move).off('set_entity_data', data)
     cmd('mcfa remove @e[tag=bot]', `tp ${ME} 0.5 ${G + 4} -8`)
+  }
+  // Who rides through the air sees the clip for that, and it goes on: one that begins again and again stands still to the eye
+  for (const { id, clips, flies } of spec.rides) {
+    const base = (props.get(id) || []).findIndex(n => n?.endsWith(':base')), plays = []
+    let who = null
+    const hear = p => { for (const { index, value } of p.properties?.ints || []) if (index === base) plays.push(clips[value]) }
+    const add = p => { if (p.entity_type === id) { who = p.runtime_id; hear(p) } }
+    const data = p => { if (who !== null && p.runtime_entity_id === who) hear(p) }
+    client.on('add_entity', add).on('set_entity_data', data)
+    cmd(`gamemode creative ${ME}`, `tp ${ME} 0.5 ${G + 24} 0.5`, `summon ${id} 0.5 ${G + 24} 0.5 {Tags:["bot"]}`)
+    const sits = until('set_entity_link', 'rider', () => true, 6000)
+    for (let i = 0; i < 20 && who === null; i++) await wait(100)
+    cmd(`ride ${ONE} mount @e[tag=bot,limit=1]`)
+    await comes(`a Bedrock player gets on ${id}`, sits)
+    for (let i = 0; i < 40 && !flies.includes(plays.at(-1)); i++) await wait(100)
+    const before = plays.length
+    await wait(1500)
+    show('  and sees it fly, without a clip that begins again and again', flies.includes(plays.at(-1)) && plays.length - before < 3, plays.join(', '))
+    client.off('add_entity', add).off('set_entity_data', data)
+    cmd(`ride ${ONE} dismount`, 'mcfa remove @e[tag=bot]', `gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
   }
   // What belongs to the screen: the packet with which it begins, and the one with which it is over
   // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"

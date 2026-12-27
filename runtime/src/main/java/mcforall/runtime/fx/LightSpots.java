@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.phys.Vec3;
@@ -13,9 +14,12 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
@@ -30,6 +34,8 @@ public final class LightSpots {
     public static final int BUDGET = 24;
     private static final double SEEN = 96;
     private static final int REPEAT = 60;                // ticks: for players who came near after it was lit
+    private static final int LOOK = 10;                  // ticks between two looks at who has the land by now
+    private static final Set<Integer> AGAIN = Set.of(20, 60, 140, 300, 600);      // ticks after somebody got the land: see fresh()
 
     private static final Map<ServerLevel, World> WORLDS = new WeakHashMap<>();
 
@@ -47,6 +53,7 @@ public final class LightSpots {
         final List<Spot> spots = new ArrayList<>();
         final Map<Object, Lamp> lamps = new HashMap<>();
         final Map<BlockPos, Integer> shown = new HashMap<>();
+        final Map<BlockPos, Map<UUID, Integer>> seen = new HashMap<>();
         int sent, most, waiting;
     }
 
@@ -144,9 +151,32 @@ public final class LightSpots {
         world.sent = BUDGET - Math.max(left, 0);
         world.most = Math.max(world.most, world.sent);
         world.waiting = Math.max(0, change.size() + dark.size() - BUDGET);
+        if (now % LOOK == 0) fresh(level, world);
         // A client that already knows it does nothing with these
         world.shown.forEach((pos, strength) -> {
             if (Math.floorMod(now + pos.hashCode(), REPEAT) == 0) send(level, pos, light(pos, strength));
+        });
+    }
+
+    /**
+     * The land comes to a player with its own light, which the client puts in place a while later: over ours, when that was quicker. Telling it about the same block again does nothing, so for whoever
+     * just got the land the block goes away and comes back. Both are there before the client works out its light, so nobody sees it. How late that light is hangs on the client, which does a few chunks per
+     * picture: half a second on most computers, and ten on one that draws five pictures per second.
+     */
+    private static void fresh(ServerLevel level, World world) {
+        world.seen.keySet().retainAll(world.shown.keySet());
+        world.shown.forEach((pos, strength) -> {
+            Map<UUID, Integer> has = world.seen.computeIfAbsent(pos, p -> new HashMap<>());
+            Set<UUID> here = new HashSet<>();
+            for (ServerPlayer player : PlayerLookup.tracking(level, pos)) {
+                if (player.connection.chunkSender.isPending(ChunkPos.pack(pos))) continue;
+                here.add(player.getUUID());
+                int ticks = has.merge(player.getUUID(), LOOK, Integer::sum);
+                if (!AGAIN.contains(ticks)) continue;
+                player.connection.send(new ClientboundBlockUpdatePacket(level, pos));
+                player.connection.send(light(pos, strength));
+            }
+            has.keySet().retainAll(here);
         });
     }
 

@@ -2,15 +2,16 @@
 
 ## Never checked
 
-- **Most of what is drawn on Bedrock.** `mcfa lab bot` proves what arrives there, not how it looks. Somebody looked once with a real game, version 1.26.70 for computers, on 2026-12-23:
-  - seen, and as it should be: models, textures, poses, things in a hand and in flight, a boss bar, dust, rings, lightning, rain, glow, rubble and physics;
+- **Most of what is drawn on Bedrock.** `mcfa lab bot` proves what arrives there, not how it looks. Somebody looked with a real game, version 1.26.70 for computers, at separate things on 2026-12-23, and played a whole mod on 2026-12-27:
+  - seen, and as it should be: models, textures, poses, things in a hand and in flight, a boss bar, dust, rings, lightning, rain, glow, rubble and physics; and that whole mod, a garden with creatures, blocks, items, a boss and land that changes, but it
+    was hard to judge there what glows;
   - changed after that and not seen since: things that swing, a light that changes its strength, and the hole in the glow around a lamp;
-  - made or changed later, never seen: large creatures beyond 64 blocks, `fx.warn`, `fx.scene`, a shake that fades out, and flames that go along with who burns;
-  - not looked at: items that are worn, fog, everything on the screen, blocks and structures. A phone was never tried.
+  - changed after that whole mod, and not seen since: the wings of what flies, which stood still there, and the text that says how to get off a creature;
+  - nobody said how these look: `fx.warn`, `fx.scene`, a shake that fades out, flames that go along with who burns, items that are worn, and fog. A phone was never tried.
 - **Lanes and cones of `fx.warn` on Bedrock** over uneven ground: every round mark is flat on its own spot.
 - **`mcfa lab bedrock`**, for a Bedrock client on Linux, was never tried with a real game.
 - **Using something on a touch screen** (`b.on("used")`, `b.tame`): the Bedrock bot does not touch anything.
-- **Sounds** were measured (loudness, clipping), but nobody judged them by ear.
+- **Sounds** were measured (loudness, clipping). Who heard them in a game found some of them not quite right yet.
 - **A real graphics card.** Photos of the lab are drawn without one. There effects, their soft edges and lights look the same with Sodium as without it.
 
 ## Known: creatures and effects
@@ -37,7 +38,7 @@
 - A small or large creature (`sizes`) has the hitbox that the server says, on Bedrock too; whether that game makes it as large as the picture was not checked.
 - Before Minecraft 1.21.6 a conversation is a chest with papers to click on, because that game has no dialogs.
 - The item of an entity is not in the creative menu of Bedrock.
-- Bedrock draws no creature beyond about 64 blocks. One that is 2 blocks or larger is shown to those players at 56 blocks on the same line of sight, and as much smaller, so it looks as far
+- Bedrock draws no creature beyond about 64 blocks. One of 2 blocks or more, with its wings, is shown to them at 56 blocks on the same line of sight, and as much smaller, so it looks as far
   away as it is. Smaller ones, what is ridden, and what stands partly behind a hill disappear there. The particles of its clips keep their size, so from far they are too large.
 - Riders on Minecraft 1.21.1 cannot sprint on a creature: that version does not tell the server which keys a rider holds.
 - Without our mod, a Java player sees creatures and scenery as an illusioner, and with Fabric API Fabric refuses them: see [in a mod of your own](integrate.md).

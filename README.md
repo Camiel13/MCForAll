@@ -11,7 +11,9 @@
 
 [Installing](#installing) · [Your first mod](#your-first-mod) · [Documentation](#documentation) · [Versions](#versions)
 
-<img src=".github/images/gryphon.gif" alt="A gryphon flies over a village" width="640">
+<img src=".github/images/garden.gif" alt="A floating garden at dusk: a golden wheel lights up, and the season changes across the whole island" width="640">
+
+<sub>The Floating Year Garden: one mod made with MCForAll, filmed in the real game.</sub>
 
 </div>
 
@@ -38,12 +40,13 @@ mod.entity("bomb", bomb, width=0.75, height=0.7, health=10,
 
 ## What you can make
 
+The Floating Year Garden is an island with four seasons, one in each corner. Turn the wheel in the middle, and every corner goes on to the next one.
+All of it is written in Python: how the land lies, the creatures, their light, the sounds and the music.
+
 | | |
 |:---:|:---:|
-| <img src=".github/images/boar.gif" alt="A boar walks" width="380"><br>**Creatures** with bones, fur, walk cycles and fights | <img src=".github/images/tornado.gif" alt="A whirlwind lifts crates" width="380"><br>**Effects and physics** that push, lift and break things |
-| <img src=".github/images/village.gif" alt="A flight around a small village" width="380"><br>**Dungeons and villages** that the game builds from rooms | <img src=".github/images/screen.gif" alt="A machine with a bar that fills" width="380"><br>**Screens** with buttons and bars, for machines and shops |
-
-All of these come from the examples in the documentation, filmed in the real game.
+| <img src=".github/images/ride.gif" alt="A player flies over the garden on a large manta with glowing wings" width="400"><br>**Creatures to ride**: whistle, climb on, and fly over the island | <img src=".github/images/giant.gif" alt="A stone giant with a tree on its back fights a player at sunset" width="400"><br>**Bosses** that choose their attacks and change as they lose |
+| <img src=".github/images/animals.gif" alt="A fox with a tail of leaves under blossom trees at sunset" width="400"><br>**Animals** with fur, a gait and a mind of their own | <img src=".github/images/staff.gif" alt="A staff makes it spring, autumn, summer and winter in the same place" width="400"><br>**Items and effects** that change the world around you |
 
 - **Items and blocks**: bows, staffs, shields, food, drinks, enchantments, crops, machines, stairs and fences.
 - **A living world**: loot, trades, recipes, boss bars, conversations, taming and riding.
@@ -59,7 +62,7 @@ You need Python 3.12 or newer. Download the `.whl` file of the [latest release](
 ```
 python3 -m venv mcforall
 source mcforall/bin/activate            # Windows: mcforall\Scripts\activate
-pip install ./mcforall-0.4.0-py3-none-any.whl
+pip install ./mcforall-0.5.0-py3-none-any.whl
 ```
 
 Only [the test lab](docs/lab.md), which runs the real game, also needs Java 25.

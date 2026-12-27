@@ -50,8 +50,8 @@ mod.entity(
 | left click | the `attack` clip of `b.ride`, such as a fire breath |
 | shift | get off |
 
-Bedrock players steer with the same input that Geyser passes on: the stick or touch pad moves, jump climbs, sneak gets off. That has not
-been tried on a phone yet.
+Bedrock players steer with the same input that Geyser passes on: the stick or touch pad moves, jump climbs, sneak gets off. Their game says how to get off, in
+English, German, Spanish, French, Italian, Dutch or Portuguese. That has not been tried on a phone yet.
 
 ## How it works
 

@@ -510,6 +510,7 @@ def _shot(args):
     if args.of and not args.stand:
         from ..cli import open_project, pick_clip, pick_entity
         from .compare import portrait
+        lab.needs_flat("lab shot --of")                # it clears the place and puts the creature on the grass
         mod = open_project(args)
         e = pick_entity(mod, args.of)
         image = portrait(mod.id, e, pick_clip(e, args.clip) if args.clip else None, args.times, *(args.angle or (145, 18)))

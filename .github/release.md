@@ -1,24 +1,24 @@
 Write a Minecraft mod in Python: one project, for Java and Bedrock players, on 14 versions from 1.21.1 to 26.4.1.
 
-This is the first release that you can install without the source. It needs only Python 3.12 or newer:
+It needs only Python 3.12 or newer:
 
 ```
 python3 -m venv mcforall
 source mcforall/bin/activate            # Windows: mcforall\Scripts\activate
-pip install ./mcforall-0.4.0-py3-none-any.whl
+pip install ./mcforall-0.5.0-py3-none-any.whl
 mcfa new my_mod
 ```
 
-## New in 0.4.0
+## New in 0.5.0
 
-- **Rules for a whole mod**: tasks, small games, scores, teams and advancements.
-- **Items**: bows, staffs, shields, drinks, enchantments and status effects of your own.
-- **Blocks**: large ones, stairs, slabs, fences and pipes, crops, and machines with a screen.
-- **Screens**: shops, bags and machines, as a window for Java and Bedrock players.
-- **Structures**: dungeons and villages that the game builds from rooms.
-- **Music** written as notes, for a place, a fight or a jukebox.
-- **Models from Blockbench**, with their animations.
-- **Faster to make**: a change is in the running game in seconds, and `mcfa look` tells more mistakes, with how to solve them.
+- **Creatures with a mind of their own**: a Python function that decides what they do, and `b.fight`, which picks an attack and goes to where it works.
+- **Movement with weight**: creatures get going, lean into a bend and halt by their size. Tails and ears swing after them, animals trot, run and hop at a natural pace, and what flies or swims goes where its nose points.
+- **Smoother models**: bodies, limbs, horns and beaks with one skin, eyes, and coats that color a whole animal at once. Models can fade in and out.
+- **Items drawn from shapes**, and blocks whose pattern goes on in the next one, both in the style of the game.
+- **Livelier effects**: glowing parts that float, turn and pulse, smoke that rises out of the ground, and land that changes in a wave.
+- **A world to begin in**: `mcfa lab world` makes one with your mod in it, to play in or to give away.
+- **Checks that see more**, from legs that slide over the ground to rewards that nobody gets, and each says how to solve it.
+- **On Bedrock** distant creatures keep moving, large wings stay in view, and players read how to get off what they ride.
 
 ## Good to know
 
