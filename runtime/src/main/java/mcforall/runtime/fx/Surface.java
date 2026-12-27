@@ -27,6 +27,7 @@ import java.util.TreeSet;
 public final class Surface {
     private static final double CLIMBS = 1.5, EDGE = 1e-4, FAR = 24, DEEPEST = 4;
     private static final int CUTS = 6;
+    private static final double HOLE = 4, WIDEST = 12;                     // blocks down to the floor from where there is a hole; the furthest edge that it looks for
     private static final double TOUCHES = 1, SOONER = 0.1;                 // blocks to a wall that is hit, and how much further the floor may be and still be chosen
 
     /** What a block looks like, for a picture that lies on it. */
@@ -210,7 +211,15 @@ public final class Surface {
         }
         if (first == null) return false;
         floor = first.from(middle.y + EDGE * 2);
-        if (Double.isInfinite(floor) || floor - middle.y > CLIMBS) return false;
+        if (floor == Double.POSITIVE_INFINITY || floor - middle.y > CLIMBS) return false;
+        if (middle.y - floor > HOLE) {
+            Cell edge = edge();
+            if (edge != null) {
+                first = edge;
+                floor = edge.from(middle.y + EDGE * 2);
+            }
+        }
+        if (Double.isInfinite(floor)) return false;
         over = middle.y - floor - CLIMBS;
         if (over >= reach) return false;
         first.top = floor;
@@ -218,6 +227,20 @@ public final class Surface {
         highest = floor + deep;
         spread(first);
         return true;
+    }
+
+    /** The nearest ground beside a hole or a bridge, as high as what lies over it: that goes on from there. */
+    private Cell edge() {
+        int x = (int) Math.floor(middle.x), z = (int) Math.floor(middle.z);
+        for (int r = 1; r <= Math.min(reach, WIDEST); r++) {
+            for (int a = -r; a <= r; a++) for (int b = -r; b <= r; b += Math.abs(a) == r ? 1 : 2 * r) {
+                for (Cell c : column(x + a, z + b)) {
+                    double top = c.from(middle.y + EDGE * 2);
+                    if (c.far <= reach && !Double.isInfinite(top) && Math.abs(middle.y - top) <= CLIMBS) return c;
+                }
+            }
+        }
+        return null;
     }
 
     /** From cell to cell, the nearest first. */

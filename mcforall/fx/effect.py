@@ -182,6 +182,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         raise McfaError(where, f"collide={collide!r}, bounce={bounce:g} is not possible", 'use collide=True, with bounce from 0 to 1, or collide="end"')
     if sway is not None and not (isinstance(sway, (tuple, list)) and len(sway) == 2 and sway[0] >= 0 and sway[1] > 0.1) or sway and orbit:
         raise McfaError(where, f"sway={sway!r} is not possible", "write sway=(0.4, 2): so many blocks to each side, there and back in so many seconds; not with an orbit")
+    if up is not None and paths:
+        raise McfaError(where, "a line does not listen to up: it goes as it is drawn", "leave up out; in paths the second number is how high, and along=True lets the line go the way of the effect")
     if along and not paths or there and (attach or paths):
         raise McfaError(where, "along is for lines, and there for what is no line", "give paths too, or use fx.arc or fx.ray")
     for what, child in (("trail", trail), ("end", end)):

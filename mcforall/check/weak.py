@@ -10,6 +10,7 @@ from ..behavior import ATTACKS
 from ..fx.effect import at
 from ..fx.parts import Glow
 from ..model import ir
+from ..model.pose import on_base, Surface
 from ..model.tones import space
 from ..preview.blocks import _side
 from ..project import Mod
@@ -27,6 +28,7 @@ SPRINT = 5.6                                           # blocks per second of a 
 SOON, HARD = 0.25, 6.0                                 # seconds in which nobody reacts, and a blow for which that matters
 SECOND = 2.0                                           # blows per second that count on one creature
 BLOW = 0.5                                             # seconds after a blow in which another one does not count
+WIDE = 1.0                                             # blocks beside the hitbox that are worth telling
 LONG = 60.0                                            # seconds of a fight that is played here
 
 
@@ -339,6 +341,20 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
     return {"attacks": rows, "bare": outfits["without armor"][0], "iron": outfits["in iron"][0], "outfits": outfits, "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}
 
 
+def room(e: ir.Entity) -> "str | None":
+    """How much space every clip takes beside the hitbox, the most first. Walls and trees only know the hitbox."""
+    surface, half, out, base = Surface(e.model), e.width / 2, [], e.model.clips.get(e.default_clip)
+    for c in (on_base(c, base) for c in e.model.clips.values()):
+        p = surface.path(c, np.linspace(0, c.length, 9)).reshape(-1, 3) / 16
+        side, front, back = float(np.abs(p[:, 0]).max()) - half, -float(p[:, 2].min()) - half, float(p[:, 2].max()) - half
+        if max(side, front, back) >= WIDE:
+            out.append((max(side, front, back), f"{c.name} " + ", ".join(f"{max(0, v):.1f} {what}" for v, what in ((side, "to each side"), (front, "in front"), (back, "behind")) if v >= 0.5)))
+    if not out:
+        return None
+    all_ = [text for _, text in sorted(out, reverse=True)]
+    return f"blocks that it sticks out of its hitbox, which walls and trees do not know: {'; '.join(all_[:5])}" + (f"; and {len(all_) - 5} clips that take less" if len(all_) > 5 else "")
+
+
 def commands(mod: Mod, kind: str, name: str) -> list[str]:
     """What it runs that the game itself does not have. Rules have no name: those are told together."""
     return [f"{where if kind == 'rule' else where.partition(', ')[2]}: the game has no command {word!r}, so this needs the mod that brings it" for where, word in named.foreign(mod) if where.startswith(f"{kind} {name!r}," if name else f"{kind} ")]
@@ -360,6 +376,10 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
         out.append(f"its voice has no sound for {', '.join(missing)}")
     if (away := going(e).get("fleeing", 0)) > SPRINT and not {"mcforall:fly"} & types:
         out.append(f"it flees at {away:.1f} blocks per second and a player who sprints does {SPRINT}: nobody on foot catches or hits it; a lower speed in flee(), or of the entity")
+    if wide := room(e):
+        out.append(wide)
+        if "mcforall:fly" in types and "narrow" not in e.moves:
+            out.append("in the air it keeps its wings out of walls where it can; a looping clip narrow, with its wings against its body, is for where it cannot")
     if missing := [k for k in ("hurt", "death") if k not in e.model.clips]:
         out.append(f"it has no clip for {' and '.join(missing)}: a clip with that name plays by itself")
     if f := fight(mod, e):

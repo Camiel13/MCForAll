@@ -699,7 +699,8 @@ def _deed(where: str, type: str, params: dict, effect, at, ray, sound, damage, h
 
 def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 12, turn: float = 120, low: float = 4, high: float = 14, drift: bool = False) -> Behavior:
     """Flying. takeoff, land: clips; the mark "lift" leaves the ground and "touch" ends the flight. speed: blocks per
-    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover".
+    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover", and "narrow"
+    where its wings have no room: it feels for walls beside them, and goes where there is most room.
     It flies where its nose points, in curves, and hangs still for a moment to aim. drift: it goes any way without turning, sideways and backwards too, such as a ghost, a drone or a balloon."""
     clips = tuple(c for c in (takeoff, land) if c)
     return Behavior("mcforall:fly", {"takeoff": takeoff, "land": land, "speed": speed, "turn": turn, "low": low, "high": high, "drift": bool(drift)}, clips)

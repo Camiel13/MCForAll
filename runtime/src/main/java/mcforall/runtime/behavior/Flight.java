@@ -35,6 +35,13 @@ public final class Flight implements Behavior {
     private static final int MAX_RETURNS = 10;
     private static final double SLIDE = 0.3, AIMS = 0.15;  // of what goes another way than its nose, lost in a tick; of its speed, the most that it goes sideways while it looks at somebody
 
+    private static final int TUCKED = 14;                  // ticks that its wings stay in after a narrow place, or they would go in and out
+    private static final int FEELS = 2;                    // ticks between two times that it feels for walls
+    private static final int[] AHEAD = {0, 6, 14};         // at how many ticks further on
+    private static final double CLEAR = 8;                 // blocks that it wants to be free where it goes up
+    private static final double FRONT = 5;                 // blocks that it looks ahead at least while it flies on
+    private static final double EDGES = 0.02;              // blocks per tick, every tick again, that it moves aside without turning
+
     private final CarriedMob mob;
     private final String takeoff, land;
     private final double speed;                          // blocks per tick
@@ -54,6 +61,9 @@ public final class Flight implements Behavior {
     private Vec3 driven, watchedAt;
     private int slips;                                     // ticks in which a push is not braked
     private final boolean drifts;                          // it goes any way without turning, as a ghost
+    private Vec3 aside = Vec3.ZERO;                        // away from what its wings are about to touch, 0 to 1 long
+    private boolean tight;                                 // on both sides
+    private int narrows;                                   // ticks that it still keeps its wings in
     private int sweeps;                                    // ticks that it still sweeps on
 
     Flight(CarriedMob mob, Behaviors.Params p) {
@@ -207,16 +217,21 @@ public final class Flight implements Behavior {
         if (state == State.LANDING) state = State.AIR;                     // its goal is not on the ground: plan again
         if (state == State.RISING) back = true;
         if (state != State.AIR) return true;
-        Vec3 at = safePosition();
-        for (int i = 0; i < 10; i++) {
+        Vec3 at = safePosition(), best = null;
+        double most = 0;
+        for (int i = 0; i < 10 && most < 1; i++) {                         // with room for its wings, when there is such a place
             double r = i == 0 ? 0 : 4 + i * 2, a = mob.getRandom().nextDouble() * Math.PI * 2;
             double x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r;
-            if (dry(x, z)) {
-                startLanding(at, new Vec3(x, ground(x, z), z), 0.5);
-                return true;
-            }
+            if (!dry(x, z)) continue;
+            Vec3 there = new Vec3(x, ground(x, z), z);
+            double room = room(there);
+            if (best != null && room <= most) continue;
+            best = there;
+            most = room;
         }
-        return false;
+        if (best == null) return false;
+        startLanding(at, best, 0.5);
+        return true;
     }
 
     /**
@@ -274,8 +289,16 @@ public final class Flight implements Behavior {
         rememberDry(safePosition());
         Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
         mob.setDeltaMovement(v.add(0, 0.5, 0));
-        Vec3 view = mob.getViewVector(1f);
+        Vec3 view = mob.getViewVector(1f), from = safePosition().add(0, mob.getBbHeight() * 0.6, 0);
         if (!Behaviors.finite(view)) view = new Vec3(0, 0, 1);
+        double most = free(from, view.multiply(1, 0, 1).normalize(), CLEAR);
+        for (int i = 1; i < 8 && most < CLEAR; i++) {                      // not into the wall that it stands before
+            Vec3 way = Vec3.directionFromRotation(0, mob.getYRot() + (i % 2 == 0 ? -45 : 45) * ((i + 1) / 2));
+            double free = free(from, way, CLEAR);
+            if (free <= most) continue;
+            most = free;
+            view = way;
+        }
         goTo(safePosition().add(view.multiply(6, 0, 6)), 0.5, low);
         if (back) land();
         back = false;
@@ -418,10 +441,18 @@ public final class Flight implements Behavior {
             want = !Behaviors.finite(d) || d < 1e-3 ? Vec3.ZERO : to.scale(Math.min(pace, d * 0.12) / d);
         }
         // Keep clear of the ground ahead, and climb over walls
-        Vec3 ahead = at.add(v.multiply(15, 0, 15));
+        Vec3 on = v.multiply(15, 0, 15), nose = Vec3.directionFromRotation(0, mob.getYRot());
+        double far = Math.min(wide(), FRONT);
+        Vec3 ahead = at.add(goesOn && on.length() < far ? nose.scale(far) : on);
         double rise = below(ahead, v) + (state == State.LANDING ? 0.5 : Math.min(low, height) * 0.6) - at.y;
-        if (state != State.LANDING && rise > 0) want = new Vec3(want.x, Math.max(want.y, Math.min(rise * 0.1, speed * 0.6)), want.z);
+        if (state != State.LANDING && rise > 0) {
+            double brake = Math.clamp(1.3 - rise / 8, 0.1, 1);              // up along a high wall, and only then on
+            want = new Vec3(want.x * brake, Math.max(want.y, Math.min(rise * 0.1, speed * 0.6)), want.z * brake);
+        }
         if (mob.horizontalCollision) want = new Vec3(want.x * 0.5, Math.max(want.y, speed * 0.6), want.z * 0.5);
+        if ((mob.tickCount + mob.getId()) % FEELS == 0) feel(at, v);
+        if (aside != Vec3.ZERO) want = want.add(aside.scale(Math.max(want.horizontalDistance(), speed * 0.3)));
+        if (tight && state == State.AIR && !tucks()) want = new Vec3(want.x * 0.7, want.y, want.z * 0.7);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
         // It looks where it goes, until it hardly goes anywhere. Two borders, or it would turn to and fro around one
@@ -429,7 +460,7 @@ public final class Flight implements Behavior {
         goesOn = flat > (goesOn ? 0.04 : 0.1);
         if (watched != null && (watched.isRemoved() || !watched.isAlive())) watched = null;
         boolean aims = sweeps == 0 && (watched != null || watchedAt != null);
-        move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? speed * AIMS : goesOn ? 0 : Math.max(flat, 1e-3)));
+        move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? speed * AIMS : goesOn ? 0 : Math.max(flat, 1e-3)).add(aside.scale(EDGES)));
         if (slips > 0) slips--;
         if (sweeps > 0) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
         else if (watched != null && watched.position().subtract(at).horizontalDistance() < 0.8) face(mob.getYRot());        // right under it: any way is right
@@ -438,9 +469,65 @@ public final class Flight implements Behavior {
         else face(goesOn ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
     }
 
+    /** How far its wings, or whatever sticks out, reach from its middle. */
+    private double wide() {
+        return mob.getBbWidth() / 2 + mob.definition().span() * mob.getScale();
+    }
+
+    /** Whether there is room for its wings beside it and where it will be in a moment. When not, it keeps away from that side, and between two walls it looks for more room higher up. */
+    private void feel(Vec3 at, Vec3 v) {
+        aside = Vec3.ZERO;
+        tight = false;
+        narrows = Math.max(0, narrows - FEELS);
+        double wide = wide() + 0.5;
+        if (wide - mob.getBbWidth() / 2 < 1.2) return;
+        double r = Math.toRadians(mob.getYRot()), y = at.y + mob.getBbHeight() * 0.6;
+        Vec3 left = new Vec3(Math.cos(r), 0, Math.sin(r)), on = v.multiply(1, 0, 1);
+        double a = wide, b = wide;
+        for (int ticks : AHEAD) {
+            Vec3 there = new Vec3(at.x, y, at.z).add(on.scale(ticks));
+            a = Math.min(a, free(there, left, wide));
+            b = Math.min(b, free(there, left.scale(-1), wide));
+        }
+        if (a >= wide && b >= wide) return;
+        aside = left.scale(Math.clamp((a - b) / wide * 1.5, -1, 1));
+        tight = a < wide && b < wide;
+        if (tight) narrows = TUCKED;
+        if (!tight || state != State.AIR || goal == null) return;
+        for (int up = 3; up <= 12; up += 3) {
+            Vec3 above = new Vec3(at.x, y + up, at.z);
+            if (free(above, left, wide) < wide || free(above, left.scale(-1), wide) < wide) continue;
+            goal = new Vec3(goal.x, Math.max(goal.y, at.y + up), goal.z);
+            return;
+        }
+    }
+
+    /** Whether it has a clip for between two walls, and is there now. */
+    public boolean tucks() {
+        return narrows > 0 && airborne() && mob.definition().moves("narrow");
+    }
+
+    /** How far it is from here to something solid, at most {@code most}. */
+    private double free(Vec3 from, Vec3 way, double most) {
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (double d = 0; d < most; d = Math.min(most, d + 0.9)) {
+            p.set(from.x + way.x * d, from.y, from.z + way.z * d);
+            if (!mob.level().getBlockState(p).getCollisionShape(mob.level(), p).isEmpty()) return d;
+            if (d + 0.01 > most - 0.9 && d > 0) break;
+        }
+        return most;
+    }
+
+    /** How much of the room that it needs there is around a place, 0 to 1. */
+    double room(Vec3 at) {
+        double wide = wide(), least = wide;
+        for (int i = 0; i < 8 && least > 0; i++) least = Math.min(least, free(at.add(0, mob.getBbHeight() * 0.6, 0), Vec3.directionFromRotation(0, i * 45), wide));
+        return least / wide;
+    }
+
     /** The highest ground under its body and under both wings. */
     private double below(Vec3 at, Vec3 way) {
-        double most = ground(at.x, at.z), wide = mob.getBbWidth() / 2 + mob.definition().span(), flat = way.horizontalDistance();
+        double most = ground(at.x, at.z), wide = wide(), flat = way.horizontalDistance();
         if (wide < 1) return most;
         double x = flat < 1e-3 ? Math.cos(Math.toRadians(mob.getYRot())) : -way.z / flat, z = flat < 1e-3 ? Math.sin(Math.toRadians(mob.getYRot())) : way.x / flat;
         for (double s : new double[]{-1, -0.5, 0.5, 1}) most = Math.max(most, ground(at.x + x * wide * s, at.z + z * wide * s));

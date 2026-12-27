@@ -14,7 +14,7 @@ from pathlib import Path
 from ..errors import McfaError
 from . import lab
 
-LANDS = ("flat", "rough", "water", "lava")
+LANDS = ("flat", "rough", "narrow", "water", "lava")
 RADIUS = 30                                            # blocks from the middle to the edge of the land
 FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note")
 TICKS = 20

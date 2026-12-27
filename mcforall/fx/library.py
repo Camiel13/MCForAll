@@ -308,14 +308,22 @@ def fire(size: float = 1.0, palette="fire", smoke: bool = True, area: float = 0.
 
 @_any_order
 def pillar(color="#ffe9a0", height: float = 6.0, width: float = 1.0, seconds: float = 4.0, motes: float = 10) -> Effect:
-    """A curtain of light that stands on its place, with a ring and motes that rise in it: over a treasure, at a goal, where somebody appears or goes up a level. height: up to 8 times the
-    width. For good: `/mcfa ambient place`, or fx.loop with `seconds` as long as the effect."""
+    """A curtain of light that stands on its place, with a ring and motes that rise in it: over a treasure, at a goal, where somebody appears or goes up a level. height, width: in blocks, as thin and as
+    tall as you like: from thirteen times as high as wide it is a beam with a white core, up to 128 blocks. For good: `/mcfa ambient place`, or fx.loop with `seconds` as long as the effect."""
+    if not 0.5 <= height <= 128 or not 0.05 <= width <= 32:
+        raise McfaError("fx.pillar", f"height={height!r}, width={width!r} is not possible", "use 0.5 to 128 blocks high and 0.05 to 32 wide")
     colors = [color] if isinstance(color, str) else list(color)
-    tall = min(8.0, max(1.0, height / (width * 1.6)))
-    wide = height / tall
+    lasts = lambda c, v: {0: (c, 0), 0.08: (c, v), 0.85: (colors[-1] if c == colors[0] else c, v * 0.85), 1: (c, 0)}
+    if height > 8 * width * 1.6:
+        pieces = max(1, round(height / 2.5))
+        step = height / pieces
+        line = [(0, step * (i + 0.5), 0, 0, 1, 0, step * 1.112) for i in range(pieces)]        # as in ray, but it stands
+        shaft = [particles("beam", paths=[line], burst=1, life=seconds, size=width * wide, color=lasts(tint, v)) for tint, wide, v in ((colors[0], 1.7, 0.9), ("#ffffff", 0.5, 0.8))]
+    else:
+        tall = max(1.0, height / (width * 1.6))
+        shaft = [particles("shaft", up=True, burst=1, life=seconds, ahead=height / 2, facing="upright", tall=tall, size=height / tall, color=lasts(colors[0], 0.95))]
     return Effect([
-        particles("shaft", up=True, burst=1, life=seconds, ahead=height / 2, facing="upright", tall=tall, size=wide,
-                  color={0: (colors[0], 0), 0.08: (colors[0], 0.95), 0.85: (colors[-1], 0.8), 1: (colors[-1], 0)}),
+        *shaft,
         particles("glow", burst=1, life=seconds, facing="ground", size=width * 2.6, color={0: (colors[0], 0), 0.1: (colors[0], 0.7), 0.85: (colors[-1], 0.6), 1: (colors[-1], 0)}),
         particles("ring", burst=1, life=min(0.7, seconds), facing="ground", size={0: width * 0.6, 1: width * 3}, color={0: (colors[0], 0.9), 1: (colors[-1], 0)}),
         *([particles("ember", up=True, rate=_many(motes), length=max(0.1, seconds - 1), area=width * 0.45, height=0.2, speed=(height * 0.2, height * 0.35), sway=(0.12, 1.4), life=(1.4, 2.4), size={0: 0.05, 0.2: 0.11, 1: 0.03},

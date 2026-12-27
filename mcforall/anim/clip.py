@@ -3,7 +3,7 @@ import math
 
 from ..errors import McfaError
 from ..kept import kept
-from ..model.ir import MEANT, REST, Clip
+from ..model.ir import FADE, MEANT, REST, Clip
 from ..model.pose import sample
 from .motion import flow
 
@@ -101,6 +101,17 @@ class ClipBuilder:
             raise McfaError(where, "this light is set twice", "put all keys in one call")
         keys = (lambda t, f=keys: (f(t),) * 3) if callable(keys) else {t: (v,) * 3 for t, v in dict(keys).items()}
         self._lights[name] = [(t, max(0.0, v[0])) for t, v in _reduced(self._keys(where, keys, ease), TOLERANCE["light"])]
+        return self
+
+    def fade(self, keys, ease: str = "smooth") -> "ClipBuilder":
+        """Let the whole model become see-through, with what glows on it and its shadow. keys: {seconds: how much there is to see} or a function; 1 is solid, 0 is gone. For a ghost, somebody
+        who appears or goes up in smoke: `fade({0: 1, 2: 0})` in a clip `death`, with `on_death=False` for no cloud. After the clip it is solid again, unless that ends with its last pose (`loop="hold"`)
+        or the next clip fades too. Hitbox and name stay: for nobody to see it at all there is the effect of invisibility."""
+        if FADE in self._lights:
+            raise McfaError(f"clip {self.name!r}", "fade is called twice", "put all keys in one call")
+        self.light(FADE, keys, ease)
+        if any(v > 1 for _, v in self._lights[FADE]):
+            raise McfaError(f"clip {self.name!r}, fade", "more than 1 is not possible: that is solid", "use 0 to 1")
         return self
 
     def mark(self, name: str, at: float) -> "ClipBuilder":

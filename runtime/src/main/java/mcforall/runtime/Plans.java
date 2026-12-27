@@ -1,10 +1,7 @@
 package mcforall.runtime;
 
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.ListTag;
@@ -22,7 +19,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 
 /** Puts a plan of a structure down with its own (0, 0, 0) at a place. The game itself counts from the lowest corner of what is in it. */
 final class Plans {
@@ -30,8 +27,9 @@ final class Plans {
 
     private Plans() {}
 
-    static CompletableFuture<Suggestions> suggest(CommandContext<CommandSourceStack> c, SuggestionsBuilder b) {
-        return SharedSuggestionProvider.suggestResource(c.getSource().getLevel().getStructureManager().listTemplates().filter(id -> !id.getNamespace().equals("minecraft")), b);
+    /** The structures of mods: of the game itself there are hundreds. */
+    static Stream<String> known(CommandSourceStack source) {
+        return source.getLevel().getStructureManager().listTemplates().filter(id -> !id.getNamespace().equals("minecraft")).map(Identifier::toString);
     }
 
     /** {@code turn}: degrees to the right, in quarters. */

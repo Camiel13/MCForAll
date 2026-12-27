@@ -21,6 +21,7 @@
 >=26.3 | #moj_import | #include
 >=26.3 | \.withBindGroupLayout\(BindGroupLayout\.builder\(\)\.withSampler\(SoftDepth\.SAMPLER\)\.build\(\)\) | .withBindGroupLayout(SoftDepth.LAYOUT)
 >=26.3 | \bhurtMarked\b | syncVelocity
+>=26.3 | \bgetStructureManager\(\) | getStructureTemplateManager()
 >=26.3 | \bstack\.mulPose\( | stack.rotate(
 <26.2 | \bgui\.hud\.getBossOverlay\(\) | gui.getBossOverlay()
 <=1.21.11 | \bentityTags\(\) | getTags()

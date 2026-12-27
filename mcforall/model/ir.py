@@ -92,11 +92,14 @@ MEANT = {                                              # what mcfa check says of
 }
 
 
+FADE = "_opacity"                                      # travels as a light that no bone has
+
+
 @dataclass
 class Clip:
     """Tracks are linear between keys: {bone: {channel: [(time, (x, y, z)), ...]}}. Easing is already sampled.
 
-    lights: strength of the glow per light name, as [(time, strength), ...]; 1 is the strength in the texture.
+    lights: strength of the glow per light name, as [(time, strength), ...]; 1 is the strength in the texture. That of FADE is how much there is to see of the whole model.
     speed: blocks per second at which the feet of a walking clip stand still; it plays faster when the entity does. 0 for
     clips that do not depend on movement. look: how much the head still turns towards a target, 0 to 1. blend: seconds in
     which it goes over into what comes after it.

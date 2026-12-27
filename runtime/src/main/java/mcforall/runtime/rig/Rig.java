@@ -74,9 +74,11 @@ public final class Rig {
     }
 
     private static final float[] AHEAD = {0, 0, -1};
+    private static final String FADE = "_opacity";        // the light that says how much there is to see of the whole, 1 is solid. No bone has it
 
     public final List<Bone> bones;
     public final List<String> lights;
+    private final int fade;                              // the index of that one, or -1
     public final Map<String, Locator> locators;
     public final List<Clip> clips;
     private final Map<String, Integer> index = new HashMap<>();
@@ -84,6 +86,7 @@ public final class Rig {
     private Rig(List<Bone> bones, List<String> lights, Map<String, Locator> locators, List<Clip> clips) {
         this.bones = List.copyOf(bones);
         this.lights = List.copyOf(lights);
+        this.fade = this.lights.indexOf(FADE);
         this.locators = Map.copyOf(locators);
         this.clips = List.copyOf(clips);
         for (int i = 0; i < bones.size(); i++) index.put(bones.get(i).name(), i);
@@ -100,6 +103,16 @@ public final class Rig {
             if (clips.get(i).name().equals(name)) return i;
         }
         return -1;
+    }
+
+    /** Whether it has a clip that lets it become see-through. */
+    public boolean fades() {
+        return fade >= 0;
+    }
+
+    /** How much there is to see of it in this pose, 0 to 1. */
+    public float seen(Pose pose) {
+        return fade < 0 ? 1 : Math.clamp(pose.lights[fade], 0f, 1f);
     }
 
     public static Rig parse(JsonObject json) {
@@ -123,6 +136,9 @@ public final class Rig {
             JsonArray l = e.getValue().getAsJsonArray();
             float[] p = floats(l.get(1));
             locators.put(e.getKey(), new Locator(index.get(l.get(0).getAsString()), p[0], p[1], p[2], l.size() > 2 ? floats(l.get(2)) : AHEAD));
+        }
+        for (JsonElement e : json.getAsJsonArray("clips")) {
+            if (e.getAsJsonObject().getAsJsonObject("lights").has(FADE) && !lights.contains(FADE)) lights.add(FADE);
         }
         List<Clip> clips = new ArrayList<>();
         for (JsonElement e : json.getAsJsonArray("clips")) {

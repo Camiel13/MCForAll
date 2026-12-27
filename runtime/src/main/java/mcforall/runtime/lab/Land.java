@@ -9,12 +9,13 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Ground to watch a creature on, around 0, 0 of the flat world of the lab: "flat", "rough" (hills, cliffs, boulders and trees) "water" or "lava" (a basin with pillars in it).
+ * Ground to watch a creature on, around 0, 0 of the flat world of the lab: "flat", "rough" (hills, cliffs, boulders and trees) "narrow" (between high walls, with towers and pieces of
+ * wall where something wide just gets through) "water" or "lava" (a basin with pillars in it).
  * The same seed gives the same ground.
  */
 final class Land {
     static final int HIGH = 26;                          // blocks above the ground that belong to it
-    private static final int SPAWN = 5, DEEP = 9, GRID = 13;
+    private static final int SPAWN = 5, DEEP = 9, GRID = 13, ROOM = 17;
 
     private Land() {}
 
@@ -29,10 +30,12 @@ final class Land {
                 boolean in = Math.max(Math.abs(x), Math.abs(z)) <= radius;
                 int high = !in || kind.equals("flat") ? 0 : kind.equals("rough") ? height(x, z, seed) : 0;
                 boolean cliff = high - height(x + 1, z, seed) > 2 || high - height(x, z + 1, seed) > 2 || high - height(x - 1, z, seed) > 2 || high - height(x, z - 1, seed) > 2;
+                int tower = kind.equals("narrow") && in ? Math.max(Math.abs(x), Math.abs(z)) == radius ? HIGH : tower(x, z, seed) : 0;
                 boolean pillar = basin && pillar(x, z, seed), edge = Math.max(Math.abs(x), Math.abs(z)) == radius;
                 for (int y = 0; y <= HIGH; y++) {
                     BlockState s = air;
                     if (kind.equals("rough") && y < high) s = y == high - 1 && !cliff ? grass : stone;
+                    if (y < tower) s = brick;
                     if (basin && in && y <= DEEP) s = edge || pillar ? brick : y < DEEP ? water : air;
                     p.set(x, floor + y, z);
                     if (level.getBlockState(p) != s) level.setBlock(p, s, Block.UPDATE_CLIENTS);
@@ -71,6 +74,15 @@ final class Land {
         int gx = Math.floorDiv(x, 9), gz = Math.floorDiv(z, 9);
         if (hash(gx, gz, seed + 5) > 0.6 || Math.hypot(gx * 9 + 4, gz * 9 + 4) < 7) return false;
         return Math.abs(x - gx * 9 - 4) <= 1 && Math.abs(z - gz * 9 - 4) <= 1;
+    }
+
+    /** How high the tower or the piece of wall is that stands here. */
+    private static int tower(int x, int z, int seed) {
+        int gx = Math.floorDiv(x, ROOM), gz = Math.floorDiv(z, ROOM);
+        double kind = hash(gx, gz, seed + 6);
+        int a = x - gx * ROOM - 4 - (int) (hash(gx, gz, seed + 7) * 8), b = z - gz * ROOM - 4 - (int) (hash(gx, gz, seed + 8) * 8), wide = kind < 0.25 ? 5 : 1, deep = kind > 0.75 ? 5 : 1;
+        if (Math.hypot(x, z) < SPAWN + 3 || Math.abs(a) > wide || Math.abs(b) > deep) return 0;
+        return 12 + (int) (hash(gx, gz, seed + 9) * (HIGH - 11));
     }
 
     private static double noise(double x, double z, int seed) {

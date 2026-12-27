@@ -29,13 +29,14 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 - `loop`: `True` starts over, `False` plays once and goes back to the default clip, `"hold"` stays on the last frame.
 - `rotate`, `move` and `scale` set a track once. `add(bone, rotate=..., move=..., scale=...)` puts movement on top, as often as you like.
 - `light("throat", {0: 1, 0.5: 2})` changes how strong a light glows, see [models](models.md).
+- `fade({0: 1, 2: 0})` lets the whole model become see-through, with its glow and its shadow: see [a ghost](#a-ghost-that-fades).
 - `mark("hit", at=0.5)` names a moment; behaviors do their damage exactly then.
 - `sound("roar", at=0.2)` and `effect("breath", "mouth", start, end)`: see [effects](effects.md).
 - The default clip is the first looping one, or `default_clip` of the entity.
 
 ## Two layers
 
-A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `hover`, `swim`, `float`).
+A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `hover`, `narrow`, `swim`, `float`). `narrow` is flying where the wings have no room, between two walls: draw them in. Without that clip it plays `fly`.
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
 freezes in between. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
@@ -369,6 +370,33 @@ mod.entity("barrel", barrel, width=1, height=0.9, speed=0.24, behavior=[b.wander
 
 `gait.hop` sinks in where it lands, and with legs all of them push off together. When `gait.roll` does not come out at a whole number of turns, it says which length of the clip does. A wave up and
 down, for something long that flies or swims: `chains.slither(clip, chain, way="up")`.
+
+## A ghost that fades
+
+`clip.fade` says how much there is to see of the whole model: 1 is solid, 0 is gone. What glows on it and its shadow go along, and nobody sees the boxes inside. This ghost is half there while it floats, and goes
+up in the air when it dies. `on_death=False` leaves out the cloud of the game.
+
+```python
+from mcforall import Model, behavior as b, mat, mod, shape, sound
+
+SHEET = mat.fur("#b9d4e6")
+m = Model("wisp")
+body = m.bone("body", pivot=(0, 12, 0))
+shape.round(body, (12, 18, 10), SHEET, center=(0, 14, 0))
+head = body.bone("head", pivot=(0, 22, 0))
+shape.round(head, (9, 9, 9), SHEET, center=(0, 27, 0))
+eyes = head.bone("eyes", pivot=(0, 27, -4), light="eyes")
+for x in (-2, 2):
+    eyes.box((1.5, 2, 1), mat.glow("#7ffcff"), center=(x, 27, -4.6))
+
+m.clip("idle", 4, loop=True).move(body, {0: (0, 0, 0), 2: (0, 1.5, 0), 4: (0, 0, 0)}, ease="flow").fade({0: 0.8, 2: 0.4, 4: 0.8})
+m.clip("death", 2, loop="hold").move(body, {0: (0, 0, 0), 2: (0, 10, 0)}).fade({0: 0.8, 1.8: 0})
+mod.entity("wisp", m, width=0.8, height=1.9, health=12, on_death=False, voice=b.voice(death=sound.sparkle()),
+           behavior=[b.wander()])
+```
+
+After a clip that fades it is solid again, unless the clip that follows fades too: that is why `idle` and `death` both begin at 0.8. The hitbox and the name stay, so it can still be hit. For somebody who
+cannot be seen at all, give it the effect of invisibility.
 
 ## Poses
 

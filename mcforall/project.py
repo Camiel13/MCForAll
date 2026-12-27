@@ -15,7 +15,7 @@ from .describe import advice, near
 from .errors import McfaError, Mistakes
 from .model.ir import Detail, Entity, Look
 
-MOVES = ("idle", "walk", "run", "fly", "hover", "swim", "float")
+MOVES = ("idle", "walk", "run", "fly", "hover", "narrow", "swim", "float")
 
 _active: list["Mod"] = []
 
@@ -321,7 +321,7 @@ class Mod:
         width, height: hitbox in blocks. speed: walking speed (0.25 is a pig). default_clip: plays when nothing else does
         (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit, or of bones: then on top of their boxes; effects
         and behaviors that ask for a locator take the middle of a bone. moves: clips for "idle", "walk", "run" (as soon as it
-        goes much faster than it walks), "fly", "hover", "swim" and "float" (default: the looping clips with those names). look: bones that turn the head towards a target,
+        goes much faster than it walks), "fly", "hover", "narrow" (in the air, between two walls where its wings do not fit: folded), "swim" and "float" (default: the looping clips with those names). look: bones that turn the head towards a target,
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
         or fx.explosion(...)) when it is gone. effects: lights, effects and fog that it always has, such as

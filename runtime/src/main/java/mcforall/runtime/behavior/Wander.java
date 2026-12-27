@@ -148,8 +148,17 @@ final class Wander implements Behavior {
                     home = Behaviors.finite(pos) ? pos : Vec3.ZERO;
                 }
                 double far = mob.home() == null || mob.home().place() == null ? 24 : Math.min(24, mob.home().within());
-                double a = mob.getRandom().nextDouble() * Math.PI * 2, r = far / 3 + mob.getRandom().nextDouble() * far * 2 / 3;
-                f.goTo(home.add(Math.cos(a) * r, 0, Math.sin(a) * r), 0.7, f.low() + mob.getRandom().nextDouble() * (f.high() - f.low()));
+                double above = f.low() + mob.getRandom().nextDouble() * (f.high() - f.low()), most = -1;
+                Vec3 to = home;
+                for (int i = 0; i < 4 && most < 1; i++) {                  // where its wings have room, when it comes upon such a place
+                    double a = mob.getRandom().nextDouble() * Math.PI * 2, r = far / 3 + mob.getRandom().nextDouble() * far * 2 / 3;
+                    Vec3 there = home.add(Math.cos(a) * r, 0, Math.sin(a) * r);
+                    double room = f.room(there.add(0, above, 0));
+                    if (room <= most) continue;
+                    most = room;
+                    to = there;
+                }
+                f.goTo(to, 0.7, above);
                 next = 60 + mob.getRandom().nextInt(80);
             }
         }

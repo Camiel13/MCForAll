@@ -1440,9 +1440,10 @@ public class CarriedMob extends PathfinderMob {
         set(s.withBase(base >= 0 ? base : definition().move(movement())));
     }
 
-    /** How it moves now: idle, walk, run, fly, hover, swim or float. */
+    /** How it moves now: idle, walk, run, fly, hover, narrow, swim or float. */
     protected String movement() {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
+        if (flight != null && flight.tucks()) return "narrow";
         if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";
         if (swimming()) return getDeltaMovement().multiply(1, definition().floats() ? 0 : 1, 1).length() > 0.03 ? "swim" : "float";
         if (standing >= STANDING_TICKS) {
@@ -1474,7 +1475,7 @@ public class CarriedMob extends PathfinderMob {
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
         sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
-        return enliven(animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover"))), now, partialTick, body, false);
+        return enliven(animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("narrow"))), now, partialTick, body, false);
     }
 
     /** Whatever moves by itself on it, on top of its clips. */

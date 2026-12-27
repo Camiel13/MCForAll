@@ -77,7 +77,7 @@ final class Lands {
             p.setY(y);
             BlockState now = level.getBlockState(p);
             if (now.isAir()) {
-                if (covered || !level.getBlockState(p.below()).blocksMotion()) continue;
+                if (covered || !level.getBlockState(p.below()).isSolid()) continue;
                 covered = true;
                 put(level, p, now, lies, land.chance(), random);
                 continue;

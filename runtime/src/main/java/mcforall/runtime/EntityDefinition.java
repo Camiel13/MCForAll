@@ -266,12 +266,18 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         return slow > 0 ? Math.sqrt(slow * fast) : fast / 2;
     }
 
+    /** Whether it has a clip of its own for this way of moving. */
+    public boolean moves(String name) {
+        return moves.containsKey(name);
+    }
+
     /** Clip for a way of moving; without one of its own it looks like the nearest other. */
     public int move(String name) {
         Integer i = moves.get(name);
         if (i != null) return i;
         return switch (name) {
             case "fly" -> move("hover");
+            case "narrow" -> move("fly");
             case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
             case "walk" -> move("idle");
             case "run" -> move("walk");

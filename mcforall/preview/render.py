@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ..model import ir
-from ..model.pose import Surface, bone_matrices, light_strength
+from ..model.pose import Surface, bone_matrices, light_strength, seen
 
 # Minecraft's two entity lights and how strongly they count
 LIGHTS = [np.array(v) / np.linalg.norm(v) for v in ((0.2, 1.0, -0.7), (-0.2, 1.0, 0.7))]
@@ -90,6 +90,8 @@ def layers(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, gro
     if ground:
         _ground(image, near, eye, right, up, forward, sx, sy, clip.ground if clip else None)
         floor = near.copy()
+    there = 1.0 if plain else seen(clip, t)
+    behind = image.copy() if there < 1 else None
     texture = model.texture.astype(np.float32)
     if plain:
         texture[..., :3] = GREY
@@ -137,7 +139,7 @@ def layers(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, gro
     for rr, cc, depth, added in glowing:               # light goes on top of whatever is in front
         front = depth >= near[rr, cc] - 1e-9
         image[rr[front], cc[front]] += added[front]
-    return image, near
+    return image if behind is None else behind + (image - behind) * there, near
 
 
 def _window(points, right, up, forward, k, w, h):

@@ -239,7 +239,7 @@ final class McfaCommand {
                         .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), 1))
                                 .then(argument("count", FloatArgumentType.floatArg(1, 99)).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count")))
                                         .then(argument("slot", SlotArgument.slot()).executes(c -> put(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count"), SlotArgument.getSlot(c, "slot"))))))))
-                .then(literal("structure").then(argument("structure", IdentifierArgument.id()).suggests(Plans::suggest).executes(c -> Plans.put(c, c.getSource().getPosition(), 0))
+                .then(literal("structure").then(argument("structure", IdentifierArgument.id()).suggests(names(Plans::known)).executes(c -> Plans.put(c, c.getSource().getPosition(), 0))
                         .then(argument("place", Vec3Argument.vec3()).executes(c -> Plans.put(c, Vec3Argument.getVec3(c, "place"), 0))
                                 .then(argument("turn", FloatArgumentType.floatArg(-360, 360)).executes(c -> Plans.put(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "turn")))))))
                 .then(literal("wild").then(argument("entity", IdentifierArgument.id())

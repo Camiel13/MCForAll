@@ -40,7 +40,7 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.breath(clip, damage, range, angle, at, burn, cooldown)` hurts in a cone from `at` every 4 ticks between the marks `fire` and `stop`;
   `burn` sets victims alight. Put the effect on the same clip (`clip.effect(...)`), so fire and damage match.
 - `b.swim(speed, turn, surface, sink, land, liquid)`: swimming, under water, on top of it, or in lava: see [in the water](world.md#in-the-water).
-- `b.fly(takeoff, land, speed, turn, low, high)`: flying, see [riding.md](riding.md). The takeoff clip marks `lift`, the land clip `touch`.
+- `b.fly(takeoff, land, speed, turn, low, high)`: flying, see [riding.md](riding.md). The takeoff clip marks `lift`, the land clip `touch`. It feels for walls beside its wings, as wide as they are in the clips `fly` and `hover`: it goes to the side with room, over what is too narrow, and lands where it has the most room. A looping clip `narrow` with its wings drawn in is for where there is no other way.
 - `b.ride(...)`: a saddle and keys, see [riding.md](riding.md).
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws another entity at the mark `throw`, and `b.body(...)` gives such a thing
   physics instead of a will: see [physics](physics.md).

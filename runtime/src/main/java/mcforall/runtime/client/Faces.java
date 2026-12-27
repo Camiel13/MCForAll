@@ -30,6 +30,8 @@ final class Faces extends ModelPart.Cube {
     /** Of a face: 4 corners, the normal, the texture rectangle. */
     private static final int SIZE = 4 * 3 + 3 + 4;
 
+    static final float SOLID = 0.995f;                   // from here on it is drawn as what nobody sees through
+
     private final int[] bone;
     private final boolean[] flat;
     private final float[] numbers;
@@ -81,7 +83,9 @@ final class Faces extends ModelPart.Cube {
 
     @Override
     public void compile(PoseStack.Pose at, VertexConsumer out, int lightCoords, int overlay, int color) {
-        if (pose == null) return;
+        float seen = pose == null ? 0 : pose.rig.seen(pose);
+        if (seen <= 0.01f) return;
+        int whole = seen >= SOLID ? color : Math.round((color >>> 24) * seen) << 24 | color & 0xFFFFFF;
         // Vanilla models hang upside down from 1.5 blocks above the feet, files stand on the ground
         Matrix4f model = new Matrix4f(at.pose()).translate(0, 1.5f, 0).scale(1 / 16f, -1 / 16f, 1 / 16f);
         Matrix4f[] bones = pose.matrices();
@@ -96,10 +100,10 @@ final class Faces extends ModelPart.Cube {
             int b = bone[i], n = i * SIZE;
             Matrix4f m = bones[b];
             if (m == null) continue;
-            int tint = color;
+            int tint = whole;
             if (light) {
                 int l = pose.rig.bones.get(b).light();
-                float strength = l < 0 ? 1f : pose.lights[l];
+                float strength = (l < 0 ? 1f : pose.lights[l]) * seen;
                 if (strength <= 0.01f) continue;
                 tint = Light.color(strength);
             }

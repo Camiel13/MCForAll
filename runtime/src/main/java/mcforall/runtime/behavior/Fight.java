@@ -348,7 +348,7 @@ public final class Fight extends Goal {
     /** Around its enemy, and at it for an attack: a run from the side, not from a standstill. */
     private void inTheOpen(LivingEntity target, Style style, boolean air) {
         boolean ready = next != null && next.waits(mob) < 10 && mob.tickCount >= rests - 10;
-        double half = mob.getBbWidth() / 2, reach = mob.definition().span(), d = next == null ? mob.distanceTo(target) : next.distance(mob, target);
+        double half = mob.getBbWidth() / 2, reach = mob.definition().span() * mob.getScale(), d = next == null ? mob.distanceTo(target) : next.distance(mob, target);
         Vec3 at = mob.position(), to = target.position();
         if (air) mob.flight().watch(null);
         boolean sees = mob.hasLineOfSight(target);

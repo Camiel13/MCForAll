@@ -16,12 +16,12 @@
 ## Known: creatures and effects
 
 - `mcfa check` leaves out thin plates (under two pixels) that cross at a flat angle, as the feathers of a wing do. What lies in each other at rest is no warning but a line of `mcfa review`.
-  It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for less than a twentieth of a second can escape it.
+  It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for a shorter moment can escape it.
 - `chains.keep_clear` lets go when there is no room: it leaves the part where the clip had it, without a jump, and `mcfa check` still says so.
-- What flies does not search for a way as a walker does: it goes in a straight line, over what is in front of it, and under trees and roofs when it is lower than those. Out of a closed room or a long tunnel it does not find its way.
-- Only the hitbox collides. In the air a creature keeps the ground under its whole wingspan in mind; beside a wall, or on the ground among trees, a wing, tail or neck still goes into blocks. `mcfa lab behave` says how much of the time.
+- What flies does not search for a way as a walker does: it goes straight, over what is in front of it, and under trees and roofs when it is lower than those. Out of a closed room or a long tunnel it does not find its way.
+- Only the hitbox collides. In the air a creature keeps the ground and the walls around its wings in mind; close along a high wall, when it takes off, or on the ground among trees, a wing, tail or neck still goes into blocks: 3% of the time for a large bird among towers, as `mcfa lab behave --land narrow` measures.
 - A [mind](mind.md) runs on the server, 20 times per second at most. It does not know what a player clicks (`b.on("used", flag=...)` can tell it), and what it asks about creatures and blocks reaches 64 and 16 blocks. `mcfa lab train` changes its numbers, never what it does.
-- `mcfa lab behave` measures one player, who with `--armed` hits back but does not use a shield or a bow. Fights with several players at once were not measured, and how a fight feels only somebody who plays can say.
+- `mcfa lab behave` measures one player, who with `--armed` hits back, without shield or bow. Fights with several players were not measured, and how a fight feels only somebody who plays can say.
 - `wings.fold` finds room for a wing that is all the way in. For the way there, give the clip `chains.keep_clear` as well.
 - `gait.lie` lets a body down on flat ground, also where there is a slope or a step. Wings and head are not laid down; `chains.rest_on_ground` does a neck and a tail.
 - Models are boxes on both platforms, so a slanting side is a turned box and there are no triangles. `shape.loft`, `shape.horn` and `leg.dress` cover a shape with skin: turned
@@ -58,6 +58,8 @@
   on files of Bedrock; what older ones write was read in the source of Blockbench.
 
 ## Known: effects, light and fog
+
+- `clip.fade` lets a whole model become see-through, not one part of it; hide a part with a flag, or let it shrink. On Bedrock its boxes inside may show halfway, and how it looks there was not checked.
 
 - `fx.lively` on Bedrock swings after clips and the body, not after a head that looks at somebody, and an effect with `stirs` stays the same. `on="ground"` comes from the server there, in steps. How they look was not checked.
 - Particles go from far to near within one mod; those of two mods, or of the game, come one after the other. Bedrock has an order of its own.

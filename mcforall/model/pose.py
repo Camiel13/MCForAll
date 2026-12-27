@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 from .geometry import FACES, NORMALS, OPPOSITE, face_corners
-from .ir import REST, Clip, Look, Model
+from .ir import FADE, REST, Clip, Look, Model
 
 
 def rotation_matrix(rx: float, ry: float, rz: float) -> np.ndarray:
@@ -57,6 +57,11 @@ def light_strength(clip: Clip | None, light: str | None, t: float) -> float:
     """How strong a light glows at this moment; 1 is as painted."""
     keys = clip.lights.get(light) if clip and light else None
     return sample([(at, (v,)) for at, v in keys], clip_time(clip, t))[0] if keys else 1.0
+
+
+def seen(clip: Clip | None, t: float) -> float:
+    """How much there is to see of the whole model at this moment, 0 to 1."""
+    return min(1.0, max(0.0, light_strength(clip, FADE, t)))
 
 
 def on_base(clip: Clip | None, base: Clip | None) -> Clip | None:

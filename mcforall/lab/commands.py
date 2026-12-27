@@ -89,7 +89,7 @@ def add_parser(sub, project) -> None:
     audio_group.add_argument("--no-audio", action="store_true", help="record video only, without audio")
     s = add("behave", _behave, "let a creature live or fight, and say in numbers what a player would notice: standing about, getting stuck, jerky turns, the same attack again")
     s.add_argument("entity", nargs="?", help="its name")
-    s.add_argument("--land", choices=["flat", "rough", "water", "lava", "both"], help="the ground: grass, hills with cliffs, trees and rocks, or a basin of water or lava (default: both flat and rough, or what it swims in when it cannot walk)")
+    s.add_argument("--land", choices=["flat", "rough", "narrow", "water", "lava", "both"], help="the ground: grass, hills with cliffs, trees and rocks, a hall with towers and walls close together, or a basin of water or lava (default: both flat and rough, or what it swims in when it cannot walk)")
     s.add_argument("--seconds", type=float, default=60, help="how long it lives there, in seconds of the game (default: 60)")
     s.add_argument("--seed", type=int, default=1, help="another number is another land, and a player who does something else")
     s.add_argument("--calm", action="store_true", help="without an enemy: how it wanders")

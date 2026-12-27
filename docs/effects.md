@@ -90,7 +90,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
 | `fx.splash(color, size)`, `fx.wave(color, radius)` | into water; a ring over the ground, up and down over the blocks |
 | `fx.fire(size, palette, smoke, area)` | something that burns, as long as it plays: a torch, a campfire, a wreck |
-| `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears |
+| `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears. Thin and tall, as `height=60, width=0.4`, it is a beam that you see from afar |
 | `fx.fireworks(color, height, count, size)`, `fx.confetti(colors, count)` | a rocket that opens into stars; scraps that flutter down |
 | `fx.whirl(color, radius, height, turn, debris, strength)`, `fx.swarm(sprite, color, count, radius)` | a tornado, a dust devil, which with `strength` takes along who comes near; fireflies, gnats, spirits |
 | `fx.land(becomes, radius, chance, seconds, high)` | nothing to see: turns the surface into something else, see [below](#land-that-changes) |

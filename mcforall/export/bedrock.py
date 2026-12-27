@@ -117,6 +117,8 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
             description[key] |= drawn[key]
         only = f"q.property('{mod.id}:variant') == {i}"      # of several, only that of its own variant draws
         description["render_controllers"] += [{name: only} for name in drawn["controllers"]] if len(ways) > 1 else list(drawn["controllers"])
+    if _fades(m.clips):
+        lights[ir.FADE] = 1.0
     files[f"render_controllers/{e.name}.render_controllers.json"] = json_bytes({"format_version": "1.8.0", "render_controllers": controllers})
 
     used = {name for c in m.clips.values() for *_, name, _ in c.effects}
@@ -177,6 +179,13 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
     if m.flags:
         main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
     out["controllers"] = {render: main_controller}
+    there = f"v.lit_{ir.FADE}"
+    fades = _fades(e.model.clips)
+    if fades:                                          # solid as long as it can be: what is see-through hides its own far side badly
+        out["materials"]["fade"] = "entity_alphablend"
+        main_controller["arrays"] = {"materials": {"Array.looks": ["Material.default", "Material.fade"]}}
+        main_controller["materials"] = [{"*": f"Array.looks[{there} < 0.99]"}]
+        main_controller["color"] = {"r": 1.0, "g": 1.0, "b": 1.0, "a": f"math.clamp({there}, 0, 1)"}
     bone_map = {b.name: b for b in m.bones}
     alive, own = enlivening.lit(e), f"{v.name}_" if v.name else ""
     strongest = _lights(m, e.model.clips, {n: strongest_of(s) for s in shapes(e) for n in s["lights"]})
@@ -196,8 +205,14 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
             files[f"{textures}_{step}.png"] = kept("png", ("lit", m.texture, m.glow, float(strength)), lambda: png_bytes(_lit(m.texture, m.glow * float(strength))))
             now = f"v.lit_{light} * {alive[light]}" if light in alive else f"v.lit_{light}"
             how = 1.0 if top is None else f"math.clamp({f'({now} - 1) / {number(top - 1)}' if i else now}, 0, 1)"
+            if fades:
+                how = f"math.clamp({there}, 0, 1)" + ("" if top is None else f" * {how}")
             out["controllers"][f"{render}_{key}{'_most' if i else ''}"] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
     return out, files, shape, strongest
+
+
+def _fades(clips: dict) -> bool:
+    return any(ir.FADE in c.lights for c in clips.values())
 
 
 def _lit(texture: np.ndarray, glow: np.ndarray) -> np.ndarray:
@@ -249,7 +264,7 @@ def _lights(m: ir.Model, clips: dict, alive: dict) -> dict:
 def _clip_fields(mod: Mod, e: ir.Entity, lights):
     """Extra fields per clip: its clock, and the strength of every light that changes somewhere."""
     pose, size = f"q.property('{mod.id}:pose')", f" / q.property('{mod.id}:size')" if e.sized() else ""
-    sways, flown = ir.sway(e), {e.moves.get("fly"), e.moves.get("hover")}
+    sways, flown = ir.sway(e), {e.moves.get("fly"), e.moves.get("hover"), e.moves.get("narrow")}
     beat = sways["beat"] if sways else 0
 
     def fields(clip: ir.Clip) -> dict:

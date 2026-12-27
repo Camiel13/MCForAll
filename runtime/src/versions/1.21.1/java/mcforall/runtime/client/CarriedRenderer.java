@@ -10,6 +10,8 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 import org.joml.Quaternionf;
 
@@ -19,12 +21,14 @@ import java.util.Set;
 final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
     private final EntityDefinition definition;
     private final Identifier[] textures;                 // one for each variant
+    private float seen = 1;                              // of the one that is drawn now, see Rig.seen
 
     @SuppressWarnings("this-escape")
     CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
         super(context, new CarriedModel(Faces.all(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
         this.definition = definition;
         this.textures = definition.variants().stream().map(v -> definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + ".png")).toArray(Identifier[]::new);
+        if (definition.rig().fades()) addLayer(new DepthLayer(this));
         if (definition.variants().stream().anyMatch(v -> !v.glowing().isEmpty())) addLayer(new GlowLayer(this, definition));
     }
 
@@ -38,6 +42,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
         Faces faces = model.faces = model.variants[entity.variant()];
         faces.pose = entity.drawn(partialTick);
         faces.hidden = null;
+        seen = faces.pose.rig.seen(faces.pose);
         if (!definition.visibleWhen().isEmpty()) {
             Set<String> flags = entity.flags();
             faces.hidden = new boolean[definition.rig().bones.size()];
@@ -53,6 +58,21 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
         } finally {
             entity.deathTime = dying;
         }
+    }
+
+    /** What fades is drawn as glass is. */
+    @Override
+    protected RenderType getRenderType(CarriedMob entity, boolean visible, boolean ghost, boolean glowing) {
+        return visible && fades() ? RenderTypes.entityTranslucent(getTextureLocation(entity)) : super.getRenderType(entity, visible, ghost, glowing);
+    }
+
+    boolean fades() {
+        return seen < Faces.SOLID;
+    }
+
+    @Override
+    protected float getShadowRadius(CarriedMob entity) {
+        return super.getShadowRadius(entity) * seen;
     }
 
     /** Free physics turn the whole picture around its middle, before anything else. */

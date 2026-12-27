@@ -805,7 +805,12 @@ def _entity(e: ir.Entity):
                 continue
             i = replace(i, fix=f"{i.fix}; when it is meant to be so: clip.on_purpose({', '.join(map(repr, (what, *bone)))})")
         yield i
+    lights = {b.light for v in e.ways() for b in v.model.bones if b.light}
     for c in clips.values():
+        for light in c.lights:
+            if light != ir.FADE and light not in lights:
+                yield Issue("warn", f"entity {e.name!r}, clip {c.name!r}, light({light!r})", "no bone has this light, so nothing changes",
+                            f"use one of: {', '.join(sorted(lights))}" if lights else f"give it to a bone with something that glows: model.bone(..., light={light!r})", never=True)
         for what, bones in c.meant.items():
             if lost := [b for b in bones if b != "*" and not fnmatch.filter(names, b)]:
                 yield Issue("error", f"entity {e.name!r}, clip {c.name!r}, on_purpose({what!r})", f"there is no bone {lost[0]!r}", f"use one of: {', '.join(sorted(names))}")
