@@ -87,10 +87,11 @@ def follow(clip, chain, stiffness: float = 1.6, damping: float = 0.55, weight: f
     return clip.solve(trail(chain, stiffness, damping, weight, sway, pin))
 
 
-def rest_on_ground(clip, bones, floor: float = 0.3, ease: float = 0.5):
-    """Bend a tail or neck up wherever it would go through the ground. Call it after all other movement.
-    floor: height at which the last bone lies, in pixels. ease: how much higher every earlier bone stays."""
-    return clip.solve(lie(list(bones), floor, ease))
+def rest_on_ground(clip, bones, floor: float = 0.3, ease: float = 0.5, amount=1.0):
+    """Bend a tail or neck up wherever it would go through the ground, with what hangs on it: a club, a lantern, a head. Call it after all other movement.
+    floor: height at which the last bone lies, in pixels. ease: how much higher every earlier bone stays. amount: 1 does it, 0 leaves it; a number or a function of the time, for a clip that is only
+    partly on the ground: `amount=lambda t: t < 0.4 or t > 1.8` for a jump. In a clip of flying or swimming, leave this out."""
+    return clip.solve(lie(list(bones), floor, ease, amount=amount))
 
 
 def keep_clear(clip, parts, around=None, gap: float = 0.5):

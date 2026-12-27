@@ -2,6 +2,8 @@
 
 `mod.item` makes something to carry or to wear: a wand, a weapon, a horn, a bomb, a snack, a key, a hat, armor. You give it a picture and a list of what it does. Bedrock players get the same, with the same
 picture. `/mcfa give my_mod:ember_staff` gives one, and Java has them in the creative menu under Tools & Utilities. `/mcfa items` opens a chest with one of everything that your mods have, also for Bedrock players, who have none of it in their creative menu.
+Commands of the game, such as `/give`, `/clear` and `/item replace`, do not know them and say "Unknown item": they are items of the game with a look of their own. Use `/mcfa give my_mod:ember_staff @p 1 weapon.mainhand`, with the slot if you like. To count or take
+them, ask for what they carry: `/clear @p *[custom_data~{mcforall_item:"my_mod:ember_staff"}]`.
 
 ```python
 from mcforall import Model, behavior as b, fx, item, mat, mod, shape, sound
@@ -131,7 +133,8 @@ mod.item("pig_seed", seed, lore={"en_us": "One pig for every meadow", "nl_nl": "
 
 A function of the game counts as done, unless it says `return fail`. All reactions to one click happen, also when the first of them used up the last item; only one that costs something itself then stays away.
 
-`lore` is a line below the name, or a list of them. Each may be a text or one per language, just as `title`; Bedrock players read the English one.
+`lore` is a line below the name, or a list of them. Each may be a text or one per language, just as `title`; Bedrock players read the English one. The same goes for `title` of whatever has one, `say=`, `fails=`, the texts of `b.talk`, `rule.board`, menus, advancements and `subtitle` of a sound. What an effect writes on the
+screen, `fx.title` and `fx.toast`, is the same for everybody.
 
 ### Wear and cost
 

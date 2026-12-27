@@ -18,6 +18,9 @@ from . import named
 from .checks import going
 
 HEARTS, IRON = 20.0, 15.0                              # points of a player, and the armor of a whole set of iron
+# What players wear -> armor, toughness, the damage that its enchantments leave (Protection IV on all four), and how the game counts the damage of a creature on Easy, Normal and Hard
+OUTFITS = {"without armor": (0.0, 0.0, 1.0), "in iron": (IRON, 0.0, 1.0), "in diamond": (20.0, 8.0, 1.0), "in netherite with Protection IV": (20.0, 12.0, 0.36)}
+HARDER = 1.5                                           # Hard, of a creature
 SWORD, SWINGS = 6.0, 1.6                               # damage and blows per second of an iron sword
 HAND = SWORD * SWINGS
 SPRINT = 5.6                                           # blocks per second of a player who runs
@@ -312,7 +315,7 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
 
     rest = _rest(e)
 
-    def lasts(armor):
+    def lasts(armor, tough=0.0, left_over=1.0, harder=1.0):
         """What it did longest ago goes first, as it does about in the game, and it breathes in between; the player heals nothing."""
         left, now, ready, last, felt = HEARTS, 0.0, [0.0] * len(attacks), [-1.0] * len(attacks), -1.0
         while now < LONG:
@@ -323,7 +326,7 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
             i = min(able, key=lambda i: last[i])
             for t, damage in blows(e, attacks[i]):
                 if now + t >= felt + BLOW - 1e-6:
-                    left, felt = left - after_armor(damage, armor), now + t
+                    left, felt = left - after_armor(damage * harder, armor, tough) * left_over, now + t
                     if left <= 0:
                         return felt
             clip, last[i] = e.model.clips.get(attacks[i].params["clip"]), now
@@ -332,7 +335,8 @@ def fight(mod: Mod, e: ir.Entity) -> "dict | None":
             now += rest
         return None
     count = None if e.health is None else math.ceil(e.health / max(after_armor(SWORD, e.attributes.get("armor", 0), e.attributes.get("armor_toughness", 0)), 1e-6))
-    return {"attacks": rows, "bare": lasts(0), "iron": lasts(IRON), "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}
+    outfits = {name: (lasts(*o), lasts(*o, harder=HARDER)) for name, o in OUTFITS.items()}
+    return {"attacks": rows, "bare": outfits["without armor"][0], "iron": outfits["in iron"][0], "outfits": outfits, "blows": count, "seconds": None if count is None else round((count - 1) / SWINGS, 1)}
 
 
 def commands(mod: Mod, kind: str, name: str) -> list[str]:
@@ -363,7 +367,9 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
                 + f", again after {r['again']:.1f} s" for r in f["attacks"]]
         out.append("its attacks: " + "; ".join(said))
         if f["bare"] or f["iron"]:
-            out.append("a player who stands still is dead after " + ", and ".join(f"{s:.0f} s {what}" for s, what in ((f["bare"], "without armor"), (f["iron"], "in iron")) if s))
+            out.append("a player who stands still is dead after " + ", ".join(f"{s:.0f} s {what}" + (f" ({h:.0f} on Hard)" if h else "") for what, (s, h) in f["outfits"].items() if s))
+        if strongest := [what for what, (s, _) in f["outfits"].items() if s is None]:
+            out.append(f"who stands still {' or '.join(strongest)} is still there after a minute")
         if f["blows"]:
             out.append(f"it takes {f['blows']} blows of an iron sword, {f['seconds']:.0f} s without a miss")
         for r in f["attacks"]:

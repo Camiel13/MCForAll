@@ -93,6 +93,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | `fx.pillar(color, height, width, seconds)` | a curtain of light on its place: a treasure, a goal, somebody appears |
 | `fx.fireworks(color, height, count, size)`, `fx.confetti(colors, count)` | a rocket that opens into stars; scraps that flutter down |
 | `fx.whirl(color, radius, height, turn, debris, strength)`, `fx.swarm(sprite, color, count, radius)` | a tornado, a dust devil, which with `strength` takes along who comes near; fireflies, gnats, spirits |
+| `fx.land(becomes, radius, chance, seconds, high)` | nothing to see: turns the surface into something else, see [below](#land-that-changes) |
 | `fx.force(way, speed, radius, seconds, lift, what)` | nothing to see: moves players, creatures, items and [bodies](physics.md#blow-pull-and-whirl) away, towards, around or along |
 | `fx.arc(color, length, branches, wild, strikes)`, `fx.ray(color, length, width, seconds)` | [from here to there](#from-here-to-there): electricity, a laser |
 | `fx.slash(color, size, angle, marks)`, `fx.circle(color, radius, seconds, sprite, facing)` | the mark of a blade, or with `marks=3` of claws; a sign on the ground, or with `facing="forward"` a gate |
@@ -219,6 +220,26 @@ mod.entity("keg", keg, width=0.5, height=0.65, health=4, on_death="mine")
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
 - `fx.lightning(height, color, branches, damage, width, strikes, vanilla)` comes down on the place where you play it: a thin first line, the bolt, and `strikes` flashes in all, each
   along another way, with light that flickers. `vanilla=True` shows the ordinary bolt of the game, for both platforms, without its fire.
+
+
+## Land that changes
+
+`fx.land` turns the surface around the place into something else, up hills and down valleys. Everybody sees it, and it stays.
+
+```python
+from mcforall import behavior as b, fx, item, mod
+
+wither = {"grass_block": ["podzol", "coarse_dirt"], "#leaves": "air", "short_grass": "dead_bush", "#flowers": "dead_bush"}
+mod.effect("blight", fx.burst("smoke", "#4a3a5a", 30, spread=180) + fx.land(wither, radius=10, chance=0.8, seconds=3))
+mod.effect("snowfall", fx.land({"air": ["snow", "snow[layers=2]"], "water": "ice"}, radius=7, seconds=1.5))
+mod.item("frost_horn", item.draw("..w", ".ww", "cc.", c="#8fdcff", w="#ffffff"), does=[item.on("used", to="aim", effect="snowfall", reach=24, cooldown=4)])
+```
+
+- **What becomes what**: a block of the game or of your mod, or a group such as `"#leaves"`, becomes one block or one of a list. It keeps what both have, such as the way that stairs look.
+- `"air"` is the place on top of the ground, for what lies or grows there: snow, flowers, a carpet, fire. Only where that block can stand.
+- Only what lies open changes, so stone deep in the ground stays. `high` is how far up and down it reaches from the place: small in a room, larger on a hill.
+- `chance=0.2` changes one in five, `seconds` lets it spread from the middle to the edge, which is a little ragged.
+- Nothing changes while the game rule `mob_griefing` is off. To put back what was there, play a second effect with the blocks the other way around.
 
 ## Sounds
 

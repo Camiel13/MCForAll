@@ -121,7 +121,8 @@ def named(name: str) -> dict[str, object]:
     if name not in items and inspect.isclass(items.get(owner)):      # rig.Leg.dress is that of rig.Limb
         above = (f"{owner.rpartition('.')[0]}.{c.__name__}.{part}".lstrip(".") for c in items[owner].__mro__)
         name = next((k for k in above if k in items), name)
-    found = {k: v for k, v in items.items() if k == name} or {k: v for k, v in items.items() if k.lower().split(".")[-1] == name.lower()}
+    low = name.lower()
+    found = {k: v for k, v in items.items() if k == name} or {k: v for k, v in items.items() if k.lower().endswith(f".{low}") or k.lower() == low}
     if not found:
         word = name.split(".")[-1]
         lacks = None if meant(word) else missing(word)

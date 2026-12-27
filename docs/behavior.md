@@ -49,7 +49,7 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `inflict=("poison", 5, 2)` on `b.melee` and `b.breath`: an effect of the game for who it hits, with seconds and level.
 - `b.on(event, ...)`: when something happens, do that. With a clip that belongs in one place, such as waking up or a roar, `stay=True` keeps it there until the clip ends. `b.flee`, `b.lure`, `b.tame`, `b.breed`, `b.talk`, `b.trade` and `b.boss`: see [world.md](world.md).
 - `b.home`, `b.herd` and `b.guard`: a place or a round of its own, a group with a leader, and others that it protects: see [world.md](world.md#a-home-a-herd-and-a-guard).
-- Clips named `hurt` and `death` play by themselves; with `death_2`, `death_3` and so on it is one of them, see [baked physics](physics.md#baked-physics). `on_death="blast"` plays an effect when the body is gone.
+- Clips named `hurt` and `death` play by themselves; with `death_2`, `death_3` and so on it is one of them, see [baked physics](physics.md#baked-physics). `on_death="blast"` plays an effect when the body is gone, instead of the small cloud of the game; `on_death=False` with a clip named `death` shows neither, for what fades or sinks away.
 
 With attacks, the creature chooses which one it wants to do next and goes to where that works: closer, further away, or up in the air. See [how it fights](#how-it-fights).
 It never hurts its own rider, or a player it trusts (the one who saddled it).
@@ -148,7 +148,7 @@ Read it as a script: is this the order in which a player should find it? The mis
 - two offers of shops in this mod that make something out of nothing together.
 
 It knows what *can* happen, and not whether it will. Seconds, chance, distance, who wins a fight, and whether a player understands it only show in the game: [tests of your own](lab.md#tests-of-your-own) are for that. What Java of another mod or
-somebody with `/mcfa flag` does it cannot know either, and about a creature with thousands of states, such as one that counts to a thousand, it says that it is too much.
+somebody with `/mcfa flag` does it cannot know either: `mod.outside("storm", "player.phase")` says that something else changes those. And about a creature with thousands of states, such as one that counts to a thousand, it says that it is too much.
 
 ## An attack of your own
 

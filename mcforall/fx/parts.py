@@ -149,6 +149,29 @@ class Force(Part):
 
 
 @dataclass
+class Land(Part):
+    """Turns the surface into something else, see fx.land."""
+    kind = "land"
+    LIMITS = {"radius": (0.5, 48), "chance": (0.01, 1), "seconds": (0, 120), "high": (1, 32)}
+    becomes: dict
+    radius: float = 6.0
+    chance: float = 1.0
+    seconds: float = 0.0
+    high: int = 8
+
+    def __post_init__(self):
+        super().__post_init__()
+        good = isinstance(self.becomes, dict) and self.becomes and all(isinstance(k, str) and k and "[" not in k and isinstance(v, (str, list, tuple)) and v and all(isinstance(b, str) and b[:1] != "#" for b in v)
+                                                                       for k, v in self.becomes.items())
+        if not good:
+            raise McfaError("fx.land", f"becomes={self.becomes!r} is not possible", 'say what every block becomes, or what one of: {"grass_block": "podzol", "#leaves": "air", "air": ["snow", "snow[layers=2]"]}')
+        self.becomes = {k: [v] if isinstance(v, str) else list(v) for k, v in self.becomes.items()}
+
+    def data(self) -> dict:
+        return super().data() | {"becomes": [{"what": k, "into": v} for k, v in self.becomes.items()]}
+
+
+@dataclass
 class Bolt(Part):
     """The ordinary lightning of the game, only the picture."""
     kind = "bolt"

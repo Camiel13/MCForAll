@@ -34,6 +34,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 //? end
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.SlotArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -42,6 +43,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
@@ -235,7 +237,11 @@ final class McfaCommand {
                         .suggests(ids(() -> Stream.concat(CarriedTypes.all().values().stream().map(EntityDefinition::id), OwnItems.open().stream())))
                         .executes(c -> give(c, List.of(c.getSource().getPlayerOrException()), 1))
                         .then(argument("players", EntityArgument.players()).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), 1))
-                                .then(argument("count", FloatArgumentType.floatArg(1, 99)).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count")))))))
+                                .then(argument("count", FloatArgumentType.floatArg(1, 99)).executes(c -> give(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count")))
+                                        .then(argument("slot", SlotArgument.slot()).executes(c -> put(c, EntityArgument.getPlayers(c, "players"), (int) FloatArgumentType.getFloat(c, "count"), SlotArgument.getSlot(c, "slot"))))))))
+                .then(literal("structure").then(argument("structure", IdentifierArgument.id()).suggests(Plans::suggest).executes(c -> Plans.put(c, c.getSource().getPosition(), 0))
+                        .then(argument("place", Vec3Argument.vec3()).executes(c -> Plans.put(c, Vec3Argument.getVec3(c, "place"), 0))
+                                .then(argument("turn", FloatArgumentType.floatArg(-360, 360)).executes(c -> Plans.put(c, Vec3Argument.getVec3(c, "place"), FloatArgumentType.getFloat(c, "turn")))))))
                 .then(literal("wild").then(argument("entity", IdentifierArgument.id())
                         .suggests(ids(() -> CarriedTypes.all().values().stream().filter(d -> d.life().wild() != null).map(EntityDefinition::id)))
                         .executes(c -> wild(c, c.getSource().getPosition()))
@@ -401,17 +407,31 @@ final class McfaCommand {
 
     /** An item of a mod, or the one that puts an entity in the world. */
     private static int give(CommandContext<CommandSourceStack> c, Collection<ServerPlayer> players, int count) {
+        return put(c, players, count, -1);
+    }
+
+    /** {@code slot}: where, as {@code /item} counts, over what was there; -1 for the first free place. */
+    private static int put(CommandContext<CommandSourceStack> c, Collection<ServerPlayer> players, int count, int slot) {
         Identifier id = IdentifierArgument.getId(c, "entity");
         EntityType<?> type = OwnItems.all().containsKey(id) ? null : known(c, id);
         if (type == null && !OwnItems.all().containsKey(id)) return 0;
+        int got = 0;
         for (ServerPlayer p : players) {
             ServerLevel level = (ServerLevel) p.level();
             ItemStack stack = type == null ? OwnItems.stack(id, count, level.registryAccess()) : PlacingItem.of(CarriedTypes.definition(type));
-            if (type != null) stack.setCount(Math.min(count, stack.getMaxStackSize()));
-            if (!p.getInventory().add(stack)) p.spawnAtLocation(level, stack);
+            if (type != null || slot >= 0) stack.setCount(Math.min(count, stack.getMaxStackSize()));
+            if (slot >= 0) {
+                SlotAccess place = p.getSlot(slot);
+                if (place != null && place.set(stack)) got++;
+            } else {
+                if (!p.getInventory().add(stack)) p.spawnAtLocation(level, stack);
+                got++;
+            }
         }
-        c.getSource().sendSuccess(() -> Component.literal(players.size() + " got " + id), true);
-        return players.size();
+        int all = got;
+        if (all == 0) c.getSource().sendFailure(Component.literal(id + " does not fit in that slot"));
+        else c.getSource().sendSuccess(() -> Component.literal(all + " got " + id), true);
+        return all;
     }
 
     private static int wild(CommandContext<CommandSourceStack> c, Vec3 at) {

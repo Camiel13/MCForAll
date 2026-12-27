@@ -90,6 +90,7 @@ def used(mod) -> Iterator[tuple[str, str, str]]:
     for name, x in mod.effects.items():
         yield from ((f"effect {name!r}", "sound", s[1]) for s in x.sounds)
         yield from ((f"effect {name!r}, rubble", "block", p.block) for p in x.parts if getattr(p, "block", None))
+        yield from ((f"effect {name!r}, land", kind, n) for p in x.parts if p.kind == "land" for what, into in p.becomes.items() for kind, n in (("block", what), *(("state" if "[" in b else "block", b) for b in into)))
 
 
 def _rules(where: str, rules) -> Iterator[tuple[str, str, str]]:

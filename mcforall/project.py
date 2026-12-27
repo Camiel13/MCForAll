@@ -87,6 +87,7 @@ class Mod:
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
         self.statuses: dict = {}
+        self.from_outside: set[str] = set()            # see outside()
         self.menus: dict = {}
         self.pieces: dict = {}
         self.enchantments: dict = {}
@@ -351,6 +352,8 @@ class Mod:
         moves = self._moves(where, baked, moves)
         if default_clip is None:
             default_clip = moves.get("idle") or next((c.name for c in baked.clips.values() if c.loop == "loop"), None)
+        if on_death is False:
+            on_death = Effect(length=0.05)
         if on_death is not None and not isinstance(on_death, str):
             on_death = self._inner_effect(f"{name}_death", on_death)
         attached, fogs, lively = [], [], []
@@ -524,6 +527,14 @@ class Mod:
         self.enchantments[name] = Enchantment(name, _title(where, name, title), fits, levels, _changes(where, changes), [self._behavior(name, f"enchantment_{i}", b, "enchantment") for i, b in enumerate(does)], rarity, found, bool(curse),
                                               [_names(where, n, own=True)[0] for n in ([without] if isinstance(without, str) else without)])
         return name
+
+    def outside(self, *names: str) -> None:
+        """Say that something outside this mod changes these flags and numbers: somebody with `/mcfa flag` or `/mcfa number`, a datapack, another mod. `mcfa check` then takes every value of them as possible:
+        `mod.outside("storm", "player.phase")`. A command in the mod itself needs no telling. names: as in when=."""
+        for n in names:
+            if not isinstance(n, str) or not re.fullmatch(r"[a-z][a-z0-9_.]*", n):
+                raise McfaError("mod.outside", f"{n!r} is not a name", 'use the names of flags and numbers as in when=: mod.outside("storm", "player.phase")')
+        self.from_outside |= set(names)
 
     def status(self, name: str, picture, title=None, bad: bool = True, changes=None, does=(), milk: bool = True) -> str:
         """Add a status effect: a curse, frostbite, a blessing. `inflict=("frostbite", 8, 2)` gives it for 8 seconds at level 2, in item.on, block.on, rule.on, behavior.melee and everywhere else, to players and creatures;

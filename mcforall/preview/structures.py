@@ -114,6 +114,30 @@ def _map(plan, own: dict, cut: "int | None" = None) -> Image.Image:
     return out
 
 
+def _through(plan, own: dict, axis: int) -> Image.Image:
+    """What somebody sees who cuts it through the middle: the ground around it, and what it takes away from that. axis: 0 looks to the north, 2 to the west."""
+    low, high = plan._bounds()
+    middle, side, edge = (low[2 - axis] + high[2 - axis]) // 2, high[axis] - low[axis] + 1, 3
+    tall = max(high[1], 2) - low[1] + 1 + edge
+    picture = np.zeros((tall, side + 2 * edge, 3), np.uint8) + np.uint8((150, 190, 235))
+    top = max(high[1], 2)
+    picture[top:] = (121, 85, 58)                                            # y=0 is the uppermost block of the ground
+    picture[top] = (111, 154, 74)
+    for p, block in plan.blocks.items():
+        name = state(block)[0]
+        if p[2 - axis] != middle or name == "minecraft:structure_void":
+            continue
+        x = (p[axis] - low[axis] if axis == 0 else high[axis] - p[axis]) + edge
+        c = (own.get(name.partition(":")[2]) or color(name)).lstrip("#")
+        empty = name in ("minecraft:air", "minecraft:cave_air")
+        picture[top - p[1], x] = (196, 218, 240) if empty and p[1] <= 0 else picture[top - p[1], x] if empty else [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+    scale = max(1, 460 // max(picture.shape[:2]))
+    out = Image.new("RGB", (480, 480), (28, 30, 36))
+    big = Image.fromarray(picture).resize((picture.shape[1] * scale, picture.shape[0] * scale), Image.NEAREST)
+    out.paste(big, ((480 - big.width) // 2, (480 - big.height) // 2))
+    return out
+
+
 def _with_effects(mod, model, view, there, middle) -> Image.Image:
     """The blocks, and what goes on there by itself as it is after a few seconds. Each effect is worked out once for every way that it goes."""
     camera, swarms = fit(model, *view, [(None, 0.0)]), {}
@@ -165,6 +189,9 @@ def preview_structure(mod, name: str, root: Path) -> Path:
         for k in (0, 1):
             images.append(_with_effects(mod, e.model, CORNERS[k], [x for x in there if x][:MOST_SOURCES], middle) if any(there) else Shot().draw(e, *CORNERS[k], 480))
             labels.append(f"{what}, {('front', 'back')[k]}: {w} x {h} x {d}, {len(plan.blocks)} blocks" + (f", {len(there)} effect{'s' * (len(there) != 1)}" if there else ""))
+        if low[1] < 0:                                                       # the ground of the pictures hides all that is below it
+            images += [_through(plan, own, 0), _through(plan, own, 2)]
+            labels += [f"{what}, cut through the middle, to the north: {-low[1]} deep", "the same, to the west"]
     out = root / ".mcfa" / "preview"
     out.mkdir(parents=True, exist_ok=True)
     return _save(sheet(images, labels, 2), out / f"structure_{name}.png")

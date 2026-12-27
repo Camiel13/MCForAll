@@ -58,6 +58,7 @@ public final class Stage {
                         else LightSpots.shine(level, spot.at().add(spot.way().scale(g.ahead() * scale + 0.5)), g.level(), Math.max(1, Math.round(g.seconds() * 20)), true);
                     }
                     case Part.Blast b -> Effects.blast(level, b, spot.at().add(spot.way().scale(0.3)), scale, source);
+                    case Part.Land l -> Lands.turn(level, l, spot.at(), scale);
                     case Part.Rubble r -> Rubble.scatter(level, r, spot.at(), spot.way(), scale);
                     case Part.Force f -> Forces.blow(level, f, where, scale, source, f.seconds() == 0 ? 0 : moves ? Math.max(f.seconds(), length - f.start()) : f.seconds());
                     case Part.Bolt b -> {

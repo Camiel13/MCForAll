@@ -27,7 +27,7 @@ MCFA = {"list!": {}, "status!": {}, "menu": {"<menu own menu>!": {"<players enti
         "fog": {"list!": {}, "remove": {"<name string word>!": {}}, "place": {"<name string word>": {"<fog own fog>": {"<from block_pos>": {"<to block_pos>!": {}}}}}},
         "ambient": {"list!": {}, "remove": {"<name string word>!": {}}, "place": {"<name string word>": {"<effect own effect>": {_PLACE: {"<scale float 0.05..20>!": {"<every float 0.1..3600>!": {}}}}}}},
         "physics": {"<targets entity>!": {"<setting string word>": {"<value float 0..>!": {}}}}, "push": {"<targets entity>": {"<x float -60..60>": {"<y float -60..60>": {"<z float -60..60>!": {}}}}},
-        "place": {"<entity own entity>!": {_PLACE: {}}}, "items!": {"<page float 1..99>!": {}}, "give": {"<entity own thing>!": {"<players entity players>!": {"<count float 1..99>!": {}}}},
+        "place": {"<entity own entity>!": {_PLACE: {}}}, "items!": {"<page float 1..99>!": {}}, "give": {"<entity own thing>!": {"<players entity players>!": {"<count float 1..99>!": {"<slot string word>!": {}}}}}, "structure": {"<structure own structure>!": {_PLACE: {"<turn float -360..360>!": {}}}},
         "wild": {"<entity own entity>!": {_PLACE: {}}}, "remove!": {"<targets entity>!": {}}, "release": {"<players entity players>!": {}},
         "sound": {"<id own sound>!": {_PLACE: {"<volume float 0.05..4>!": {}}}}, "effect": {"<id own effect>!": {_PLACE: {"to": {"<there vec3>!": {}}, "<scale float 0.05..20>!": {}}}}}
 
@@ -296,13 +296,20 @@ def _name(kind: str, name: str, at: int, version: str, mod, tags: bool) -> None:
         raise Wrong(at, f"there is no {names.WORDS[kind]}{' tag' if tag else ''} {name!r}", f"did you mean {('#' if tag else '') + close!r}?" if close else f"look for it with `mcfa names {short}`", 1)
 
 
+def _plans(mod) -> dict:
+    """The names of the files of its structures: a plan of a list has a number."""
+    from ..export.structures import pools
+    return {name: plan for s in mod.structures.values() for all_ in pools(s).values() for name, plan, _ in all_}
+
+
 def _own(kind: str, name: str, at: int, mod) -> None:
     """Something that this tool made: an id with the namespace of its mod."""
     if not re.fullmatch(ID, name):
         raise Wrong(at, f"{name!r} is not a name", "use small letters, as in my_mod:name")
     if mod is None:
         return
-    own = {"status": mod.statuses, "menu": mod.menus, "music": mod.pieces, "effect": mod.effects, "entity": mod.entities, "fog": mod.fogs, "sound": mod.heard(), "thing": {**mod.entities, **mod.items}}[kind]
+    own = {"status": mod.statuses, "menu": mod.menus, "music": mod.pieces, "effect": mod.effects, "entity": mod.entities, "fog": mod.fogs, "sound": mod.heard(), "thing": {**mod.entities, **mod.items},
+           "structure": _plans(mod) if kind == "structure" else {}}[kind]
     owner, _, short = name.rpartition(":")
     if owner in ("", mod.id) and (not owner or short not in own):
         close = [short] if short in own else names.near(short, own)

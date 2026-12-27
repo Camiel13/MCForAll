@@ -8,7 +8,7 @@ import numpy as np
 
 from ..errors import McfaError
 from .effect import Effect, Orbit, particles
-from .parts import Blast, Flash, Force, Glow, Rubble, Shake
+from .parts import Blast, Flash, Force, Glow, Land, Rubble, Shake
 from .sprites import Sprite, sprite
 
 # core, hot, middle, dark, smoke, dust
@@ -367,6 +367,16 @@ def force(way: str = "away", speed: float = 10.0, radius: float = 5.0, seconds: 
     faster by it, and what is heavy gets there later. seconds: 0 is one blow, more keeps on moving them. lift: blocks per second up. what: "players", "creatures", "items" (also arrows
     and boats) and "bodies" (whatever has behavior.body, and rubble). Whoever makes the effect is left out. More than one works together: around and towards make a whirl that holds on to things."""
     return Effect(parts=[Force(way, float(speed), float(radius), float(seconds), float(lift), what)], length=max(0.05, float(seconds)))
+
+
+def land(becomes: dict, radius: float = 6.0, chance: float = 1.0, seconds: float = 0.0, high: int = 8) -> Effect:
+    """Turns the surface around the place into something else, over hills and into valleys: a forest that withers, snow that falls, a trail of flowers, ice around a frozen thing. Everybody sees it and it stays.
+    `fx.land({"grass_block": "podzol", "short_grass": "dead_bush", "#leaves": "air"}, radius=12, chance=0.8, seconds=3)`
+
+    becomes: which block becomes what, or one of a list. A block, "#" and a group of the game, or a block of this mod. Only what lies open changes, not what is deep in the ground. "air" is the place on top of
+    the ground, for what can lie or grow there: `{"air": ["snow", "poppy"]}`. radius: blocks around the place, up to 48. chance: of every block, 0.1 for a few here and there. seconds: it spreads from the middle
+    to the edge, 0 is at once. high: how many blocks higher and lower it still reaches. Nothing changes while the game rule mobGriefing is off."""
+    return Effect(parts=[Land(becomes, float(radius), float(chance), float(seconds), int(high))], length=max(0.05, float(seconds)))
 
 
 def hum(sound, blend: float = 0.5, volume: float = 1.0) -> Effect:

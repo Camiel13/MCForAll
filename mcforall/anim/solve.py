@@ -361,39 +361,65 @@ def trail(chain, stiffness: float = 1.6, damping: float = 0.55, weight: float = 
     return solver
 
 
-def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
+def _hangs(bone, after) -> list:
+    """What moves along with a bone of a row, without the rest of that row."""
+    out, inside = [], {bone.name}
+    for b in bone.model._bones:
+        if b.parent is not None and b.parent.name in inside and (after is None or b.name != after.name):
+            out.append(b)
+            inside.add(b.name)
+    return out
+
+
+def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0, amount=1.0):
     """Solver: bend a row of bones up wherever it would go through the ground, so that it comes to lie on it.
 
     floor: height in pixels at which the last bone rests; every earlier one stays `ease` pixels higher, which makes a
     curve instead of a corner. But what lies lower than that at rest, as a snake does, may stay so low. limit: most degrees per bone.
+    amount: how much of it is done, 0 to 1, or a function of the time. What hangs on a bone counts as a part of it.
     """
     names = [b.name for b in bones]
     up = 1.0 if bones[-1].pivot[2] > bones[0].pivot[2] else -1.0   # a tail points backwards, a neck forwards
-    shapes = []
+    much = amount if callable(amount) else (lambda t: amount)
+    shapes, hanging = [], []
     for b, after in zip(bones, [*bones[1:], None]):
         points = _corners(b)
         along = np.array(after.pivot if after else points.mean(0) if len(points) else b.pivot, float) - b.pivot
         away = (points - b.pivot) @ along
         far = away >= away.max(initial=0) * 0.6        # its end: what lies at its own joint it cannot lift
         shapes.append(np.c_[points[far], np.ones(far.sum())])
+        reach, more = away.max(initial=0) * 0.6, []
+        for h in _hangs(b, after):
+            there = np.c_[_corners(h), np.ones(len(_corners(h)))]
+            keep = (there[:, :3] - b.pivot) @ along >= reach
+            if keep.any():
+                more.append((h.name, there[keep]))
+            if hanging and not keep.all():                 # what hangs around its own joint only the bone before it lifts
+                hanging[-1].append((h.name, there[~keep]))
+        hanging.append(more)
 
-    wants = [max(floor, min(floor + ease * (len(names) - 1 - i), float(s[:, 1].min()))) for i, s in enumerate(shapes)]
+    lowest = [min([float(s[:, 1].min(initial=np.inf)), *(float(p[:, 1].min()) for _, p in more)]) for s, more in zip(shapes, hanging)]
+    wants = [max(floor, min(floor + ease * (len(names) - 1 - i), low)) for i, low in enumerate(lowest)]
 
     def solver(scene):
         out = {(n, "rotation"): [] for n in names}
-        for mats in scene.matrices:
+        for t, mats in zip(scene.times, scene.matrices):
+            part = min(1.0, max(0.0, much(t)))
             parent = scene.bones[names[0]].parent
             before = np.linalg.inv(mats[parent])
             carry = mats[parent]
             for i, (name, shape) in enumerate(zip(names, shapes)):
+                if part and hanging[i]:                    # as it hangs now, seen from this bone
+                    here = np.linalg.inv(mats[name])
+                    shape = np.concatenate([shape, *(p @ (here @ mats[n]).T for n, p in hanging[i])])
                 local = before @ mats[name]                # from the parent bone to this one, as the clip has it
                 before = np.linalg.inv(mats[name])
                 pivot = np.array(scene.bones[name].pivot, float)
 
-                def height(turn, wanted=wants[i]):
+                def height(turn, wanted=wants[i], shape=shape):
                     return (shape @ (carry @ local @ around(pivot, rotation_matrix(turn, 0, 0))).T)[:, 1].min() - wanted
                 turn = 0.0
-                if height(0.0) < 0:
+                if part and height(0.0) < 0:
                     steps = [up * limit * k / 12 for k in range(13)]
                     k = next((k for k in range(1, 13) if height(steps[k]) >= 0), None)
                     # Not possible with this bone alone: take its highest place, the next one bends further
@@ -401,6 +427,7 @@ def lie(bones, floor: float = 0.3, ease: float = 0.5, limit: float = 60.0):
                     for _ in range(10 if k else 0):
                         half = (low + turn) / 2
                         low, turn = (low, half) if height(half) >= 0 else (half, turn)
+                turn *= part
                 carry = carry @ local @ around(pivot, rotation_matrix(turn, 0, 0))
                 out[name, "rotation"].append((turn, 0.0, 0.0))
         return out

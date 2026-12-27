@@ -320,8 +320,8 @@ def _fights(mod: Mod, e: ir.Entity, behaviors: list) -> bool:
 
 
 def outside(mod: Mod) -> set[str]:
-    """Flags and numbers that a command somewhere in the mod changes, for whatever creature."""
-    out: set[str] = set()
+    """Flags and numbers that a command somewhere in the mod changes, for whatever creature, or something outside it."""
+    out: set[str] = set(mod.from_outside)
     for one in (*mod.entities.values(), *mod.items.values(), *mod.blocks.values()):
         for b in getattr(one, "behavior", None) or ():
             for p in b.parts() if hasattr(b, "parts") else ():
@@ -355,7 +355,7 @@ def _never(p: _Play, b: Behavior, states: list) -> tuple[str, str]:
             name, how, n = part
             values = sorted({p.value(name, w, q) for w, q in states})
             if how in ("on", "off"):
-                return f"{name!r} is never {how}", f'something has to turn it {how} first: flag="{"!" * (how == "off")}{name}"'
+                return f"{name!r} is never {how}", f'something has to turn it {how} first: flag="{"!" * (how == "off")}{name}". When that is somebody with /mcfa flag, say so: mod.outside("{name}")'
             seen = f"it is always {values[0]}" if len(values) == 1 else f"it goes from {values[0]} to {values[-1]}"
             return f"{name}{how}{n} never comes true: {seen}", f"change the condition, or what adds to {name!r} and sets it"
     return f"{' & '.join(_said(x) for x in p.ready[id(b)])} are never true together", "look at what turns the one on and the other off, and in which order"

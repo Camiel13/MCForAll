@@ -109,7 +109,7 @@ final class On implements Behavior {
     public void tick(CarriedMob mob) {
         switch (event) {
             case "every" -> {
-                if (--left > 0) return;
+                if (mob.isNoAi() || --left > 0) return;
                 left = every;
                 go(mob, null);
             }

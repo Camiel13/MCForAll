@@ -149,7 +149,7 @@ def nbt(mod: Mod, plan, name: str, s=None) -> bytes:
         entities.append({"pos": [float(v) for v in inside], "blockPos": [int(v // 1) for v in inside],
                          "nbt": {"id": kind(mod, who), "Rotation": [Single((yaw + 180) % 360), Single(0)], "PersistenceRequired": Byte(1)}})
     states = [{"Name": n, **({"Properties": own} if own else {})} for n, own in map(state, palette)]
-    return gzip.compress(b"\x0a\x00\x00" + _compound({"DataVersion": WRITTEN, "size": [max(p[i] for p in all_) - low[i] + 1 for i in range(3)], "palette": states, "blocks": blocks, "entities": entities}), 9, mtime=0)
+    return gzip.compress(b"\x0a\x00\x00" + _compound({"DataVersion": WRITTEN, "mcforall_corner": low, "size": [max(p[i] for p in all_) - low[i] + 1 for i in range(3)], "palette": states, "blocks": blocks, "entities": entities}), 9, mtime=0)
 
 
 class Byte(int):

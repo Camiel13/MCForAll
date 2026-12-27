@@ -63,7 +63,7 @@ def a_thunderstorm_is_no_night(t):
 | `used` | items | with success, as the game counts it; an item of a mod at every click |
 | `broken`, `placed` | blocks | by a player |
 | `enter`, `leave` | | a place, see below. Who joins inside it was there already |
-| `day`, `night`, `every` | | about nobody: for all players who are there. Night is by the clock, from 12542 to 23460: a thunderstorm is none |
+| `day`, `night`, `every` | | about nobody: for all players who are there; who joins later has missed it. Night is by the clock, from 12542 to 23460: a thunderstorm is none |
 | `when` | | the moment that `when=` becomes true, for each player when it is about a `score.` or `team.` |
 
 - **Where**: `dimension`, `biome`, `structure` and `area` work with every event: `rule.on("kill", of="blaze", structure="fortress")`. With `enter` and `leave` they are the place itself. A structure counts where the game built it in new land, not where

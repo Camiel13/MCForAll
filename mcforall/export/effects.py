@@ -95,6 +95,10 @@ def _part(mod: Mod, part) -> dict:
             return {k: plain(x) for k, x in v.items()}
         return [plain(x) for x in v] if isinstance(v, (list, tuple)) else number(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
     data = plain(part.data())
+    if part.kind == "land":
+        def block(n):
+            return n if ":" in n else n.replace("#", "#minecraft:") if n[0] == "#" else f"{mod.id if n.partition('[')[0] in mod.blocks else 'minecraft'}:{n}"
+        return data | {"becomes": [{"what": block(b["what"]), "into": [block(n) for n in b["into"]]} for b in data["becomes"]]}
     return data | {"fog": f"{mod.id}:{part.fog}"} if part.kind == "haze" else data
 
 

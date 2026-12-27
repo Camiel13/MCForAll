@@ -26,6 +26,8 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent); out of the ground when that place is in a block
 /mcfa items                                  a chest with one of every item and creature, to take from
 /mcfa give my_mod:wolf @s                    the item that puts one in the world
+/mcfa give my_mod:sword @s 1 weapon.mainhand an item in that slot: hotbar.0, inventory.5, armor.head, weapon.offhand
+/mcfa structure my_mod:hut ~ ~-1 ~ 90        a plan, with its own (0, 0, 0) at that place and turned that much
 /mcfa wild my_mod:wolf                       where it appears by itself, and whether it can here
 /mcfa place my_mod:lamp                      put one down on the blocks, facing you; /mcfa remove takes the nearest away
 /mcfa physics @e[type=my_mod:rock] bounce 0.4    change how it bounces, slides or weighs; without a number: show it

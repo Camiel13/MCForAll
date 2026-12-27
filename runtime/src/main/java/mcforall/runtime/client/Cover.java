@@ -3,6 +3,7 @@ package mcforall.runtime.client;
 import mcforall.runtime.fx.Part;
 //? if >=1.21.6
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 //? else
 //~ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 //? end
@@ -24,12 +25,13 @@ final class Cover {
 
     static void register() {
         //? if >=26.4
-        //~ HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("mcforall", "cover"), graphics -> {
+        //~ HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath("mcforall", "cover"), graphics -> {
         //? else if >=1.21.6
-        HudElementRegistry.addFirst(Identifier.fromNamespaceAndPath("mcforall", "cover"), (graphics, time) -> {
+        HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS, Identifier.fromNamespaceAndPath("mcforall", "cover"), (graphics, time) -> {
         //? else
         //~ HudRenderCallback.EVENT.register((graphics, time) -> {
         //? end
+            // Over the dark corners that the game draws first, and under the words
             for (int color : new int[]{flash(), fade()}) if (color != 0) graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), color);
         });
     }

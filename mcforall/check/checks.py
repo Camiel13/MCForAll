@@ -63,7 +63,7 @@ def check(mod: Mod) -> list[Issue]:
         kind = where.partition(" ")[0]
         out.append(Issue("error", where, f"{what}{'s' * (len(names) > 1)} {', '.join(map(repr, names[:4]))}{' and more' if len(names) > 4 else ''} came or changed after mod.{kind}(...), so the game does not have that",
                          f"put mod.{kind}(...) below everything that is done to its model"))
-    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_music(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_menus(mod))
+    out += list(_rules(mod)) + list(_advancements(mod)) + list(_added(mod)) + list(_sounds(mod)) + list(_music(mod)) + list(_items(mod)) + list(_blocks(mod)) + list(_structures(mod)) + list(_airs(mod)) + list(_menus(mod))
     for name, effect in mod.effects.items():
         out += [Issue("error", f"effect {name!r}", f"fx.haze: there is no fog {p.fog!r}", f"add it with mod.fog; there are: {', '.join(mod.fogs) or 'none'}")
                 for p in effect.of(Haze) if p.fog not in mod.fogs]
@@ -494,8 +494,8 @@ def _life(mod: Mod, e: ir.Entity):
     types = {b.type for b in behaviors}
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
-    changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e))
-    counted = {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod) | logic.brought(mod, e)
+    changed = {n for b in behaviors for n in b.sets} | set(ir.flags(e)) | mod.from_outside
+    counted = mod.from_outside | {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod) | logic.brought(mod, e)
     yield from _at_once(mod, where, e, behaviors)
     for b in behaviors:
         when, p = b.params.get("when"), b.params
@@ -506,7 +506,7 @@ def _life(mod: Mod, e: ir.Entity):
         if b.type == "mcforall:mind":
             flags, numbers = {*flags, *p["flags"]}, {*numbers, *p["numbers"]}
         for n in (n for n in flags if n not in changed):
-            yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}), or do it with `/mcfa flag`", never=lost)
+            yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}). When somebody does it with `/mcfa flag`, say so: mod.outside({n!r})", never=lost)
         for n in (n for n in numbers if n not in counted and n.count(".") < 2):
             yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing {'in this mod' if re.match(SHARED, n) else 'here'} changes it", _change(n), never=lost)
         if b.type == "mcforall:guard" and not any(o.type in ATTACKS for o in behaviors):
@@ -561,6 +561,16 @@ def _follows(known: tuple, asked: tuple) -> bool:
     low = a + (have == ">") if have in (">", ">=") else None
     high = a - (have == "<") if have in ("<", "<=") else None
     return low is not None and (how in (">", ">=", "!=") and low >= b + (how != ">=")) or high is not None and (how in ("<", "<=", "!=") and high <= b - (how != "<="))
+
+
+def _airs(mod: Mod):
+    """Light of the mod is a block that nobody sees, and a command that asks for air says no to it."""
+    lit = next((f"the light of entity {e.name!r}" for e in mod.entities.values() if any(a.level for a in e.attached)), None) or next((f"the light of effect {n!r}" for n, x in mod.effects.items() if any(p.kind == "glow" for p in x.parts)), None)
+    if not lit:
+        return
+    for where, kind, run in dict.fromkeys(named.used(mod)):
+        if kind == "command" and (m := re.search(r"\b(if|unless) block (\S+ \S+ \S+) (?:minecraft:)?air\b", run)):
+            yield Issue("warn", where, f"'{m[1]} block ... air' says no where {lit} shines: that is a block, which nobody sees", f"ask for what is as good as air: {m[1]} block {m[2]} #minecraft:replaceable")
 
 
 def _logic(mod: Mod, e: ir.Entity):

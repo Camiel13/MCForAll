@@ -44,8 +44,12 @@ mod.structure("shrine", [hut, (ruin, 3)], wild=b.scatter(["plains", "#is_forest"
 - **How often**: `b.scatter(biomes, chunks=300)` is about one in so many chunks. With `place="cave"` it lies between the heights that you give, with `place="water"` on the bottom.
 - Give a list of plans, `[hut, (ruin, 3)]`, and each place gets one of them; here a ruin comes three times as often.
 
-`mcfa look` draws a plan from two sides, with a color for each block, and with its effects. In the game, `/place structure my_mod:shrine` puts one down, and `/locate structure my_mod:shrine` finds the nearest. As with structures of the
+`mcfa look` draws a plan from two sides, with a color for each block, and with its effects. Of one that goes into the ground it also draws what you see when you cut it through: a cellar, a pit, a pond. In the game, `/place structure my_mod:shrine` puts one down, and `/locate structure my_mod:shrine` finds the nearest. As with structures of the
 game, only new land gets them.
+
+**A plan at a moment of your own**: `/mcfa structure my_mod:shrine ~ ~-1 ~ 90` puts it down with its own `(0, 0, 0)` at that place, turned to the right, so what you drew there comes there: a house out of an item, a bridge that
+folds out, a crater. For an item: `item.on("used", to="aim", run="mcfa structure my_mod:shrine ~ ~-1 ~")`. The game's own `/place template` counts from the lowest corner of what is in the plan, which changes when you add a block.
+One plan of a list has a number: `my_mod:shrine_2`. Rooms do not come along: that is what `/place structure` does.
 
 ## Rooms: dungeons and villages
 

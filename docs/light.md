@@ -46,6 +46,7 @@ mod.entity("wisp", lamp, width=0.5, height=0.7, behavior=[b.wander()], on_death=
 - `fx.light(at, level, color, size, flicker, when)` hangs a light on a locator, or on a bone: then it comes out of what glows there. `level` is the light on the blocks (1 to 15).
   **Minecraft only knows white light on blocks**, so the color comes from a soft glow of `size` blocks around the locator. `flicker` makes it
   restless, as a fire. `when="!out"` puts it out with `/mcfa flag @e[type=my_mod:wisp] out true`.
+- The light is a block that nobody sees or touches. A command that asks for air says no to it: `execute if block ~ ~ ~ #minecraft:replaceable` is right, and `if block ~ ~ ~ air` is not. `mcfa check` warns about that.
 - **What shines has to be painted with `mat.glow(...)`** (or `mat.ember`, `mat.crystal`): that part of the texture is as bright at night as by day. `fx.light` only lights up what is
   around it, so without a glow the lamp itself is dark, and `mcfa check` says so.
 - `light=` gives the glow of a bone a name, and `clip.light(...)` changes how strong it is.

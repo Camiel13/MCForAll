@@ -55,7 +55,8 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 - `compare` also measures the overlap of the two shapes. Expect 95% or more. Much less means the pose, size or camera is wrong.
   Glow and sparks around a creature count as shape in the photo, so one that carries light gives 85 to 93%: look at the pictures then.
   `--from YAW PITCH` chooses the camera; a negative pitch looks from below.
-- `--at` makes the viewer a spectator, so that it stays there. `mcfa lab cmd "gamemode creative Viewer"` before you `press` or `click` again.
+- `--at` makes the viewer a spectator, so that it stays there. No creature attacks a spectator, and it counts as nobody who hurt or killed something. Also in creative no creature hunts it, whatever `hunt()` says: for a film of a fight, `--do "0:gamemode survival Viewer"`.
+  Back to normal: `mcfa lab cmd "gamemode creative Viewer"` before you `press` or `click` again.
 - The client makes no sound at all. For a film with sound: `mcfa lab start --audio` (needs PulseAudio or PipeWire), which sends it to a virtual output that
   nobody hears. `film` then records it by itself; `film --audio` fails when there is none, `film --no-audio` leaves it out.
 - `film --slow 3` runs the game three times slower and speeds the film up again. Without a graphics card that is the way to a smooth film. Sounds still play at
@@ -131,7 +132,9 @@ def it_flees_when_hurt(t):
 
 `mcfa lab test` plays them after its own, `mcfa lab test --own` plays only these, and `mcfa lab test third_ember_gives_a_lamp` only that one (or `beetle` for the whole file). Change something, `mcfa lab reload`, and again.
 
-- **Every test begins the same**: an empty field at noon, and a player with full health and empty hands who looks to the south.
+- **Every test begins the same**: an empty field at noon, and a player with full health and empty hands who looks to the south. What a test before it left there, or dug away, is gone. Below the grass are 64 blocks of stone, for what digs.
+- A function that is no test, but helps others, gets a name with `_` in front: `def _armed(t): ...`.
+- The game runs twice as fast meanwhile; `--speed 1` is as usual. `t.wait` and `within=` know that, `time.time()` does not: measure how long something takes with `t.run("time query gametime")`, 20 for each second.
 - **The world**: `t.spawn(name)`, `t.place(block)`, `t.time("night")`, `t.wait(seconds)`, and `t.run("any command")` for all else. Names are those of your mod or of the game; a wrong one is told.
 - **The player**, with a real mouse: `t.use(who, item)` is a click with the right button, `t.hit(who)` with the left, `t.press(seconds, item, at=who)` holds the right one down. `t.give`, `t.has`, `t.hold`, `t.stand`, `t.health`, `t.suffers("poison")`, and `t.choose("Yes")` for a button of a conversation or shop.
 - **A creature**: `beetle.health`, `.at`, `.distance`, `.clip`, `.there`, `.flag("tame")`, `.number("player.fed")`. With a second value it is set: `boss.flag("angry", True)`. `t.hurt(boss, to=0.4)` leaves 40% of its health.
