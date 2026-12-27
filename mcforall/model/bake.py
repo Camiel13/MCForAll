@@ -104,15 +104,20 @@ def _hidden(bone, solid: dict[int, bool]) -> set[tuple[int, str]]:
     def space(b):
         return (b.rotation, b.pivot) if b.rotation else None
     spans = [(id(b), space(b), [(o - b.inflate, o + s + b.inflate) for o, s in zip(b.origin, b.size)]) for b in bone.cubes]
-    out = set()
-    for box in bone.cubes:
+    out: set = set()
+    low_, high_ = (np.array([[end[k] for end in span] for *_, span in spans]) for k in (0, 1))
+    full = np.array([solid[i] for i, *_ in spans])
+    for box, low, high in zip(bone.cubes, low_, high_):
+        near = [spans[i] for i in np.flatnonzero(full & (low_ <= high + 1e-3).all(1) & (high_ >= low - 1e-3).all(1))]      # one that hides a face touches the box
+        if len(near) < 2 and (not near or near[0][0] == id(box)):
+            continue
         for face in box.faces:
             corners = np.array(face_corners(box.origin, box.size, box.inflate, face))
             corners = np.vstack([corners, corners[1] + corners[2] - corners[0]])
             low, high = corners.min(0), corners.max(0)
             axis = next(a for a in range(3) if NORMALS[face][a])
-            for other, place, span in spans:
-                if other == id(box) or place != space(box) or not solid[other]:
+            for other, place, span in near:
+                if other == id(box) or place != space(box):
                     continue
                 if any(low[a] < span[a][0] - 1e-4 or high[a] > span[a][1] + 1e-4 for a in range(3)):
                     continue

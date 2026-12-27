@@ -8,6 +8,7 @@ from .geometry import NORMALS, face_corners
 from .pose import Surface, around, rotation_matrix
 from .solid import Solids, closed
 
+AT_ONCE = 500_000                                  # points times boxes in one go
 DEEP = 0.6         # pixels inside a box from which a point counts
 
 
@@ -184,11 +185,12 @@ class Clash:
         if not len(t):
             return out
         near, t = at[t, p], meet[t]
-        q = np.abs((near @ s.turn[boxes].transpose(1, 0, 2).reshape(3, -1)).reshape(len(near), -1, 3)
-                   - np.einsum("ki,kij->kj", s.center[boxes], s.turn[boxes]))
+        turn, middle, half = s.turn[boxes].transpose(1, 0, 2).reshape(3, -1), np.einsum("ki,kij->kj", s.center[boxes], s.turn[boxes]), s.half[boxes]
+        some = max(1, AT_ONCE // len(boxes))                            # a large model has hundreds of thousands of points here: all of them together take gigabytes
+        d = np.concatenate([(half - np.abs((near[k:k + some] @ turn).reshape(-1, len(boxes), 3) - middle)).min(-1).max(1) for k in range(0, len(near), some)])
         grown = np.linalg.norm(poses[:, b, :3, :3], axis=1)[t]          # a box that a clip makes larger
         inside = np.where(np.abs(grown - 1).max() < 1e-3, 1.0, grown.min(1))
-        d = (s.half[boxes] - q).min(-1).max(1) * inside
+        d = d * inside
         deep = d > (least if gap is None else np.maximum(least, rest[free[p]] + 0.05))    # what is closer at rest may stay so
         for j, pivot, radius in self.joints(a, b):
             world = (poses[:, j] @ np.append(pivot, 1))[:, :3]

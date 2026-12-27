@@ -405,6 +405,10 @@ def _behavior(mod: Mod, e: ir.Entity):
             yield Issue("error", where, 'on("hit", ...) never happens: only something with body() or collide() hits things', 'add behavior.body(...) or behavior.collide(...), or use on("hurt", ...)')
         if b.type == "mcforall:on" and p["event"] in ("low", "dying") and e.health is None:
             yield Issue("error", where, f'on("{p["event"]}", ...) never happens: nothing can break this thing', "give it health=..., or use on(\"hurt\", ...)")
+        if b.type == "mcforall:on" and p["event"] == "dying" and p["become"] and not p["when"] and p["chance"] >= 1 and (e.xp or e.drops):
+            what = " and ".join((["its experience"] if e.xp else []) + (["what it leaves behind"] if e.drops else []))
+            yield Issue("warn", where, f"nobody ever gets {what}: when it would die it becomes {p['become']!r}, and what becomes something else did not die",
+                        f"give {p['become']!r} the xp= and drops= when players kill that, or put drop= in this on(\"dying\", ...)")
         if b.type == "mcforall:body" and p["shape"] and p["shape"] != "model" and not p["hang"] and e.model.bones:
             p = Surface(e.model).points(None, 0.0).reshape(-1, 3) / 16
             middle, off = (p.min(0) + p.max(0)) / 2, max(0.1, 0.15 * max(e.width, e.height))

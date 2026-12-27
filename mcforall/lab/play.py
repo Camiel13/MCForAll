@@ -274,6 +274,8 @@ class Play:
         if to is not None:
             most = trial.attribute(selector, "max_health")
             amount = max(0.0, (who.health if who else trial.number(lab.VIEWER, "Health")) - most * to)
+            if who:
+                amount = _through(amount, trial.attribute(selector, "armor"), trial.attribute(selector, "armor_toughness")) + (to <= 0)      # dead is dead
         self._do(f"hurt {who or 'the player'} {amount:g}", f"damage {selector} {amount:g} " + (f"minecraft:player_attack by {lab.VIEWER}" if who else "minecraft:generic"))
         time.sleep(0.6 / SPEED)                        # so long nothing else hurts it, as after every blow
 
@@ -369,6 +371,16 @@ def _line(e: BaseException, path: Path) -> str:
 def chosen(mod, words: list[str]) -> dict:
     """The tests with one of these names: of the function, of the file, or both. Without words all of them."""
     return {k: v for k, v in tests(mod).items() if not words or any(w in (k, *k.split(".")) for w in words)}
+
+
+def _through(left: float, armor: float, toughness: float) -> float:
+    """How hard a blow has to be for this much to come through armor, as the game counts it."""
+    low, high = left, left * 5 + 0.01
+    for _ in range(40):
+        blow = (low + high) / 2
+        stopped = min(20, max(armor / 5, armor - blow / (2 + toughness / 4))) / 25
+        low, high = (blow, high) if blow * (1 - stopped) < left else (low, blow)
+    return high
 
 
 def run(mods: list, words: "list[str] | None" = None, speed: float = 1.0, checks: "trial.Trial | None" = None) -> trial.Trial:

@@ -77,6 +77,7 @@ my_mod/
   content/*.py            everything the mod contains; run in alphabetical order, may import each other
   tests/*.py              what has to happen in this mod, played by `mcfa lab test`; only if you want them, see lab.md
   play.mcfunction         what a player begins with in `mcfa lab world`, only if you want it; see install.md
+  world.mcfunction        what is in that world before anybody comes, only if you want it; see install.md
   showcase/*.mcfunction   scenes for `mcfa lab showcase`, only if you want them; see lab.md
   bedrock-pack.lock.json  made by build, keep it in git
   dist/                   the results

@@ -186,6 +186,7 @@ final class Orders extends Goal {
     }
 
     private void inAir(Flight f, Object eyes) {
+        f.led();
         if (eyes instanceof LivingEntity e) f.watch(e);
         else if (eyes != null) f.watchAt(spot(eyes));
         else f.watch(null);

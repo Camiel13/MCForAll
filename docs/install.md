@@ -24,8 +24,19 @@ mcfa lab world ~/games/fabric --land normal --seed 7 --name "Wolf woods" --mode 
 ```
 
 - A player who comes in for the first time gets one of everything in the mod. Choose it yourself with a file `play.mcfunction` in the project: commands, one per line, as that player and from where they stand.
+- What is in the world before anybody comes is in a file `world.mcfunction`: a building, creatures, signs, game rules, where they begin. It runs once, as the server. Land has to be there first: `forceload add`
+  makes it, and is over when the file is.
 - Run it again after a change: the mod in that game becomes the new one, and the world stays as it is. Another `--name` makes another world. It never changes or deletes a world that is there.
 - It makes the world with the server of the lab, which has to be off. The world is for the version of Minecraft that you build for.
+
+```
+# world.mcfunction
+gamerule spawn_mobs false
+forceload add -60 -60 60 60
+mcfa structure my_mod:shrine 0 120 0
+mcfa place my_mod:lamp 4 121 0
+setworldspawn 0 121 6
+```
 
 ```
 # play.mcfunction

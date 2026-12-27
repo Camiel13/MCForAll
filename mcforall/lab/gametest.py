@@ -694,7 +694,7 @@ def _seen(mod, e, kind: str, b, p: dict, flags: dict) -> dict:
     return {
         "flag": p["flag"] and (lambda: _flag(p["flag"].lstrip("!")) != p["flag"].startswith("!")),
         "toggle": p["toggle"] and (lambda: _flag(p["toggle"]) != flags[p["toggle"]]),
-        "drop": p["drop"] and p["drop"][1] and (lambda: _fell(mod, p["drop"][0]) or p["drop"][0] not in p["item"] and _has(mod, p["drop"][0])),       # who stands near picks it up
+        "drop": p["drop"] and p["drop"][1] and p["drop"][3] >= 1 and (lambda: _fell(mod, p["drop"][0]) or p["drop"][0] not in p["item"] and _has(mod, p["drop"][0])),       # who stands near picks it up
         "summon": p["summon"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['summon'])},tag=!mcfa_test,{NEAR}]")),
         "become": p["become"] and (lambda: trial.passed(f"execute if entity @e[type={kind_of(mod, p['become'])},{NEAR}]")),
         "gone": p["gone"] and not p["become"] and (lambda: not trial.passed(f"execute if entity {ME}")),
@@ -1376,13 +1376,21 @@ def _creature(t, kind, e, types):
     if any(b.type == "mcforall:on" and b.params["event"] in ("every", "when", "spawn") and (b.params["gone"] or b.params["become"]) for b in e.behavior) and not at:
         return                                             # it went away as it should
     t.check("lives by itself for a while", len(at) == 3 and all(abs(v) < 1e3 for v in at) and at[1] > G - 0.1, [round(v, 1) for v in at])
-    if "mcforall:fly" in types:
+    led = "mcforall:mind" in types
+    if "mcforall:fly" in types and led:
+        print("not checked: that it takes off and lands when that is asked, for its mind decides", flush=True)
+    elif "mcforall:fly" in types:
         trial.cmd(f"mcfa fly {ME} up")
         up = trial.until(lambda: (p := trial.place(ME)) and p[1] > G + 2, 10)
         trial.cmd(f"execute as {ME} at @s run mcfa go @s ~ ~-1 ~", f"mcfa fly {ME} down")      # an old order may not stop a landing
         down = trial.until(lambda: (p := trial.place(ME)) and abs(p[1] - G) < 0.05, 25)
         t.check("takes off and lands", bool(up and down), [round(v, 1) for v in trial.place(ME)])
-    if any(b.type == "mcforall:fly" and b.params["takeoff"] for b in e.behavior):
+    if "mcforall:fly" in types:
+        _summon(kind)
+        trial.cmd(f"execute as {ME} at @s run tp @s ~ {G + 40} ~")
+        caught = trial.until(lambda: trial.number(ME, "mcforall_flying") == 1 and trial.place(ME)[1], 4)
+        t.check("catches itself with its wings when it falls", bool(caught) and caught > G + 15, f"at {trial.place(ME)[1] - G:.0f} blocks above the ground")
+    if not led and any(b.type == "mcforall:fly" and b.params["takeoff"] for b in e.behavior):
         _summon(kind)
         _rest(1)
         trial.cmd(f"mcfa fly {ME} up", f"mcfa fly {ME} down")                                 # it is still taking off then

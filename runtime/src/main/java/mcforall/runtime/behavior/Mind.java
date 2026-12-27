@@ -125,7 +125,7 @@ public final class Mind implements Behavior, Script.World {
     @Override
     public void tick(CarriedMob mob) {
         if (born == null) born = mob.position();
-        if (mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle()) return;
+        if (mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle() || mob.isNoAi()) return;
         Mind now = null;
         for (Mind m : mob.behaviors(Mind.class)) if (now == null && mob.holds(m.when)) now = m;
         if (now != this) {

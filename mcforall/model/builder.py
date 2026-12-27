@@ -304,6 +304,7 @@ class Model:
         self._told: list = []                          # what could not come along from a file
         self._paced = False                            # the speed of walking clips follows from the feet
         self._marked = None                            # its skeleton, while it is baked
+        self._grid = False                             # blocks of the world, that never overlap: no planes to pull apart
 
     @staticmethod
     def from_file(path, texture=None, glow=None, animations=None, feet=(), without=(), shade: float = 0.0, name: "str | None" = None) -> "Model":
@@ -454,7 +455,8 @@ class Model:
         made.clips = clips
         made.chains = list(self._chains)
         made.wings = [[b.name for b in w.bones] for w in self._wings]
-        apart(made)
+        if not self._grid:
+            apart(made)
         made.told = list(self._told)
         for c in self._clips if self._paced else ():
             if c.loop == "loop" and not c.speed:

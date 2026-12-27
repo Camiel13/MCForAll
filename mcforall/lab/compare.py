@@ -36,15 +36,15 @@ class Studio:
         self.empty = self.photo()
         lab.command(f"summon {self.kind} {mx} {floor} {mz} {{NoAI:1b,NoGravity:1b,Silent:1b,Rotation:[0f,0f],Tags:[\"{TAG}\"]}}")
 
-    def photo(self) -> Image.Image:
-        return Image.fromarray(lab.still_frame()).crop(self.crop).resize(self.size, Image.Resampling.BOX)
+    def photo(self, seconds: float = 15) -> Image.Image:
+        return Image.fromarray(lab.still_frame(seconds)).crop(self.crop).resize(self.size, Image.Resampling.BOX)
 
     def at(self, t: float) -> Image.Image:
         if self.clip:
             lab.command(f"mcfa pose @e[tag={TAG}] {self.clip.name} {t}")
         lab.wait_for_view(lambda v: any(e["type"] == self.kind and (not self.clip or abs(e.get("pose", -1) - t) < 1e-3) for e in v["entities"]),
                           f"{self.kind} at {t:g}s")
-        return self.photo()
+        return self.photo(15 if self.clip else 2)         # without a clip it breathes and looks about, so it never stands still
 
     def close(self) -> None:
         lab.command(f"mcfa remove @e[tag={TAG}]")

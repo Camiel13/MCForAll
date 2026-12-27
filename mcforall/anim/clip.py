@@ -198,7 +198,7 @@ class ClipBuilder:
     def build(self) -> Clip:
         tracks, short, fits = self._solved() if not self._solvers or self.model is None else kept("clip", (self.model._skeleton(), {k: v for k, v in vars(self).items() if k not in LATER}), self._solved, self.model._known())
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds), sorted(self._effects), list(self._loose), short, fits, self.blend, self.aims, self._ground, self._meant)
+                    sorted(self._sounds, key=lambda x: x[0]), sorted(self._effects, key=lambda x: x[:2]), list(self._loose), short, fits, self.blend, self.aims, self._ground, self._meant)
 
     def _solved(self) -> tuple:
         """The keys of every bone when all solvers have had their turn, and which feet and hands do not reach their place."""

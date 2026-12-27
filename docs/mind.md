@@ -178,9 +178,44 @@ mod.entity("magma_eel", m, width=0.8, height=0.6, health=30, wild=b.wild("#is_ne
   the water there, `me.pool()` the nearest place deep enough for it and `me.shore()` the nearest dry ground, each `None` when there is none.
 - **Out of it**: `me.jump(foe)` also leaps out of the water, from near the surface. With `b.swim(land="walk")`, the usual, `me.go` climbs ashore.
 - **In the air**: `me.rise()` takes off, also from water, and `me.land()` comes down, also into water when it has `b.swim`. `height=` of `go` and `circle` is how high above the ground it flies.
+  It stays up as long as the mind says where to go; with `me.usual()` it comes down after half a minute without anything to do. What falls from somewhere high, over an edge or because it was put in the air, catches itself with its wings.
 - **Its nose goes first**: in the air and in the water it turns in a curve to where it has to go. `me.look(foe)` turns its head meanwhile, and its body once it hangs still. Something that may float sideways and backwards, such as a ghost or a
   jellyfish, gets `b.fly(drift=True)` or `b.swim(drift=True)`.
 - `mcfa lab behave magma_eel --land lava` watches it there; `--land water` is the same with water.
+
+This kite flies rounds above the place where it came into the world, also when that is far above the ground, such as an island in the air:
+
+```python
+import math
+
+from mcforall import Model, behavior as b, mat, mod, motion
+
+RED, TAIL = mat.cloth("#d8483a"), mat.cloth("#f2c14e")
+
+
+def rounds(me):
+    """Every point is a bit further around than the last one, and a bit higher or lower."""
+    me.rise()
+    turn = math.radians(me.turn)
+    if me.go(me.home + (9 * math.cos(turn), 5 + 2 * math.sin(3 * turn), 9 * math.sin(turn)), near=4) or me.stuck:
+        me.turn = (me.turn + 30) % 360
+    yield 0.1
+
+
+m = Model("kite")
+body = m.bone("body")
+body.box((12, 1, 12), RED, center=(0, 4, 0))
+m.bone("tail", parent=body, pivot=(0, 4, 6)).box((2, 1, 14), TAIL, center=(0, 4, 13))
+m.clip("fly", 1.2, loop=True).rotate("body", motion.wave(1.2, z=8)).rotate("tail", motion.wave(1.2, 0.3, y=14))
+mod.entity("kite", m, width=0.9, height=0.6, health=6, behavior=[b.fly(speed=7, turn=140, low=2), b.mind(rounds, turn=0.0)])
+
+# tests/kite.py
+def it_stays_up(t):
+    kite = t.spawn("kite")
+    ground = kite.at[1]
+    t.expect("it goes up", lambda: kite.at[1] > ground + 2.5, within=10)
+    t.never("it comes down when nobody told it to", lambda: kite.at[1] < ground + 1, during=60)
+```
 
 ## What works in such a function
 

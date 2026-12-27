@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import struct
+import time
 from pathlib import Path
 
 from .. import paths
@@ -13,22 +14,44 @@ from ..project import Mod
 from . import lab, showcase
 
 START, FILE = "mcforall_start", "play.mcfunction"      # the data pack in the world, and what somebody gets there: a file in the project
+SETUP, PATIENCE = "world.mcfunction", 60               # what is in the world before anybody comes: a file in the project; seconds that land may take to be made
+SETTLE = 8                                             # seconds before that land is let go: the game keeps black patches where it was still working out the light of a large building
 # In adventure mode the game puts the first player at the bottom of the world, because the land is not there yet
 UP = "execute positioned over motion_blocking_no_leaves run tp @s ~ ~ ~"
 SLOTS = 36                                             # that a player has
+
+
+def _lines(mod: Mod, name: str) -> "list[tuple[int, str]] | None":
+    """The commands in a file of the project with their line numbers, or None when it is not there."""
+    file = mod.root / name if mod.root else None
+    if not file or not file.is_file():
+        return None
+    lines = [x.strip().removeprefix("/") for x in file.read_text().splitlines()]
+    for i, line in enumerate(lines, 1):
+        if line and not line.startswith(("#", "$")) and (what := commands.wrong(line, mod.minecraft, mod)):
+            raise McfaError(f"{name}, line {i}", f"{line!r}: {what[0]}", what[1])
+    return [(i, x) for i, x in enumerate(lines, 1) if x and not x.startswith("#")]
+
+
+def prepare(mods: list[Mod]) -> None:
+    """Do what the project wants in the new world, as the server. Land that is far away has to be made first, so a command that asks for it gets some time."""
+    for i, line in ((i, x) for mod in mods for i, x in _lines(mod, SETUP) or ()):
+        end = time.monotonic() + PATIENCE
+        while "not loaded" in (said := lab.command(line)[0]) and time.monotonic() < end:
+            time.sleep(0.5)
+        if wrong := re.search(r"not loaded|<--\[HERE\]|^(Unknown|Incorrect|Invalid|No |There is no|Unable|Could not|An unexpected|Too many)[^\n]*|could not be put there", said):
+            raise McfaError(f"{SETUP}, line {i}", f"{line!r}: {said.strip()[:200]}", "correct that command" if wrong[0] != "not loaded" else "put a `forceload add` of that place above it")
+    if any("forceload" in x for mod in mods for _, x in _lines(mod, SETUP) or ()):
+        time.sleep(SETTLE)
+    lab.command("forceload remove all")
 
 
 def begin(mods: list[Mod]) -> list[str]:
     """What happens to a player who comes into the world for the first time."""
     out = []
     for mod in mods:
-        file = mod.root / FILE if mod.root else None
-        if file and file.is_file():
-            lines = [x.strip().removeprefix("/") for x in file.read_text().splitlines()]
-            for i, line in enumerate(lines, 1):
-                if line and not line.startswith(("#", "$")) and (what := commands.wrong(line, mod.minecraft, mod)):
-                    raise McfaError(f"{FILE}, line {i}", f"{line!r}: {what[0]}", what[1])
-            out += [x for x in lines if x and not x.startswith("#")]
+        if (lines := _lines(mod, FILE)) is not None:
+            out += [x for _, x in lines]
         else:
             things = dict.fromkeys([*mod.items, *(n for n, e in mod.entities.items() if not e.scenery), *mod.blocks])
             out += [f"mcfa give {mod.id}:{n} @s" for n in things]
@@ -80,6 +103,8 @@ def install(mods: list[Mod], servers: list[Path], clients: list[Path], folder: P
     game = game_folder(folder)
     saved = game / "saves" / folder_name(title)
     lines = begin(mods)
+    for mod in mods:
+        _lines(mod, SETUP)                             # a wrong command is said before the world is made
     if not saved.exists():
         if lab.alive(lab.SERVER):
             raise McfaError("lab world", "the lab runs, and it makes the world", "run `mcfa lab stop` first")
@@ -90,6 +115,7 @@ def install(mods: list[Mod], servers: list[Path], clients: list[Path], folder: P
                 line = re.search(r"on line (\d+): (.*)", refused[1])
                 raise McfaError(FILE, f"the game does not take {lines[int(line[1]) - 3]!r}: {line[2][:200]}" if line else f"the game does not take it: {refused[1][:200]}", "correct that command")
             lab.command("time set day")
+            prepare(mods)
         finally:
             lab.stop()
         made = lab.world_folder(lab.PLAY)

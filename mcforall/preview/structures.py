@@ -13,9 +13,11 @@ from .make import CORNERS, Shot, _save
 from .render import fit, layers, sheet
 from .sources import grounded, sources, standing
 
+SHADED = 1500                                                            # boxes: of more, nobody sees the shadow in the corners, and working it out takes minutes
 AFTER, MOST_SOURCES = 4.0, 24                                            # seconds that effects have gone on, and how many are drawn
+LOOSE = [((0.25, 0, 0.25), (0.75, 0.6, 0.75))]                             # a flower or anything else that nobody walks into
 BLOCK = 4                                                                # pixels of the model for one block
-COLORS = [("deepslate", "#4a4a4f"), ("blackstone", "#2c2730"), ("nether_brick", "#2f181c"), ("mossy", "#707766"), ("sandstone", "#d9cd9c"), ("sand", "#dbd0a3"), ("terracotta", "#9a5f45"), ("quartz", "#ebe5dd"),
+COLORS = [("cherry_leaves", "#eeb0cc"), ("petals", "#f2a6c8"), ("wildflowers", "#e6d26a"), ("leaf_litter", "#8a5a30"), ("podzol", "#6b4a24"), ("deepslate", "#4a4a4f"), ("blackstone", "#2c2730"), ("nether_brick", "#2f181c"), ("mossy", "#707766"), ("sandstone", "#d9cd9c"), ("sand", "#dbd0a3"), ("terracotta", "#9a5f45"), ("quartz", "#ebe5dd"),
           ("prismarine", "#639c8f"), ("end_stone", "#dde0a5"), ("purpur", "#a97ba9"), ("obsidian", "#150f22"), ("copper", "#c06c50"), ("gold", "#f6d03c"), ("iron", "#d8d8d8"), ("diamond", "#62ebe3"),
           ("emerald", "#2bcb58"), ("amethyst", "#8662bf"), ("glowstone", "#f3c971"), ("lantern", "#f0b050"), ("torch", "#ffd070"), ("campfire", "#e08830"), ("lava", "#e0621a"), ("magma", "#a04516"),
           ("water", "#3f63d8"), ("ice", "#9cbffb"), ("snow", "#f4fafa"), ("glass", "#c3dce4"), ("grass", "#6f9a4a"), ("moss", "#5a6f2d"), ("leaves", "#4d7a2c"), ("vine", "#4d7a2c"), ("dirt", "#866043"),
@@ -46,8 +48,10 @@ def _shape(name: str, own: dict) -> "list | None":
         low, high = ((0, 0, 0), (1, 0.5, 1)), {"north": ((0, 0.5, 0), (1, 1, 0.5)), "south": ((0, 0.5, 0.5), (1, 1, 1)), "west": ((0, 0.5, 0), (0.5, 1, 1)), "east": ((0.5, 0.5, 0), (1, 1, 1))}[own.get("facing", "north")]
         return [low, high] if own.get("half") != "top" else \
             [((0, 0.5, 0), (1, 1, 1)), tuple((x, y - 0.5, z) for x, y, z in high)]
-    if end.endswith(("carpet", "pressure_plate", "rail")) or end == "snow":
-        return [((0, 0, 0), (1, 0.25, 1))]
+    if end.endswith(("carpet", "pressure_plate", "rail", "petals", "wildflowers", "leaf_litter")) or end == "snow":
+        return [((0, 0, 0), (1, 0.12, 1))]
+    if "vines" in end or end == "hanging_roots":
+        return [((0.3, 0, 0.3), (0.7, 1, 0.7))]
     if end.endswith(("fence", "_wall", "iron_bars", "chain", "pane")):
         return [((0.25, 0, 0.25), (0.75, 1, 0.75))]
     if any(w in end for w in ("torch", "lantern", "candle", "wheat", "carrots", "potatoes", "beetroots", "flower", "sapling", "button", "lever", "pot", "rod")):
@@ -57,8 +61,8 @@ def _shape(name: str, own: dict) -> "list | None":
     return None
 
 
-def _boxes(plan, own: dict) -> dict[str, list]:
-    """Color -> boxes in blocks. What nobody can see is left out, and equal blocks in a row become one box."""
+def _boxes(plan, own: dict, loose=()) -> dict[str, list]:
+    """Color -> boxes in blocks. loose: which of the own ones are not a whole block, such as a flower. What nobody can see is left out, and equal blocks in a row become one box."""
     out, whole = {}, {}
     for p, block in plan.blocks.items():
         name, given = state(block)
@@ -66,7 +70,7 @@ def _boxes(plan, own: dict) -> dict[str, list]:
         if name in ("minecraft:air", "minecraft:cave_air", "minecraft:structure_void"):
             continue
         c = own.get(short) or color(name)
-        parts = _shape(name, given) if short not in own else None
+        parts = _shape(name, given) if short not in own else LOOSE if short in loose else None
         if parts is None:
             whole[p] = c
         else:
@@ -160,7 +164,7 @@ def _with_effects(mod, model, view, there, middle) -> Image.Image:
 
 def preview_structure(mod, name: str, root: Path) -> Path:
     images, labels, s = [], [], mod.structures[name]
-    own = {n: _middle(b.looks[0].texture) for n, b in mod.blocks.items()}
+    own, loose = {n: _middle(b.looks[0].texture) for n, b in mod.blocks.items()}, {n for n, b in mod.blocks.items() if not b.solid}
     shown = [(f"{name} {i + 1}" if len(s.plans) > 1 else name, p) for i, (p, _) in enumerate(s.plans[:4])]
     if s.rooms:                                                              # first two that the game could make of them, then the rooms
         from .rooms import assemble
@@ -174,10 +178,13 @@ def preview_structure(mod, name: str, root: Path) -> Path:
         shown += [(f"{n} {i + 1}" if len(all_) > 1 else n, p) for n, all_ in s.rooms.items() for i, (p, _) in enumerate(all_)][:12]
     for i, (what, plan) in enumerate(shown):
         low, high = plan._bounds()
-        m = Model(f"plan_{i}")
+        parts = sorted(_boxes(plan, own, loose).items())
+        large = sum(len(boxes) for _, boxes in parts) > SHADED
+        m = Model(f"plan_{i}", shade=0 if large else 1)
+        m._grid = large
         bone = m.bone("blocks")
         middle = ((low[0] + high[0] + 1) / 2, 1, (low[2] + high[2] + 1) / 2)       # y=0 is in the ground
-        for c, boxes in sorted(_boxes(plan, own).items()):
+        for c, boxes in parts:
             made = mat.color(c)
             for a, b in boxes:
                 size = tuple((q - p) * BLOCK for p, q in zip(a, b))

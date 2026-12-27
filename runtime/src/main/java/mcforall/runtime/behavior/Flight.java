@@ -39,6 +39,7 @@ public final class Flight implements Behavior {
     private static final int FEELS = 2;                    // ticks between two times that it feels for walls
     private static final int[] AHEAD = {0, 6, 14};         // at how many ticks further on
     private static final double CLEAR = 8;                 // blocks that it wants to be free where it goes up
+    private static final double FALLS = -0.5, DEEP = 6;    // blocks per tick, and blocks above the ground: from there it catches itself
     private static final double FRONT = 5;                 // blocks that it looks ahead at least while it flies on
     private static final double EDGES = 0.02;              // blocks per tick, every tick again, that it moves aside without turning
 
@@ -56,6 +57,7 @@ public final class Flight implements Behavior {
     private double bestGoalDistSq = Double.MAX_VALUE;
     private int waited, descending, landingClipTicks, landingNoProgressTicks, landRetries;
     private int unriddenAirTicks, returns;
+    private boolean drops;                                 // it gave up on landing and has to fall
     private boolean landing, warnedNonFinite, goesOn;
     private net.minecraft.world.entity.LivingEntity watched;
     private Vec3 driven, watchedAt;
@@ -131,6 +133,18 @@ public final class Flight implements Behavior {
         mob.setDeltaMovement(flat.scale(Math.clamp(fast, speed * 0.8, speed * 1.6) / fast).add(0, 0.12, 0));
         goTo(mob.position().add(flat.scale(24 * speed / fast)), 1, (low + high) / 2);
         sweeps = SWEEP;
+    }
+
+    /** Its mind says where it goes: it does not come down by itself for want of something to do. */
+    void led() {
+        unriddenAirTicks = 0;
+        returns = 0;
+    }
+
+    /** Whether it falls from somewhere high, such as over an edge or because it was put in the air: then its wings catch it. */
+    private boolean falls(Vec3 at) {
+        if (mob.onGround() || mob.isInWater() || mob.isInLava()) drops = false;
+        return !drops && !mob.onGround() && !mob.isNoAi() && !mob.isPassenger() && mob.action() == null && mob.getDeltaMovement().y < FALLS && at.y - ground(at.x, at.z) > Math.max(low, DEEP);
     }
 
     /** No further on after a stoop. */
@@ -354,6 +368,10 @@ public final class Flight implements Behavior {
         if (state == State.GROUND && mob.isNoGravity() && !mob.isNoAi()) {
             mob.setNoGravity(false);
         }
+        if (state == State.GROUND && falls(at)) {
+            lift();
+            return;
+        }
         if (state == State.RISING && (++waited > longest(takeoff) || mob.action() == null)) {
             lift();
             return;
@@ -394,6 +412,7 @@ public final class Flight implements Behavior {
             if (landingNoProgressTicks > LANDING_NO_PROGRESS_TICKS || descending > MAX_LANDING_TICKS) {
                 if (at.y - floor < 2.0 || ++landRetries >= MAX_LAND_RETRIES) {
                     touchDown();
+                    drops = true;
                 } else {
                     state = State.AIR;
                     unriddenAirTicks = UNRIDDEN_AIR_LIMIT;                 // no dry ground here: keep trying at once, not after the whole limit

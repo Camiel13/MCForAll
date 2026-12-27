@@ -408,7 +408,7 @@ class Mod:
         width, height: of the picture, in blocks. solid: False to walk through it, True to fill the blocks of width x height
         with invisible barriers, or (wide, high, deep) in blocks; wide is from left to right as you look at its front.
         default_clip, effects, title: as in mod.entity. behavior: only `behavior.on(...)`, with the events used, near, away, spawn, every,
-        day and night: `on("used", toggle="lit")` makes a lamp that players switch. wild: `behavior.scatter(...)` lets it stand in the world by itself.
+        day, night and when: `on("used", toggle="lit")` makes a lamp that players switch, and `on("when", when="world.gate==1", flag="open")` a gate that goes with a number. wild: `behavior.scatter(...)` lets it stand in the world by itself.
         `/mcfa give` gives an item that places it. variants, sizes: as in mod.entity, so that not every rock is the same; what is solid has one size.
         """
         where = f"scenery {name!r}"
@@ -417,10 +417,10 @@ class Mod:
         if solid and (len(solid) != 3 or not all(isinstance(v, int) and 1 <= v <= 8 for v in solid)):
             raise McfaError(where, f"solid={solid!r} is not possible", "use True, False or (wide, high, deep) in whole blocks, 1 to 8 each")
         for b in behavior:
-            if getattr(b, "type", None) != "mcforall:on" or b.params["event"] not in ("used", "near", "away", "spawn", "every", "day", "night"):
+            if getattr(b, "type", None) != "mcforall:on" or b.params["event"] not in ("used", "near", "away", "spawn", "every", "day", "night", "when"):
                 what = f"on({b.params['event']!r})" if getattr(b, "type", None) == "mcforall:on" else getattr(b, "type", b)
                 raise McfaError(where, f"{what} is not for scenery, which has no will and no health",
-                                "use behavior.on with used, near, away, spawn, every, day or night, or make it with mod.entity")
+                                "use behavior.on with used, near, away, spawn, every, day, night or when, or make it with mod.entity")
         if wild is not None and not getattr(wild, "chunks", 0):
             raise McfaError(where, f"wild={wild!r} is not for scenery", 'use behavior.scatter(["plains", "#is_forest"], chunks=12)')
         e = self.entity(name, model, width, height, alive=False, speed=0, default_clip=default_clip, effects=effects, behavior=behavior, title=title, variants=variants, sizes=sizes)

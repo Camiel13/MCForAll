@@ -835,17 +835,22 @@ def frame():
 
 
 def still_frame(seconds: float = 15):
-    """A picture of a scene that does not move: waits until five pictures in a row are equal."""
-    last, same = frame(), 0
+    """A picture of a scene that does not move: waits until five pictures in a row are as the one before them. Clouds that drift by do not count."""
+    first, now, same = frame(), None, 0
 
     def steady():
-        nonlocal last, same
+        nonlocal first, now, same
         now = frame()
-        same = same + 1 if (now == last).all() else 0
-        last = now
+        same = same + 1 if alike(first, now) else 0
+        first = first if same else now
         return same >= 5
     _until(steady, seconds, 0.12)
-    return last
+    return now
+
+
+def alike(one, two, few: int = 60) -> bool:
+    """Whether two pictures show the same, but for a few pixels, such as the edge of a cloud."""
+    return int((abs(one.astype("int16") - two).max(-1) > 8).sum()) <= few
 
 
 OFFLINE = re.compile(r"authlib|MinecraftClientHttpException|Failed to fetch user properties|[Rr]ealms|SignedJWT|profile key pair|Services public key|java\.net\.\w*Timeout|UnknownHostException: \S*(mojang|minecraftservices)\.com"

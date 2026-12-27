@@ -133,6 +133,8 @@ mod.scenery("lamp", lamp, width=0.8, height=1.4, effects=[fx.light("flame", when
             behavior=[b.on("used", toggle="lit", sound="block.lever.click"), b.on("night", flag="lit"), b.on("day", flag="!lit")])
 ```
 
+It can also follow a number that everybody shares: `b.on("when", when="world.gate==1", flag="open")` opens every gate of the map at once, wherever the switch is.
+
 ## Things to find, pick and trade
 
 `behavior.scatter` lets scenery stand in new land by itself: on the ground, in caves or on the bottom of the water. With `b.on("used", drop=...)` a player gets something from it, `become=` or
@@ -179,7 +181,7 @@ gets it once, when somebody comes there again. Places where players spent more t
 ### Not dead yet
 
 With `b.on("dying", ...)` the blow that takes its last health does not kill it. It keeps one point, gets what `heal=` adds, does what you say and goes on; the next time it dies, unless you give a `cooldown=`. `on("low", ...)` is something
-else: that happens while it still lives, so who kills it with one big blow skips it. What has to happen in any case, such as a second form, belongs in `dying`. With `one_of=` a reaction does one thing out of a list, and never the same twice in a row.
+else: that happens while it still lives, so who kills it with one big blow skips it. What has to happen in any case, such as a second form, belongs in `dying`. What becomes something else that way did not die: its `drops=` and `xp=` belong to what it becomes. With `one_of=` a reaction does one thing out of a list, and never the same twice in a row.
 
 ```python
 from mcforall import Model, behavior as b, fx, mat, mod
