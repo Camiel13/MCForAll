@@ -130,6 +130,8 @@ public final class EffectParticle extends SingleQuadParticle {
     private Vec3 middle;
     private Vec3 anchor;
     private final Mark mark;                             // how it lies on the ground, or null
+    private float litWhen = -1;                          // the moment of the light in `lit`
+    private int lit;
     private float seconds, owed, further;                // further: degrees that it went around more than usual
 
     /** One piece of a line. */
@@ -312,15 +314,17 @@ public final class EffectParticle extends SingleQuadParticle {
 
     /** The light where it is. A cloud whose middle is in the ground would be black, so it takes what is above that. */
     private int lit(float partialTick) {
+        if (litWhen == seconds) return lit;            // it only moves once in a tick
         double was = y;
         for (int i = 0; i < 3; i++) {
             BlockPos at = BlockPos.containing(x, y, z);
             if (!level.getBlockState(at).isCollisionShapeFullBlock(level, at)) break;
             y++;
         }
-        int light = getLightCoords(partialTick);
+        lit = getLightCoords(partialTick);
         y = was;
-        return light;
+        litWhen = seconds;
+        return lit;
     }
 
     private void end() {

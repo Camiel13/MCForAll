@@ -87,8 +87,10 @@ public final class Solver {
                 order.add(alone);
             }
         }
+        Map<List<RigidBody>, List<RigidBody[]>> together = new IdentityHashMap<>();
+        for (RigidBody[] p : pairs) together.computeIfAbsent(groups.get(p[0]), g -> new ArrayList<>()).add(p);
         for (List<RigidBody> group : order) {
-            if (!group.isEmpty()) run(group, pairs.stream().filter(p -> groups.get(p[0]) == group).toList(), seconds, world);
+            if (!group.isEmpty()) run(group, together.getOrDefault(group, List.of()), seconds, world);
         }
     }
 
@@ -109,6 +111,7 @@ public final class Solver {
             around.add(new Around(blocks, world.fluid(b.at.x, b.at.y - b.radius, b.at.y + b.radius, b.at.z), world.ground(b.at.x, b.at.y - b.radius - 0.1, b.at.z)));
             b.touching = false;
             b.points = 0;
+            b.place = around.size() - 1;
         }
         for (RigidBody[] p : pairs) p[1].look();
         steps = Math.min(steps, MOST);
@@ -126,7 +129,7 @@ public final class Solver {
                 b.points = touches.size() - from;
             }
             for (RigidBody[] p : pairs) Touch.bodies(touches, p[0], p[1], margin(p[0], dt) + margin(p[1], dt));
-            for (Touch t : touches) begin(t, dt, around.get(bodies.indexOf(t.a)).ground);
+            for (Touch t : touches) begin(t, dt, around.get(t.a.place).ground);
             for (Touch t : touches) goOn(t, most * dt);
             for (int round = 0; round < ROUNDS; round++) {
                 for (RigidBody b : bodies) if (b.hook != null) hold(b, false, dt);
@@ -140,14 +143,18 @@ public final class Solver {
             }
             for (RigidBody b : bodies) {
                 b.touches.clear();
-                b.stands = false;
+                b.stands = b.pressed = false;
                 b.at.fma(dt, b.velocity).fma(dt, b.out);
                 turn(b, b.spin.x + b.turnOut.x, b.spin.y + b.turnOut.y, b.spin.z + b.turnOut.z, dt);
                 b.out.zero();
                 b.turnOut.zero();
             }
-            for (Touch t : touches) if (t.pushed > 0) t.a.touches.add(t);
-            for (int i = 0; i < bodies.size(); i++) rub(bodies.get(i), touches, dt);
+            for (Touch t : touches) {
+                if (t.pushed <= 0) continue;
+                t.a.touches.add(t);
+                if (t.b != null) t.b.pressed = true;
+            }
+            for (RigidBody b : bodies) rub(b, dt);
         }
         rest(bodies, touches, around);
     }
@@ -268,8 +275,8 @@ public final class Solver {
     }
 
     /** Rolling and turning on the ground costs some speed: nothing is perfectly round or hard. */
-    private static void rub(RigidBody b, List<Touch> touches, double dt) {
-        if (b.touches.isEmpty() && (touches.isEmpty() || touches.stream().noneMatch(t -> t.b == b && t.pushed > 0))) return;
+    private static void rub(RigidBody b, double dt) {
+        if (b.touches.isEmpty() && !b.pressed) return;
         b.touching = true;
         if (!b.ball) {
             double edge = b.spin.length() * b.radius;          // what falls over does so freely; only the last wobbling dies out

@@ -43,16 +43,16 @@ public final class SoftDepth {
         if (!wanted) return;
         wanted = false;
         RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (copy == null) copy = target(main);
+        if (copy == null) copy = target(main, main.width, main.height);
         if (copy.width != main.width || copy.height != main.height) copy.resize(main.width, main.height);
         copy.copyDepthFrom(main);
     }
 
-    private static RenderTarget target(RenderTarget main) {
+    private static RenderTarget target(RenderTarget main, int width, int height) {
         //? if >=26.3
-        //~ return new TextureTarget("mcforall depth", main.width, main.height, GpuFormat.RGBA8_UNORM, main.getDepthTexture().getFormat());
+        //~ return new TextureTarget("mcforall depth", width, height, GpuFormat.RGBA8_UNORM, main.getDepthTexture().getFormat());
         //? else
-        return new TextureTarget("mcforall depth", main.width, main.height, true, GpuFormat.RGBA8_UNORM);
+        return new TextureTarget("mcforall depth", width, height, true, GpuFormat.RGBA8_UNORM);
         //? end
     }
 
@@ -62,7 +62,7 @@ public final class SoftDepth {
         //~ return RenderType.create("mcforall_effect", 262144, false, false, EffectParticle.PIPELINE, RenderType.CompositeState.builder()
                 //~ .setTextureState(new RenderStateShard.EmptyTextureStateShard(() -> {
                     //~ prepare();
-                    //~ if (copy == null) copy = target(Minecraft.getInstance().getMainRenderTarget());
+                    //~ if (copy == null) copy = target(Minecraft.getInstance().getMainRenderTarget(), 1, 1);
                     //~ RenderSystem.setShaderTexture(0, Minecraft.getInstance().getTextureManager().getTexture(sheet).getTextureView());
                     //~ RenderSystem.setShaderTexture(3, copy.getDepthTextureView());
                 //~ }, () -> RenderSystem.setShaderTexture(3, null)))
@@ -75,9 +75,9 @@ public final class SoftDepth {
     //~ }
     //? end
 
-    /** Inside the render pass, before the first layer. */
+    /** Inside the render pass, before the first layer. Also for the particles of the game, which do not look at it: something small will do until there is a soft one. */
     public static void bind(RenderPass pass) {
-        if (copy == null) copy = target(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+        if (copy == null) copy = target(Minecraft.getInstance().gameRenderer.mainRenderTarget(), 1, 1);
         //? if >=26.3
         //~ pass.setUniform(SAMPLER, copy.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
         //? else

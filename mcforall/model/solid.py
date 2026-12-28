@@ -117,6 +117,18 @@ def closed(cube, others) -> bool:
     return True
 
 
+def opaque(model) -> dict[tuple[int, int], bool]:
+    """(bone, cube) -> whether nothing in the texture of a box is cut out or see-through. For a finished model (IR)."""
+    alpha = model.texture[..., 3] == 255
+    return {(i, j): all(alpha[v:v + h, min(u, u + w):max(u, u + w)].all() for u, v, w, h in c.uv.values()) for i, b in enumerate(model.bones) for j, c in enumerate(b.cubes)}
+
+
+def blocks(model) -> set[tuple[int, int]]:
+    """(bone, cube) of every box that nobody can look into: closed, and nothing cut out of it or of what closes it."""
+    whole = opaque(model)
+    return {(i, j) for i, b in enumerate(model.bones) for j, c in enumerate(b.cubes) if whole[i, j] and closed(c, [o for k, o in enumerate(b.cubes) if whole[i, k]])}
+
+
 APART = 0.02       # pixels between two sides that face the same way: any closer and they flicker
 
 

@@ -1,10 +1,13 @@
 """The `mcfa` command."""
 import argparse
 import json
+import os
 import re
 import shlex
 import sys
 from pathlib import Path
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # before numpy: the matrices here are small, and more threads only make every command slower and larger
 
 from . import events, paths
 from .check import brief

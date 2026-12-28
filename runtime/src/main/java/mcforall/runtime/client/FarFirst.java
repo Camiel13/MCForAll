@@ -20,6 +20,9 @@ public final class FarFirst {
     private FarFirst() {}
 
     public static <P extends Particle> Iterator<P> of(Queue<P> all, Camera camera, float partialTick) {
+        boolean any = false;
+        for (P p : all) any |= p instanceof EffectParticle;
+        if (!any) return all.iterator();
         List<P> out = new ArrayList<>(all.size());
         List<Far> ours = new ArrayList<>();
         Vec3 eye = camera.position();
@@ -27,7 +30,6 @@ public final class FarFirst {
             if (p instanceof EffectParticle e) ours.add(new Far(e, e.far(eye, partialTick)));
             else out.add(p);
         }
-        if (ours.isEmpty()) return all.iterator();
         for (Far f : sorted(ours)) {
             @SuppressWarnings("unchecked") P p = (P) f.particle;
             out.add(p);

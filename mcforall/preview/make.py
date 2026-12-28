@@ -87,7 +87,7 @@ def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, 
     (scene / f"{entity.name}.png").write_bytes(png_bytes(entity.model.texture))
     if entity.model.glow is not None:
         (scene / f"{entity.name}_glow.png").write_bytes(png_bytes(entity.model.glow))
-    (scene / f"{entity.name}.json").write_bytes(json_bytes(ir.scene_dict(entity, f"{entity.name}.png", f"{entity.name}_glow.png")))
+    (scene / f"{entity.name}.json").write_bytes(json_bytes(ir.scene_dict(entity, f"{entity.name}.png", f"{entity.name}_glow.png"), compact=False))
     m, written = entity.model, []
     if clip is None and times is None:
         if shot.overlap and not (shot.close or shot.view):

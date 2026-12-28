@@ -32,7 +32,7 @@
 <26.2 | ^\s*\.withVertexBinding\(0, DefaultVertexFormat\.ENTITY\)$ | 
 <26.2 | ^import .*\.(BindGroupLayouts?|PrimitiveTopology|GpuFormat);$ | 
 <26.2 | CompareOp\.GREATER_THAN_OR_EQUAL | CompareOp.LESS_THAN_OR_EQUAL
-<26.2 | new TextureTarget\("mcforall depth", main\.width, main\.height, true, GpuFormat\.RGBA8_UNORM\) | new TextureTarget("mcforall depth", main.width, main.height, true)
+<26.2 | new TextureTarget\("mcforall depth", width, height, true, GpuFormat\.RGBA8_UNORM\) | new TextureTarget("mcforall depth", width, height, true)
 <26.2 | \bEntityTypes\b | EntityType
 <26.2 | \bmc\.gui\.toastManager\(\) | mc.getToastManager()
 <=1.21.11 | \.withColorTargetState\(new ColorTargetState\((\S+)\)\) | .withBlend($1)

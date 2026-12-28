@@ -14,6 +14,9 @@ from . import lab, trial
 BENCH_TAG = "mcfa_bench"
 DEFAULT_BUDGET_MS = 50.0
 WINDOW = 5.0            # seconds: the server only remembers its last 100 ticks
+WARM = 4.0              # seconds before a measurement: they fall on the ground and begin to walk, and Java makes the code that they need quick
+SURE = 0.3              # milliseconds that the pigs have to cost together before a comparison says anything
+PIG = "minecraft:pig"   # what everybody knows as a creature that costs little
 
 
 def parse_tick_query(answer: str) -> dict[str, Any]:
@@ -85,10 +88,12 @@ def bench_entities(
     keep: bool = False,
     tag: str = BENCH_TAG,
     out: Path | None = None,
+    pigs: bool = True,
 ) -> dict[str, Any]:
     """Measure server mspt before and after spawning ``count`` instances of ``entity_type``.
 
-    Always kills spawned benchmark entities afterward unless ``keep=True``.
+    pigs: first do the same with as many pigs of the game. Milliseconds say more about the computer than about the creature; ``in_pigs`` is how many pigs one of them costs, which is
+    about the same everywhere. Always kills spawned benchmark entities afterward unless ``keep=True``.
     """
     if count < 0:
         raise McfaError("lab bench", f"count cannot be negative, got {count}", "pass --count 0 or higher")
@@ -107,6 +112,15 @@ def bench_entities(
 
     before = measure_mspt(seconds)
     positions = spawn_grid(count, spread=spread)
+    pig_ms = None
+    if pigs and positions and entity_type != PIG:
+        try:
+            lab.command(*(f'summon {PIG} {x} {y} {z} {{Tags:["{tag}"]}}' for x, y, z in positions))
+            time.sleep(WARM)
+            pig_ms = measure_mspt(seconds)["avg_ms"]
+        finally:
+            lab.command(f"tp @e[tag={tag},x=0,y=0,z=0,distance=..30000000] 0 -200 0", f"kill @e[tag={tag}]")
+        time.sleep(1.5)                                # until the last of them is gone
     try:
         if positions:
             commands = [f'summon {entity_type} {x} {y} {z} {{Tags:["{tag}"]}}' for x, y, z in positions]
@@ -119,7 +133,7 @@ def bench_entities(
                                 "check the name with `mcfa lab cmd \"mcfa list\"`, and restart the lab after a build")
         if fly > 0 and count > 0:
             lab.command(f"mcfa fly @e[tag={tag},limit={min(fly, count)}] up")
-            time.sleep(3.0)
+        time.sleep(WARM)
         after = measure_mspt(seconds)
     finally:
         if not keep and count > 0:
@@ -139,6 +153,8 @@ def bench_entities(
     delta_ms = round(after_ms - before_ms, 3) if valid else math.nan
     per_entity_ms = round(delta_ms / count, 3) if valid and count > 0 else 0.0 if valid else math.nan
     within_budget = valid and after_ms <= budget_ms
+    pig_delta = pig_ms - before_ms if pig_ms is not None and valid else math.nan
+    in_pigs = round(max(0.0, delta_ms) / pig_delta, 2) if pig_delta > SURE else None
 
     result: dict[str, Any] = {
         "entity": entity_type,
@@ -149,6 +165,7 @@ def bench_entities(
         "after_ms": round(after_ms, 3) if math.isfinite(after_ms) else None,
         "delta_ms": delta_ms if math.isfinite(delta_ms) else None,
         "per_entity_ms": per_entity_ms if math.isfinite(per_entity_ms) else None,
+        "in_pigs": in_pigs,
         "budget_ms": budget_ms,
         "within_budget": within_budget,
         "before": {k: v for k, v in before.items() if k != "avg_ms" or math.isfinite(v)},

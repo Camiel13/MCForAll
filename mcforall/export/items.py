@@ -26,9 +26,9 @@ def item_files(mod: Mod) -> dict[str, bytes]:
         if it.press and it.press.looks and _since("1.21.4"):
             files |= drawn_files(mod, it, json.loads(files[f"assets/{mod.id}/items/{it.name}.json"])["model"])
         if it.block and mod.blocks[it.name].solid and (made := _whole_block(mod, mod.blocks[it.name])):         # in a hand and in a chest it is the block itself
-            files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes(made, compact=True)
+            files[f"assets/{mod.id}/models/item/{it.name}.json"] = json_bytes(made)
             del files[f"assets/{mod.id}/textures/item/{it.name}.png"]
-        files[f"mcforall/items/{it.name}.json"] = json_bytes(definition(mod, it), compact=True)
+        files[f"mcforall/items/{it.name}.json"] = json_bytes(definition(mod, it))
     return files | recipe_files(mod)
 
 
@@ -64,8 +64,8 @@ def shape_files(mod: Mod, it: ir.Item) -> dict[str, bytes]:
     if "glow" in made["textures"]:
         out[f"{assets}/textures/item/{it.name}_shape_glow.png"] = png_bytes(shining(it.model))
     if not _since("1.21.4"):                           # there an item has one model for everything
-        return out | {f"{assets}/models/item/{it.name}.json": json_bytes(made, compact=True)}
-    return out | {f"{assets}/models/item/{it.name}_shape.json": json_bytes(made, compact=True),
+        return out | {f"{assets}/models/item/{it.name}.json": json_bytes(made)}
+    return out | {f"{assets}/models/item/{it.name}_shape.json": json_bytes(made),
                   f"{assets}/items/{it.name}.json": json_bytes({"model": {
                       "type": "minecraft:select", "property": "minecraft:display_context",
                       "cases": [{"when": ["gui", "fixed"], "model": {"type": "minecraft:model", "model": f"{mod.id}:item/{it.name}"}}],

@@ -28,6 +28,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -62,6 +63,10 @@ public final class OwnItems {
     private static final Map<Identifier, Kind> ALL = new LinkedHashMap<>();
     /** When something of a player's item can happen again, in ticks of the game. */
     private static final Map<String, Long> READY = new HashMap<>();
+    /** One of each that was made, to copy. What is in it belongs to the {@code registries} of one world. */
+    private record Made(Kind kind, HolderLookup.Provider registries, ItemStack stack) {}
+
+    private static final Map<Identifier, Made> MADE = new java.util.concurrent.ConcurrentHashMap<>();       // the creative menu asks on another thread
     private static boolean guarding;
     static boolean busy;                       // what a hit does may hurt again, and that is not another hit
 
@@ -99,7 +104,7 @@ public final class OwnItems {
 
     /** Which of ours this is, or null. */
     public static Kind kind(ItemStack stack) {
-        CustomData data = ALL.isEmpty() ? null : stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = ALL.isEmpty() || !stack.is(Items.POISONOUS_POTATO) ? null : stack.get(DataComponents.CUSTOM_DATA);       // what all of ours are, see export/items.py
         if (data == null) return null;
         CompoundTag in = data.copyTag();
         String id = in.getStringOr(NOTE, "");
@@ -110,8 +115,12 @@ public final class OwnItems {
     public static ItemStack stack(Identifier id, int count, HolderLookup.Provider registries) {
         Kind k = ALL.get(id);
         if (k == null) return ItemStack.EMPTY;
-        ItemStack out = ItemStack.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), k.stack())
-                .getOrThrow(e -> new IllegalStateException("[MCForAll] item " + id + ": " + e));
+        Made made = MADE.get(id);
+        if (made == null || made.kind != k || made.registries != registries) {
+            MADE.put(id, made = new Made(k, registries, ItemStack.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), k.stack())
+                    .getOrThrow(e -> new IllegalStateException("[MCForAll] item " + id + ": " + e))));
+        }
+        ItemStack out = made.stack.copy();
         out.setCount(Math.min(count, out.getMaxStackSize()));
         return out;
     }
@@ -220,7 +229,10 @@ public final class OwnItems {
         Enchants.register();
         if (Live.on() || ALL.values().stream().anyMatch(k -> k.does().stream().anyMatch(a -> a.event().equals("held") || a.event().equals("worn"))))
             ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(OwnItems::carried));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> READY.clear());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            READY.clear();
+            MADE.clear();
+        });
     }
 
     /** Whether something comes of it. What can be eaten goes on to the game as well. */

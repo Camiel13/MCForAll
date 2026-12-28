@@ -3,6 +3,7 @@ package mcforall.runtime.fx;
 import com.google.gson.JsonParser;
 import mcforall.runtime.Live;
 import mcforall.runtime.McForAll;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -31,6 +32,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -42,7 +44,7 @@ public final class Effects {
     private static final double LIES = 0.03;             // blocks before a block, as in export/effects.py
     private static final int MOST_FACES = 60;            // each is a packet
     private static final Map<Identifier, EffectDefinition> ALL = new TreeMap<>();
-    private static final List<Later> LATER = new ArrayList<>();
+    private static final Map<ServerLevel, List<Later>> LATER = new WeakHashMap<>();
 
     /** Shows an effect to a player without this mod: the Geyser bridge fills it in for Bedrock players. */
     public interface Other {
@@ -84,7 +86,7 @@ public final class Effects {
 
     private static volatile Other other = Other.NONE;
 
-    private record Later(ServerLevel level, long at, Runnable run) {}
+    private record Later(long at, Runnable run) {}
 
     private static final ExplosionDamageCalculator ONLY_BLOCKS = new ExplosionDamageCalculator() {
         @Override
@@ -136,11 +138,26 @@ public final class Effects {
             LightSpots.tick(level);
             Bodies.tick(level);
             StandingEffects.tick(level);
-            if (LATER.isEmpty()) return;
-            List<Later> due = LATER.stream().filter(l -> l.level() == level && level.getGameTime() >= l.at()).toList();
-            LATER.removeAll(due);
-            due.forEach(l -> l.run().run());
+            due(level).forEach(Runnable::run);
         });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            LATER.clear();
+            Scenes.clear();
+        });
+    }
+
+    /** Takes out what has to happen now, in the order in which it was asked for. */
+    private static List<Runnable> due(ServerLevel level) {
+        List<Later> all = LATER.get(level);
+        if (all == null || all.isEmpty()) return List.of();
+        List<Runnable> due = new ArrayList<>();
+        int stays = 0;
+        for (Later l : all) {
+            if (level.getGameTime() >= l.at()) due.add(l.run());
+            else all.set(stays++, l);
+        }
+        all.subList(stays, all.size()).clear();
+        return due;
     }
 
     public static Map<Identifier, EffectDefinition> all() {
@@ -321,7 +338,7 @@ public final class Effects {
     public static void later(ServerLevel level, float seconds, Runnable run) {
         int ticks = Math.round(seconds * 20);
         if (ticks <= 0) run.run();
-        else LATER.add(new Later(level, level.getGameTime() + ticks, run));
+        else LATER.computeIfAbsent(level, l -> new ArrayList<>()).add(new Later(level.getGameTime() + ticks, run));
     }
 
     static void blast(ServerLevel level, Part.Blast blast, Vec3 at, float scale, Entity source) {

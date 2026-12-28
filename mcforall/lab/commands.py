@@ -120,6 +120,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--spread", type=float, default=6.0, help="spacing between spawned entities in blocks (default: 6)")
     s.add_argument("--budget", type=float, default=50.0, help="mspt budget threshold (default: 50)")
     s.add_argument("--keep", action="store_true", help="keep spawned entities after benchmarking")
+    s.add_argument("--no-pigs", dest="pigs", action="store_false", help="do not compare them with as many pigs of the game, which takes half of the time")
     s.add_argument("--out", type=Path, help="optional path to write JSON benchmark output")
     bp = actions.add_parser("bedrock", help="optional local Bedrock client via bedrock-on-linux (isolated profile)")
     bactions = bp.add_subparsers(dest="bedrock_action", required=True, metavar="action")
@@ -666,6 +667,7 @@ def _bench(args):
         budget_ms=args.budget,
         keep=args.keep,
         out=out,
+        pigs=args.pigs,
     )
     if args.root:
         events.emit(args.root, "bench", "ok" if r["within_budget"] else "warn", entity=entity_type, count=args.count, after_ms=r["after_ms"])
@@ -676,6 +678,7 @@ def _bench(args):
     lines = [
         f"{entity_type} x{args.count} (fly {r['fly']}, {args.seconds:g}s window)",
         f"before: {before_txt}, after: {after_txt} ({delta_txt}, {per_txt})",
+        *([f"one of them costs the server as much as {r['in_pigs']:g} pigs"] if r.get("in_pigs") is not None else [f"too few to compare them with pigs: try --count {max(30, args.count * 4)}"] if args.pigs and args.count else []),
         f"budget: {r['budget_ms']:g} ms — {'ok' if r['within_budget'] else 'OVER BUDGET'}",
         str(out),
     ]

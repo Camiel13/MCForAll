@@ -45,9 +45,22 @@ def _power(x) -> float:
     return float(np.sqrt((power[size:] - power[:-size]).max() / size))
 
 
+def quick(n: int) -> int:
+    """The first length from n on that is made of twos, threes and fives. The sums over all frequencies go up to twenty times as fast then."""
+    best = 1 << max(0, n - 1).bit_length()
+    five = 1
+    while five < best:
+        three = five
+        while three < best:
+            best = min(best, three << max(0, -(-n // three) - 1).bit_length())
+            three *= 3
+        five *= 5
+    return best
+
+
 def _only(x, low: float, high: float) -> np.ndarray:
     """What lies between two frequencies. The silence behind it keeps the end from coming back at the start."""
-    n = len(x) + 4096
+    n = quick(len(x) + 4096)
     f = np.fft.rfftfreq(n, 1 / RATE)
     gain = 1 / np.sqrt((1 + (low / np.maximum(f, 1)) ** 6) * (1 + (f / high) ** 6))
     return np.fft.irfft(np.fft.rfft(x, n) * gain, n)[:len(x)]
@@ -246,8 +259,8 @@ class Sound:
         def make(x):
             rng, t = np.random.default_rng(7), np.arange(int(length * RATE)) / RATE
             tail = _only(rng.normal(size=len(t)), 120, 3200) * np.exp(-t / (length / 5)) * (t > 0.012)
-            n = len(x) + len(t)
-            wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail / (np.sqrt((tail ** 2).sum()) + 1e-9), n), n)
+            n = quick(len(x) + len(t))
+            wet = np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail / (np.sqrt((tail ** 2).sum()) + 1e-9), n), n)[:len(x) + len(t)]
             return np.concatenate([x, np.zeros(len(t))]) * (1 - amount * 0.4) + wet * amount * 1.3
         return self._changed(f"echo {amount} {length}", make)
 

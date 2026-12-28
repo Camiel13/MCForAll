@@ -25,9 +25,9 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
 
     @SuppressWarnings("this-escape")
     CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
-        super(context, new CarriedModel(Faces.all(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
+        super(context, new CarriedModel(Faces.all(definition)), definition.scenery() ? 0 : definition.width() / 2);
         this.definition = definition;
-        this.textures = definition.variants().stream().map(v -> definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + ".png")).toArray(Identifier[]::new);
+        this.textures = definition.variants().stream().map(v -> v.picture(definition.id(), ".png")).toArray(Identifier[]::new);
         if (definition.rig().fades()) addLayer(new DepthLayer(this));
         if (definition.variants().stream().anyMatch(v -> !v.glowing().isEmpty())) addLayer(new GlowLayer(this, definition));
     }
@@ -40,7 +40,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
     @Override
     public void render(CarriedMob entity, float yaw, float partialTick, PoseStack stack, MultiBufferSource buffers, int light) {
         Faces faces = model.faces = model.variants[entity.variant()];
-        faces.pose = entity.drawn(partialTick);
+        faces.pose = entity.drawn(partialTick).copy();
         faces.hidden = null;
         seen = faces.pose.rig.seen(faces.pose);
         if (!definition.visibleWhen().isEmpty()) {

@@ -25,7 +25,7 @@ import java.util.Set;
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
  * {@code life}: how it takes part in the world. {@code smallest, largest}: between which sizes one is made, 1 as the model is.
  * {@code heavy}: ticks that it needs to get up to speed on foot, or 0. {@code roams}: actions that leave its legs alone, so that it can walk on. {@code sway}: how its body answers to its real
- * movement, or null. {@code brisk}: blocks per second when it goes as fast as it can. {@code lively}: parts of it that move by themselves.
+ * movement, or null. {@code brisk}: blocks per second when it goes as fast as it can. {@code lively}: parts of it that move by themselves. {@code traits}: what follows from its behavior.
  */
 public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
@@ -33,14 +33,43 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span,
-                               float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively) {
+                               float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively, Traits traits) {
     public static final int FORMAT = 15;
 
+    /** What is asked about its behavior in every tick and for every picture, worked out once. {@code types}: of its behaviors. */
+    private record Traits(Set<String> types, boolean leans, boolean turnsFreely, boolean hangs, boolean clickable, boolean floats, boolean carries, boolean sized) {
+        static Traits of(List<JsonObject> behavior, float smallest, float largest) {
+            Set<String> types = new HashSet<>();
+            boolean leans = false, shaped = false, hangs = false, clickable = false, floats = false, carries = false;
+            for (JsonObject b : behavior) {
+                String type = b.has("type") ? b.get("type").getAsString() : "";
+                types.add(type);
+                leans |= there(b, "tilt") && b.get("tilt").getAsDouble() > 0;
+                shaped |= type.equals("mcforall:body") && there(b, "shape");
+                hangs |= there(b, "hook");
+                clickable |= b.has("event") && b.get("event").getAsString().equals("used") || type.equals("mcforall:talk") || type.equals("mcforall:trade");
+                floats |= type.equals("mcforall:swim") && b.get("surface").getAsBoolean();
+                carries |= b.has("carries") && b.get("carries").getAsBoolean();
+            }
+            return new Traits(Set.copyOf(types), leans, leans || shaped, hangs, clickable, floats, carries, smallest != 1 || largest != 1 || types.contains("mcforall:breed"));
+        }
+
+        private static boolean there(JsonObject b, String name) {
+            return b.has(name) && !b.get(name).isJsonNull();
+        }
+    }
+
     /** One of the ways that it can look. The first is its own model, without a name. {@code weight}: how often it comes, against the others. {@code glowing}: as for the whole. */
-    public record Variant(String name, float weight, Set<String> glowing) {
+    /** {@code looks}: the name of the files with its pictures when it shares those of another that looks the same, or null. */
+    public record Variant(String name, float weight, Set<String> glowing, String looks) {
         /** The name of a file of this variant, without what comes behind it. */
         public String file(Identifier entity) {
             return name.isEmpty() ? entity.getPath() : entity.getPath() + "." + name;
+        }
+
+        /** {@code end}: ".png" or "_glow.png". */
+        public Identifier picture(Identifier entity, String end) {
+            return entity.withPath("textures/entity/" + (looks == null ? file(entity) : looks) + end);
         }
     }
 
@@ -71,6 +100,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         Map<String, Integer> moves = new HashMap<>();
         json.getAsJsonObject("moves").entrySet().forEach(e -> moves.put(e.getKey(), rig.clip(e.getValue().getAsString())));
         JsonElement first = json.get("default_clip");
+        List<JsonObject> behavior = behavior(json);
+        float smallest = json.getAsJsonArray("sizes").get(0).getAsFloat(), largest = json.getAsJsonArray("sizes").get(1).getAsFloat();
         return new EntityDefinition(Identifier.parse(json.get("id").getAsString()), json.get("width").getAsFloat(),
                 json.get("height").getAsFloat(), json.get("alive").getAsBoolean(), json.get("breaks").getAsBoolean(), json.get("health").getAsDouble(), json.get("speed").getAsDouble(),
                 strings(json.getAsJsonArray("seats")), first == null || first.isJsonNull() ? -1 : rig.clip(first.getAsString()),
@@ -78,23 +109,24 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 Set.copyOf(new HashSet<>(strings(json.getAsJsonArray("glowing")))),
                 json.has("flags") ? strings(json.getAsJsonArray("flags")) : List.of(),
                 stringMap(json.getAsJsonObject("visible_when")),
-                rig, behavior(json), parts(json, rig),
+                rig, behavior, parts(json, rig),
                 json.get("on_death").isJsonNull() ? null : Identifier.parse(json.get("on_death").getAsString()),
                 takes(json, "hurt_clips", rig), takes(json, "death_clips", rig),
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
                 json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")),
-                variants(json), json.getAsJsonArray("sizes").get(0).getAsFloat(), json.getAsJsonArray("sizes").get(1).getAsFloat(), json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
+                variants(json), smallest, largest, json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
                 json.has("span") ? json.get("span").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
                 json.has("roams") ? Set.copyOf(strings(json.getAsJsonArray("roams"))) : Set.of(),
                 !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")), json.get("brisk").getAsFloat(),
-                json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList());
+                json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList(), Traits.of(behavior, smallest, largest));
     }
 
     private static List<Variant> variants(JsonObject json) {
         List<Variant> out = new ArrayList<>();
         for (JsonElement e : json.getAsJsonArray("variants")) {
             JsonObject o = e.getAsJsonObject();
-            out.add(new Variant(o.get("name").getAsString(), o.get("weight").getAsFloat(), Set.copyOf(new HashSet<>(strings(o.getAsJsonArray("glowing"))))));
+            out.add(new Variant(o.get("name").getAsString(), o.get("weight").getAsFloat(), Set.copyOf(new HashSet<>(strings(o.getAsJsonArray("glowing")))),
+                    o.has("looks") ? o.get("looks").getAsString() : null));
         }
         return List.copyOf(out);
     }
@@ -107,7 +139,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
 
     /** Whether not all of them are equally large, or not all their lives. */
     public boolean sized() {
-        return smallest != 1 || largest != 1 || behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:breed"));
+        return traits.sized;
     }
 
     /** Whether this bone should be drawn for the given set of active entity flags. */
@@ -157,17 +189,17 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
 
     /** Whether the whole of it turns: the behavior body with a shape, or one that leans. */
     public boolean turnsFreely() {
-        return leans() || behavior.stream().anyMatch(b -> b.has("type") && b.get("type").getAsString().equals("mcforall:body") && b.has("shape") && !b.get("shape").isJsonNull());
+        return traits.turnsFreely;
     }
 
     /** Whether it hangs on something, and swings: the behavior body with a hook. */
     public boolean hangs() {
-        return behavior.stream().anyMatch(b -> b.has("hook") && !b.get("hook").isJsonNull());
+        return traits.hangs;
     }
 
     /** Whether its body leans up and down in the water: the behavior swim with a tilt. */
     public boolean leans() {
-        return behavior.stream().anyMatch(b -> b.has("tilt") && !b.get("tilt").isJsonNull() && b.get("tilt").getAsDouble() > 0);
+        return traits.leans;
     }
 
     /** One of the clips for the same event. {@code ground}: how high it is in front, behind, left and right of the block that it was made for. */
@@ -231,22 +263,22 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
 
     /** Whether something happens when a player uses their hand on it. */
     public boolean clickable() {
-        return behavior.stream().anyMatch(b -> b.has("event") && b.get("event").getAsString().equals("used") || List.of("mcforall:talk", "mcforall:trade").contains(b.get("type").getAsString()));
+        return traits.clickable;
     }
 
     /** It swims at the surface, so going up and down with the water is no swimming. */
     public boolean floats() {
-        return behavior.stream().anyMatch(b -> "mcforall:swim".equals(b.get("type").getAsString()) && b.get("surface").getAsBoolean());
+        return traits.floats;
     }
 
     /** Whether it has a behavior of this type. */
     public boolean has(String type) {
-        return behavior.stream().anyMatch(b -> b.has("type") && type.equals(b.get("type").getAsString()));
+        return traits.types.contains(type);
     }
 
     /** Whether others can stand on it, although it moves. */
     public boolean carries() {
-        return behavior.stream().anyMatch(b -> b.has("carries") && b.get("carries").getAsBoolean());
+        return traits.carries;
     }
 
     public List<Rig.Clip> clips() {

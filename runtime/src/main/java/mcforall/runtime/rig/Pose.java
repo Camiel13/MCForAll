@@ -72,6 +72,13 @@ public final class Pose {
         return out;
     }
 
+    private Matrix4f[] still;
+
+    /** The same for a pose that does not change any more, such as a {@link #copy}: the layers of one picture share them. */
+    public Matrix4f[] still() {
+        return still != null ? still : (still = matrices());
+    }
+
     private Matrix4f step(Matrix4f m, int bone) {
         Rig.Bone b = rig.bones.get(bone);
         int v = bone * Rig.CHANNELS;

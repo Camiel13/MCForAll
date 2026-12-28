@@ -1112,6 +1112,7 @@ public class CarriedMob extends PathfinderMob {
             p.setOldPosAndRot();
             p.fit(getScale());
             p.setPos(at.x, at.y - p.getBbHeight() / 2, at.z);
+            Parts.moved(p);
         }
     }
 
@@ -1219,10 +1220,17 @@ public class CarriedMob extends PathfinderMob {
         return s.action() < 0 || s.posed() ? null : definition().clips().get(s.action()).name();
     }
 
+    private List<String> flagged;                          // the list that flags was made from. No initial values: a behavior can ask before the constructor is done
+    private Set<String> flags;
+
     /** Active entity visibility flags, immutable. Empty by default. */
     public Set<String> flags() {
         List<String> list = getAttached(McForAll.FLAGS);
-        return list == null || list.isEmpty() ? Set.of() : Set.copyOf(list);
+        if (list != flagged) {                                     // that list never changes: another one takes its place
+            flagged = list;
+            flags = list == null ? null : Set.copyOf(list);
+        }
+        return flags == null ? Set.of() : flags;
     }
 
     /** Whether a named entity visibility flag is currently true. */
@@ -1306,7 +1314,7 @@ public class CarriedMob extends PathfinderMob {
         }
         leanO = lean;
         if (definition().leans()) lean = leanOf(getAttached(McForAll.TURN));
-        animate(level().isClientSide() ? 0f : 1f);     // a client is at the beginning of this tick: a pose does not go back, so after its end every picture in between would be the same
+        go(level().isClientSide() ? 0f : 1f);          // a client is at the beginning of this tick: a pose does not go back, so after its end every picture in between would be the same
         moveParts();
         if (level() instanceof ServerLevel level) {
             playCues(level);
@@ -1352,6 +1360,7 @@ public class CarriedMob extends PathfinderMob {
         EntityDefinition d = definition();
         if (d.attached().isEmpty() && d.fogs().isEmpty() || isRemoved()) return;
         if (tickCount == 40 && thing()) hidden(d);
+        if (level.players().isEmpty()) return;
         Set<String> flags = flags();
         for (int i = 0; i < d.attached().size(); i++) {
             EntityDefinition.Attached a = d.attached().get(i);
@@ -1369,7 +1378,7 @@ public class CarriedMob extends PathfinderMob {
                     });
                 }
             }
-            if (a.level() <= 0) continue;
+            if (a.level() <= 0 || (tickCount + getId()) % Math.clamp(d.lightEvery(), 1, 5) != 0) continue;           // it goes no faster than that
             Stage.Spot there = spot(a);
             if (there == null) continue;
             Vec3 at = there.at();
@@ -1472,32 +1481,43 @@ public class CarriedMob extends PathfinderMob {
         return Math.hypot(getX() - xo, getZ() - zo) * 20;
     }
 
-    /** Bring the skeleton to this moment and return it. The server does this once per tick, a client for every frame. */
+    /** Bring the skeleton to this moment and return it, for a picture. */
     public Pose animate(float partialTick) {
+        go(partialTick);
+        return animator.pose();
+    }
+
+    /** Bring what it plays to this moment, once per tick. The skeleton follows when somebody asks for it. */
+    private void go(float partialTick) {
         EntityDefinition d = definition();
         if (animator == null) animator = new Animator(d.rig(), d.look());
         float body = Mth.rotLerp(partialTick, yBodyRotO, yBodyRot);
         float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, yHeadRotO, yHeadRot) - body);
         double now = (tickCount - 1 + partialTick) / 20.0, speed = walkingSpeed() / getScale();
         ClipState s = clipState();
-        if (d.sway() == null || s.posed()) return enliven(animator.update(s, now, speed, head, getXRot(partialTick)), now, partialTick, body, s.posed());
+        if (d.sway() == null || s.posed()) {
+            animator.go(s, now, speed, head, getXRot(partialTick), null, false);
+            enliven(now, partialTick, body, s.posed());
+            return;
+        }
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
         sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
-        return enliven(animator.update(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("narrow"))), now, partialTick, body, false);
+        animator.go(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("narrow")));
+        enliven(now, partialTick, body, false);
     }
 
-    /** Whatever moves by itself on it, on top of its clips. */
-    private Pose enliven(Pose pose, double now, float partialTick, float yaw, boolean posed) {
+    /** Whatever moves by itself on it, on top of its clips. That goes on from where it was, so it needs every pose. */
+    private void enliven(double now, float partialTick, float yaw, boolean posed) {
         List<Lively.Shape> all = definition().lively();
-        if (all.isEmpty() || posed) return pose;
+        if (all.isEmpty() || posed) return;
         if (lively == null || lively.length != all.size()) {
             lively = new Lively[all.size()];
             for (int i = 0; i < lively.length; i++) lively[i] = new Lively(all.get(i), definition().rig(), Mth.frac(getId() * 0.618f + i * 0.37f) * 20);
         }
         Vec3 at = getPosition(partialTick);
+        Pose pose = animator.pose();
         for (Lively one : lively) one.move(pose, now, at.x, at.y, at.z, yaw, getScale(), wants(one.stirs()));
-        return pose;
     }
 
     /** The pose for a picture of it on the screen. */

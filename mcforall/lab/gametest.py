@@ -27,6 +27,7 @@ def _status() -> dict[str, int]:
 
 
 SPEED = 2.0            # how many times as fast as usual the game runs meanwhile
+PAUSE = 0.025          # between two looks at the same thing: a tick at that speed
 
 
 def _rest(seconds: float) -> None:
@@ -405,6 +406,7 @@ def _attacks(t, mod: Mod, kind: str, e):
                     left[what] = test
             late = left
             thrown = max([thrown, *(trial.count_entities(kind_of(mod, s["throw"])) for s in throws)])
+            time.sleep(PAUSE * bool(late))
         t.check(f"attack {clip}: {', '.join(said) or 'begins'}", not late, f"not: {', '.join(late)}" if late else "")
         if throws:
             t.check(f"attack {clip}: throws no more than it should", thrown <= (most := sum(s["count"] for s in throws)), f"{thrown} of {most}")
@@ -1306,7 +1308,7 @@ def _carries(t, kind, e):
         if not start:
             return
         if who == pig:
-            trial.cmd(f"summon minecraft:pig {start[0]:.2f} {start[1] + e.height + 0.05:.2f} {start[2]:.2f} {{NoAI:0b,Tags:[\"mcfa_rider\"],attributes:[{{id:\"minecraft:movement_speed\",base:0.0}}]}}")
+            trial.cmd(f"summon minecraft:pig {start[0]:.2f} {start[1] + e.height + 0.05:.2f} {start[2]:.2f} {{Tags:[\"mcfa_rider\"]}}", f"attribute {pig} minecraft:movement_speed base set 0")
         else:
             trial.cmd(f"gamemode survival {who}", f"tp {who} {start[0]:.2f} {start[1] + e.height + 0.05:.2f} {start[2]:.2f}")
         time.sleep(0.8)
@@ -1853,6 +1855,7 @@ def _menu(t, mod: Mod, m):
         late, end = dict(said), time.time() + 5
         while late and time.time() < end:
             late = {what: test for what, test in late.items() if not test()}
+            time.sleep(PAUSE * bool(late))
         if said:
             t.check(f"  a click: {', '.join(said)}", not late, f"not: {', '.join(late)}" if late else "")
         if p.costs:
@@ -1991,6 +1994,7 @@ def _block_does(t, mod: Mod, b, me: str, fresh, p: dict):
         end = time.time() + (3 if tries == 1 else 0.6) + (p["every"] if event == "every" else 0)
         while late and time.time() < end:
             late = {what: test for what, test in late.items() if not test()}
+            time.sleep(PAUSE * bool(late))
         if not late or p["become"] and not _is(me):
             break
         _rest(p["cooldown"])
@@ -2148,6 +2152,7 @@ def _rules(t, mod: Mod):
         late, end = dict(said), time.time() + 5 * bool(said) + (p["every"] if event == "every" else 0)
         while late and time.time() < end:
             late = {what: test for what, test in late.items() if not test()}
+            time.sleep(PAUSE * bool(late))
         if said:
             t.check(f"rule {i + 1}, on {event}: {', '.join(said)}", not late, f"not: {', '.join(late)}" if late else "")
         else:

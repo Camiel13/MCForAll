@@ -5,7 +5,7 @@ import inspect
 import numpy as np
 
 from ..errors import McfaError
-from .files import _SELF, RATE, Sound, level
+from .files import _SELF, RATE, Sound, level, quick
 
 
 
@@ -54,8 +54,9 @@ def _room(x, rng, length: float = 0.5, amount: float = 0.25):
     t = _time(length)
     tail = _band(rng.normal(size=len(t)), 120, 2600) * np.exp(-t / (length / 5)) * (t > 0.012)
     tail /= np.sqrt((tail ** 2).sum()) + 1e-9
-    n = len(x) + len(tail)
-    return np.r_[x, np.zeros(len(tail))] + amount * np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail, n), n)
+    whole = len(x) + len(tail)
+    n = quick(whole)
+    return np.r_[x, np.zeros(len(tail))] + amount * np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(tail, n), n)[:whole]
 
 
 def _done(x, fade: float = 0.03) -> Sound:

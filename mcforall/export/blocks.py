@@ -62,7 +62,7 @@ def block_files(mod: Mod) -> dict[str, bytes]:
         all_, states = forms(b)
         for f in all_:
             made = fitted(shape(f.model, f"{mod.id}:block/{f.texture}", _since), f.model)
-            files[f"{assets}/models/block/{f.file}.json"] = json_bytes(made, compact=True)
+            files[f"{assets}/models/block/{f.file}.json"] = json_bytes(made)
             files[f"{assets}/textures/block/{f.texture}.png"] = png_bytes(_padded(sheet(f.model)))
             if "glow" in made["textures"]:
                 files[f"{assets}/textures/block/{f.texture}_glow.png"] = png_bytes(_padded(shining(f.model)))
@@ -73,7 +73,7 @@ def block_files(mod: Mod) -> dict[str, bytes]:
             there = {",".join(f"{k}={v}" for k, v in when.items()): [look, *({**look, "y": 90 * k} for k in (1, 2, 3))] if b.mixed else look for when, look in looks}
             made = {"variants": there | {k: {"model": "minecraft:block/air"} for k in _gone(b) if k not in there}}
         files[f"{assets}/blockstates/{b.name}.json"] = json_bytes(made)
-        files[f"mcforall/blocks/{b.name}.json"] = json_bytes(definition(mod, b), compact=True)
+        files[f"mcforall/blocks/{b.name}.json"] = json_bytes(definition(mod, b))
         files[f"{data}/loot_table/blocks/{b.name}.json"] = json_bytes(_drops(mod, b))
         if b.tool:
             tags.setdefault(f"mineable/{b.tool}", []).append(own)
@@ -234,7 +234,7 @@ def bedrock_blocks(mod: Mod) -> dict[str, bytes]:
     for b in mod.blocks.values():
         for f in together(b) if b.joins else forms(b)[0]:
             files[f"textures/blocks/{mod.id}/{f.texture}.png"] = png_bytes(sheet(f.model))
-            files[f"models/blocks/{mod.id}/{f.file}.geo.json"] = json_bytes(geometry_file(f.model, f"geometry.{mod.id}.block.{f.file}"), compact=True)
+            files[f"models/blocks/{mod.id}/{f.file}.geo.json"] = json_bytes(geometry_file(f.model, f"geometry.{mod.id}.block.{f.file}"))
             textures[f"{mod.id}.block.{f.texture}"] = {"textures": f"textures/blocks/{mod.id}/{f.texture}"}
             for side in SIDES if b.turns else ("",):
                 sounds[f"{mod.id}:{f.file}{'_' + side if side else ''}"] = {"sound": next((s for word, s in SOUNDS if word in b.like), "stone")}

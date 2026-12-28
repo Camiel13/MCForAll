@@ -25,6 +25,10 @@ public final class Carried {
     }
 
     static void take(ServerLevel level, CarriedMob m, Vec3 way) {
+        if (way.lengthSqr() < 1e-10) {                     // nobody has to move, but who stands there does not fly either
+            for (ServerPlayer p : level.players()) if (on(m, way, p)) ((FlyingAccessor) p.connection).mcforall$ticks(0);
+            return;
+        }
         for (Entity e : level.getEntities(m, m.getBoundingBox().inflate(way.length() + 0.3), e -> !(e instanceof CarriedMob o && o.body() != null) && on(m, way, e))) {
             if (e instanceof ServerPlayer p) ((FlyingAccessor) p.connection).mcforall$ticks(0);
             else along(e, way, m.getBoundingBox().maxY);

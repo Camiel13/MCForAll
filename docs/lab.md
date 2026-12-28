@@ -64,7 +64,8 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
   their own speed while the game is slow, so they come out short and hurried: judge sound in a film without `--slow`.
 - `film` reports the peak of the sound. `(silent)` means that nothing made a sound, or that the client played it somewhere else.
 - `bench [entity] --count N` measures server tick time (mspt) before and after spawning `N` entities, writes JSON under `.mcfa/bench/`,
-  and kills spawned entities afterward (unless `--keep`). It averages over all of `--seconds` and fails when the creatures did not come into the world. Use `--fly K` to command `K` entities airborne and `--budget MS` to fail if over budget.
+  and kills spawned entities afterward (unless `--keep`). It averages over all of `--seconds` and fails when the creatures did not come into the world. Then it says how many pigs of the game one of them costs the server:
+  milliseconds differ per computer, that number hardly does. With few creatures there is nothing to compare, so take `--count 50`. `--no-pigs` leaves it out. Use `--fly K` to command `K` entities airborne and `--budget MS` to fail if over budget.
 - Existing launcher folders (`~/.ATLauncher`, `~/.minecraft`, or `MCFA_LAUNCHERS`) are only read, to save downloads.
 - An offline client always logs a few authentication errors (401, Realms). `mcfa lab log client --errors` leaves those out.
 

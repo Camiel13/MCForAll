@@ -142,4 +142,4 @@ See how the thread runs: ore, ember, beetle, lamp, and the kiln shows all of it 
 - **The same thing with small differences** is a function that makes it, or `variants=`, not a copy.
 - **More than one version of the game**: write it once, see [versions](versions.md).
 - **A part that this tool cannot do** goes in Java of your own beside it: [in a mod of your own](integrate.md).
-- **Detail** costs most in creatures that come in groups. `mcfa check` counts boxes and texture, and `mcfa lab bench beetle --count 30` measures the server.
+- **Detail** costs most in creatures that come in groups. `mcfa check` counts boxes and texture, and `mcfa lab bench beetle --count 50` measures the server, and says how many pigs one of them costs.

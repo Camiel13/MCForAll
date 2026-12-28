@@ -48,7 +48,7 @@ def enchantment_files(mod: Mod) -> dict[str, bytes]:
     out |= {path: json_bytes({"values": sorted(values)}) for path, values in tags.items()}
     if any(e.does or any(_own(mod, n) for n in e.fits) for e in mod.enchantments.values()):
         out["mcforall/enchantments.json"] = json_bytes([{"id": f"{mod.id}:{e.name}", "items": [item_id(mod, n) for n in e.fits if _own(mod, n)], "does": [{**params(mod, b), "cost": b.params["cost"] or 0} for b in e.does]}
-                                                        for e in mod.enchantments.values()], compact=True)
+                                                        for e in mod.enchantments.values()])
     return out
 
 

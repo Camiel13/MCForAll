@@ -24,7 +24,7 @@ def status_files(mod: Mod) -> dict[str, bytes]:
     out["mcforall/statuses.json"] = json_bytes([{
         "id": f"{mod.id}:{s.name}", "title": s.title, "bad": s.bad, "milk": s.milk, "letter": letter(mod, s.name),
         "changes": [[f"minecraft:{'' if _since('1.21.3') else CHANGES[k][1] + '.'}{a}", number(v), CHANGES[k][2]] for k, v in s.changes.items() for a in CHANGES[k][0]],
-        "does": [params(mod, b) for b in s.does]} for s in mod.statuses.values()], compact=True)
+        "does": [params(mod, b) for b in s.does]} for s in mod.statuses.values()])
     return out
 
 

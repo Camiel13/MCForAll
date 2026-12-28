@@ -96,7 +96,7 @@ def link(games: "dict[str, Mod]", folder: Path) -> dict:
         _same_hitboxes(m)
         paths.use(game)
         pack, _ = bedrock_files(m)
-        content = {**java_files(m), f"mcforall/bedrock/{m.id}.mcpack": zip_bytes(pack), "fabric.mod.json": json_bytes(mod_json(m, "*", ()))}
+        content = {**java_files(m), f"mcforall/bedrock/{m.id}.mcpack": zip_bytes(pack), "fabric.mod.json": json_bytes(mod_json(m, "*", ()), compact=False)}
         jars[game] = {m.id: (m.version, zip_bytes(content)), RUNTIME: (paths.TOOL_VERSION, runtime)}
     written = []
     for name in (mod.id, RUNTIME):

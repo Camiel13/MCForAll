@@ -22,9 +22,9 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
 
     @SuppressWarnings("this-escape")
     CarriedRenderer(EntityRendererProvider.Context context, EntityDefinition definition) {
-        super(context, new CarriedModel(Faces.all(definition, false)), definition.scenery() ? 0 : definition.width() / 2);
+        super(context, new CarriedModel(Faces.all(definition)), definition.scenery() ? 0 : definition.width() / 2);
         this.definition = definition;
-        this.textures = definition.variants().stream().map(v -> definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + ".png")).toArray(Identifier[]::new);
+        this.textures = definition.variants().stream().map(v -> v.picture(definition.id(), ".png")).toArray(Identifier[]::new);
         if (definition.rig().fades()) addLayer(new DepthLayer(this));
         if (definition.variants().stream().anyMatch(v -> !v.glowing().isEmpty())) addLayer(new GlowLayer(this, definition));
     }

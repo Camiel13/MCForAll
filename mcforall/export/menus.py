@@ -82,14 +82,14 @@ def menu_files(mod: Mod) -> dict[str, bytes]:
     files, assets, parts, letters = {}, f"assets/{mod.id}", [], [{"type": "space", "advances": {"\ue000": -8}}]
     for name, art in pieces(mod).items():
         it = ir.Item(name, {"en_us": " "}, small(art))
-        files[f"mcforall/items/{name}.json"] = json_bytes(definition(mod, it) | {"hidden": True}, compact=True)
+        files[f"mcforall/items/{name}.json"] = json_bytes(definition(mod, it) | {"hidden": True})
         if len(art) != CELL:
             files |= picture_files(mod, name, art)
             continue
         at = (WIDE - CELL) // 2
         files[f"{assets}/textures/item/{name}.png"] = png_bytes(np.pad(art, ((at, at), (at, at), (0, 0))))
-        files[f"{assets}/models/item/{name}.json"] = json_bytes({"parent": "minecraft:item/generated", "textures": {"layer0": f"{mod.id}:item/{name}"}, "display": {"gui": {"scale": [WIDE // 16] * 2 + [1]}}}, compact=True)
-        files[f"{assets}/items/{name}.json"] = json_bytes({**({"oversized_in_gui": True} if _since("1.21.6") else {}), "model": {"type": "minecraft:model", "model": f"{mod.id}:item/{name}"}}, compact=True)
+        files[f"{assets}/models/item/{name}.json"] = json_bytes({"parent": "minecraft:item/generated", "textures": {"layer0": f"{mod.id}:item/{name}"}, "display": {"gui": {"scale": [WIDE // 16] * 2 + [1]}}})
+        files[f"{assets}/items/{name}.json"] = json_bytes({**({"oversized_in_gui": True} if _since("1.21.6") else {}), "model": {"type": "minecraft:model", "model": f"{mod.id}:item/{name}"}})
     for i, m in enumerate(mod.menus.values()):
         picture, back = chr(0xE100 + i), chr(0xE800 + i)
         files[f"{assets}/textures/menu/{m.name}.png"] = png_bytes(m.art)
@@ -103,6 +103,6 @@ def menu_files(mod: Mod) -> dict[str, bytes]:
                                  "when": p.when and "&".join(whole(mod, w) for w in p.when.split("&")), "value": p.value and (p.value if "." not in p.value else whole(mod, p.value)), "most": p.most if p.most.isdigit() else whole(mod, p.most),
                                  "does": [_rule(mod, b) for b in p.does], "costs": p.costs and [item_id(mod, p.costs[0]), p.costs[1]], "closes": p.closes} for p, own in zip(m.parts, shown) if p.kind != "slot"]})
     files[f"{assets}/font/menu.json"] = json_bytes({"providers": letters})
-    files["mcforall/menus.json"] = json_bytes(parts, compact=True)
+    files["mcforall/menus.json"] = json_bytes(parts)
     return files
 

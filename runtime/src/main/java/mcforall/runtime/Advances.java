@@ -8,6 +8,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
+import net.minecraft.advancements.CriterionProgress;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,6 +26,7 @@ import java.util.Set;
 public final class Advances {
     private static final int EVERY = 5;                    // ticks
     private static final Set<Identifier> TOLD = new HashSet<>();
+    private static final List<String> STEPS = new ArrayList<>();
 
     /** {@code counts}: the number whose way up players see, one criterion for each step, or null. */
     private record Counted(Identifier id, String when, String counts) {}
@@ -67,8 +69,17 @@ public final class Advances {
             earn(p, c.id);
         } else if (c.counts != null) {
             int n = Scores.get(server, c.counts, p);
-            for (int i = 0; i < n && i < it.value().criteria().size(); i++) p.getAdvancements().award(it, String.format(java.util.Locale.ROOT, "n%03d", i));
+            for (int i = 0; i < n && i < it.value().criteria().size(); i++) {
+                CriterionProgress step = has.getCriterion(step(i));
+                if (step == null || !step.isDone()) p.getAdvancements().award(it, step(i));
+            }
         }
+    }
+
+    /** The name of the criterion for a number, as in {@code export/advancements.py}. */
+    private static String step(int i) {
+        while (STEPS.size() <= i) STEPS.add(String.format(java.util.Locale.ROOT, "n%03d", STEPS.size()));
+        return STEPS.get(i);
     }
 
     /** All of it at once. Nothing for null. */

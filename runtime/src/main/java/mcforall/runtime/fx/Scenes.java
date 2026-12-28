@@ -88,6 +88,15 @@ public final class Scenes {
         });
     }
 
+    /** The server stopped. The next one in the same game begins with nobody in a scene. */
+    static void clear() {
+        FILMS.clear();
+        SAFE.clear();
+        RELEASED.clear();
+        WATCHING.clear();
+        BEGUN.clear();
+    }
+
     private static long now(ServerLevel level) {
         return level.getServer().getTickCount();
     }

@@ -40,6 +40,7 @@ GET_OFF = {
     "nl_NL": ("Druk op :_input_key.sneak: om af te stappen", "Tik op de afstapknop om af te stappen"),
     "pt_BR": ("Pressione :_input_key.sneak: para desmontar", "Toque no botão para desmontar"),
 }
+DARK = 0.004        # a light below this is off: less than one step of the 255 of a color
 LIGHTS = 14         # how quickly a light goes to its new strength: the part of the way per second
 
 
@@ -50,9 +51,9 @@ def animation_prefix(mod_id: str, entity: str) -> str:
 def pack_files(mod: Mod) -> dict[str, bytes]:
     """Every file of the pack except the manifest."""
     files = bedrock_effects(mod) | bedrock_rubble(mod) | font_page(mod)
-    icons = {}
+    icons, pictures = {}, {}
     for e in mod.entities.values():
-        files.update(_entity(mod, e))
+        files.update(_entity(mod, e, pictures))
     for name, art in [(e.name, picture(e)) for e in mod.entities.values()] + [(it.name, it.picture) for it in mod.items.values()] + [(name, small(art)) for name, art in pieces(mod).items()]:
         files[f"textures/items/{mod.id}/{name}.png"] = png_bytes(art)
         icons[f"{mod.id}.{name}"] = {"textures": f"textures/items/{mod.id}/{name}"}
@@ -124,22 +125,25 @@ def _raise(bone: dict, by: float) -> None:
         at[1] = number(at[1] + by)
 
 
-def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
+def _entity(mod: Mod, e: ir.Entity, pictures: "dict[bytes, str]") -> dict[str, bytes]:
+    """pictures: what the pack has already, and where. Who looks the same as one before it shares them: a phone keeps every file in its memory."""
     files = {}
     m, ways = e.model, e.ways()
     prefix = animation_prefix(mod.id, e.name)
     description = {"identifier": f"{mod.id}:{e.name}", "materials": {"default": "entity_alphatest"}, "textures": {}, "geometry": {}, "render_controllers": []}
     controllers, lights = {}, {}
     for i, v in enumerate(ways):
-        drawn, more, shape, strongest = _drawn(mod, e, v)
+        drawn, more, shape, strongest = _drawn(mod, e, v, pictures)
         files |= more
         files[f"models/entity/{v.file(e.name)}.geo.json"] = json_bytes(shape)
         controllers |= drawn["controllers"]
         lights |= {light: top for light, (_, top) in strongest.items() if top is not None}
         for key in ("materials", "textures", "geometry"):
             description[key] |= drawn[key]
-        only = f"q.property('{mod.id}:variant') == {i}"      # of several, only that of its own variant draws
-        description["render_controllers"] += [{name: only} for name in drawn["controllers"]] if len(ways) > 1 else list(drawn["controllers"])
+        only = [f"q.property('{mod.id}:variant') == {i}"] if len(ways) > 1 else []      # of several, only that of its own variant draws
+        for name in drawn["controllers"]:
+            when = " && ".join([*only, *drawn["when"].get(name, ())])
+            description["render_controllers"].append({name: when} if when else name)
     if _fades(m.clips):
         lights[ir.FADE] = 1.0
     files[f"render_controllers/{e.name}.render_controllers.json"] = json_bytes({"format_version": "1.8.0", "render_controllers": controllers})
@@ -177,9 +181,14 @@ def _entity(mod: Mod, e: ir.Entity) -> dict[str, bytes]:
     return files
 
 
-def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
+def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant, pictures: "dict[bytes, str]"):
     """What draws one variant: its part of the description, its textures, its shape, and its lights."""
     files, m, name = {}, v.model, v.file(e.name)
+
+    def once(path: str, data: bytes) -> str:
+        if pictures.setdefault(data, path) == path:
+            files[f"{path}.png"] = data
+        return pictures[data]
     short, geometry, textures = v.name or "default", f"geometry.{mod.id}.{name}", f"textures/entity/{mod.id}/{name}"
     render = f"controller.render.{mod.id}.{name}"
     shape = geometry_file(m, geometry)
@@ -196,12 +205,11 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
         for bone in bones:
             bone.setdefault("parent", JOLT)
         bones.insert(0, {"name": JOLT, "pivot": [0, 0, 0]})
-    files[f"{textures}.png"] = png_bytes(m.texture)
-    out = {"materials": {}, "textures": {short: textures}, "geometry": {short: geometry}}
+    out = {"materials": {}, "textures": {short: once(textures, png_bytes(m.texture))}, "geometry": {short: geometry}}
     main_controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.default"}], "textures": [f"Texture.{short}"]}
     if m.flags:
         main_controller["part_visibility"] = [{"*": True}, *({b.name: _vis_expr(mod.id, b.visible_when)} for b in m.bones if b.visible_when)]
-    out["controllers"] = {render: main_controller}
+    out["controllers"], out["when"] = {render: main_controller}, {}
     there = f"v.lit_{ir.FADE}"
     fades = _fades(e.model.clips)
     if fades:                                          # solid as long as it can be: what is see-through hides its own far side badly
@@ -224,13 +232,15 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant):
             steps = [1.0, top] if top > 1 else [1.0]    # the second comes over the first when it is stronger than usual
         for i, strength in enumerate(steps):
             step = "glow0" if i == 0 else f"{key}_most"
-            out["textures"][own + step] = f"{textures}_{step}"
-            files[f"{textures}_{step}.png"] = kept("png", ("lit", m.texture, m.glow, float(strength)), lambda: png_bytes(_lit(m.texture, m.glow * float(strength))))
+            out["textures"][own + step] = once(f"{textures}_{step}", kept("png", ("lit", m.texture, m.glow, float(strength)), lambda: png_bytes(_lit(m.texture, m.glow * float(strength)))))
             now = f"v.lit_{light} * {alive[light]}" if light in alive else f"v.lit_{light}"
             how = 1.0 if top is None else f"math.clamp({f'({now} - 1) / {number(top - 1)}' if i else now}, 0, 1)"
             if fades:
                 how = f"math.clamp({there}, 0, 1)" + ("" if top is None else f" * {how}")
-            out["controllers"][f"{render}_{key}{'_most' if i else ''}"] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
+            one = f"{render}_{key}{'_most' if i else ''}"
+            if top is not None:                        # a light that is off is a whole pass over the model for nothing
+                out["when"][one] = [f"{now} > {1 if i else DARK}"]
+            out["controllers"][one] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
     return out, files, shape, strongest
 
 
@@ -424,7 +434,7 @@ def pack_version(root: Path, files: dict[str, bytes]) -> list[int]:
     if last["content"] != content:
         major, minor, patch = last["version"]
         last = {"content": content, "version": [major, minor, patch + 1]}
-        lock.write_bytes(json_bytes(last))
+        lock.write_bytes(json_bytes(last, compact=False))
     return last["version"]
 
 

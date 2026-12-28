@@ -45,7 +45,8 @@ public final class RigidBody {
     List<Touch> touches = new ArrayList<>();
     List<RigidBody> pile = List.of();
     int quiet, points;
-    boolean asleep, touching, floats, stands;
+    boolean asleep, touching, floats, stands, pressed;       // pressed: something lies on it or against it
+    int place;                                               // its number among those that the solver works out together
     double hit, light;
 
     private RigidBody(List<Shape> given, boolean ball) {

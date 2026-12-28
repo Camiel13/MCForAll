@@ -1,5 +1,6 @@
 """`mcfa list` and `mcfa describe`: the public API straight from its docstrings. `mcfa docs`: the pages about a subject."""
 import difflib
+import functools
 import inspect
 import re
 import traceback
@@ -33,6 +34,7 @@ def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
                     out |= {f"{name}.{part}.{k}": v for k, v in vars(value).items() if inspect.isfunction(v) and v.__doc__ and not k.startswith("_")}
 
 
+@functools.cache
 def catalog() -> dict[str, object]:
     """Every public name, with the methods and functions below it."""
     from .lab import bench, play, trial

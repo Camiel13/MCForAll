@@ -6,7 +6,7 @@ from . import ir
 from .bake import MIRROR, _beyond, _paint
 from .geometry import NORMALS, face_corners
 from .pose import Surface, around, rotation_matrix
-from .solid import Solids, closed
+from .solid import Solids, closed, opaque
 
 AT_ONCE = 500_000                                  # points times boxes in one go
 DEEP = 0.6         # pixels inside a box from which a point counts
@@ -39,8 +39,8 @@ class Clash:
         self.solids = Solids(model.bones)
         self.index = {b.name: i for i, b in enumerate(model.bones)}
         self.parent = [self.index[b.parent] if b.parent else -1 for b in model.bones]
-        opaque = self._opaque() if bones is None else None
-        solid = np.array([(opaque is None or opaque[b, c]) and closed(model.bones[b].cubes[c], model.bones[b].cubes)
+        whole = opaque(self.model) if bones is None else None
+        solid = np.array([(whole is None or whole[b, c]) and closed(model.bones[b].cubes[c], model.bones[b].cubes)
                           for b, c in zip(self.solids.bone, self.solids.cube)], bool)
         self.boxes = [np.nonzero((self.solids.bone == i) & solid)[0] for i in range(len(model.bones))]
         self.points = self._points(self._painted() if bones is None else self._unpainted())
@@ -55,11 +55,6 @@ class Clash:
                     middle = (p.min(0) + p.max(0)) / 2
                     out[i] = *middle, np.linalg.norm(p - middle, axis=1).max()
         self.pairs = self._pairs()
-
-    def _opaque(self) -> dict:
-        alpha = self.model.texture[..., 3] == 255
-        return {(i, j): all(alpha[v:v + h, min(u, u + w):max(u, u + w)].all() for u, v, w, h in c.uv.values())
-                for i, b in enumerate(self.model.bones) for j, c in enumerate(b.cubes)}
 
     def _painted(self):
         """(bone, three corners, normal, function that says which places are not cut out) of every face in the texture."""

@@ -57,13 +57,16 @@ PROPERTIES = {
     "server-ip": "127.0.0.1", "server-port": JAVA_PORT, "enable-rcon": "true", "rcon.port": RCON_PORT, "broadcast-rcon-to-ops": "false",
     "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false", "function-permission-level": 3,
     "gamemode": "creative", "difficulty": "normal", "spawn-protection": 0, "view-distance": 6, "simulation-distance": 5,
-    "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "true", "motd": "MCForAll lab",
+    "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "false", "motd": "MCForAll lab",
+    "sync-chunk-writes": "false", "network-compression-threshold": -1,           # everything is on one computer, and the world is only for now
 }
 # Gamerules had other names before 1.21.11
 OLD_RULES = {"advance_time": "doDaylightCycle", "advance_weather": "doWeatherCycle", "spawn_mobs": "doMobSpawning", "mob_griefing": "mobGriefing",
              "immediate_respawn": "doImmediateRespawn", "respawn_radius": "spawnRadius"}
 RULES = ["gamerule advance_time false", "gamerule advance_weather false", "gamerule spawn_mobs false", "time set noon", "weather clear"]
-OPTIONS = """fov:0.0
+# Without "custom" the game sets everything back that belongs to its usual preset, such as how far it draws
+OPTIONS = """graphicsPreset:"custom"
+fov:0.0
 fovEffectScale:0.0
 entityShadows:false
 gamma:0.5

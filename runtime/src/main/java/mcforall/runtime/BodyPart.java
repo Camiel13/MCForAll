@@ -17,13 +17,14 @@ import net.minecraft.world.phys.Vec3;
  * One hitbox of a creature that follows a bone, such as its head. It exists on the server and on Java clients with the
  * same number, so hitting it works; it is never sent or saved. Damage goes to the creature, times {@code damage}.
  */
-public final class BodyPart extends Entity {
+public final class BodyPart extends Entity implements Cells.Member {
     public final CarriedMob parent;
     public final String name;
     public final float damage;
     final EntityDefinition.Part shape;
     private EntityDimensions size;
     private float scale = 1;
+    private final Cells.Place place = new Cells.Place() {};
     private Vec3 lean = Vec3.ZERO, tipped = Vec3.ZERO;
 
     BodyPart(CarriedMob parent, EntityDefinition.Part shape, int index) {
@@ -35,6 +36,11 @@ public final class BodyPart extends Entity {
         this.size = EntityDimensions.scalable(shape.width(), shape.height());
         setId(id(parent.getId(), index));
         refreshDimensions();
+    }
+
+    @Override
+    public Cells.Place place() {
+        return place;
     }
 
     /** As large as the creature is. */

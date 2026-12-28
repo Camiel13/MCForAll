@@ -42,7 +42,7 @@ def java_music(mod: Mod) -> tuple[dict[str, bytes], dict]:
                                                                              "length_in_seconds": number(max(0.1, m.tracks[0].length)), "comparator_output": 1 + i % 15})
     from .java import condition, structure_id
     files["mcforall/music.json"] = json_bytes([{"id": f"{mod.id}:{m.name}", "tracks": [[f"{mod.id}:music.{m.name}.{i}", number(t.length)] for i, t in enumerate(m.tracks)], "fade": number(m.fade), "pause": number(m.pause),
-                                                "time": m.time, "always": m.always, "plays": m.by_itself, "when": condition(mod, m.when), **m.places, "structure": [structure_id(mod, n) for n in m.places["structure"]]} for m in mod.pieces.values()], compact=True)
+                                                "time": m.time, "always": m.always, "plays": m.by_itself, "when": condition(mod, m.when), **m.places, "structure": [structure_id(mod, n) for n in m.places["structure"]]} for m in mod.pieces.values()])
     return files, entries
 
 

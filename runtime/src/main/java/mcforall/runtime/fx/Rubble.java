@@ -132,6 +132,7 @@ public final class Rubble extends Display.BlockDisplay {
         if (left < SHRINKS) return;
         boolean slept = body.asleep();
         if (slept && left % 20 == 0 && Bodies.world(level).solid(getBoundingBox().move(0, -body.radius() - 0.1, 0).inflate(body.radius() + 0.1)).isEmpty()) body.wake(); // its ground is gone
+        if (body.asleep() && shown) return;
         body.tick(0.05, Bodies.world(level));
         if (!body.asleep() || !slept || !shown) show(1f);
         if (dust && puffs > 0 && body.hit() > LOUD) {

@@ -45,7 +45,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
         files[f"assets/{mod.id}/textures/effect/sheet.png"] = png_bytes(art.java)
         files[f"assets/{mod.id}/textures/effect/sheet_plain.png"] = png_bytes(covering(art.java, opacity=True))
     for name, effect in mod.effects.items():
-        files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art), compact=True)
+        files[f"mcforall/effects/{name}.json"] = json_bytes(_definition(mod, name, effect, art))
     more, entries = java_music(mod)
     files |= more
     if mod.sounds or entries:
@@ -57,7 +57,7 @@ def java_effects(mod: Mod) -> dict[str, bytes]:
         files[f"assets/{mod.id}/sounds.json"] = json_bytes(entries)
         for name, s in mod.sounds.items():
             if s.far or s.vary or name not in mod.inner_sounds:             # what the game does not know of a sound, see Sounds.java
-                files[f"mcforall/sounds/{name}.json"] = json_bytes({"id": f"{mod.id}:{name}", "range": s.distance, "far": s.far, "vary": number(s.vary)}, compact=True)
+                files[f"mcforall/sounds/{name}.json"] = json_bytes({"id": f"{mod.id}:{name}", "range": s.distance, "far": s.far, "vary": number(s.vary)})
     return files
 
 
@@ -110,7 +110,7 @@ def _orbit(o) -> dict:
 def java_fogs(mod: Mod) -> dict[str, bytes]:
     return {f"mcforall/fogs/{name}.json": json_bytes({
         "format": 1, "id": f"{mod.id}:{name}", "color": [number(v) for v in _rgba("fog", f.color)[:3]], "start": number(f.start), "end": number(f.end),
-        "blend": number(f.blend), "mist": f"{mod.id}:{f.mist}" if f.mist else None}, compact=True) for name, f in mod.fogs.items()}
+        "blend": number(f.blend), "mist": f"{mod.id}:{f.mist}" if f.mist else None}) for name, f in mod.fogs.items()}
 
 
 def bedrock_fogs(mod: Mod) -> dict[str, bytes]:

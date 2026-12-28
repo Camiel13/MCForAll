@@ -31,7 +31,7 @@ def _same_hitboxes(mod: Mod) -> None:
 def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
     """Write three files to a folder of the project and return their paths.
 
-    client: content and runtime, for Java players. server: content, runtime and the Bedrock pack.
+    client: content and runtime, for Java players. server: the Bedrock pack, the runtime, and the content without its pictures and sounds.
     mcpack: that same pack on its own; it is the same for every version of Minecraft.
     whole: with every other mod that they need inside, see bundle.py.
     """
@@ -43,13 +43,13 @@ def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
     pack, pack_version = bedrock_files(mod)
     mcpack, content = zip_bytes(pack), java_files(mod)
 
-    def jar(side: str, more: dict[str, bytes]) -> bytes:
+    def jar(side: str, content: dict[str, bytes], more: dict[str, bytes]) -> bytes:
         others = bundle.mods(side) if whole else []
         inside = _nested(runtime, *others)
         if others:
             more = {**more, **bundle.notices(others)}
-        return zip_bytes({**content, **more, **inside, "fabric.mod.json": json_bytes(mod_json(mod, side, inside))})
-    data = {"client": jar("client", {}), "server": jar("server", {f"mcforall/bedrock/{mod.id}.mcpack": mcpack}), "mcpack": mcpack}
+        return zip_bytes({**content, **more, **inside, "fabric.mod.json": json_bytes(mod_json(mod, side, inside), compact=False)})
+    data = {"client": jar("client", content, {}), "server": jar("server", {n: d for n, d in content.items() if _for_server(n)}, {f"mcforall/bedrock/{mod.id}.mcpack": mcpack}), "mcpack": mcpack}
     out = files(mod, folder)
     for old in dist.glob(f"{mod.id}-*"):
         if old.suffix in (".jar", ".mcpack") and old not in out.values() and not old.name.startswith(f"{mod.id}-{mod.version}+"):
@@ -57,6 +57,11 @@ def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
     for key, path in out.items():
         _replace(path, data[key])
     return {**out, "pack_version": pack_version}
+
+
+def _for_server(name: str) -> bool:
+    """A server draws nothing and plays nothing. It does say names, in its log and to who asks: Fabric reads the words of every mod there."""
+    return not name.startswith(("assets/", "mcforall/models/")) or "/lang/" in name
 
 
 def files(mod: Mod, folder: str = DIST) -> dict[str, Path]:

@@ -9,6 +9,7 @@ from ..model import ir
 from ..model.hull import body
 from ..model.lively import brisk, glows, shapes
 from ..model.pose import Surface
+from ..model.solid import blocks
 from ..paths import TOOL_VERSION, VERSIONS, fits
 from ..project import Mod
 from .effects import cues, java_effects, sound_id
@@ -28,29 +29,36 @@ CHANNEL = {"rotation": 0, "position": 1, "scale": 2}
 def java_files(mod: Mod) -> dict[str, bytes]:
     files = java_effects(mod)
     assets = f"assets/{mod.id}"
+    pictures: dict = {}                                # who looks the same as one before it shares its pictures: the game keeps every file in its memory
     for e in mod.entities.values():
+        shared = {}
         for v in e.ways():
-            files[f"{assets}/textures/entity/{v.file(e.name)}.png"] = png_bytes(v.model.texture)
-            if v.model.glow is not None:
-                files[f"{assets}/textures/entity/{v.file(e.name)}_glow.png"] = png_bytes(v.model.glow)
-                files[f"{assets}/textures/entity/{v.file(e.name)}_glow_plain.png"] = png_bytes(covering(v.model.glow, opacity=False))
-            files[f"mcforall/models/{v.file(e.name)}.json"] = json_bytes({"faces": faces(v.model)}, compact=True)
-        files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e), compact=True)
+            own, glow = v.file(e.name), v.model.glow
+            art = png_bytes(v.model.texture), None if glow is None else png_bytes(glow)
+            if (looks := pictures.setdefault(art, own)) != own:
+                shared[v.name] = looks
+            else:
+                files[f"{assets}/textures/entity/{own}.png"] = art[0]
+                if glow is not None:
+                    files[f"{assets}/textures/entity/{own}_glow.png"] = art[1]
+                    files[f"{assets}/textures/entity/{own}_glow_plain.png"] = png_bytes(covering(glow, opacity=False))
+            files[f"mcforall/models/{own}.json"] = json_bytes({"faces": faces(v.model)})
+        files[f"mcforall/entities/{e.name}.json"] = json_bytes(definition(mod, e, shared))
         files |= picture_files(mod, e.name, picture(e))
     files |= item_files(mod) | structure_files(mod) | block_files(mod)
     if mod.all_rules:
-        files["mcforall/rules.json"] = json_bytes([_rule(mod, b) for b in mod.all_rules], compact=True)
+        files["mcforall/rules.json"] = json_bytes([_rule(mod, b) for b in mod.all_rules])
     if mod.boards:
-        files["mcforall/boards.json"] = json_bytes([params(mod, b) for b in mod.boards], compact=True)
+        files["mcforall/boards.json"] = json_bytes([params(mod, b) for b in mod.boards])
     for a in mod.advancements.values():
         files[f"data/{mod.id}/advancement/{a.name}.json"] = json_bytes(_advancement(mod, a))
     if counted := [_counted(mod, a) for a in mod.advancements.values() if a.when]:
-        files["mcforall/advancements.json"] = json_bytes(counted, compact=True)
+        files["mcforall/advancements.json"] = json_bytes(counted)
     if mod.found:
         files["mcforall/loot.json"] = json_bytes([{"in": [_whole(t) for t in f.tables], "instead": number(min(1, sum(d.chance for d in f.drops))) if f.instead else 0, "table": loot(mod, f.drops, _of(f), f.instead)}
-                                                  for f in mod.found], compact=True)
+                                                  for f in mod.found])
     if mod.stalls:
-        files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls], compact=True)
+        files["mcforall/trades.json"] = json_bytes([{"who": [_whole(w) for w in s.who], "level": s.level, "chance": number(s.chance), "offers": [params(mod, o) for o in s.offers]} for s in mod.stalls])
     files |= status_files(mod) | enchantment_files(mod) | menu_files(mod)
     if used := scores(mod):
         files["mcforall/scores.json"] = json_bytes(used)
@@ -112,8 +120,8 @@ def mod_json(mod: Mod, side: str, nested) -> dict:
 LAST = ("mcforall:talk", "mcforall:trade")               # they take every click, so what asks for an item comes before them
 
 
-def definition(mod: Mod, e: ir.Entity) -> dict:
-    """What the runtime needs to know about one entity."""
+def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -> dict:
+    """What the runtime needs to know about one entity. shared: of a variant that looks the same as another, the name of the files with the pictures of both."""
     look = e.look or ir.Look([])
     return {
         "format": 15,
@@ -141,7 +149,8 @@ def definition(mod: Mod, e: ir.Entity) -> dict:
         "fogs": [{"fog": a.fog if ":" in a.fog else f"{mod.id}:{a.fog}", "radius": number(a.radius), "when": a.when} for a in e.fogs],
         "scenery": e.scenery, "solid": list(e.solid) if e.solid else None,
         "life": _life(mod, e),
-        "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else []} for v in e.ways()], "sizes": numbers(e.sizes),
+        "variants": [{"name": v.name, "weight": number(v.weight), "glowing": glowing_bones(v.model) if v.model.glow is not None else [],
+                      **({"looks": shared[v.name]} if v.name in (shared or {}) else {})} for v in e.ways()], "sizes": numbers(e.sizes),
         "flinch": number(e.flinches()), "heavy": number(ir.heavy(e)), "roams": ir.roams(e), "sway": _sway(e), "brisk": number(brisk(e)),
         "lively": [_lively(s) for s in shapes(e)],
     }
@@ -317,14 +326,16 @@ def _life(mod: Mod, e: ir.Entity) -> dict:
 
 
 def faces(m: ir.Model) -> list[list]:
-    """What there is to draw, before posing. Per face: bone, whether its box has no thickness, the corners in model pixels against
-    the clock (texture top left, bottom left, bottom right, top right), the normal, and the texture from left, top to right, bottom."""
-    s, (h, w) = Surface(m), m.texture.shape[:2]
-    out = []
+    """What there is to draw, before posing. Per face: bone, what it is, the corners in model pixels against the clock (texture top left, bottom left, bottom right, top right), the
+    normal, and the texture from left, top to right, bottom. What it is: 1 when its box has no thickness and the other side lies in the same place, 2 for a side of a closed box, of
+    which only who is inside sees the back, 3 for the first side of the next such box, and else 0. See Faces.java."""
+    s, (h, w), closed = Surface(m), m.texture.shape[:2], blocks(m)
+    out, last = [], None
     for i in range(len(s.bone)):
         a, right, below = s.corners[i]
         u, v, tw, th = s.uv[i]
-        out.append([int(s.bone[i]), int(s.flat[i]), *numbers([*a, *below, *(below + right - a), *right, *s.normals[i]]),
+        box, last = last, (int(s.bone[i]), int(s.cube[i]))
+        out.append([last[0], 1 if s.flat[i] else 0 if last not in closed else 2 if last == box else 3, *numbers([*a, *below, *(below + right - a), *right, *s.normals[i]]),
                     *(round(float(x), 6) for x in (u / w, v / h, (u + tw) / w, (v + th) / h))])
     return out
 

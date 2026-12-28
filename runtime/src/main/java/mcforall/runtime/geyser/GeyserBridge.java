@@ -73,6 +73,11 @@ public final class GeyserBridge implements EventRegistrar {
         boolean same(CarriedMob m) {
             return m.clipState().equals(state) && m.flags().equals(flags) && (!definition.turnsFreely() || Objects.equals(m.sentTurn(), turn)) && m.variant() == variant && m.getScale() == size;
         }
+
+        /** Whether it only lies in another way: what rolls or swings does that in every tick. Anything else is rare, and then all of it goes along, so that whatever got lost is right again. */
+        boolean onlyTurned(Live before) {
+            return turn != null && state.equals(before.state) && flags.equals(before.flags) && variant == before.variant && size == before.size;
+        }
     }
 
     private record Kind(CustomEntityDefinition definition, GeyserIntEntityProperty base, GeyserIntEntityProperty action,
@@ -110,25 +115,32 @@ public final class GeyserBridge implements EventRegistrar {
         api.eventBus().subscribe(bridge, ServerSpawnEntityEvent.class, bridge::spawn);
         Effects.others(new BedrockEffects());
         // not ENTITY_LOAD: that comes after the spawn packet, and Geyser's own thread may be faster
-        CarriedMob.beforeSent(m -> bridge.live.computeIfAbsent(m.getId(), id -> Live.of(m)));
+        CarriedMob.beforeSent(m -> {
+            if (bridge.live.putIfAbsent(m.getId(), Live.of(m)) instanceof Live known) bridge.look(m, known);
+        });
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
             if (entity instanceof CarriedMob) bridge.live.remove(entity.getId());
         });
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
+            if (api.onlineConnections().isEmpty()) return;          // who comes in later gets everything as it is then, see beforeSent
             for (Map.Entry<Integer, BedrockRubble> e : BedrockRubble.all().entrySet()) {
                 BedrockRubble.Look now = e.getValue().look();
                 if (e.getValue().level() == level && now != null && !now.equals(bridge.lies.put(e.getKey(), now))) bridge.push(e.getKey(), now);
             }
             bridge.lies.keySet().retainAll(BedrockRubble.all().keySet());
             for (Map.Entry<Integer, Live> e : bridge.live.entrySet()) {
-                if (level.getEntity(e.getKey()) instanceof CarriedMob m && !e.getValue().same(m)) {
-                    Live now = Live.of(m);
-                    e.setValue(now);
-                    bridge.push(e.getKey(), now);
-                }
+                if (level.getEntity(e.getKey()) instanceof CarriedMob m) bridge.look(m, e.getValue());
             }
             bridge.horizon.tick(level, bridge.live.keySet());
         });
+    }
+
+    /** Tells everybody who sees it what is not as it was {@code before}. */
+    private void look(CarriedMob m, Live before) {
+        if (before.same(m)) return;
+        Live now = Live.of(m);
+        live.put(m.getId(), now);
+        push(m.getId(), now, now.onlyTurned(before));
     }
 
     /** Whether a player came in through Geyser. */
@@ -304,7 +316,7 @@ public final class GeyserBridge implements EventRegistrar {
             entity.override(GeyserEntityDataTypes.HEIGHT, aim ? e.definition().height() : 0f);
             if (!e.definition().parts().isEmpty()) entity.override(GeyserEntityDataTypes.HITBOXES, hitboxes(e.definition()));
             if (e.definition().carries()) collidable(entity);
-            apply(entity, kind, e);
+            apply(entity, kind, e, false);
         });
     }
 
@@ -342,12 +354,12 @@ public final class GeyserBridge implements EventRegistrar {
         }, false);
     }
 
-    private void push(int entityId, Live e) {
+    private void push(int entityId, Live e, boolean onlyTurned) {
         Kind kind = kinds.get(e.definition().id());
         if (kind == null) return;
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             GeyserEntity entity = connection.entities().byJavaId(entityId);
-            if (entity != null) apply(entity, kind, e);
+            if (entity != null) apply(entity, kind, e, onlyTurned);
         }
     }
 
@@ -373,25 +385,26 @@ public final class GeyserBridge implements EventRegistrar {
                 .max(org.cloudburstmc.math.vector.Vector3f.from(x1, y1, z1)).pivot(org.cloudburstmc.math.vector.Vector3f.ZERO).build();
     }
 
-    private static void apply(GeyserEntity entity, Kind kind, Live e) {
+    private static void apply(GeyserEntity entity, Kind kind, Live e, boolean onlyTurned) {
         ClipState s = e.state();
         float[] turn = kind.turn() == null || e.turn() == null ? null : Pose.angles(e.turn());
         try {
-            update(entity, kind, e, s, turn);
+            update(entity, kind, e, s, turn, onlyTurned);
         } catch (IllegalArgumentException wrong) {
             if (!mcforall.runtime.Live.on()) throw wrong;      // a clip that came after the start: Geyser only knows how many there were then
         }
     }
 
-    private static void update(GeyserEntity entity, Kind kind, Live e, ClipState s, float[] turn) {
+    private static void update(GeyserEntity entity, Kind kind, Live e, ClipState s, float[] turn, boolean onlyTurned) {
         entity.updatePropertiesBatched(b -> {
+            if (turn != null) for (int i = 0; i < 3; i++) b.update(kind.turn()[i], Math.clamp(turn[i], -180f, 180f));
+            if (onlyTurned) return;
             b.update(kind.base(), s.base());
             b.update(kind.action(), s.action());
             b.update(kind.seq(), s.sequence());
             b.update(kind.pose(), s.pose());
             if (kind.variant() != null) b.update(kind.variant(), e.variant());
             if (kind.size() != null) b.update(kind.size(), Math.clamp(e.size(), 0.01f, 16f));
-            if (turn != null) for (int i = 0; i < 3; i++) b.update(kind.turn()[i], Math.clamp(turn[i], -180f, 180f));
             for (Map.Entry<String, GeyserBooleanEntityProperty> entry : kind.flags().entrySet()) {
                 b.update(entry.getValue(), e.flags().contains(entry.getKey()));
             }

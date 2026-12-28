@@ -15,7 +15,7 @@ def _short(name: str) -> str:
     return name.removeprefix("minecraft:")
 
 
-@lru_cache(4)
+@lru_cache(None)                      # a mod can be for every version at once
 def _game(version: str) -> "tuple[list, dict]":
     """(its recipes as (what comes out, what it asks), what is in each tag of items). Nothing for a version that is not here."""
     jar = download.cache_dir() / f"game/libraries/net/minecraft/client/{version}/client-{version}.jar"

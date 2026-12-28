@@ -148,7 +148,7 @@ A project may also hold only effects, fogs or sounds.
 `mcfa build` first checks; errors stop it, warnings do not. It writes to `dist/`:
 
 - `<id>-<version>+<minecraft>-client.jar` for Java players: the content and the MCForAll runtime in one file.
-- `<id>-<version>+<minecraft>-server.jar` for the server: the content, the runtime and the Bedrock pack.
+- `<id>-<version>+<minecraft>-server.jar` for the server: the runtime, the Bedrock pack, and the content without pictures and sounds, which only a client needs.
 - `<id>-<version>.mcpack`: that same Bedrock pack on its own.
 
 Both jars also hold every other mod they need, listed in their `included-mods.txt`: Fabric API, and for servers from 26.1 Geyser, Floodgate,

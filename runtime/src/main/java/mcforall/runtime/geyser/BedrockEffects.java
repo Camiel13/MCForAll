@@ -8,6 +8,7 @@ import mcforall.runtime.fx.FogZones;
 import mcforall.runtime.fx.Part;
 import mcforall.runtime.fx.PlainParticles;
 import mcforall.runtime.fx.Surface;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -61,6 +62,7 @@ final class BedrockEffects implements Effects.Other {
     private Method vectorFrom, sendUpstream, dimensionToBedrock;
 
     BedrockEffects() {
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> fogTurn.remove(handler.getPlayer().getUUID()));
         GeyserApi api = GeyserApi.api();
         if (api == null) {
             warnFallback("GeyserApi.api() returned null during initialization");

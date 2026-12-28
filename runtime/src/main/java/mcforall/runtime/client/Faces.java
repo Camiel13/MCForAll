@@ -1,8 +1,11 @@
 package mcforall.runtime.client;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+//? if >=1.21.3
+import com.mojang.blaze3d.ProjectionType;
+//? end
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import mcforall.runtime.EntityDefinition;
@@ -18,9 +21,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntPredicate;
+import java.util.stream.IntStream;
 
 /**
  * The faces of one model, as {@code mcfa build} wrote them in {@code mcforall/models}: they are drawn as they lie in the pose. It
@@ -32,45 +36,62 @@ final class Faces extends ModelPart.Cube {
 
     static final float SOLID = 0.995f;                   // from here on it is drawn as what nobody sees through
 
-    private final int[] bone;
-    private final boolean[] flat;
+    // What a face is: the two sides of a box without thickness lie in the same place, so only the one that faces the eye counts. The back of a closed box is behind its front, so nobody misses it
+    // from outside. FIRST is the first side of the next closed box
+    private static final int SKIN = 1, CLOSED = 2, FIRST = 3;
+    private static final float CLEAR = 0.25f;            // blocks that the eye has to be away from a side to be sure on which side it is: it sways a little to and fro when a player walks, and sees nothing that is very near
+
+    private final int[] bone, kind;
     private final float[] numbers;
     private final boolean light;
     Pose pose;
     boolean[] hidden;
 
-    private Faces(int[] bone, boolean[] flat, float[] numbers, boolean light) {
+    private Faces(int[] bone, int[] kind, float[] numbers, boolean light) {
         super(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, 64, 64, Set.of());
         this.bone = bone;
-        this.flat = flat;
+        this.kind = kind;
         this.numbers = numbers;
         this.light = light;
     }
 
-    /** One for each variant. Null where nothing glows, when that is what was asked for. */
-    static Faces[] all(EntityDefinition d, boolean light) {
-        return d.variants().stream().map(v -> light && v.glowing().isEmpty() ? null : read(d, v, light)).toArray(Faces[]::new);
+    /** One for each variant. */
+    static Faces[] all(EntityDefinition d) {
+        return d.variants().stream().map(v -> read(d, v)).toArray(Faces[]::new);
     }
 
-    /** {@code light}: only the glowing bones, each as strong as its light is in the pose. */
-    static Faces read(EntityDefinition d, EntityDefinition.Variant variant, boolean light) {
+    /** Only the glowing bones of each, as strong as their light is in the pose. Null where nothing glows. */
+    static Faces[] lights(EntityDefinition d, Faces[] all) {
+        Faces[] out = new Faces[all.length];
+        for (int i = 0; i < out.length; i++) {
+            Set<String> glowing = d.variants().get(i).glowing();
+            if (!glowing.isEmpty()) out[i] = all[i].only(b -> glowing.contains(d.rig().bones.get(b).name()));
+        }
+        return out;
+    }
+
+    private Faces only(IntPredicate bones) {
+        int[] those = IntStream.range(0, bone.length).filter(i -> bones.test(bone[i])).toArray();
+        float[] n = new float[those.length * SIZE];
+        for (int i = 0; i < those.length; i++) System.arraycopy(numbers, those[i] * SIZE, n, i * SIZE, SIZE);
+        return new Faces(IntStream.of(those).map(i -> bone[i]).toArray(), IntStream.of(those).map(i -> kind[i]).toArray(), n, true);
+    }
+
+    private static Faces read(EntityDefinition d, EntityDefinition.Variant variant) {
         String name = "mcforall/models/" + variant.file(d.id()) + ".json";
         Path file = FabricLoader.getInstance().getModContainer(d.id().getNamespace()).flatMap(m -> Live.find(m, name))
                 .orElseThrow(() -> new IllegalStateException("[MCForAll] " + d.id() + ": " + name + " is missing, build the mod again"));
         try (Reader in = Files.newBufferedReader(file)) {
-            List<JsonArray> faces = JsonParser.parseReader(in).getAsJsonObject().getAsJsonArray("faces").asList().stream()
-                    .map(JsonElement::getAsJsonArray)
-                    .filter(f -> !light || variant.glowing().contains(d.rig().bones.get(f.get(0).getAsInt()).name())).toList();
-            int[] bone = new int[faces.size()];
-            boolean[] flat = new boolean[faces.size()];
+            JsonArray faces = JsonParser.parseReader(in).getAsJsonObject().getAsJsonArray("faces");
+            int[] bone = new int[faces.size()], kind = new int[faces.size()];
             float[] numbers = new float[faces.size() * SIZE];
             for (int i = 0; i < bone.length; i++) {
-                JsonArray f = faces.get(i);
+                JsonArray f = faces.get(i).getAsJsonArray();
                 bone[i] = f.get(0).getAsInt();
-                flat[i] = f.get(1).getAsInt() != 0;
+                kind[i] = f.get(1).getAsInt();
                 for (int k = 0; k < SIZE; k++) numbers[i * SIZE + k] = f.get(k + 2).getAsFloat();
             }
-            return new Faces(bone, flat, numbers, light);
+            return new Faces(bone, kind, numbers, false);
         } catch (IOException e) {
             throw new IllegalStateException("[MCForAll] cannot read the model of " + d.id(), e);
         }
@@ -88,28 +109,39 @@ final class Faces extends ModelPart.Cube {
         int whole = seen >= SOLID ? color : Math.round((color >>> 24) * seen) << 24 | color & 0xFFFFFF;
         // Vanilla models hang upside down from 1.5 blocks above the feet, files stand on the ground
         Matrix4f model = new Matrix4f(at.pose()).translate(0, 1.5f, 0).scale(1 / 16f, -1 / 16f, 1 / 16f);
-        Matrix4f[] bones = pose.matrices();
-        Matrix3f[] turns = new Matrix3f[bones.length];
-        for (int i = 0; i < bones.length; i++) {
-            boolean gone = hidden != null && hidden[i] || Math.abs(bones[i].determinant3x3()) < 1e-9f;
-            bones[i] = gone ? null : model.mul(bones[i], new Matrix4f());
-            if (!gone) turns[i] = bones[i].normal(new Matrix3f());
-        }
-        Vector3f p = new Vector3f(), normal = new Vector3f();
+        Matrix4f[] bones = pose.still();
+        boolean closed = seen >= SOLID && color >>> 24 == 255 && fromAnEye();
+        Matrix4f m = new Matrix4f(), back = new Matrix4f();
+        Matrix3f turn = new Matrix3f();
+        Vector3f p = new Vector3f(), normal = new Vector3f(), eye = new Vector3f();
+        int now = -1, tint = whole;
+        float clear = 0;
+        boolean gone = true, outside = false;
         for (int i = 0; i < bone.length; i++) {
-            int b = bone[i], n = i * SIZE;
-            Matrix4f m = bones[b];
-            if (m == null) continue;
-            int tint = whole;
-            if (light) {
-                int l = pose.rig.bones.get(b).light();
-                float strength = (l < 0 ? 1f : pose.lights[l]) * seen;
-                if (strength <= 0.01f) continue;
-                tint = Light.color(strength);
+            int n = i * SIZE;
+            if (bone[i] != now) {                         // those of one bone come after each other
+                now = bone[i];
+                gone = hidden != null && hidden[now] || Math.abs(bones[now].determinant3x3()) < 1e-9f;
+                if (!gone && light) {
+                    int l = pose.rig.bones.get(now).light();
+                    float strength = (l < 0 ? 1f : pose.lights[l]) * seen;
+                    gone = strength <= 0.01f;
+                    tint = Light.color(strength);
+                }
+                if (!gone) {
+                    model.mul(bones[now], m).normal(turn);
+                    m.invertAffine(back).getTranslation(eye);             // where the eye is among the numbers of this bone
+                    clear = CLEAR / (float) Math.sqrt(Math.min(m.getColumn(0, p).lengthSquared(), Math.min(m.getColumn(1, p).lengthSquared(), m.getColumn(2, p).lengthSquared())));
+                }
             }
-            turns[b].transform(normal.set(numbers[n + 12], numbers[n + 13], numbers[n + 14])).normalize();
-            // Both sides of a box without thickness are in the same place: only the one that faces the eye counts
-            if (flat[i] && m.transformPosition(p.set(numbers[n], numbers[n + 1], numbers[n + 2])).dot(normal) > 0) continue;
+            if (gone) continue;
+            if (kind[i] == SKIN) {
+                if (before(i, eye) < 0) continue;
+            } else if (kind[i] != 0 && closed) {
+                if (kind[i] == FIRST) outside = outside(i, eye, clear);
+                if (outside && before(i, eye) < -clear) continue;
+            }
+            turn.transform(normal.set(numbers[n + 12], numbers[n + 13], numbers[n + 14])).normalize();
             for (int corner = 0; corner < 4; corner++) {
                 int c = n + corner * 3;
                 m.transformPosition(p.set(numbers[c], numbers[c + 1], numbers[c + 2]));
@@ -117,5 +149,28 @@ final class Faces extends ModelPart.Cube {
                         overlay, lightCoords, normal.x, normal.y, normal.z);
             }
         }
+    }
+
+    /** How far the eye is before this face, and below 0 when it sees the back. */
+    private float before(int face, Vector3f eye) {
+        int n = face * SIZE;
+        return (eye.x - numbers[n]) * numbers[n + 12] + (eye.y - numbers[n + 1]) * numbers[n + 13] + (eye.z - numbers[n + 2]) * numbers[n + 14];
+    }
+
+    /** Whether the eye is outside the closed box that begins with this face. From inside there are only backs to see, and then they count. */
+    private boolean outside(int first, Vector3f eye, float clear) {
+        for (int i = first; i < kind.length && (i == first || kind[i] == CLOSED); i++) {
+            if (before(i, eye) > clear) return true;
+        }
+        return false;
+    }
+
+    /** Whether it is seen from the origin, as in the world. Not in a screen, where nothing gets smaller further away, and not for the shadows of a shader pack. */
+    private static boolean fromAnEye() {
+        //? if >=1.21.3
+        return RenderSystem.getProjectionType() == ProjectionType.PERSPECTIVE && !ShaderPack.used();
+        //? else
+        //~ return RenderSystem.getVertexSorting() == com.mojang.blaze3d.vertex.VertexSorting.DISTANCE_TO_ORIGIN && !ShaderPack.used();
+        //? end
     }
 }

@@ -18,9 +18,8 @@ final class GlowLayer extends RenderLayer<CarriedState, CarriedModel> {
 
     GlowLayer(CarriedRenderer renderer, EntityDefinition definition) {
         super(renderer);
-        this.model = new CarriedModel(Faces.all(definition, true));
-        this.pictures = definition.variants().stream().map(v -> v.glowing().isEmpty() ? null
-                : definition.id().withPath(p -> "textures/entity/" + v.file(definition.id()) + "_glow.png")).toArray(Identifier[]::new);
+        this.model = new CarriedModel(Faces.lights(definition, renderer.getModel().variants));
+        this.pictures = definition.variants().stream().map(v -> v.glowing().isEmpty() ? null : v.picture(definition.id(), "_glow.png")).toArray(Identifier[]::new);
     }
 
     //? if >=1.21.9

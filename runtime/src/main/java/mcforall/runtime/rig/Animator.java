@@ -32,6 +32,15 @@ public final class Animator {
     private final float[] speeds;                      // of every value of a bone, per second
     private final float[] drift;                       // the same at the moment that its fade began
 
+    // The pose itself waits until somebody asks for it: most creatures on a server walk around while nobody does
+    private boolean waits;                             // the last moment has no pose yet
+    private boolean missed;                            // nor has the one before that, which is then the clips alone at these times
+    private boolean settled;                           // nothing fades any more
+    private double baseBefore, actionBefore;
+    private double step;                               // seconds since the moment before
+    private boolean first;
+    private Sway sway;                                 // of that moment, or null
+
     private double last = Double.NaN;
     private int base = -1;
     private int baseRun;
@@ -83,8 +92,16 @@ public final class Animator {
         }
     }
 
-    /** The pose after the last update. It is reused, so copy it to keep it. */
+    /** The pose at the moment of the last {@link #update} or {@link #go}. It is reused, so copy it to keep it. */
     public Pose pose() {
+        if (!waits) return out;
+        waits = false;
+        if (missed) {
+            clips(baseBefore, actionBefore);
+            target.copyTo(plain);
+            missed = false;
+        }
+        blend();
         return out;
     }
 
@@ -169,9 +186,25 @@ public final class Animator {
 
     /** {@code sway}: how the body answers to its real movement, already brought to this moment, or null. {@code flying}: its base is a clip of flying. */
     public Pose update(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
-        boolean first = Double.isNaN(last);
-        double step = first ? 0 : Math.clamp(now - last, 0.0, 0.5);
+        go(s, now, speed, lookYaw, lookPitch, sway, flying);
+        return pose();
+    }
+
+    /** The same without the pose: that is worked out when somebody asks for {@link #pose}. The poses that come later are the same whether anybody did or not. */
+    public void go(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
+        double passed = Double.isNaN(last) ? 0 : Math.clamp(now - last, 0.0, 0.5);
+        Rig.Clip acting = clip(action);
+        boolean ends = acting != null && (s.action() < 0 || acting.loop().equals("once") && actionTime + passed >= acting.length());
+        boolean change = ends || s.posed() || s.base() != base || s.sequence() != sequence;
+        if (change || !settled) pose();                                     // a fade begins where it was, and goes on from there
+        else missed = waits;
+        if (change) settled = false;
+        first = Double.isNaN(last);
+        step = passed;
         last = first ? now : Math.max(now, last);
+        baseBefore = baseTime;
+        actionBefore = actionTime;
+        this.sway = sway;
 
         if (s.posed()) {
             plain.rest();
@@ -187,7 +220,8 @@ public final class Animator {
             for (Fade[] all : new Fade[][]{fades, lightFades}) for (Fade f : all) f.next = BLEND;
             sequence = s.sequence();
             action = -1;
-            return out;
+            settled = false;
+            return;
         }
 
         Rig.Clip ground = clip(s.base());
@@ -210,11 +244,22 @@ public final class Animator {
             action = -1;
             over = null;
         }
+        head(over != null ? over : ground, first ? 1.0 : 1 - Math.exp(-step * 9), lookYaw, lookPitch);
+        waits = true;
+    }
 
+    /** What the clips alone say, at so many seconds in each. */
+    private void clips(double base, double acting) {
+        Rig.Clip ground = clip(this.base), over = clip(action);
         target.rest();
-        if (ground != null) target.apply(ground, ground.time(baseTime));
-        if (over != null) target.apply(over, over.time(actionTime));
+        if (ground != null) target.apply(ground, ground.time(base));
+        if (over != null) target.apply(over, over.time(acting));
+    }
 
+    private void blend() {
+        Rig.Clip ground = clip(base), over = clip(action);
+        clips(baseTime, actionTime);
+        settled = true;
         for (int b = 0; b < source.length; b++) {
             int mine = over != null && over.moves()[b] ? ACTION + sequence : baseRun;
             if (mine != source[b]) {
@@ -224,7 +269,8 @@ public final class Animator {
                 fades[b].turn(source[b], mine, mine >= ACTION ? over : ground);
                 source[b] = mine;
             }
-            float w = weight(since[b], fades[b].now), on = carried(last - since[b], fades[b].now);
+            float w = weight(since[b], fades[b].now), on = w >= 1f ? 0 : carried(last - since[b], fades[b].now);
+            settled &= w >= 1f;
             for (int k = b * Rig.CHANNELS; k < (b + 1) * Rig.CHANNELS; k++) {
                 float was = plain.values[k], left = from.values[k] + (k % Rig.CHANNELS < 6 ? drift[k] * on : 0);       // a size does not go on
                 plain.values[k] = w >= 1f ? target.values[k] : left + (target.values[k] - left) * w;
@@ -240,23 +286,23 @@ public final class Animator {
                 lightSource[l] = mine;
             }
             float w = weight(lightSince[l], lightFades[l].now);
+            settled &= w >= 1f;
             plain.lights[l] = from.lights[l] + (target.lights[l] - from.lights[l]) * w;
         }
         plain.copyTo(out);
-        turnHead(over != null ? over : ground, first ? 1.0 : 1 - Math.exp(-step * 9), lookYaw, lookPitch);
-        if (sway != null) sway.apply(out);
-        return out;
-    }
-
-    private void turnHead(Rig.Clip playing, double ease, float lookYaw, float lookPitch) {
-        if (look.bones().length == 0) return;
-        follow += (float) (((playing != null ? playing.look() : 1f) - follow) * ease);
-        yaw += (float) ((Math.clamp(lookYaw, -look.yaw(), look.yaw()) - yaw) * ease);
-        pitch += (float) ((Math.clamp(lookPitch, -look.pitch(), look.pitch()) - pitch) * ease);
         for (int i = 0; i < look.bones().length; i++) {
             float w = look.weights()[i] * follow;
             out.turn(look.bones()[i], pitch * w, yaw * w, 0);
         }
+        if (sway != null) sway.apply(out);
+    }
+
+    /** Where its head is on the way to where it wants to look. */
+    private void head(Rig.Clip playing, double ease, float lookYaw, float lookPitch) {
+        if (look.bones().length == 0) return;
+        follow += (float) (((playing != null ? playing.look() : 1f) - follow) * ease);
+        yaw += (float) ((Math.clamp(lookYaw, -look.yaw(), look.yaw()) - yaw) * ease);
+        pitch += (float) ((Math.clamp(lookPitch, -look.pitch(), look.pitch()) - pitch) * ease);
     }
 
     private Rig.Clip clip(int i) {

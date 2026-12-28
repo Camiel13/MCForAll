@@ -55,19 +55,18 @@ final class Horizon {
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             ServerPlayer player = connection.javaUuid() == null ? null : level.getServer().getPlayerList().getPlayer(connection.javaUuid());
             if (player == null || player.level() != level) continue;
-            Vec3 eye = null;
+            Vec3 eye = Scenes.view(player).at();
             for (int id : creatures) {
                 if (!(level.getEntity(id) instanceof CarriedMob m)) continue;
                 Map<Integer, Shown> mine = shown.get(player.getUUID());
                 Shown s = mine == null ? null : mine.get(id);
-                if (s == null && player.distanceToSqr(m) < (EDGE - 8) * (EDGE - 8) && Scenes.view(player).at().distanceToSqr(m.position()) < (EDGE - 8) * (EDGE - 8)) continue;
+                if (s == null && player.distanceToSqr(m) < (EDGE - 8) * (EDGE - 8) && eye.distanceToSqr(m.position()) < (EDGE - 8) * (EDGE - 8)) continue;
                 if (Math.max(m.getBbHeight(), m.getBbWidth() + 2 * m.definition().span() * m.getScale()) < LARGE) continue;      // with its wings
                 GeyserEntity entity = connection.entities().byJavaId(id);
                 if (entity == null) {
                     if (mine != null) mine.remove(id);
                     continue;
                 }
-                if (eye == null) eye = Scenes.view(player).at();
                 Vec3 middle = m.getBoundingBox().getCenter();
                 double share = m.isPassenger() || m.isVehicle() || !m.isAlive() && s == null ? 1 : share(eye, middle);
                 if (s == null) {

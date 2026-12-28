@@ -31,6 +31,7 @@ public final class BedrockRubble extends FallingBlockEntity {
     private final float size;
     private final int block;
     private volatile Look look;
+    private boolean lies;                                    // it lies still, and everybody has heard where
 
     /** {@code block}: its number in the pack. x, y, z: its size in blocks. */
     public record Look(int block, Quaternionf turn, float x, float y, float z) {}
@@ -93,6 +94,9 @@ public final class BedrockRubble extends FallingBlockEntity {
     public void tick() {
         if (piece.isRemoved()) discard();
         else {
+            boolean still = piece.body().asleep() && piece.showing() >= 1;
+            if (still && lies) return;
+            lies = still;
             follow();
             needsSync = true;                              // the game tells the place of a falling block once per second
         }

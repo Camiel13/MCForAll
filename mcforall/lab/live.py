@@ -15,6 +15,7 @@ from ..errors import McfaError
 from ..export.files import json_bytes
 
 PACK = "mcfa_live"
+LOOKS = "client.jars"                                          # what the client files of these mods held at the start: the server jar has no pictures or sounds
 # of an entity, what the game asks once: whether it lives in the wild and how, and the barriers that it put down
 ONCE = ("scenery", "solid")
 CHANGING = ("does", "makes", "fuel")                           # of a block; all else of it is part of the game
@@ -41,6 +42,10 @@ def begin(jars: list[Path]) -> None:
         shutil.rmtree(old, ignore_errors=True)
     folder().mkdir(parents=True)
     _put(folder() / "jars.json", json_bytes([str(j) for j in jars]))
+    (folder() / LOOKS).mkdir()
+    for jar in jars:
+        if jar.name.endswith("-server.jar") and (other := jar.with_name(f"{jar.name[:-11]}-client.jar")).is_file():
+            shutil.copyfile(other, folder() / LOOKS / jar.name)
 
 
 def options() -> str:
@@ -80,13 +85,18 @@ def bedrock_pack(mod) -> "Path | None":
 
 
 def _started_with(mod) -> dict[str, bytes]:
-    """The files of this mod in the jar that the server started with."""
+    """The files of this mod in the jars that the server and the client started with."""
+    def content(jar: Path) -> dict[str, bytes]:
+        with zipfile.ZipFile(jar) as z:
+            return {n: z.read(n) for n in z.namelist() if n.startswith(("mcforall/", "assets/", "data/")) and not n.endswith("/")}
     for jar in json.loads((folder() / "jars.json").read_text()) if (folder() / "jars.json").is_file() else ():
         copy = folder().parent / "server" / "mods" / Path(jar).name
         if copy.is_file():
             with zipfile.ZipFile(copy) as z:
-                if "fabric.mod.json" in z.namelist() and json.loads(z.read("fabric.mod.json"))["id"] == mod.id:
-                    return {n: z.read(n) for n in z.namelist() if n.startswith(("mcforall/", "assets/", "data/")) and not n.endswith("/")}
+                ours = "fabric.mod.json" in z.namelist() and json.loads(z.read("fabric.mod.json"))["id"] == mod.id
+            if ours:
+                looks = folder() / LOOKS / copy.name
+                return {**(content(looks) if looks.is_file() else {}), **content(copy)}
     raise McfaError("lab reload", f"the server does not run {mod.id}", "run `mcfa lab start`")
 
 

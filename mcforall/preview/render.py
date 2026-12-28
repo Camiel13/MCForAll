@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 
 from ..model import ir
 from ..model.pose import Surface, bone_matrices, light_strength, seen
+from ..model.solid import blocks
 
 # Minecraft's two entity lights and how strongly they count
 LIGHTS = [np.array(v) / np.linalg.norm(v) for v in ((0.2, 1.0, -0.7), (-0.2, 1.0, 0.7))]
@@ -47,16 +48,28 @@ def to_world(points: np.ndarray) -> np.ndarray:
     return points * np.array([1, 1, -1]) / 16
 
 
-def faces(model: ir.Model, clip: ir.Clip | None, t: float, flags=None):
-    """Every face as (corner, edge u, edge v, normal, uv rectangle, bone), in blocks."""
-    surface = Surface(model)
-    corners, normals = surface.at(clip, t)
-    corners, normals = to_world(corners), normals * np.array([1, 1, -1])
-    for (p0, p1, p2), normal, uv, i in zip(corners, normals, surface.uv.tolist(), surface.bone):
-        bone = model.bones[i]
-        if not ir.is_visible(bone.visible_when, flags):
-            continue
-        yield p0, p1 - p0, p2 - p0, normal, uv, bone
+_known: list = []
+
+
+def surface_of(model: ir.Model) -> tuple[Surface, np.ndarray]:
+    """The surface of a finished model, and per face the number of its closed box, or -1. A sheet and a film draw the same few models again and again, so the last ones are kept."""
+    boxes = [c for b in model.bones for c in b.cubes]
+    for m, texture, had, *found in _known:
+        if m is model and texture is model.texture and len(had) == len(boxes) and all(a is b for a, b in zip(had, boxes)):
+            return found[0], found[1]
+    surface, number = Surface(model), {box: i for i, box in enumerate(sorted(blocks(model)))}
+    closed = np.array([number.get((i, j), -1) for i, j in zip(surface.bone.tolist(), surface.cube.tolist())], int)
+    _known.insert(0, (model, model.texture, boxes, surface, closed))
+    del _known[4:]
+    return surface, closed
+
+
+def hidden_backs(closed: np.ndarray, away: np.ndarray) -> np.ndarray:
+    """Which faces are the back of a closed box that is seen from outside: its front is before them. away: how far the eye is behind each face."""
+    outside = np.zeros(closed.max(initial=-1) + 2, bool)
+    outside[closed[away < -1e-6]] = True
+    outside[-1] = False                                # of all that belong to no closed box
+    return outside[closed] & (away > 1e-6)
 
 
 def render(model: ir.Model, camera: Camera, size=(480, 480), clip: ir.Clip | None = None, t: float = 0.0,
@@ -89,71 +102,82 @@ def layers(model: ir.Model, camera: Camera, size, clip=None, t: float = 0.0, gro
     near = np.zeros((h, w))                            # 1 / distance along the view direction; 0 is infinitely far
     if ground:
         _ground(image, near, eye, right, up, forward, sx, sy, clip.ground if clip else None)
-        floor = near.copy()
     there = 1.0 if plain else seen(clip, t)
     behind = image.copy() if there < 1 else None
     texture = model.texture.astype(np.float32)
     if plain:
         texture[..., :3] = GREY
-    glowing, shown, clear = [], list(faces(model, clip, t, flags=flags)), None
+    surface, closed = surface_of(model)
+    corners, normals = surface.at(clip, t)
+    corners, normals = to_world(corners), normals * np.array([1, 1, -1])
+    first, eu, ev = corners[:, 0] - eye, corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    # A ray through (x, y) hits a face where x*right + y*up + forward = (first + u*eu + v*ev) / depth.
+    m = np.stack([eu, ev, first], -1)
+    shown = np.array([ir.is_visible(b.visible_when, flags) for b in model.bones], bool)[surface.bone] & (np.abs(np.linalg.det(m)) >= 1e-12)
+    if focus is None:                                  # or something before them may be left out
+        shown &= ~hidden_backs(closed, (first * normals).sum(1))
+    order, glowing, clear, floor = np.nonzero(shown)[0], [], None, near.copy() if ground and focus is not None else None
     if focus is not None:                              # first what matters, then the rest, unless that is in the way
-        shown.sort(key=lambda f: f[-1].name not in focus)
-    for p0, eu, ev, normal, (u0, v0, tw, th), bone in shown:
-        if focus is not None and clear is None and bone.name not in focus:
+        rest = np.array([b.name not in focus for b in model.bones], bool)[surface.bone]
+        order = order[np.argsort(rest[order], kind="stable")]
+    inverse = np.linalg.inv(m[order])
+    rays = np.stack([inverse @ right, inverse @ up, inverse @ forward], -1).tolist()
+    windows = _windows(np.stack([first, first + eu, first + ev, first + eu + ev], 1)[order], right, up, forward, k, w, h)
+    lights = np.minimum(1.0, sum(np.maximum(0.0, normals[order] @ v) for v in LIGHTS) * 0.6 + 0.4).tolist()
+    for i, ray, (left, end, top, bottom), light, (u0, v0, tw, th) in zip(order.tolist(), rays, windows, lights, surface.uv[order].tolist()):
+        if focus is not None and clear is None and rest[i]:
             mine = near.copy()
             if ground:
                 mine[mine <= floor] = 0
             clear = 1 / np.maximum(1 / np.where(mine > 0, mine, max(mine.max(), 1e-9)) - ASIDE, 1e-3)
-        # A ray through (x, y) hits the face where x*right + y*up + forward = (p0 - eye + u*eu + v*ev) / depth.
-        m = np.column_stack([eu, ev, p0 - eye])
-        if abs(np.linalg.det(m)) < 1e-12:
+        if left >= end or top >= bottom:
             continue
-        inv = np.linalg.inv(m)
-        cols, rows = _window(np.array([p0, p0 + eu, p0 + ev, p0 + eu + ev]) - eye, right, up, forward, k, w, h)
-        if cols.start >= cols.stop or rows.start >= rows.stop:
-            continue
-        x, y = np.meshgrid(sx[cols], sy[rows])
-        a, b, c = (inv[i] @ right * x + inv[i] @ up * y + inv[i] @ forward for i in range(3))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            u, v = a / c, b / c
-        hit = (c > near[rows, cols] + 1e-7) & (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
+        x, y, before = sx[left:end], sy[top:bottom, None], near[top:bottom, left:end]
+        a, b, c = (dx * x + (dy * y + d) for dx, dy, d in ray)
+        hit = (c > before + 1e-7) & (a >= 0) & (a < c) & (b >= 0) & (b < c)
         if clear is not None:
-            hit &= c < clear[rows, cols]
-        if not hit.any():
+            hit &= c < clear[top:bottom, left:end]
+        rr, cc = np.nonzero(hit)
+        if not len(rr):
             continue
-        ty = v0 + np.minimum((v[hit] * th).astype(int), th - 1)
-        tx = np.minimum((u[hit] * abs(tw)).astype(int), abs(tw) - 1)
+        depth = c[rr, cc]
+        ty = v0 + np.minimum((b[rr, cc] / depth * th).astype(int), th - 1)
+        tx = np.minimum((a[rr, cc] / depth * abs(tw)).astype(int), abs(tw) - 1)
         tx = u0 + tx if tw > 0 else u0 - 1 - tx
         texels = texture[ty, tx]
         solid = texels[:, 3] >= 26                     # the game's cutout limit is alpha 0.1
-        rr, cc = np.nonzero(hit)
-        rr, cc, depth = rr[solid] + rows.start, cc[solid] + cols.start, c[hit][solid]
-        light = min(1.0, sum(max(0.0, float(l @ normal)) for l in LIGHTS) * 0.6 + 0.4)
+        if not solid.all():
+            rr, cc, depth, texels, tx, ty = rr[solid], cc[solid], depth[solid], texels[solid], tx[solid], ty[solid]
+        rr, cc = rr + top, cc + left
         near[rr, cc] = depth
-        image[rr, cc] = texels[solid, :3] * light
+        image[rr, cc] = texels[:, :3] * light
         if model.glow is not None and not plain:
-            added = model.glow[ty, tx][solid]
+            added = model.glow[ty, tx]
             on = added.any(1)
             if on.any():
-                glowing.append((rr[on], cc[on], depth[on], added[on] * light_strength(clip, bone.light, t)))
+                glowing.append((rr[on], cc[on], depth[on], added[on] * light_strength(clip, model.bones[surface.bone[i]].light, t)))
     for rr, cc, depth, added in glowing:               # light goes on top of whatever is in front
         front = depth >= near[rr, cc] - 1e-9
         image[rr[front], cc[front]] += added[front]
     return image if behind is None else behind + (image - behind) * there, near
 
 
-def _window(points, right, up, forward, k, w, h):
-    """Pixel range that a face can cover."""
+def _windows(points, right, up, forward, k, w, h) -> list[list[int]]:
+    """Per face (n, 4 corners, 3) the pixels that it can cover: from and to in the width, and in the height."""
     z = points @ forward
-    if (z <= 0.01).any():
-        return slice(0, w), slice(0, h)
+    near = (z <= 0.01).any(1)
+    z = np.where(near[:, None], 1.0, z)
     x = (points @ right / z / (k * w / h) + 1) / 2 * w
     y = (1 - points @ up / z / k) / 2 * h
-    return (slice(max(0, int(x.min()) - 1), min(w, int(x.max()) + 2)), slice(max(0, int(y.min()) - 1), min(h, int(y.max()) + 2)))
+    out = np.column_stack([np.maximum(0, x.min(1) - 1), np.minimum(w, x.max(1) + 2), np.maximum(0, y.min(1) - 1), np.minimum(h, y.max(1) + 2)]).clip(0, max(w, h)).astype(int)
+    out[near] = 0, w, 0, h
+    return out.tolist()
 
 
 def _ground(image, near, eye, right, up, forward, sx, sy, sides=None):
     """Tiles of a block. sides: how high they are in front, behind, left and right of the middle one, in pixels, when a clip falls on something else than flat ground."""
+    if not any(sides or ()) and not near.any():
+        return _flat(image, near, eye, right, up, forward, sx, sy)
     x, y = np.meshgrid(sx, sy)
     way = [right[a] * x + up[a] * y + forward[a] for a in range(3)]
     front, back, left, beside = (v / 16 for v in sides or (0, 0, 0, 0))
@@ -180,10 +204,26 @@ def _ground(image, near, eye, right, up, forward, sx, sy, sides=None):
             draw(axis, at, lambda gx, gy, gz: (np.abs(gx if axis == 2 else gz) <= 0.5) & (gy >= min(level, 0)) & (gy <= max(level, 0)), STEP)
 
 
+def _flat(image, near, eye, right, up, forward, sx, sy) -> None:
+    """The same for flat ground under an empty picture: a whole row of the picture is equally far away."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        depth = (-1e-4 - eye[1]) / (up[1] * sy + forward[1])
+        rows = np.nonzero((depth > 0) & (depth < 60) & (1 / depth > 0))[0]
+    if not len(rows):
+        return
+    top, bottom = rows[0], rows[-1] + 1
+    d, y = depth[top:bottom, None], sy[top:bottom, None]
+    gx, gz = ((d * right[a]).astype(np.float32) * sx.astype(np.float32) + (eye[a] + d * (up[a] * y + forward[a])).astype(np.float32) for a in (0, 2))
+    hit = (np.abs(gx) < 8) & (np.abs(gz) < 8)
+    tile = (np.floor(gx + 0.5).astype(np.int32) + np.floor(gz + 0.5).astype(np.int32)) & 1
+    np.copyto(image[top:bottom], np.array(GROUND, image.dtype)[tile], where=hit[..., None])
+    np.copyto(near[top:bottom], 1 / d, where=hit)
+
+
 def fit(model: ir.Model, yaw: float, pitch: float, moments=((None, 0.0),), fov: float = 30.0, bones=None, aspect: float = 1.0) -> Camera:
     """The nearest camera in this direction that keeps the model in view at all given (clip, time) moments, right in the middle.
     bones: only these have to be in view. aspect: width of the picture divided by its height."""
-    surface = Surface(model)
+    surface, _ = surface_of(model)
     mine = np.array([bones is None or model.bones[k].name in bones for k in surface.bone], bool)
     if not mine.any():
         mine[:] = True
@@ -265,10 +305,11 @@ def dots(image: Image.Image, camera: Camera, points, color=(255, 30, 30)) -> Ima
 def visible_bones(model: ir.Model, camera: Camera, size) -> dict[str, int]:
     """How many pixels of every bone are in sight, roughly: far faces first, near ones over them."""
     color = {b.name: ((i + 1) & 255, (i + 1) >> 8, 0) for i, b in enumerate(model.bones)}
-    painted, shapes = Image.new("RGB", size), []
-    for p0, eu, ev, _, _, bone in faces(model, None, 0.0):
-        corners = camera.project([p0, p0 + eu, p0 + eu + ev, p0 + ev], size)
-        shapes.append((-float(corners[:, 2].mean()), bone.name, [tuple(c) for c in corners[:, :2]]))
+    painted, (surface, _) = Image.new("RGB", size), surface_of(model)
+    p, p1, p2 = to_world(surface.at(None, 0.0)[0]).swapaxes(0, 1)
+    corners = camera.project(np.stack([p, p1, p1 + (p2 - p), p2], 1).reshape(-1, 3), size).reshape(-1, 4, 3)
+    shapes = [(-far, model.bones[i].name, [tuple(c) for c in at]) for far, i, at in zip(corners[..., 2].mean(1).tolist(), surface.bone.tolist(), corners[..., :2].tolist())
+              if ir.is_visible(model.bones[i].visible_when, None)]
     draw = ImageDraw.Draw(painted)
     for _, name, shape in sorted(shapes):
         draw.polygon(shape, fill=color[name])
