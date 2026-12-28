@@ -55,6 +55,7 @@ mod.entity(
 | `drops=["bone", b.drop("feather", (0, 2), chance=0.5, looting=1)]` | what it leaves behind |
 | `xp=5` | experience for the player who kills it |
 | `wild=b.wild(["plains", "#is_forest"], weight, group, kind, light, height)` | where it appears by itself |
+| `replaces="ender_dragon"` | it comes instead of the dragon of the End: see [below](#instead-of-the-ender-dragon) |
 | `attributes={"armor": 8, "knockback_resistance": 1}` | other numbers of the game |
 | `takes={"fire": 0, "projectile": 0.5, "freezing": 2}` | what kinds of damage count for; with fire at 0 it does not burn |
 | `flinch=12` | how many degrees a blow throws it back for a moment, on top of whatever it does. By itself a small creature a lot and a large one hardly, and one with a clip `hurt` not; `0` for never |
@@ -65,6 +66,39 @@ mod.entity(
 - `/mcfa wild my_mod:mossling` lists the biomes where it lives, and says whether it could appear where you stand, or why not.
 - `/mcfa give my_mod:mossling` gives an item with a picture of the model that puts it in the world; it is with the spawn eggs in creative too.
   Scenery stands straight in its block, with its front to you.
+
+## Instead of the ender dragon
+
+`replaces="ender_dragon"` lets a creature come where the game would put its dragon: in a new End, when somebody calls it back with four crystals, and in a world where the dragon still lives, with the health that it had left.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+m = Model("moth_queen")
+body = m.bone("body", pivot=(0, 14, 0))
+body.box((12, 10, 26), mat.fur("#2a2338"), center=(0, 14, 0))
+head = body.bone("head", pivot=(0, 16, -13)).box((9, 9, 8), mat.fur("#3b3150"), center=(0, 17, -17))
+head.box((2, 3, 1), mat.glow("#c04cff"), center=(3, 18, -21.2)).box((2, 3, 1), mat.glow("#c04cff"), center=(-3, 18, -21.2))
+for side, x in (("left", 1), ("right", -1)):
+    body.bone(f"{side}_wing", pivot=(6 * x, 18, 3)).box((44, 1, 18), mat.membrane("#4a3f63", "#c04cff"), center=(28 * x, 18, 3))
+fly, flap = m.clip("fly", 0.8, loop=True), m.clip("flap", 1.2).mark("gust", 0.6)
+for side, x in (("left", 1), ("right", -1)):
+    fly.rotate(f"{side}_wing", {0: (0, 0, 20 * x), 0.4: (0, 0, -35 * x), 0.8: (0, 0, 20 * x)}, ease="smooth")
+    flap.rotate(f"{side}_wing", {0: (0, 0, 0), 0.5: (0, 0, -50 * x), 0.65: (0, 0, 20 * x), 1.2: (0, 0, 0)}, ease="smooth")
+m.clip("death", 4, loop="hold").move(body, {0: (0, 0, 0), 4: (0, 40, 0)}, ease="smooth").fade({0: 1, 2: 1, 4: 0})
+
+mod.entity("moth_queen", m, width=2, height=1.6, health=250, replaces="ender_dragon", title="Moth Queen", look=head, on_death=fx.explosion(4, "void", strength=0), behavior=[
+    b.fly(speed=13, low=8, high=20), b.wander(fly=1), b.hunt("always", within=64), b.on("low", flag="angry"),
+    b.attack("flap", b.at("gust", to="spot", radius=3, damage=7, push=12, lift=6, effect=fx.wave(3, "#c04cff")), range=(0, 24), cooldown=3)])
+```
+
+- **What stays as it is**: the bar at the top, with its name and health, the music, the portal, the egg, the gateways, the experience, both advancements and calling it back. So leave out `b.boss()`. `xp` and `drops` come on top of that.
+- **What it brings itself**: everything else. Crystals do not heal it, and nothing happens to it when one breaks. The dragon breaks blocks; yours only with a blast that does (`fx.explosion(3, blocks=True)`).
+- **When the portal opens**: at the end of its clip `death`.
+- It cannot `become` something else, for the fight would go on without it: give it phases with a flag. One mod can have one such creature, and with two of those mods the first one comes.
+- **Dragon's breath** goes into a bottle when the cloud is its own: `run="data modify entity @e[type=area_effect_cloud,distance=..9,limit=1,sort=nearest] Owner set from entity @s UUID"`.
+- Looking at it through a spyglass does not give "Is It a Plane?": that asks for the dragon of the game.
+- `/summon ender_dragon` still gives the dragon of the game. When this mod is taken away, that one comes back within a minute.
 
 ## When this happens, do that
 

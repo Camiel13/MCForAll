@@ -213,6 +213,7 @@ class Entity:
     flinch: "float | None" = None                      # degrees that a blow throws it back, or None for what fits its size
     sways: list = field(default_factory=list)          # (names of bones, the way that they point): what swings after its body
     weight: float = 1.0                                # how heavy it moves, 1 for what fits its size
+    replaces: "str | None" = None                      # the creature of the game that it comes instead of: "ender_dragon"
 
     def ways(self) -> list:
         """Every way that it can look: first its own model, without a name."""

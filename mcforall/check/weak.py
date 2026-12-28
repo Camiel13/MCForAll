@@ -411,7 +411,7 @@ def behavior(mod: Mod, e: ir.Entity) -> list[str]:
             out.append("without behavior.hunt() it only fights who its owner fights")
     elif not types & {"mcforall:flee", "mcforall:tame", "mcforall:ride"} and "hurt" not in events:
         out.append("it does not mind being hurt: flee(), hunt() with an attack, or on(\"hurt\", ...)")
-    if not e.wild and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for _, p in s.every() for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
+    if not e.wild and not e.replaces and not any(who.removeprefix(f"{mod.id}:") == e.name for s in mod.structures.values() for _, p in s.every() for who, _, _ in p.entities) and not any(b.params.get("summon") in (e.name, f"{mod.id}:{e.name}") or b.params.get("become") in (e.name, f"{mod.id}:{e.name}")
                               for b in mod._deeds()):
         out.append("it never appears by itself: wild=behavior.wild([...]) says where it lives")
     return out

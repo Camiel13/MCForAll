@@ -310,7 +310,8 @@ class Mod:
 
     def entity(self, name: str, model, width: float = 0.9, height: float = 0.9, health: "float | None" = None, speed: float = 0.25,
                default_clip: str | None = None, seats=(), moves: dict | None = None, look=None, behavior=(), hitboxes=(),
-               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None, sways=None, weight: float = 1.0) -> Entity:
+               on_death=None, effects=(), title=None, voice=None, drops=(), xp: int = 0, wild=None, attributes=None, takes=None, alive: "bool | None" = None, variants=None, sizes=(1, 1), flinch: "float | None" = None, sways=None, weight: float = 1.0,
+               replaces: "str | None" = None) -> Entity:
         """Add an entity that players can summon as `<mod id>:<name>`: a creature, or a thing such as a chair, a cart or a rock.
 
         alive: True is a creature. False is a thing: a blow does not turn it red or make it cry out, it does not push anybody and nobody pushes it, nothing poisons, freezes
@@ -338,7 +339,9 @@ class Mod:
         as `(0.85, 1.15)` times the model, for one size `1.5`. behavior.breed lets them have young. flinch: how many degrees a blow throws it back for a moment, on top of whatever it does, 0 to 45; by itself a small creature a lot,
         a large one a little, and none that has a "hurt" clip. sways: what swings after its real movement, on top of every clip: bones or chains such as `[tail, left_ear, right_ear]`; by itself every
         `rig.chain` that points back or down, and `()` is none. weight: how heavy it moves: how long it takes to get going and to halt, how far it leans into a bend and gives way when it lands. 1 is what fits
-        its size, 2 twice as heavy, 0 none of that. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
+        its size, 2 twice as heavy, 0 none of that. replaces: "ender_dragon" lets it come instead of the dragon of the End, in new worlds and in those where the dragon still lives. The bar with its health and name, the music, the portal,
+        the egg, the gateways, the experience and calling it back with four crystals stay as they are; `xp` comes on top. It brings its own behavior: crystals do nothing for it by themselves. For any other creature, `wild` lets
+        yours appear. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached, Lively
         from .fx.effect import Effect
@@ -393,6 +396,7 @@ class Mod:
                                      wild=_wild(where, wild), attributes=_attributes(where, attributes), takes=_takes(where, takes or {}), alive=alive, variants=_variants(where, baked, variants), sizes=_sizes(where, sizes), flinch=flinch,
                                      sways=_sways(where, baked, sways, look), weight=float(weight) if isinstance(weight, (int, float)) and 0 <= weight <= 5 else _heavier(where, weight))
         _enliven(where, self.entities[name], lively)
+        self.entities[name].replaces = _replaces(where, replaces, alive, behavior, self.entities)
         if flinch and not alive:
             raise McfaError(where, "flinch is for a creature, and this is a thing", "add alive=True, or leave flinch out")
         if flinch and (not isinstance(flinch, (int, float)) or not 0 < flinch <= 45 or self.entities[name].turns_freely()):
@@ -878,6 +882,22 @@ def _variants(where, model, variants) -> list:
                             "make both with one function that only changes boxes and materials: the bones, their places and visible_when stay the same")
         out.append(Variant(name, baked, float(weight)))
     return out
+
+
+def _replaces(where: str, replaces: "str | None", alive: bool, behavior: list, others: dict) -> "str | None":
+    if replaces is None:
+        return None
+    if not isinstance(replaces, str) or replaces.removeprefix("minecraft:") != "ender_dragon":
+        raise McfaError(where, f"replaces={replaces!r} is not possible", 'use "ender_dragon"; any other creature of the game stays, and wild=behavior.wild([...]) lets yours live beside it')
+    if not alive:
+        raise McfaError(where, "the ender dragon is a creature, and this is a thing", "give it a behavior such as fly() and hunt(), or alive=True")
+    if any(getattr(b, "type", None) == "mcforall:boss" for b in behavior):
+        raise McfaError(where, "it would have two bars: the fight of the End shows one already", "leave out behavior.boss()")
+    if any(b.params.get("become") for b in behavior if getattr(b, "type", None) == "mcforall:on"):
+        raise McfaError(where, "what comes instead of the ender dragon cannot become something else: the fight of the End would wait for the first one", 'use a flag for its phases: on("low", flag="angry")')
+    if other := next((n for n, e in others.items() if e.replaces and e.name != where.split("'")[1]), None):
+        raise McfaError(where, f"{other!r} comes instead of the ender dragon already", "leave replaces= out of one of them")
+    return "ender_dragon"
 
 
 def _sizes(where, sizes) -> "tuple[float, float]":

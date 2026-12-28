@@ -408,6 +408,7 @@ def run(mods: list, words: "list[str] | None" = None, speed: float = 1.0, checks
                         checks.check(title, False, f"tests/{path.name}: {name} expects nothing; end it with t.expect(...)")
     finally:
         trial.close()
+        trial.cmd(f"tp {lab.VIEWER} 0.5 {G} 0.5 0 0")        # the last test may have ended in another dimension
         trial.clear()
         trial.setup_viewer()
         trial.cmd("tick rate 20", f"gamemode spectator {lab.VIEWER}", f"clear {lab.VIEWER}")

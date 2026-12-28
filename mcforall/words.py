@@ -19,6 +19,7 @@ WORDS = {
     "Mod.entity(sways=)": "tail ear hair cape secondary_motion jiggle spring follow_through drag inertia overlap",
     "Mod.entity(weight=)": "heavy mass acceleration inertia momentum lean banking tilt smooth",
     "Mod.entity(drops=)": "loot loot_table drop",
+    "Mod.entity(replaces=)": "ender_dragon replace instead_of override vanilla the_end end_fight",
     "Mod.entity(xp=)": "xp experience",
     "Play": "test tests unit_test game_test assert verify quality scenario",
     "item.on(when=)": "condition only_if requires",

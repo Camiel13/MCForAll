@@ -142,3 +142,7 @@
 >=26.4 | \bnew (net\.minecraft\.world\.item\.component\.)?TooltipDisplay\(true, | new $1TooltipDisplay(false, true, 
 >=26.4 | \bnew Slot\((.*?, .*?, .*, .*)\)\); | new Slot($1, Slot.Section.INVENTORY));
 >=26.4 | \bsuper\(of, n, x, y\); | super(of, n, x, y, Section.CONTAINER);
+<=1.21.11 | \bEnderDragonFight\b | EndDragonFight
+<=1.21.11 | \bdragonUUID\(\) | getDragonUUID()
+<=1.21.10 | \bgetGameRules\(\)\.get\(GameRules\.MOB_DROPS\) | getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT)
+<26.2 | \bnet\.minecraft\.advancements\.triggers\.CriteriaTriggers\b | net.minecraft.advancements.CriteriaTriggers

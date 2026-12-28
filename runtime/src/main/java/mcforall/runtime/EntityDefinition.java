@@ -25,7 +25,8 @@ import java.util.Set;
  * deep, or null. {@code visibleWhen}: bone name to flag condition ({@code "flag"} or {@code "!flag"}).
  * {@code life}: how it takes part in the world. {@code smallest, largest}: between which sizes one is made, 1 as the model is.
  * {@code heavy}: ticks that it needs to get up to speed on foot, or 0. {@code roams}: actions that leave its legs alone, so that it can walk on. {@code sway}: how its body answers to its real
- * movement, or null. {@code brisk}: blocks per second when it goes as fast as it can. {@code lively}: parts of it that move by themselves. {@code traits}: what follows from its behavior.
+ * movement, or null. {@code brisk}: blocks per second when it goes as fast as it can. {@code lively}: parts of it that move by themselves. {@code replaces}: the creature of the game that it
+ * comes instead of, or null. {@code traits}: what follows from its behavior.
  */
 public record EntityDefinition(Identifier id, float width, float height, boolean alive, boolean breaks, double health, double speed, List<String> seats,
                                int defaultClip, Map<String, Integer> moves, Animator.Look look, float reach,
@@ -33,8 +34,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span,
-                               float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively, Traits traits) {
-    public static final int FORMAT = 15;
+                               float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively, Identifier replaces, Traits traits) {
+    public static final int FORMAT = 16;
 
     /** What is asked about its behavior in every tick and for every picture, worked out once. {@code types}: of its behaviors. */
     private record Traits(Set<String> types, boolean leans, boolean turnsFreely, boolean hangs, boolean clickable, boolean floats, boolean carries, boolean sized) {
@@ -118,7 +119,8 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 json.has("span") ? json.get("span").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
                 json.has("roams") ? Set.copyOf(strings(json.getAsJsonArray("roams"))) : Set.of(),
                 !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")), json.get("brisk").getAsFloat(),
-                json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList(), Traits.of(behavior, smallest, largest));
+                json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList(),
+                json.has("replaces") ? Identifier.parse(json.get("replaces").getAsString()) : null, Traits.of(behavior, smallest, largest));
     }
 
     private static List<Variant> variants(JsonObject json) {

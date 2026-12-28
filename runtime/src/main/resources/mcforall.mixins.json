@@ -10,7 +10,9 @@
     //~ "LivingEntityAccessor",
     //~ "WornMixin",
     //? end
+    "BottleItemMixin",
     "EnchantmentMixin",
+    "EnderDragonFightMixin",
     "FallingBlockAccessor",
     "JukeboxSongPlayerMixin",
     "BlockItemMixin",

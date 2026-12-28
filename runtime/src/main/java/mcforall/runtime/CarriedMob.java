@@ -107,6 +107,7 @@ public class CarriedMob extends PathfinderMob {
     private BodyPart[] parts;
     private boolean hitPart;
     private Scenery scenery;
+    private EndFight fight;                                // when it comes instead of the ender dragon
     private UUID owner;
     private boolean wild;                                  // it appeared by itself
     private UUID served;                                   // the player whose main hand just did something here
@@ -140,12 +141,24 @@ public class CarriedMob extends PathfinderMob {
         if (level.isClientSide()) return;
         EntityDefinition d = definition();                 // what it was before comes over this when it is loaded
         look();
+        if (d.replaces() != null) fight = new EndFight();
         if (d.smallest() != 1 || d.largest() != 1) size(d.smallest() + getRandom().nextFloat() * (d.largest() - d.smallest()));
     }
 
     @Override
     protected net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose) {
         return Live.on() ? CarriedTypes.size(definition()) : super.getDefaultDimensions(pose);
+    }
+
+    /** Its part in the fight of the End, or null when it does not come instead of the dragon. */
+    EndFight fight() {
+        return fight;
+    }
+
+    /** The dragon of the End does not leave through a gateway either. */
+    @Override
+    public boolean canUsePortal(boolean passenger) {
+        return fight == null && super.canUsePortal(passenger);
     }
 
     /** Choose a variant when it has none. */
@@ -1023,6 +1036,7 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     public void die(DamageSource source) {
+        if (fight != null && !isRemoved() && !dead) fight.dies(this, source);
         super.die(source);
         EntityDefinition d = definition();
         if (d.deaths().isEmpty()) return;
@@ -1048,14 +1062,18 @@ public class CarriedMob extends PathfinderMob {
         EntityDefinition d = definition();
         if (d.deaths().isEmpty() && !thing()) {
             super.tickDeath();
+            if (fight != null && isRemoved() && level() instanceof ServerLevel level) fight.dead(this, level);
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
         if (++deathTime == 1) ejectPassengers();
-        if (deathTime >= (d.deaths().isEmpty() ? 0 : (dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies).length() * 20 + 6) && level() instanceof ServerLevel level && !isRemoved()) {
+        float ends = d.deaths().isEmpty() ? 0 : (dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies).length() * 20 + 6;
+        if (fight != null && level() instanceof ServerLevel level && !isRemoved()) fight.dying(this, level, Mth.ceil(ends) - deathTime);
+        if (deathTime >= ends && level() instanceof ServerLevel level && !isRemoved()) {
             if (d.onDeath() != null) Effects.play(level, d.onDeath(), getBoundingBox().getCenter().subtract(0, getBbHeight() * 0.3, 0), new Vec3(0, 1, 0), 1f, this);
             else level.broadcastEntityEvent(this, (byte) 60);
             remove(RemovalReason.KILLED);
+            if (fight != null) fight.dead(this, level);
         }
     }
 
@@ -1066,6 +1084,7 @@ public class CarriedMob extends PathfinderMob {
         if (scenery != null) scenery.save(out);
         if (owner != null) out.putString("mcforall_owner", owner.toString());
         if (wild) out.putBoolean("mcforall_wild", true);
+        if (fight != null && fight.ours()) out.putBoolean("mcforall_fight", true);
         String known = memory().write();
         if (!known.isEmpty()) out.putString("mcforall_memory", known);
         if (definition().sized()) out.putFloat("mcforall_size", size);
@@ -1081,6 +1100,7 @@ public class CarriedMob extends PathfinderMob {
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
         wild = in.getBooleanOr("mcforall_wild", false);
+        if (fight != null) fight.ours(in.getBooleanOr("mcforall_fight", false));
         memory().read(in.getStringOr("mcforall_memory", ""));
         if (definition().sized()) size(in.getFloatOr("mcforall_size", size));
         owner = in.getString("mcforall_owner").map(raw -> {
@@ -1317,6 +1337,8 @@ public class CarriedMob extends PathfinderMob {
         go(level().isClientSide() ? 0f : 1f);          // a client is at the beginning of this tick: a pose does not go back, so after its end every picture in between would be the same
         moveParts();
         if (level() instanceof ServerLevel level) {
+            if (fight != null) fight.tick(this, level);
+            if (isRemoved()) return;
             playCues(level);
             if (tickCount <= 1 && body != null && getAttached(McForAll.TURN) instanceof Quaternionfc lay) body.lay(new Quaternionf(lay));
             if (behaviors != null) for (Behavior b : behaviors) {

@@ -124,7 +124,7 @@ def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -
     """What the runtime needs to know about one entity. shared: of a variant that looks the same as another, the name of the files with the pictures of both."""
     look = e.look or ir.Look([])
     return {
-        "format": 15,
+        "format": 16,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -153,6 +153,7 @@ def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -
                       **({"looks": shared[v.name]} if v.name in (shared or {}) else {})} for v in e.ways()], "sizes": numbers(e.sizes),
         "flinch": number(e.flinches()), "heavy": number(ir.heavy(e)), "roams": ir.roams(e), "sway": _sway(e), "brisk": number(brisk(e)),
         "lively": [_lively(s) for s in shapes(e)],
+        **({"replaces": f"minecraft:{e.replaces}"} if e.replaces else {}),
     }
 
 
