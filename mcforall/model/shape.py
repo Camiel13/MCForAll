@@ -459,9 +459,18 @@ def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0
 
 @dataclass
 class Mouth:
-    """What shape.mouth or shape.jaws made. jaw: the bone that opens; turn it with +X in clips, 20 to 40 degrees is wide open. tip: the foremost point of the upper jaw, for a locator."""
+    """What shape.mouth or shape.jaws made. jaw: the bone that opens; turn it with +X in clips, 20 to 40 degrees is wide open. tip: the foremost point of the upper jaw, for a locator.
+    breath: the place between the jaws when they are open, for a locator where fire, a beam or a thing that it spits comes from: `head.locator("mouth", jaws.breath)`. Open the jaw in the
+    clip before it comes: a closed mouth hides that place, and at the tip it seems to come out of the nose."""
     jaw: Bone
     tip: "tuple | None" = None
+    breath: "tuple | None" = None
+
+
+def _breath(hinge, ahead, length: float) -> tuple:
+    """Between two jaws that are about 28 degrees open, behind their front teeth."""
+    far = length * 0.7
+    return tuple(float(v) for v in np.array(hinge, float) + np.array(ahead, float) * far - np.array((0, far * math.tan(math.radians(14)), 0)))
 
 
 def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, inside=None, teeth=None, count: int = 4, bite: "float | None" = None,
@@ -472,7 +481,7 @@ def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, i
     height: of the jaw in pixels; it runs forward from the hinge. Keep it a little narrower than the snout. inside: material of the
     mouth (default dark red). teeth: material, or None for a mouth without teeth; count: per side, bite: how long they are (default 1.4, and less than the
     height of the jaw, so that they do not stick out below it).
-    `lite` leaves out the teeth. Returns a Mouth with `.jaw`. Example: m = shape.mouth(head, (0, 18, -8), 5, 9, SKIN, teeth=mat.horn())
+    `lite` leaves out the teeth. Returns a Mouth with `.jaw` and `.breath`. Example: m = shape.mouth(head, (0, 18, -8), 5, 9, SKIN, teeth=mat.horn())
     """
     x, y, z = hinge = vec(hinge, f"mouth on bone {head.name!r} hinge")
     _above_zero(f"mouth on bone {head.name!r}", width=width, length=length, height=height)
@@ -481,7 +490,7 @@ def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, i
     front = z - length
     settle(jaw, (width, height, length + 1), skin, (x, y - STEP - height / 2, z - length / 2 + 0.5))
     if head.model.detail == ir.Detail.LITE:
-        return Mouth(jaw)
+        return Mouth(jaw, breath=_breath(hinge, (0, 0, -1), length))
     # Both plates look into the mouth: one on the jaw, one under the snout, with a slit in between that closes behind the lips
     lip = max(0.4, width * 0.12)
     settle(jaw, (width - 2 * lip, 0.5, length - 2 * lip), inside, (x, y - 0.2, z - length / 2 + lip))
@@ -493,7 +502,7 @@ def mouth(head, hinge, width: float, length: float, skin, height: float = 2.0, i
             for side in (1, -1):
                 ends = [(x + side * edge, y, first + shift), (x + side * edge, y, last + shift)]
                 row(bone, ends, [(thick, long, thick), (thick * 0.9, long * 0.6, thick * 0.9)], teeth, out=(0, up, 0), count=count)
-    return Mouth(jaw)
+    return Mouth(jaw, breath=_breath(hinge, (0, 0, -1), length))
 
 
 def jaws(head, sections, material, lower=None, share: float = 0.36, hook: float = 0.0, short: float = 0.0, inside=None, teeth=None, count: int = 5, bite: "float | None" = None,
@@ -504,7 +513,7 @@ def jaws(head, sections, material, lower=None, share: float = 0.36, hook: float 
     a bone of its own that turns at the first section. lower: material of the lower half (default the same). share: how much of the height it has, a number, or a list from the head to the tip.
     hook: pixels that the tip of the upper half bends down over the lower one: 0 for a duck, about the height of the beak for an eagle or a parrot. short: pixels that the lower half ends before
     the upper one. inside: material of the mouth (default dark red). teeth: material, or None. count: teeth per side. bite: how long they are. round: how much of the edges is taken off, 0 to 0.4.
-    `lite` leaves out the teeth. Returns a Mouth with `.jaw` and `.tip`. The skull above it is yours: shape.loft or shape.round. Example, an eagle:
+    `lite` leaves out the teeth. Returns a Mouth with `.jaw`, `.tip` and `.breath`. The skull above it is yours: shape.loft or shape.round. Example, an eagle:
     `shape.jaws(head, [((0, 19, -9), 3, 3.4), ((0, 18.9, -11.5), 2.4, 2.8), ((0, 18.4, -13), 1.6, 2)], mat.horn("#d8a020"), hook=2)`; a wolf:
     `shape.jaws(head, [((0, 17, -14), 4.4, 4.2), ((0, 16.6, -17), 3.4, 3.4), ((0, 16.4, -20), 2.6, 2.6)], FUR, teeth=mat.horn())`
     """
@@ -573,7 +582,7 @@ def jaws(head, sections, material, lower=None, share: float = 0.36, hook: float 
                         places.append(tuple(middle + side * hand * (broad / 2 - thick / 2 - (STEP if bone is jaw else -STEP))))
                         sizes.append((thick, long * (1.0 if k in (0, 1) else 0.7), thick))
                     row(bone, places, sizes, teeth, out=(0, sign, 0))
-    return Mouth(jaw, tip.point)
+    return Mouth(jaw, tip.point, _breath(split[0], ahead, whole - short))
 
 
 def digits(bone, count: int, length: float, thickness: float, material, claw=None, side: str = "front", v: float = -1.0, spread: float = 24.0,

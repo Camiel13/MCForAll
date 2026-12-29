@@ -321,7 +321,7 @@ public final class Swim implements Behavior {
         }
         boolean aims = watches > 0 && --watches >= 0 && watched != null;
         double flat = want.horizontalDistance();
-        move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)), aims ? speed * AIMS : flat > 0.04 ? 0 : Math.max(flat, 1e-3));
+        move(want, walks && goal != null && mob.horizontalCollision && Double.isNaN(top(goal)), aims ? asideAtMost() : flat > 0.04 ? 0 : Math.max(flat, 1e-3));
         if (aims) face(mob, Math.toDegrees(Math.atan2(-(watched.x - mob.getX()), watched.z - mob.getZ())), turn);
         else face(mob, want.horizontalDistance() > 0.02 ? Math.toDegrees(Math.atan2(-want.x, want.z)) : mob.getYRot(), turn);
     }
@@ -337,6 +337,11 @@ public final class Swim implements Behavior {
         face(mob, yaw, turn);
     }
 
+    /** Blocks per tick that it goes sideways or backwards at most while it looks at somebody: something heavy hardly does. */
+    private double asideAtMost() {
+        return speed * AIMS * 5 / Math.max(5, mob.definition().heavy() * mob.getScale());
+    }
+
     /** aside: blocks per tick that it may go sideways or backwards. */
     private void move(Vec3 want, boolean ashore, double aside) {
         Vec3 at = mob.position(), v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
@@ -344,7 +349,7 @@ public final class Swim implements Behavior {
         if (Double.isNaN(top)) top = at.y;
         if (surface) want = new Vec3(want.x, Math.clamp((top - sink * high - at.y) * 0.25, -0.15, 0.25), want.z);
         else want = new Vec3(want.x, Math.min(want.y, Math.max(-0.15, (top - high * 0.9 - at.y) * 0.3)), want.z);
-        v = drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slips > 0 || mob.hurtTime > 0 ? 0.15 : SLIDE, aside);
+        v = drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slips > 0 || mob.hurtTime > 0 ? 0.15 : SLIDE, aside, mob.gains(speed));
         if (slips > 0) slips--;
         // Over the edge of the shore, when there is room above it
         if (ashore && mob.horizontalCollision && top - at.y < high + 0.6

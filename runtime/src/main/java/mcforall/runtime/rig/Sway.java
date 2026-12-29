@@ -51,7 +51,7 @@ public final class Sway {
     private final int[] bones;
     private final float[] at = new float[3], speed = new float[3], after = new float[3];
     private double last = Double.NaN;
-    private float turn, slow, fell, roll, pitch, press, pressing, calm = 1, keen;
+    private float turn, slow, fell, roll, rolling, pitch, pitching, press, pressing, calm = 1, keen;
 
     public Sway(Shape shape, Rig rig) {
         this.shape = shape;
@@ -72,11 +72,18 @@ public final class Sway {
         float most = air ? shape.bank() : shape.lean(), leans = Math.clamp(turn * v * 0.038f, -most, most);
         float tips = air && shape.climb() > 0 ? Math.clamp((float) Math.toDegrees(Math.atan2(w, v + 4)) * shape.climb() * Math.min(1, v / 4), -35f, 25f)
                 : Math.clamp((v - slow) * 1.6f, -shape.nod(), shape.nod());
-        float part = Math.min(1, dt * shape.soft());
         keen += ((aims && air ? 1 : 0) - keen) * Math.min(1, dt * 4);
         if (aims && air && v * v + w * w > 9) tips = Math.clamp((float) Math.toDegrees(Math.atan2(w, Math.max(v, 0.1f))), -88f, 70f);
-        roll += (leans - roll) * part;
-        pitch += (tips - pitch) * Math.min(1, dt * (shape.soft() + 16 * keen));          // quick into it, and as quick flat again on the ground
+        // Without a jerk: slowly at first, and it does not go past it
+        float quick = shape.soft() * 2, less = (float) Math.exp(-quick * dt), off = roll - leans, more = (rolling + quick * off) * dt;
+        rolling = (rolling - quick * more) * less;
+        roll = leans + (off + more) * less;
+        quick = shape.soft() * (2 + 1.4f * keen);                                          // quicker into a dive, and as quick flat again on the ground
+        less = (float) Math.exp(-quick * dt);
+        off = pitch - tips;
+        more = (pitching + quick * off) * dt;
+        pitching = (pitching - quick * more) * less;
+        pitch = tips + (off + more) * less;
         if (dt > 0) {
             if (!air && fell < -1) pressing += Math.min(-fell, 14) * shape.kick();
             fell = air ? w : 0;

@@ -246,6 +246,18 @@ def leaving(e: Entity, c: Clip) -> float:
     return c.blend if c.blend is not None else round(BLEND * min(2.4, max(1.0, max(e.width, e.height) ** 0.5)), 2)
 
 
+def entering(e: Entity, c: Clip) -> float:
+    """Seconds in which it comes from what it did before into this action. Longer for something large, unless the clip hits or is over before that would be done."""
+    slow = leaving(e, Clip(c.name, c.length, c.loop, {}))
+    first = min([c.length * 0.6, *(t for t in c.marks.values() if t > BLEND)])                # what it does before that never waited for its pose
+    return slow if c.loop != "loop" and first >= slow * 1.5 else BLEND
+
+
+def looks(e: Entity) -> float:
+    """How quickly its head follows somebody, per second: something large takes its time."""
+    return round(14 / (1 + heavy(e) / 8), 2)
+
+
 def roams(e: Entity) -> list[str]:
     """The actions that leave its legs alone, so that it can go on walking meanwhile. Legs are the bones with a foot, or else what walking moves and standing does not. An attack that does something
     at its own feet stands still: its warning on the ground would stay behind while the blow goes along."""
@@ -278,7 +290,7 @@ def sway(e: Entity) -> "dict | None":
     swung = {name for names, _ in e.sways for name in names}
     return {"lean": 7 * w / max(1.0, e.width) ** 0.5, "bank": 30 * w / size ** 0.25, "climb": 0.7 * w if flies and not tilts else 0.0, "nod": 0.0 if tilts else 5 * w / size ** 0.25,
             "soft": 7 / size ** 0.5, "spring": swing * swing, "damp": 0.8 * swing, "late": swing * 0.8, "kick": 0.25 * w, "press": falls * falls, "press_damp": falls,
-            "beat": 0.12 if flies and w else 0.0, "middle": e.height / 2 if flies else 0.0, "bones": bones,
+            "beat": 0.12 / size ** 0.5 if flies and w else 0.0, "middle": e.height / 2 if flies else 0.0, "bones": bones,
             "calm": [n for n, c in e.model.clips.items() if c.loop != "loop" and swung & set(c.tracks)], "aims": [n for n, c in e.model.clips.items() if c.aims]}
 
 

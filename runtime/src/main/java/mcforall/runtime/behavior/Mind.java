@@ -400,6 +400,13 @@ public final class Mind implements Behavior, Script.World {
                 mob.getNavigation().stop();
                 mob.teleportTo(at.x, at.y, at.z);
                 mob.resetFallDistance();
+                if (v[1] != null) {
+                    Vec3 way = Orders.spot(v[1]).subtract(at), was = mob.getDeltaMovement();
+                    float yaw = (float) Math.toDegrees(Math.atan2(-way.x, way.z));
+                    mob.setYRot(yaw);
+                    mob.turned();
+                    mob.setDeltaMovement(Vec3.directionFromRotation(0, yaw).scale(was.horizontalDistance()).add(0, was.y, 0));       // as fast as it was, but ahead
+                }
                 yield true;
             }
             case "attack" -> {

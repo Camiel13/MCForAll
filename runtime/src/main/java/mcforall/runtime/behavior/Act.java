@@ -89,7 +89,9 @@ final class Act {
         if (from == null) from = mob.getBoundingBox().getCenter();
         if (effect != null) {
             Vec3 way = at == null ? null : mob.locatorDirection(at);
-            Effects.play(level, effect, from, way == null ? new Vec3(0, 1, 0) : way, 1f, mob);
+            mcforall.runtime.fx.EffectDefinition d = way == null ? null : Effects.get(effect);
+            if (d != null) Effects.out(level, d, from, way, null, mob, at);
+            else Effects.play(level, effect, from, way == null ? new Vec3(0, 1, 0) : way, 1f, mob);
         }
         if (drop != null) mob.drop(level, drop, 0);
         if (summon != null) call(mob, level);

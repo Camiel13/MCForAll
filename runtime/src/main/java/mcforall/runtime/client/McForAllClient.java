@@ -6,6 +6,7 @@ import mcforall.runtime.CarriedTypes;
 import mcforall.runtime.Live;
 import mcforall.runtime.OwnItems;
 import mcforall.runtime.PlacingItem;
+import mcforall.runtime.fx.EffectFromPayload;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.StatusPayload;
 import mcforall.runtime.fx.FogPayload;
@@ -50,6 +51,7 @@ public final class McForAllClient implements ClientModInitializer {
         //~ }
         //? end
         ClientPlayNetworking.registerGlobalReceiver(EffectPayload.TYPE, (payload, context) -> EffectPlayer.receive(payload));
+        ClientPlayNetworking.registerGlobalReceiver(EffectFromPayload.TYPE, (payload, context) -> EffectPlayer.receive(payload));
         ClientPlayNetworking.registerGlobalReceiver(PlacesPayload.TYPE, (payload, context) -> {
             for (PlacesPayload.Place p : payload.places()) if (context.player().level().getEntity(p.id()) instanceof CarriedMob m) m.place(p);
         });

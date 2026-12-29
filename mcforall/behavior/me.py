@@ -126,8 +126,8 @@ class Me(Someone):
         """Come down again; over water or lava that it swims in, into that."""
     def push(self, way):
         """Move at once: a dash, or a blow that throws it back. way: how fast and which way, in blocks per second, such as `(foe.place - me.place).unit * 12`."""
-    def teleport(self, to):
-        """Be somewhere at once, when its body fits. True when that worked. to: the place."""
+    def teleport(self, to, look=None):
+        """Be somewhere at once, when its body fits. True when that worked. to: the place. look: somebody or a place that it looks at from the first moment; without it, it looks the way that it did."""
 
     # ---- what it does ----
     def attack(self, name):

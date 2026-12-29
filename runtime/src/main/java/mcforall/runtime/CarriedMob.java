@@ -653,7 +653,7 @@ public class CarriedMob extends PathfinderMob {
     /** Degrees that its body turns in one tick at most: something small is quick, something large takes its time. */
     public float turning() {
         double w = definition().width() * getScale(), h = definition().height() * getScale();
-        return (float) Math.clamp(22 / Math.sqrt(w * h + 0.3), 5, 24);
+        return (float) Math.clamp(22 / Math.sqrt(w * h + 0.3), 3.5, 24);
     }
 
     /**
@@ -661,7 +661,7 @@ public class CarriedMob extends PathfinderMob {
      * not make it doubt about left or right: it goes on the way that it was turning.
      */
     public float steer(float from, float to, float most) {
-        steering = mcforall.runtime.behavior.Steps.turn(Mth.wrapDegrees(to - from), tickCount - steered > 5 ? 0 : steering, most);
+        steering = mcforall.runtime.behavior.Steps.turn(Mth.wrapDegrees(to - from), tickCount - steered > 5 ? 0 : steering, most, mcforall.runtime.behavior.Steps.quick(most, definition().heavy() * getScale()));
         steered = tickCount;
         return from + steering;
     }
@@ -1321,6 +1321,7 @@ public class CarriedMob extends PathfinderMob {
     }
 
     private static final byte TURNED = 101;
+    private float bodyTurns, bodyOwes;                     // degrees that its body turned in the last tick, and those that it still has to go
     private float looked = Float.NaN;                      // the way it looked when it was last asked, NaN before its first tick
     private int turns;                                     // client: ticks in which its body goes along with it
 
@@ -1370,8 +1371,17 @@ public class CarriedMob extends PathfinderMob {
             scenery.tick(this, level);
         }
         // The game lets a body jump to where it looks. Not when something put it there: then it looks that way at once
-        if (!thing() && !still() && body == null && !isVehicle() && tickCount > 3 && Math.abs(Mth.wrapDegrees(yBodyRot - yBodyRotO)) > turning() && position().distanceToSqr(xo, yo, zo) < LEAP) {
-            yBodyRot = Mth.approachDegrees(yBodyRotO, yBodyRot, turning());
+        float turns = onGround() ? turning() : turning() * 2;                    // in the air and in water it has a speed of its own for that, and its body goes along with it
+        float off = Mth.wrapDegrees(yBodyRot - yBodyRotO);
+        if (!thing() && !still() && body == null && !isVehicle() && tickCount > 3 && position().distanceToSqr(xo, yo, zo) < LEAP) {
+            boolean stands = onGround() && Mth.square(getX() - xo) + Mth.square(getZ() - zo) < 2.5e-7;          // then the game only turns it now and then, and it still has some to go
+            if (stands) off = Math.abs(off) > 0.01f ? Math.clamp(off, -1.5f * turns, 1.5f * turns) : bodyOwes;
+            bodyTurns = mcforall.runtime.behavior.Steps.follow(off, bodyTurns, turns, mcforall.runtime.behavior.Steps.quick(turns, definition().heavy() * getScale()));
+            bodyOwes = off - bodyTurns;
+            yBodyRot = yBodyRotO + bodyTurns;
+        } else {
+            bodyTurns = off;
+            bodyOwes = 0;
         }
         leanO = lean;
         if (definition().leans()) lean = leanOf(getAttached(McForAll.TURN));
@@ -1619,6 +1629,17 @@ public class CarriedMob extends PathfinderMob {
     /** It comes out of a dash or a leap with this speed, and goes on from there. */
     public void carryOn() {
         push = definition().heavy() * getScale() < 1.2f ? Vec3.ZERO : getDeltaMovement().multiply(0.4, 0, 0.4);
+    }
+
+    /** How much faster or slower something of its weight gets in one tick when it flies or swims, for one that goes {@code speed} blocks per tick. */
+    public double gains(double speed) {
+        double ticks = definition().heavy() * getScale();
+        return ticks < 1.2 ? Double.MAX_VALUE : speed / (ticks * 1.5);
+    }
+
+    /** The same for a dive or a dash through the air, where something light is there at once: {@code most} at most. */
+    public double nimble(double most) {
+        return Math.clamp(nimble() * 1.5, 0.2, most);
     }
 
     /** The part of the way to another speed that something of its weight gets in one tick, for a dash. */

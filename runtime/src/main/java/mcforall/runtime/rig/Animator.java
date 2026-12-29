@@ -13,6 +13,7 @@ import java.util.Arrays;
  */
 public final class Animator {
     public static final float BLEND = 0.25f;
+    private static final double UNSEEN = 0.5;          // seconds that who is gone from sight waits for what comes next
     private static final float CARRIES = 1 / 3f;       // of a fade
     private static final int POSED = -2;
     private static final int ACTION = 100000;          // runs of actions are numbered from here, runs of bases from 0
@@ -53,13 +54,40 @@ public final class Animator {
     private int cueSequence = -1;
     private int cueAction = -1;
     private double cueTime;
-    private float yaw;
-    private float pitch;
-    private float follow = 1f;
+    private double baseFrom;                           // where the base began, when that was not at its start
+    private boolean flew;                              // its base was a clip of flying
+    private final Spring yaw = new Spring(0), pitch = new Spring(0), follow = new Spring(1);
 
-    /** {@code bones} share a turn of the head by {@code weights}; {@code yaw} and {@code pitch} are the furthest it goes. */
-    public record Look(int[] bones, float[] weights, float yaw, float pitch) {
-        public static final Look NONE = new Look(new int[0], new float[0], 0, 0);
+    /** {@code bones} share a turn of the head by {@code weights}; {@code yaw} and {@code pitch} are the furthest it goes. {@code quick}: how quickly, per second. */
+    public record Look(int[] bones, float[] weights, float yaw, float pitch, float quick) {
+        public static final float QUICK = 14;
+        private static final float BEHIND = 110, GIVES_UP = 50;       // degrees: from there it follows less and less, and so many further not at all
+        public static final Look NONE = new Look(new int[0], new float[0], 0, 0, QUICK);
+
+        /** How far it turns for something that is so many degrees beside it. What passes behind its back it lets go, or its head would swing from one side to the other in one go. */
+        float turns(float off) {
+            return Math.clamp(off, -yaw, yaw) * Math.clamp((BEHIND + GIVES_UP - Math.abs(off)) / GIVES_UP, 0f, 1f);
+        }
+    }
+
+    /** A number that goes to another one without a jerk: slowly at first, and it does not go past it. The same at every length of a step. */
+    private static final class Spring {
+        private double at, speed;
+
+        Spring(double at) {
+            this.at = at;
+        }
+
+        void go(double to, double quick, double seconds) {
+            double off = at - to, more = (speed + quick * off) * seconds, less = Math.exp(-quick * seconds);
+            speed = (speed - quick * more) * less;
+            at = to + (off + more) * less;
+        }
+
+        void set(double to) {
+            at = to;
+            speed = 0;
+        }
     }
 
     public Animator(Rig rig, Look look) {
@@ -85,9 +113,9 @@ public final class Animator {
     private static final class Fade {
         float now = BLEND, next = BLEND;
 
-        /** Another clip takes over. An action that begins comes over what is under it in the usual time, as on Bedrock: there only the end belongs to a clip. */
+        /** Another clip takes over. An action that begins comes over what is under it in a time of its own. */
         void turn(int from, int to, Rig.Clip clip) {
-            now = from < ACTION && to >= ACTION ? BLEND : next;
+            now = from < ACTION && to >= ACTION && clip != null ? clip.enter() : next;
             next = clip == null ? BLEND : clip.blend();
         }
     }
@@ -120,7 +148,7 @@ public final class Animator {
         Rig.Clip ground = clip(base);
         if (cueRun != baseRun) {
             cueRun = baseRun;
-            cueBase = -1e-4;
+            cueBase = baseFrom - 1e-4;
         }
         if (ground != null) {
             pass(ground, cueBase, baseTime, baseRun, out);
@@ -194,7 +222,7 @@ public final class Animator {
     public void go(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
         double passed = Double.isNaN(last) ? 0 : Math.clamp(now - last, 0.0, 0.5);
         Rig.Clip acting = clip(action);
-        boolean ends = acting != null && (s.action() < 0 || acting.loop().equals("once") && actionTime + passed >= acting.length());
+        boolean ends = acting != null && over(acting, s, actionTime + passed);
         boolean change = ends || s.posed() || s.base() != base || s.sequence() != sequence;
         if (change || !settled) pose();                                     // a fade begins where it was, and goes on from there
         else missed = waits;
@@ -226,12 +254,17 @@ public final class Animator {
 
         Rig.Clip ground = clip(s.base());
         if (s.base() != base) {
+            // Steps and beats go on where they were: a wing that is up when it begins to hover is up in the other clip as well
+            Rig.Clip old = clip(base);
+            boolean same = old != null && ground != null && old.loops() && ground.loops() && (flying && flew || old.speed() > 0 && ground.speed() > 0);
+            baseFrom = same ? old.time(baseTime) / old.length() * ground.length() : 0;
             base = s.base();
             baseRun++;
-            baseTime = 0;
+            baseTime = baseFrom;
         } else if (ground != null) {
             baseTime += ground.speed() > 0 ? step * Math.clamp(speed / ground.speed(), 0.0, 3.0) : sway != null && flying ? step * sway.beat() : step;
         }
+        flew = flying;
         if (s.sequence() != sequence) {
             sequence = s.sequence();
             action = s.action();
@@ -240,12 +273,25 @@ public final class Animator {
             actionTime += step;
         }
         Rig.Clip over = clip(action);
-        if (over != null && (s.action() < 0 || over.loop().equals("once") && actionTime >= over.length())) {
+        if (over != null && over(over, s, actionTime)) {
             action = -1;
             over = null;
         }
-        head(over != null ? over : ground, first ? 1.0 : 1 - Math.exp(-step * 9), lookYaw, lookPitch);
+        head(over != null ? over : ground, lookYaw, lookPitch);
         waits = true;
+    }
+
+    /**
+     * Whether a clip is over. A clock here is often a tick ahead of the word that something else begins: who is gone from sight at the end of a clip then showed up for a moment, before it came out
+     * somewhere else. So that one waits for the word.
+     */
+    private boolean over(Rig.Clip c, ClipState s, double time) {
+        if (s.action() < 0) return true;
+        if (!c.loop().equals("once") || time < c.length()) return false;
+        if (!rig.fades() || time >= c.length() + UNSEEN) return true;
+        target.rest();
+        target.apply(c, c.length());
+        return rig.seen(target) > 0.01f;
     }
 
     /** What the clips alone say, at so many seconds in each. */
@@ -291,18 +337,25 @@ public final class Animator {
         }
         plain.copyTo(out);
         for (int i = 0; i < look.bones().length; i++) {
-            float w = look.weights()[i] * follow;
-            out.turn(look.bones()[i], pitch * w, yaw * w, 0);
+            float w = look.weights()[i] * (float) follow.at;
+            out.turn(look.bones()[i], (float) pitch.at * w, (float) yaw.at * w, 0);
         }
         if (sway != null) sway.apply(out);
     }
 
     /** Where its head is on the way to where it wants to look. */
-    private void head(Rig.Clip playing, double ease, float lookYaw, float lookPitch) {
+    private void head(Rig.Clip playing, float lookYaw, float lookPitch) {
         if (look.bones().length == 0) return;
-        follow += (float) (((playing != null ? playing.look() : 1f) - follow) * ease);
-        yaw += (float) ((Math.clamp(lookYaw, -look.yaw(), look.yaw()) - yaw) * ease);
-        pitch += (float) ((Math.clamp(lookPitch, -look.pitch(), look.pitch()) - pitch) * ease);
+        float much = playing != null ? playing.look() : 1f, side = look.turns(lookYaw), up = Math.clamp(lookPitch, -look.pitch(), look.pitch());
+        if (first) {
+            follow.set(much);
+            yaw.set(side);
+            pitch.set(up);
+            return;
+        }
+        follow.go(much, look.quick(), step);
+        yaw.go(side, look.quick(), step);
+        pitch.go(up, look.quick(), step);
     }
 
     private Rig.Clip clip(int i) {

@@ -901,6 +901,8 @@ def _legs_in_air(where: str, m: ir.Model, c: ir.Clip):
         leg = [foot]
         while (up := parent[leg[-1]]) and not any(up in _above(parent, o) for o in feet if o != foot) and len(leg) < 4 and pivots[up][1] > pivots[leg[-1]][1]:
             leg.append(up)
+        if c.loop != "loop" and not any(b in c.tracks for b in leg):
+            continue                                   # the clip of flying goes on under it, and has these legs
         if len(leg) > 1 and pivots[leg[-1]][1] - pivots[foot][1] >= TALL and parent[leg[-1]]:
             legs.append(leg)
     if not legs or c.length < 0.4:

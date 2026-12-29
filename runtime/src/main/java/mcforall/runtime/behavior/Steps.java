@@ -53,12 +53,37 @@ public final class Steps extends MoveControl<CarriedMob> {
         left = 0;
     }
 
-    /** Degrees to turn in this tick when it still has {@code off} to go and turned {@code before} in the last one. */
-    public static float turn(float off, float before, float most) {
-        if (Math.abs(off) < 0.5f) return off;              // it is there: it does not swing past it
-        if (Math.abs(off) > 120 && before * off < 0) off = Math.copySign(180, before);
-        float now = Mth.approach(before, Math.clamp(off, -most, most), Math.max(1.5f, most * 0.45f));
+    /**
+     * Degrees to turn in this tick when it still has {@code off} to go and turned {@code before} in the last one. {@code quick}: how much faster it can turn than a tick ago. It begins to
+     * slow down in time to be still when it is there.
+     */
+    public static float turn(float off, float before, float most, float quick) {
+        float far = Math.abs(off);
+        if (far < 0.5f && Math.abs(before) <= Math.max(0.5f, quick * 2)) return off;      // it is there: it does not swing past it
+        if (far > 120 && before * off < 0) off = Math.copySign(180, before);
+        float want = Math.copySign(Math.min(most, quick * ((float) Math.sqrt(0.25f + 2 * Math.abs(off) / quick) - 0.5f)), off);
+        float now = Mth.approach(before, want, Math.abs(want) < Math.abs(before) ? quick * 1.5f : quick);
         return now * off > 0 && Math.abs(now) > Math.abs(off) ? off : now;
+    }
+
+    /**
+     * Degrees that a body goes along in this tick with what the game makes of it, {@code off} from where it is. It follows what turns evenly to the letter, and catches up without a jerk
+     * with what jumps: the body of somebody who stands goes after the head in bits. The rest is for the next tick.
+     */
+    public static float follow(float off, float before, float most, float quick) {
+        return Math.abs(off) <= most && Math.abs(off - before) <= quick ? off : turn(off, before, most, quick);
+    }
+
+    /** The same speed without what goes backwards for who looks that way: nothing dives tail first. */
+    public static Vec3 noseFirst(Vec3 v, float yaw) {
+        Vec3 nose = Vec3.directionFromRotation(0, yaw);
+        return v.subtract(nose.scale(Math.min(0, v.x * nose.x + v.z * nose.z)));
+    }
+
+    /** How much faster something can turn than a tick ago when it turns {@code most} degrees in a tick at most, and needs so many {@code ticks} to get up to speed on foot. */
+    public static float quick(float most, float ticks) {
+        float light = Math.max(1.5f, most * 0.45f);
+        return ticks < 1.2f ? light : Math.min(light, most / (ticks * 0.6f));
     }
 
     /**
@@ -75,6 +100,11 @@ public final class Steps extends MoveControl<CarriedMob> {
 
     @Override
     public void tick() {
+        if (self.flight() != null && self.flight().airborne() || self.swimming()) {       // a way over land that it was still on would turn it away from where it goes now
+            operation = Operation.WAIT;
+            left = 0;
+            return;
+        }
         if (left > 0) {
             float speed = (float) (pace * self.getAttributeValue(Attributes.MOVEMENT_SPEED));
             self.setYRot(self.steer(self.getYRot(), yaw, self.turning()));
@@ -110,9 +140,9 @@ public final class Steps extends MoveControl<CarriedMob> {
     /**
      * The next speed of something that flies or swims. It goes where its nose points: when it has to go another way it turns, slower while it still looks elsewhere, and does not slide there sideways or backwards.
      * quick: how much of the way to that speed it gets in one tick. slide: how much it loses in one tick of what goes another way than its nose. most: blocks per tick that it may go sideways or
-     * backwards all the same, such as while it aims; 0 is none.
+     * backwards all the same, such as while it aims; 0 is none. gain: how much faster or slower it gets in one tick at most.
      */
-    static Vec3 along(float yaw, Vec3 v, Vec3 want, double quick, double slide, double most) {
+    static Vec3 along(float yaw, Vec3 v, Vec3 want, double quick, double slide, double most, double gain) {
         double r = Math.toRadians(yaw), x = -Math.sin(r), z = Math.cos(r);
         double ahead = want.x * x + want.z * z, aside = want.x * z - want.z * x, a = v.x * x + v.z * z, b = v.x * z - v.z * x;
         if (most > 0) {
@@ -122,7 +152,7 @@ public final class Steps extends MoveControl<CarriedMob> {
             ahead = Math.max(ahead, want.horizontalDistance() * TURNING);
             aside = 0;
         }
-        a += (ahead - a) * (a < 0 && ahead > a ? Math.max(quick, slide) : quick);
+        a += Math.clamp((ahead - a) * (a < 0 && ahead > a ? Math.max(quick, slide) : quick), -gain, gain);
         b += (aside - b) * slide;
         return new Vec3(x * a + z * b, v.y + (want.y - v.y) * quick, z * a - x * b);
     }

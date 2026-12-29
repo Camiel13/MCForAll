@@ -65,8 +65,12 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         }
     }
 
-    /** What it is about: a place, the way it goes, and who is there, or null. */
-    public record Aim(Vec3 at, Vec3 way, LivingEntity who) {}
+    /** What it is about: a place, the way it goes, and who is there, or null. {@code place}: the name of the locator of {@code who} that it is, or null. */
+    public record Aim(Vec3 at, Vec3 way, LivingEntity who, String place) {
+        public Aim(Vec3 at, Vec3 way, LivingEntity who) {
+            this(at, way, who, null);
+        }
+    }
 
     /** Whom a deed with a radius reaches. {@code from}: everyone along the line from there to its place, or null for around its place. {@code cover}: not who is behind a block. {@code way,
      * degrees}: only who is that way, within half so many degrees to each side; 0 is all around. {@code least}: a ring that runs out over the ground, which is that far now: not who is nearer, and not
@@ -170,10 +174,14 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
             switch (this.at) {
                 case "feet" -> Effects.play(level, effect, who == null ? at : who.position().add(0, 0.05, 0), UP, 1f, doer);
                 case "spot" -> Effects.play(level, effect, at, aim.way(), 1f, doer);
-                default -> Effects.play(level, effect, hand.at(), look, 1f, doer);
+                default -> {
+                    EffectDefinition d = hand.place() == null ? null : Effects.get(effect);
+                    if (d != null) Effects.out(level, d, hand.at(), look, null, doer, hand.place());
+                    else Effects.play(level, effect, hand.at(), look, 1f, doer);
+                }
             }
         }
-        if (ray != null) ray(doer, level, hand.at(), at);
+        if (ray != null) ray(doer, level, hand, at);
         if (sound != null) {
             mcforall.runtime.fx.Sounds.play(level, sound, at, doer == null ? SoundSource.BLOCKS : doer instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f, p -> true);
         }
@@ -270,10 +278,12 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     }
 
     /** What was made to go from one place to another does so at once. Of anything else a row, one after the other: it seems to fly. */
-    private void ray(LivingEntity doer, ServerLevel level, Vec3 from, Vec3 to) {
+    private void ray(LivingEntity doer, ServerLevel level, Aim hand, Vec3 to) {
         EffectDefinition d = Effects.get(ray);
+        Vec3 from = hand.at();
         if (d != null && d.reach() > 0) {                  // it is a line by itself
-            Effects.aim(level, d, from, to, 1f, doer, null);
+            if (hand.place() != null) Effects.out(level, d, from, hand.way(), to, doer, hand.place());
+            else Effects.aim(level, d, from, to, 1f, doer, null);
             return;
         }
         Vec3 way = to.subtract(from);

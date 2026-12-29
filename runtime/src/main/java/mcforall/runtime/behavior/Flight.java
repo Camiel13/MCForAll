@@ -64,6 +64,7 @@ public final class Flight implements Behavior {
     private boolean landing, warnedNonFinite, goesOn;
     private net.minecraft.world.entity.LivingEntity watched;
     private Vec3 driven, watchedAt;
+    private boolean hangs, settled;                        // its goal is where it hangs still, and it is
     private int slips;                                     // ticks in which a push is not braked
     private final boolean drifts;                          // it goes any way without turning, as a ghost
     private Vec3 aside = Vec3.ZERO;                        // away from what its wings are about to touch, 0 to 1 long
@@ -125,6 +126,11 @@ public final class Flight implements Behavior {
         return slips > 0 || mob.hurtTime > 0 ? quick : SLIDE;
     }
 
+    /** Blocks per tick that it goes sideways or backwards at most while it looks at somebody: something heavy hardly does. */
+    private double asideAtMost() {
+        return speed * AIMS * 5 / Math.max(5, mob.definition().heavy() * mob.getScale());
+    }
+
     /** For this tick something else says how it moves, such as a stoop. */
     void drive(Vec3 v) {
         driven = v;
@@ -135,7 +141,7 @@ public final class Flight implements Behavior {
         Vec3 flat = by.multiply(1, 0, 1);
         double fast = flat.length();
         if (state != State.AIR || !Behaviors.finite(by) || fast < 1e-3) return;
-        mob.setDeltaMovement(flat.scale(Math.clamp(fast, speed * 0.8, speed * 1.6) / fast).add(0, 0.12, 0));
+        mob.setDeltaMovement(flat.scale(Math.clamp(fast, speed * 0.8, speed * 1.6) / fast).add(0, Math.max(by.y, 0.12 * Math.min(1, mob.nimble() * 1.5)), 0));
         goTo(mob.position().add(flat.scale(24 * speed / fast)), 1, (low + high) / 2);
         sweeps = SWEEP;
     }
@@ -215,20 +221,41 @@ public final class Flight implements Behavior {
         double safeAbove = Behaviors.clampFinite(above, low, 0, 128);
         double safeShare = Behaviors.clampFinite(share, 0.5, 0.05, 1.5);
         height = safeAbove;
+        hangs = false;
         goal = new Vec3(at.x, Math.max(at.y, ground(at.x, at.z, at.y) + safeAbove), at.z);
         pace = speed * safeShare;
     }
 
-    /** Stay where it is. A landing without its clip started stops and it flies again. */
+    /** Where it will be still when it brakes now: something heavy goes on for a while. A goal closer than that would lie behind it, and it would turn round for it. */
+    private Vec3 rests() {
+        Vec3 at = safePosition(), v = mob.getDeltaMovement().multiply(1, 0, 1);
+        if (!Behaviors.finite(v)) return at;
+        double fast = v.length(), left = Math.min(fast, speed * 1.5), far = 0, gain = mob.gains(speed);
+        if (fast < 0.02) return at;
+        for (int i = 0; i < 100 && left > 0.01; i++) {
+            left -= Math.min(left * 0.12, gain);
+            far += left;
+        }
+        double free = free(at.add(0, mob.getBbHeight() * 0.5, 0), v.scale(1 / fast), far + wide()) - wide();
+        return at.add(v.scale(Math.clamp(free, 0, far) / fast));
+    }
+
+    /** Stay where it is, or where it comes to rest. A landing without its clip started stops and it flies again. */
     public void hover() {
         if (state == State.LANDING && landing) return;
         if (state == State.LANDING) {
             state = State.AIR;
             resetLandingTimers();
         }
-        Vec3 pos = safePosition();
-        goal = pos;
-        pace = speed * 0.3;
+        if (!hangs || goal == null || goal.distanceToSqr(mob.position()) > 400) {
+            goal = rests();
+            settled = false;
+        } else if (!settled && (mob.getDeltaMovement().lengthSqr() < 0.0025 || goal.subtract(mob.position()).dot(Vec3.directionFromRotation(0, mob.getYRot())) < 0)) {
+            goal = safePosition();                         // near enough: it does not go sideways or backwards for the last blocks
+            settled = true;
+        }
+        hangs = true;
+        pace = speed;
     }
 
     /** Come down on dry ground nearby. False when there is none: it stays in the air. */
@@ -238,7 +265,7 @@ public final class Flight implements Behavior {
         if (state == State.LANDING) state = State.AIR;                     // its goal is not on the ground: plan again
         if (state == State.RISING) back = true;
         if (state != State.AIR) return true;
-        Vec3 at = safePosition(), best = null;
+        Vec3 at = rests(), best = null;
         double most = 0;
         for (int i = 0; i < 10 && most < 1; i++) {                         // with room for its wings, when there is such a place
             double r = i == 0 ? 0 : 4 + i * 2, a = mob.getRandom().nextDouble() * Math.PI * 2;
@@ -273,6 +300,7 @@ public final class Flight implements Behavior {
     }
 
     private void startLanding(Vec3 from, Vec3 to, double share) {
+        hangs = false;
         goal = to;
         pace = speed * share;
         landing = false;
@@ -503,7 +531,7 @@ public final class Flight implements Behavior {
         goesOn = flat > (goesOn ? 0.04 : 0.1);
         if (watched != null && (watched.isRemoved() || !watched.isAlive())) watched = null;
         boolean aims = sweeps == 0 && (watched != null || watchedAt != null);
-        move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? speed * AIMS : goesOn ? 0 : Math.max(flat, 1e-3)).add(aside.scale(EDGES)));
+        move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? asideAtMost() : goesOn ? 0 : Math.max(flat, 1e-3), mob.gains(speed)).add(aside.scale(EDGES)));
         if (slips > 0) slips--;
         if (sweeps > 0) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
         else if (watched != null && watched.position().subtract(at).horizontalDistance() < 0.8) face(mob.getYRot());        // right under it: any way is right
@@ -636,10 +664,11 @@ public final class Flight implements Behavior {
         if (mob.horizontalCollision) want = want.add(0, fast * 0.5, 0);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
-        move(drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slide(0.15), input.forward() ? 0 : 1));
+        move(drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slide(0.15), input.forward() ? 0 : 1, mob.gains(speed)));
         if (slips > 0) slips--;
         face(yaw);
         goal = safePosition();
+        hangs = false;
     }
 
     private void move(Vec3 v) {

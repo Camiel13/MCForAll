@@ -126,7 +126,7 @@ A bare box looks like a box. `shape` puts several together, on every detail leve
 |---|---|
 | `shape.loft(bone or chain, [(point, width, height), ...], material)` | a body, head, limb, bottle or leg of a table through its cross-sections; its sides run on smoothly from one to the next |
 | `shape.round(bone, size, material)` | a block with slanting edges; with `axis="z"` a barrel or a wheel |
-| `shape.jaws(head, [(point, width, height), ...], material, hook, teeth)` | a beak, muzzle or snout in two halves that fit on each other, the lower one on a bone of its own |
+| `shape.jaws(head, [(point, width, height), ...], material, hook, teeth)` | a beak, muzzle or snout in two halves that fit on each other, the lower one on a bone of its own. `head.locator("mouth", jaws.breath)` is between them when they are open: for fire, a beam or what it spits |
 | `shape.horn(bone, start, length, size, material, curl, to)` | what runs out into a point, straight or bent: a horn, tusk, claw, fang, ear, spike. `boxes=3` makes it of plain boxes, far cheaper, for spines and claws of which there are many |
 | `shape.spot(bone, "left", u, v)`, `shape.spots(...)` | places on the outside of what is there, with their slope |
 | `shape.row(bone, places, size, material, lean, tip)` | copies over those places: spines, rivets, buttons, planks |

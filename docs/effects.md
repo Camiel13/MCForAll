@@ -26,7 +26,8 @@ mod.entity("toad", toad, width=0.6, height=0.5, behavior=[b.hunt(players="hurt")
 ```
 
 - **From a clip**: `clip.effect(name, locator, start, end)`, or with `fx.burst(...)` itself in place of a name, follows the locator, along with every turn of the head. It goes the way the
-  locator looks: forward in the model.
+  locator looks: forward in the model. What an attack does `at=` a locator, a `ray` too, begins there as every Java player sees that locator at that moment. For flames and beams from a head with
+  `shape.jaws`: `head.locator("mouth", jaws.breath)`, between the open jaws, and let the clip open them before it begins.
 - **On its own**: `/mcfa effect my_mod:blast ~ ~ ~ 1.5` (place and scale), or from Java `Mcfa.effect("my_mod:blast").play(level, at)`: see [in a mod of your own](integrate.md).
 - **Always**, for as long as a creature is there: `mod.entity(..., effects=[fx.loop("dust", "vent")])`, with the name of a locator or a bone, or the bone itself. An effect alone comes out of its body. See [light](light.md) and [fog](fog.md).
 - Palettes: `fire`, `frost`, `soul`, `poison`, `void`, one color such as `"#b63cff"` that the rest is made from, or six of your own: core, hot, middle, dark, smoke, dust.

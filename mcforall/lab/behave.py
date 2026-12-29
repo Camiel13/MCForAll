@@ -16,7 +16,7 @@ from . import lab
 
 LANDS = ("flat", "rough", "narrow", "water", "lava")
 RADIUS = 30                                            # blocks from the middle to the edge of the land
-FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note")
+FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note", "base", "roll", "nose", "pose")
 TICKS = 20
 STILL = 0.03                                           # blocks per tick: slower than this it stands still
 ASKEW = 75                                             # degrees between where its nose points and where it goes, in the air or the water
@@ -267,7 +267,7 @@ def _written(file: Path, ticks: float) -> bool:
     if not file.is_file():
         return False
     with file.open("rb") as f:
-        f.seek(max(0, file.stat().st_size - 600))
+        f.seek(max(0, file.stat().st_size - 40000))
         lines = f.read().decode(errors="replace").splitlines()
     return len(lines) > 2 and lines[-2].startswith("[") and int(lines[-2][1:].split(",")[0]) >= ticks
 

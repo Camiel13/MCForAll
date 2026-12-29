@@ -21,7 +21,7 @@ from .java import titles
 from .menus import pieces, small
 from .rubble import bedrock_rubble
 from .status import font_page
-from . import enlivening, swaying
+from . import enlivening, looking, swaying
 from .turning import TURN_FIRST, turning
 
 LOCK = "bedrock-pack.lock.json"
@@ -166,10 +166,7 @@ def _entity(mod: Mod, e: ir.Entity, pictures: "dict[bytes, str]") -> dict[str, b
         if e.lively:
             extra[f"{prefix}.lively"] = enlivening.animation(e)
         if e.look:
-            extra[f"{prefix}.look"] = {"loop": True, "bones": {
-                bone: {"rotation": [f"math.clamp(q.target_x_rotation, {-e.look.pitch:g}, {e.look.pitch:g}) * {share:g} * v.look",
-                                    f"math.clamp(q.target_y_rotation, {-e.look.yaw:g}, {e.look.yaw:g}) * {share:g} * v.look", 0]}
-                for bone, share in e.look.bones}}
+            extra[f"{prefix}.look"] = {"loop": True, "bones": {bone: {"rotation": [f"v.l_x * {share:g} * v.l_o", f"v.l_y * {share:g} * v.l_o", 0]} for bone, share in e.look.bones}}
         clips = {n: replace(c, tracks={**c.tracks, **swung(e, c)}) for n, c in m.clips.items()} if e.lively else m.clips
         file = animation_file(replace(m, clips=clips), prefix, _clip_fields(mod, e, list(lights)))
         file["animations"].update(extra)
@@ -389,7 +386,12 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
         animations["base"] = f"{name}.base"
         animate.append("base")
     # Two equal states per clip: a restart (seq changes) blends straight into the other one. Frozen loops play here too.
-    states = {"none": {"transitions": [{f"c{i}a": f"{action} == {i}"} for i in range(len(clips))], "blend_transition": ir.BLEND}}
+    # How long a change takes belongs to the state that it leaves, so what comes in slowly goes by a second state in which nothing plays
+    slow = {i: ir.entering(e, c) for i, c in enumerate(clips) if ir.entering(e, c) != ir.BLEND}
+    states = {"none": {"transitions": [{"slow": " || ".join(f"{action} == {i}" for i in slow)}] * bool(slow) + [{f"c{i}a": f"{action} == {i}"} for i in range(len(clips)) if i not in slow],
+                       "blend_transition": ir.BLEND}}
+    if slow:
+        states["slow"] = {"transitions": [{f"c{i}a": f"{action} == {i}"} for i in slow] + [{"none": "true"}], "blend_transition": number(max(slow.values()))}
     for i, c in enumerate(clips):
         for side, other in (("a", "b"), ("b", "a")):
             states[f"c{i}{side}"] = {
@@ -427,9 +429,11 @@ def _animations(mod: Mod, e: ir.Entity, prefix: str, lights):
                 del machines[f"{name}.has{i}"]["states"]["on"]["transitions"]
             animations[f"has{i}"] = f"{name}.has{i}"
             animate.append(f"has{i}")
-    first = [f"v.light_{n} = 1; v.lit_{n} = 1;" for n in lights] + (["v.look = 1;"] if e.look else [])
+    first = [f"v.light_{n} = 1; v.lit_{n} = 1;" for n in lights] + ([looking.FIRST] if e.look else [])
     # A light goes to its new strength in a moment: a clip can only set it in steps, and the next clip begins somewhere else
     each = [f"v.lit_{n} = v.lit_{n} + (v.light_{n} - v.lit_{n}) * math.min(1, q.delta_time * {LIGHTS});" for n in lights]
+    if e.look:
+        each.append(looking.looking(e))
     if e.turns_freely():
         first.append(TURN_FIRST)
         each += turning(mod.id)

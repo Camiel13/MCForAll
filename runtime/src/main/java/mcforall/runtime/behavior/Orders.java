@@ -213,7 +213,8 @@ final class Orders extends Goal {
         if (eyes instanceof LivingEntity e) mob.getLookControl().setLookAt(e, mob.turning() * 1.5f + 4, 30);
         else if (eyes != null) mob.getLookControl().setLookAt(spot(eyes).x, spot(eyes).y, spot(eyes).z, mob.turning() * 1.5f + 4, 30);
         if (goes != null && goes.drives(mob)) return;
-        boolean aims = kind == Kind.STAY || kind == Kind.GO && there() || goes != null && goes.aims(mob);      // else its body goes where its nose points, and only its head looks
+        // Else its body goes where its nose points, and only its head looks. Also when it was sent to a place while it attacks: that is a run past them, and not sideways or backwards
+        boolean aims = kind == Kind.STAY || kind == Kind.GO && there() || goes != null && goes.aims(mob) && !(up() && kind == Kind.GO && told && goes == mine && !(to instanceof LivingEntity));
         if (up()) inAir(f, aims || f.drifts() ? eyes : null);
         else if (mob.swimming()) inWater(mob.swim(), aims || mob.swim().drifts() ? eyes : null);
         else if (!lying && mob.tickCount >= loose) {

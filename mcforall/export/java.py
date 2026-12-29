@@ -131,7 +131,7 @@ def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -
         "seats": e.seats,
         "default_clip": e.default_clip,
         "moves": e.moves,
-        "look": {"bones": look.bones, "yaw": look.yaw, "pitch": look.pitch},
+        "look": {"bones": look.bones, "yaw": look.yaw, "pitch": look.pitch, "quick": ir.looks(e)},
         "reach": reach(e), "span": span(e),
         "glowing": glowing_bones(e.model),
         "flags": ir.flags(e),
@@ -369,6 +369,7 @@ def rig(mod: Mod, e: ir.Entity) -> dict:
         "locators": {n: [b.name, numbers(p), *([numbers(b.looks[n])] if n in b.looks else [])] for b in m.bones for n, p in b.locators.items()},
         "clips": [{
             "name": c.name, "length": number(c.length), "loop": c.loop, "speed": number(c.speed), "look": number(c.look), **({"blend": number(ir.leaving(e, c))} if ir.leaving(e, c) != ir.BLEND else {}),
+            **({"enter": number(ir.entering(e, c))} if ir.entering(e, c) != ir.BLEND else {}),
             "tracks": [[index[bone], CHANNEL[channel], flat(keys)] for bone, tracks in c.tracks.items() for channel, keys in tracks.items()],
             "lights": {n: flat([(t, (v,)) for t, v in keys]) for n, keys in c.lights.items()},
             "marks": {n: number(t) for n, t in c.marks.items()}, "sounds": cues(mod, c.sounds),

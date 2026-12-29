@@ -190,6 +190,21 @@ final class LabReport {
                 parts.add(q);
             }
             o.add("parts", parts);
+            JsonObject locators = new JsonObject();        // where its effects come out as it is drawn here
+            for (String name : new java.util.TreeSet<>(m.definition().rig().locators.keySet())) {
+                net.minecraft.world.phys.Vec3 at = m.locator(name);
+                if (at == null) continue;
+                JsonArray place = new JsonArray();
+                place.add(at.x);
+                place.add(at.y);
+                place.add(at.z);
+                locators.add(name, place);
+            }
+            o.add("locators", locators);
+            if (m.sway() != null) {
+                o.addProperty("roll", m.sway().roll());
+                o.addProperty("nose", m.sway().pitch());
+            }
         }
         return o;
     }

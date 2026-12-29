@@ -39,7 +39,7 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. `narrow` is flying where the wings have no room, between two walls: draw them in. Without a clip of that name it plays `fly`.
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
-freezes in between. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
+freezes in between, and wings go on with the beat that they were in (on Bedrock every clip begins at its own beginning). `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
 
 `look=[*neck, head]` in `mod.entity` turns those bones towards the target, on top of every clip. `model.clip(..., look=0)` switches that off.
 
@@ -52,6 +52,7 @@ A clip does not know that the creature turns, halts or lands just then. The game
 - tails, tentacles and other chains that point back or down swing after it, and swing out when it stands still again
 - wings beat faster when it climbs, and slower when it goes down (on Java; on Bedrock they always beat as fast as the clip)
 - on foot it takes its time to get going and to halt: a fox two ticks, an elephant half a second
+- it turns as slowly as its size asks, evenly and without jerks, and what flies or swims goes where its nose points: it never flies backwards, unless `drift=True` lets it hang like a ghost. `look=` bones follow a target in the same way
 
 Two settings of `mod.entity` change it. `sways=[tail, left_ear, right_ear]` says what swings, with chains, bones or their names: `()` is nothing, and leaving it out is every `rig.chain` that points
 back or down and carries nothing else. `weight=2` moves twice as heavy as its size, `0` starts, halts and turns without any of this.

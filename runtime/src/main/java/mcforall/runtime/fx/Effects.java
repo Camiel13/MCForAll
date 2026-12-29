@@ -132,6 +132,7 @@ public final class Effects {
         read().run();
         Scenes.register();
         PayloadTypeRegistry.clientboundPlay().register(EffectPayload.TYPE, EffectPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(EffectFromPayload.TYPE, EffectFromPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PartPayload.TYPE, PartPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PlacesPayload.TYPE, PlacesPayload.CODEC);
         ServerTickEvents.END_LEVEL_TICK.register(level -> {
@@ -191,6 +192,12 @@ public final class Effects {
         return play(level, d, at, forward, 0, scale, source, null, null, d.length());
     }
 
+    /** Out of a place on a creature: {@code place} is the name of its locator, and players see it come out of there as they see the creature. {@code to}: how far its lines go, or null for as they
+     * were drawn, along {@code forward}. */
+    public static void out(ServerLevel level, EffectDefinition d, Vec3 from, Vec3 forward, Vec3 to, Entity source, String place) {
+        play(level, d, from, to == null ? forward : to.subtract(from), to == null ? 0 : (float) to.distanceTo(from), 1f, source, null, null, d.length(), place);
+    }
+
     /** From one place to another: what has lines, such as a flash of lightning or a ray, reaches to there. */
     public static boolean aim(ServerLevel level, EffectDefinition d, Vec3 from, Vec3 to, float scale, Entity source, Predicate<ServerPlayer> only) {
         return play(level, d, from, to.subtract(from), (float) (to.distanceTo(from) / scale), scale, source, only, null, d.length());
@@ -201,6 +208,10 @@ public final class Effects {
      * this one, or null. {@code length}: how long its streams go on.
      */
     public static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float reach, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length) {
+        return play(level, d, at, forward, reach, scale, source, only, on, length, null);
+    }
+
+    private static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float reach, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length, String place) {
         Predicate<ServerPlayer> to = only == null ? p -> true : only;
         Identifier id = d.id();
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
@@ -209,7 +220,9 @@ public final class Effects {
         float yaw = d.spotted() && way.horizontalDistance() < 0.3 ? (float) Math.toDegrees(Math.atan2(-ahead.x, ahead.z)) : Float.NaN;
         for (ServerPlayer player : around(level, at, to)) {
             if (plays(player)) {
-                ServerPlayNetworking.send(player, new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1, yaw));
+                EffectPayload shown = new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1, yaw);
+                if (place != null && source != null && ServerPlayNetworking.canSend(player, EffectFromPayload.TYPE)) ServerPlayNetworking.send(player, new EffectFromPayload(source.getId(), place, shown));
+                else ServerPlayNetworking.send(player, shown);
             }
         }
         for (int i = 0; i < d.emitters().size(); i++) {

@@ -29,7 +29,7 @@ final class Walker extends FakePlayer {
     private final boolean armed;                          // it hits back
     private final LivingEntity other;                           // whom it walks around
     private Way way = Way.STAND;
-    private Vec3 to;
+    private Vec3 to, home;                                // home: where it first stood, for when it falls out of the world
     private int left = 40, safe, blocked, side = 1;
     private double near = 4;
     int hits;
@@ -60,6 +60,12 @@ final class Walker extends FakePlayer {
 
     @Override
     public void tick() {
+        if (home == null && onGround()) home = position();
+        if (home != null && getY() < home.y - 60) {
+            setPos(home);
+            setDeltaMovement(Vec3.ZERO);
+            choose();
+        }
         if (--left <= 0 || to != null && (way == Way.WALK || way == Way.RUN) && to.subtract(position()).horizontalDistance() < 0.8) choose();
         boolean wet = !level().getFluidState(BlockPos.containing(getX(), getY() + 0.9, getZ())).isEmpty();
         Vec3 want = Vec3.ZERO;

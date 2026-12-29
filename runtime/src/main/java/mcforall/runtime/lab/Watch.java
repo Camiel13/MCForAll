@@ -94,7 +94,7 @@ public final class Watch {
                 out.write(line(m, i));
                 out.newLine();
             }
-            if (tick % 20 == 0) out.flush();
+            if (tick % 20 == 0 || server.tickRateManager().tickrate() <= 20) out.flush();       // who looks at one moment has to read that one
         } catch (IOException e) {
             McForAll.LOGGER.error("[MCForAll] what is watched cannot be written", e);
             end(server);
@@ -105,7 +105,7 @@ public final class Watch {
 
     /**
      * tick, which one, x, y, z, yaw of the body, on the ground, in the air by itself, swimming, its body in a block, share of its limbs in a block, an attack that goes on, whether one fits now,
-     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far, what its mind says that it does
+     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far, what its mind says that it does; and for the first of them its {@link #pose}
      */
     private static String line(CarriedMob m, int i) {
         LivingEntity t = m.getTarget();
@@ -117,9 +117,24 @@ public final class Watch {
         Vec3 w = walker == null ? m.position() : walker.position();
         int below = m.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, m.getBlockX(), m.getBlockZ());
         boolean goes = m.flight() != null && m.flight().airborne() ? m.flight().goes() : m.swimming() ? !m.swim().arrived() : !m.getNavigation().isDone();
-        return String.format(Locale.ROOT, "[%d,%d,%.3f,%.3f,%.3f,%.1f,%d,%d,%d,%d,%.3f,%s,%d,%d,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%d,%s]", tick, i, m.getX(), m.getY(), m.getZ(), m.yBodyRot,
+        String said = String.format(Locale.ROOT, "[%d,%d,%.3f,%.3f,%.3f,%.2f,%d,%d,%d,%d,%.3f,%s,%d,%d,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%d,%s", tick, i, m.getX(), m.getY(), m.getZ(), m.yBodyRot,
                 bit(m.onGround()), bit(m.flight() != null && m.flight().airborne()), bit(m.swimming()), bit(!m.level().noCollision(m, body)), limbs, text(on == null ? null : on.clip()), bit(fits),
                 bit(t != null), w.x, w.y, w.z, bit(walker == null || m.hasLineOfSight(walker)), bit(goes), m.getY() - below, text(m.action()), walker == null ? 0 : walker.hits, new com.google.gson.Gson().toJson(mcforall.runtime.behavior.Mind.note(m)));
+        return said + (i == 0 ? "," + pose(m) : "") + "]";
+    }
+
+    /** The looping clip under what it does, how far it leans to its right and how far its nose is up, and of every bone the degrees that it is turned and the pixels that it is moved. */
+    private static String pose(CarriedMob m) {
+        mcforall.runtime.rig.Pose pose = m.pose();
+        mcforall.runtime.rig.Sway sway = m.sway();
+        int base = m.clipState().base();
+        StringBuilder all = new StringBuilder(base < 0 ? "null" : text(m.definition().clips().get(base).name()));
+        all.append(String.format(Locale.ROOT, ",%.2f,%.2f,[", sway == null ? 0 : sway.roll(), sway == null ? 0 : sway.pitch()));
+        for (int k = 0, n = 0; k < pose.values.length; k++) {
+            if (k % mcforall.runtime.rig.Rig.CHANNELS >= 6) continue;
+            all.append(n++ == 0 ? "" : ",").append(Math.round(pose.values[k] * 100) / 100f);
+        }
+        return all.append("]").toString();
     }
 
     private static int bit(boolean b) {

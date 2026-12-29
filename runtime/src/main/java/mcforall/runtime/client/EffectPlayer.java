@@ -4,6 +4,7 @@ import mcforall.runtime.CarriedMob;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.EffectDefinition.Emitter;
+import mcforall.runtime.fx.EffectFromPayload;
 import mcforall.runtime.fx.EffectPayload;
 import mcforall.runtime.fx.Effects;
 import mcforall.runtime.fx.Piece;
@@ -77,6 +78,19 @@ final class EffectPlayer {
 
     private EffectPlayer() {}
 
+    /** The server says out of what place of a creature it comes; here it comes out of there as it is drawn. A line still ends where it did. */
+    static void receive(EffectFromPayload p) {
+        ClientLevel level = Minecraft.getInstance().level;
+        EffectPayload e = p.effect();
+        Vec3 at = level != null && level.getEntity(p.whose()) instanceof CarriedMob m && !m.isRemoved() ? m.locator(p.place()) : null;
+        if (at != null && Double.isFinite(at.lengthSqr())) {
+            Vec3 way = e.reach() > 0 ? e.at().add(e.forward().scale(e.reach() * e.scale())).subtract(at) : e.forward();
+            double far = way.length();
+            if (far > 0.01) e = new EffectPayload(e.effect(), at, way.scale(1 / far), e.reach() > 0 ? (float) (far / e.scale()) : 0, e.scale(), e.length(), e.seed(), e.on(), e.ahead());
+        }
+        receive(e);
+    }
+
     static void receive(EffectPayload p) {
         EffectDefinition d = Effects.get(p.effect());
         if (d == null) return;
@@ -114,6 +128,7 @@ final class EffectPlayer {
             CARRIED.clear();
             world = level;
         }
+        if (!level.tickRateManager().runsNormally()) return;     // after /tick freeze its particles stand still, and so does what makes them
         for (Entity e : level.entitiesForRendering()) {
             if (e instanceof CarriedMob m) {
                 m.cues(new ClipCues(m));

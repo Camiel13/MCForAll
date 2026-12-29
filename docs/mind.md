@@ -45,7 +45,7 @@ mod.entity("sentinel", m, width=0.7, height=2, health=40, speed=0.3,
 - **What it knows**: itself (`me.place`, `me.health` from 1 to 0, `me.time`, `me.light`), its enemy (`me.enemy.distance`, `.sees_me`, `.blocking`, `.item`), who is near (`me.near("players", 20)`, `me.nearest("cow")`; `foe.safe` is somebody who only builds or watches), and the world
   (`me.sees(place)`, `me.find("campfire")`, `me.cover(foe)`, `me.block(place)`).
 - **How it moves**: `go`, `away`, `circle`, `step`, `stop`, and `look` at something else meanwhile. It finds its way around walls, up ledges, through water and through the air by itself. `jump`, `push`, `teleport`, `rise` and
-  `land` happen at once.
+  `land` happen at once. `me.teleport(place, look=foe)` comes out with its nose towards them, and flies on that way.
 - **What it does**: `me.attack("strike")` begins one of its attacks, and `me.attack(me.pick(["strike", "lunge"]))` one of two. On foot it stands for that until the clip is over, unless you say where to go meanwhile or its clip
   leaves the legs alone. `me.do(...)` does all that [`b.on`](behavior.md) can, with the same names: `me.do(clip="howl", sound="howl", summon="pup", count=2)`.
 - **`me.usual()`** leaves it to the rest of its behavior: with an enemy it fights by itself, without one it wanders, goes home or follows its herd. So you only write what is special.

@@ -255,7 +255,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
             index[i] = rig.bone(bones.get(i).getAsJsonArray().get(0).getAsString());
             weight[i] = bones.get(i).getAsJsonArray().get(1).getAsFloat();
         }
-        return new Animator.Look(index, weight, json.get("yaw").getAsFloat(), json.get("pitch").getAsFloat());
+        return new Animator.Look(index, weight, json.get("yaw").getAsFloat(), json.get("pitch").getAsFloat(), json.has("quick") ? json.get("quick").getAsFloat() : Animator.Look.QUICK);
     }
 
     private static List<String> strings(JsonArray a) {

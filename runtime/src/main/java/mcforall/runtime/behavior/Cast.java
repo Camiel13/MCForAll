@@ -27,6 +27,7 @@ import java.util.Set;
 final class Cast extends Attack {
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final double MOST = 4, FASTEST = 2.4;   // blocks per tick that a leap may go at, and a stoop through the air
+    private static final double LEVELS = 0.7;              // of the time of a dive, in which it is down: it comes out of it along the ground, and not in one tick
 
     /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. {@code each}: for
      * every player within so many blocks, or 0 for its enemy alone. {@code wave}: blocks per tick that the {@code ring}, what others feel of it, runs out over the ground. {@code cone}: degrees in front
@@ -289,21 +290,25 @@ final class Cast extends Attack {
             drive(mob, mob.getDeltaMovement().multiply(0.75, 0.4, 0.75));
             return;
         }
-        Vec3 v = way.scale((far - room) / far / Math.max(1, left - (age < 5 ? 1.5 : 0)));                   // it makes up at once for the ticks in which it gets going
+        double quick = mob.nimble(0.4), late = 1 / quick - 1, share = (far - room) / far;
+        double ticks = Math.max(1, left - (age < late * 3 ? late : 0));                                    // it makes up at once for the ticks in which it gets going
+        Vec3 v = new Vec3(way.x * share / ticks, way.y * share / Math.max(1, ticks * LEVELS), way.z * share / ticks);
+        v = Steps.noseFirst(v, mob.getYRot());             // who it flew past while it drew itself up is behind it: then it comes down there
         if (v.length() > FASTEST) v = v.normalize().scale(FASTEST);
-        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? 0.8 : 0.4)));
+        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? Math.max(quick, 0.5) : quick)));
     }
 
     /** Straight up, or down, so that it is that high in time. What it had of speed along the ground runs out. */
     private static void climb(CarriedMob mob, Going g) {
         Vec3 v = mob.getDeltaMovement();
-        double up = Math.clamp((g.top - mob.getY()) / Math.max(1, g.lasts - g.age - (g.age < 5 ? 1.5 : 0)), -FASTEST, FASTEST);
-        drive(mob, new Vec3(v.x * 0.92, v.y + (up - v.y) * 0.4, v.z * 0.92));
+        double quick = mob.nimble(0.4), late = 1 / quick - 1, up = Math.clamp((g.top - mob.getY()) / Math.max(1, g.lasts - g.age - (g.age < late * 3 ? late : 0)), -FASTEST, FASTEST);
+        drive(mob, new Vec3(v.x * 0.92, v.y + (up - v.y) * quick, v.z * 0.92));
     }
 
     private static void dash(CarriedMob mob, Step s, Going g) {
         if (free(mob)) {
-            drive(mob, g.way.scale(s.dash()));
+            Vec3 v = mob.getDeltaMovement();
+            drive(mob, v.add(g.way.scale(s.dash()).subtract(v).scale(mob.nimble(1))));
             return;
         }
         double quick = Math.clamp(mob.nimble(), 0.3, 0.5), lost = Math.min(g.lasts * 0.4, (1 - quick) / quick);          // as far as without the ticks in which it gets going
@@ -384,7 +389,7 @@ final class Cast extends Attack {
         Vec3 from = origin(mob, s);
         LivingEntity t = target(mob);
         Vec3 way = s.to().equals("self") && !s.moved() ? t == null ? null : t.getBoundingBox().getCenter().subtract(from) : aim.at().subtract(from);
-        return new Deed.Aim(from, way == null || way.lengthSqr() < 1e-6 ? looker(mob).getViewVector(1f) : way.normalize(), mob);
+        return new Deed.Aim(from, way == null || way.lengthSqr() < 1e-6 ? looker(mob).getViewVector(1f) : way.normalize(), mob, s.from() != null ? s.from() : at);
     }
 
     private static LivingEntity looker(CarriedMob mob) {
