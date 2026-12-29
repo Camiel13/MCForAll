@@ -1,5 +1,6 @@
 package mcforall.runtime.fx;
 
+import mcforall.runtime.behavior.Words;
 import mcforall.runtime.behavior.Names;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.Holder;
@@ -122,7 +123,8 @@ public final class Stage {
                 } else if (knows) {
                     Effects.other().screen(player, d, p, at, ahead, scale, strength, on, late);
                 } else if (p instanceof Part.Toast t) {
-                    player.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(t.text().isEmpty() ? t.title() : t.title() + ": " + t.text())));
+                    String language = player.clientInformation().language(), title = Words.in(t.title(), language), text = Words.in(t.text(), language);
+                    player.connection.send(new ClientboundSetActionBarTextPacket(Component.literal(text.isEmpty() ? title : title + ": " + text)));
                 }
             }
         }
@@ -178,12 +180,13 @@ public final class Stage {
     }
 
     private static void title(ServerPlayer player, Part.Title t) {
-        if (!t.text().isEmpty() || !t.under().isEmpty()) {
+        String language = player.clientInformation().language(), text = Words.in(t.text(), language), under = Words.in(t.under(), language), bar = Words.in(t.bar(), language);
+        if (!text.isEmpty() || !under.isEmpty()) {
             player.connection.send(new ClientboundSetTitlesAnimationPacket(Math.round(t.into() * 20), Math.round(t.hold() * 20), Math.round(t.out() * 20)));
-            player.connection.send(new ClientboundSetSubtitleTextPacket(words(t.under(), t.color())));
-            player.connection.send(new ClientboundSetTitleTextPacket(words(t.text().isEmpty() ? " " : t.text(), t.color())));        // without one the smaller words do not show
+            player.connection.send(new ClientboundSetSubtitleTextPacket(words(under, t.color())));
+            player.connection.send(new ClientboundSetTitleTextPacket(words(text.isEmpty() ? " " : text, t.color())));        // without one the smaller words do not show
         }
-        if (!t.bar().isEmpty()) player.connection.send(new ClientboundSetActionBarTextPacket(words(t.bar(), t.color())));
+        if (!bar.isEmpty()) player.connection.send(new ClientboundSetActionBarTextPacket(words(bar, t.color())));
     }
 
     private static Component words(String text, int color) {

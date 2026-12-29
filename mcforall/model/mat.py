@@ -914,12 +914,11 @@ def picture(material, drawing, colors=None, pixel: "float | None" = None, at=(0.
 
 
 def horn(base="#4a4038", tip="#c9b594", axis: str = "y", rings: float = 3.0, up: bool = True, seed: int = 0):
-    """Horn that gets lighter towards its point, with growth rings. axis: the long side of the box. up: the point is at the high end."""
+    """Horn that gets lighter towards its point, with growth rings. On shape.horn it finds the point by itself. On a box, axis is its long side, and with up the point is at the high end."""
     base, tip = rgb(base), rgb(tip)
 
     def paint(p):
-        t = p.along(axis) if up else 1 - p.along(axis)
-        c = {"x": p.x, "y": p.y, "z": p.z}[axis]
+        t, c = p.horn(axis, up)
         f = c / rings - np.floor(c / rings)
         light = np.where(f < 1.0 / (p.density * rings) * 1.01, 0.72, 0.96 + 0.16 * f) * (1 + (p.noise(seed) - 0.5) * 0.16)
         light *= np.where(p.edge() & (min(p.shape) > 3), 0.88, 1.0)
@@ -932,7 +931,7 @@ def claw(base="#1d1a18", tip="#8d8375", axis: str = "z", up: bool = False, seed:
     base, tip = rgb(base), rgb(tip)
 
     def paint(p):
-        t = p.along(axis) if up else 1 - p.along(axis)
+        t = p.horn(axis, up)[0]
         ridge = 1 - np.abs(p.u - 0.5) * 2 if p.width <= p.height else 1 - np.abs(p.v - 0.5) * 2
         light = 0.82 + 0.34 * ridge + (p.noise(seed) - 0.5) * 0.08
         return _ramp(t ** 1.5, base, tip) * light[..., None]
@@ -1197,12 +1196,13 @@ def glow(material, strength: float = 1.0, where=None):
 
 
 def cut(material, shape):
-    """Cut a shape out of a face, for membranes, fins and leaves. shape: function patch -> array, True where it stays."""
+    """Cut a shape out of a face, for membranes, fins and leaves. shape: function patch -> array, True where it stays. What has holes already keeps them."""
     material = _material(material)
 
     def paint(p):
         color, light = _split(material(p))
-        color = np.asarray(color, np.float32)[..., :3]
-        out = np.dstack([np.broadcast_to(color, (*p.shape, 3)), np.where(shape(p), 255.0, 0.0)])
+        color = np.asarray(color, np.float32)
+        there = color[..., 3] if color.shape[-1] == 4 else 255.0
+        out = np.dstack([np.broadcast_to(color[..., :3], (*p.shape, 3)), np.where(shape(p), there, 0.0)])
         return out if light is None else (out, light)
     return paint

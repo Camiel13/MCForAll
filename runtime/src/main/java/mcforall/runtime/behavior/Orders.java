@@ -24,6 +24,8 @@ final class Orders extends Goal {
     private int side, loose, blocked;
     private boolean lying;                                 // in a jump, or pushed: until it is on the ground again
     private Vec3 away;
+    private Attack mine;                                   // the last one that the mind began
+    private boolean told;                                  // where to go, since then
 
     Orders(CarriedMob mob) {
         this.mob = mob;
@@ -39,10 +41,16 @@ final class Orders extends Goal {
             away = null;
         }
         kind = k;
+        told = true;
         this.to = to;
         this.speed = Behaviors.clampFinite(speed, 1, 0, 5);
         near = 0;
         height = -1;
+    }
+
+    void began(Attack a) {
+        mine = a;
+        told = false;
     }
 
     void usual() {
@@ -151,7 +159,30 @@ final class Orders extends Goal {
 
     @Override
     public boolean canUse() {
-        return kind != Kind.USUAL && !mob.isVehicle() && !mob.isDeadOrDying();
+        return (kind != Kind.USUAL || goes() instanceof Attack a && a == mine && (a.holds() || plants(a))) && !mob.isVehicle() && !mob.isDeadOrDying();
+    }
+
+    /** An attack for which it stands on its feet: what it was told before that waits until it is over, or its feet would slide. */
+    private boolean plants(Attack a) {
+        return a == mine && !told && !up() && !mob.swimming() && !mob.definition().roams().contains(a.clip());
+    }
+
+    private Attack goes() {
+        for (Attack a : mob.attacks()) if (a.running(mob)) return a;
+        return null;
+    }
+
+    /** Where an attack warned on the ground, or came down, it stays until that is over. */
+    private void hold() {
+        if (up()) {
+            mob.flight().led();
+            mob.flight().watchAt(mob.position().add(Vec3.directionFromRotation(0, mob.getYRot()).scale(8)));
+            mob.flight().hover();
+        } else if (!mob.swimming()) {
+            legs.here();
+            mob.getNavigation().stop();
+            mob.steps().still();
+        }
     }
 
     @Override
@@ -173,8 +204,11 @@ final class Orders extends Goal {
         if (lying && mob.onGround() && mob.tickCount >= loose - PUSHED + 2) lying = false;
         Flight f = mob.flight();
         if (f != null && f.state() != Flight.State.GROUND && f.state() != Flight.State.AIR || mob.swim() != null && (mob.swim().gasping() || mob.swim().leaping())) return;
-        Attack goes = null;
-        for (Attack a : mob.attacks()) if (a.running(mob)) goes = a;
+        Attack goes = goes();
+        if (goes != null && goes.holds() && !(goes == mine && told)) {
+            hold();
+            return;
+        }
         Object eyes = look != null ? look : kind == Kind.STAY || kind == Kind.CIRCLE && !up() && !mob.swimming() || goes != null && goes.turnsAlong() ? kind == Kind.CIRCLE ? to : mob.getTarget() : null;
         if (eyes instanceof LivingEntity e) mob.getLookControl().setLookAt(e, mob.turning() * 1.5f + 4, 30);
         else if (eyes != null) mob.getLookControl().setLookAt(spot(eyes).x, spot(eyes).y, spot(eyes).z, mob.turning() * 1.5f + 4, 30);
@@ -182,7 +216,10 @@ final class Orders extends Goal {
         boolean aims = kind == Kind.STAY || kind == Kind.GO && there() || goes != null && goes.aims(mob);      // else its body goes where its nose points, and only its head looks
         if (up()) inAir(f, aims || f.drifts() ? eyes : null);
         else if (mob.swimming()) inWater(mob.swim(), aims || mob.swim().drifts() ? eyes : null);
-        else if (!lying && mob.tickCount >= loose) onFoot(eyes);
+        else if (!lying && mob.tickCount >= loose) {
+            if (goes != null && plants(goes)) stand(eyes);
+            else onFoot(eyes);
+        }
     }
 
     private void inAir(Flight f, Object eyes) {

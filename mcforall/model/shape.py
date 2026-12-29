@@ -381,13 +381,23 @@ def eyes(head, size, eye, skin, side: "str | None" = None, u: float = 0.5, v: fl
     return made
 
 
-def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0, to="up", tip: float = 0.18, both: bool = False) -> Spot:
+def _run(line, ends, point) -> float:
+    """How far along a line of points the place nearest to a point is, in pixels."""
+    best = (math.inf, 0.0)
+    for a, b, from_, to in zip(line, line[1:], ends, ends[1:]):
+        t = float(np.clip((point - a) @ (b - a) / max(float((b - a) @ (b - a)), 1e-9), 0, 1))
+        best = min(best, (float(np.linalg.norm(point - a - t * (b - a))), float(from_ + (to - from_) * t)))
+    return best[1]
+
+
+def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0, to="up", tip: float = 0.18, both: bool = False, boxes: int = 0) -> Spot:
     """Something that runs out into a point, straight or bent: a horn, a tusk, a claw, a fang, a hooked beak, a thorn, a stinger, a spike, a flame. Returns its tip, as a spot.
 
     start: a spot or a point; it begins a little inside what it stands on. length: pixels along it. size: at the start, one number or (from side to side, the other way).
     material: such as mat.horn() or mat.claw(). way: the direction that it begins in, (x, y, z) (default: away from the surface, or up).
     curl: degrees that it bends over its whole length, most near the tip. to: where it bends to, "up", "down", "front", "back", "left", "right" or (x, y, z). tip: part of the size that is left at the end; 1 for
-    a peg. both: the mirror image as well, for a pair. `lite` makes it of one or two boxes.
+    a peg. both: the mirror image as well, for a pair. boxes: make it of so many plain boxes in steps, far cheaper, for what is small and there are many of: claws, spines, barbs.
+    `lite` makes it of one or two boxes.
     Example, the horns of a bull: `shape.horn(head, shape.spot(head, "left", 0, 0.7), 12, 3, mat.horn(), way=(1, 0.2, -0.2), curl=80, to="up", both=True)`
     """
     where = f"horn on bone {bone.name!r}"
@@ -412,6 +422,10 @@ def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0
     aside = aside / np.linalg.norm(aside)
     detail = bone.model.detail
     many = 1 if _small(bone, (*wide, length)) else 2 if detail != ir.Detail.EPIC and max(wide) < 1.2 and length < 2.6 * max(wide) else detail.pick(1 if abs(curl) < 30 else 2, 2 + min(3, int(abs(curl) / 35)) + (max(wide) > 2.4), 3 + min(5, int(abs(curl) / 25)) + (max(wide) > 6))
+    if not 0 <= boxes <= 12:
+        raise McfaError(where, f"boxes={boxes!r} is not possible", "use 1 to 12, or 0 for a smooth one")
+    if boxes:
+        many = min(boxes, detail.pick(2, 12, 12))
     line, sizes = [point], [wide]
     fine = 24
     for k in range(many * fine):                       # it bends more and more, as horns and claws do
@@ -423,9 +437,21 @@ def horn(bone, start, length: float, size, material, way=None, curl: float = 0.0
     line[0] = point - ahead * min(SINK, length / 4)
     axis = "xyz"[int(np.abs(line[-1] - line[0]).argmax())]
     pieces = [Slice(a, b, p, q, axis) for a, b, p, q in zip(line, line[1:], sizes, sizes[1:])]
-    skin([(bone, material, one) for one in pieces], 0.16)
+    if boxes:
+        for k, one in enumerate(pieces):
+            across = (one.first + one.last) / 2
+            size, center, turn = along(tuple(one.a), tuple(one.b), tuple(float(v) for v in across), axis, (float(across.min()) * 0.2 * (k > 0), float(across.min()) * 0.2 * (k < many - 1)))
+            settle(bone, size, material, center, turn)
+    else:
+        skin([(bone, material, one) for one in pieces], 0.16)
+    ends = np.cumsum([0.0] + [float(np.linalg.norm(b - a)) for a, b in zip(line, line[1:])])
+    long = "xyz".index(axis)
     for box in bone.cubes[begin:]:
         box.soft, box.way = True, axis
+        turn, middle = rotation_matrix(*box.rotation) if box.rotation else np.eye(3), np.array(box.origin) + np.array(box.size) / 2
+        pivot = np.array(box.pivot if box.pivot is not None else middle)
+        middle, half = pivot + turn @ (middle - pivot), turn[:, long] * box.size[long] / 2
+        box.run = (*(_run(line, ends, middle + half * k) for k in (-1, 1)), float(ends[-1]))
     if both:
         _both(bone, begin)
     return Spot(bone, tuple(float(v) for v in line[-1]), tuple(float(v) for v in pieces[-1].way))

@@ -1,5 +1,6 @@
 package mcforall.runtime.geyser;
 
+import mcforall.runtime.behavior.Words;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.fx.CameraPath;
 import mcforall.runtime.fx.Part;
@@ -179,7 +180,7 @@ final class BedrockScreen {
                     camera.hideElement(element);
                 }
             }
-            case Part.Toast t -> c.sendToast(t.title(), t.text());
+            case Part.Toast t -> c.sendToast(Words.in(t.title(), player.clientInformation().language()), Words.in(t.text(), player.clientInformation().language()));
             case Part.Camera film -> {
                 Film f = h.film = new Film();
                 f.camera = film;

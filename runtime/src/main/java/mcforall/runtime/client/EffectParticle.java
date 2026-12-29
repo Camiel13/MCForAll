@@ -121,7 +121,7 @@ public final class EffectParticle extends SingleQuadParticle {
     //? else
     //~ private final RenderType layer;
     //? end
-    private final float scale, life, turn, line, v0, v1, swing;
+    private final float scale, life, turn, line, v0, v1, swing, large;      // large: how large it is among those of its kind, 1 is the largest
     private final int first;                             // which picture it has, or begins with
     private final Vector3f way;                          // for a piece of a line: how it lies
     private final EffectPlayer.Source source;            // what it stays with, or null
@@ -196,6 +196,7 @@ public final class EffectParticle extends SingleQuadParticle {
         int[] s = e.sprite();
         this.first = random.nextInt(s[4]);
         this.swing = random.nextFloat() * Mth.TWO_PI;
+        this.large = 1 - e.more().vary() * random.nextFloat();
         this.v0 = s[1] / effect.sheetHeight();
         this.v1 = (s[1] + s[2]) / effect.sheetHeight();
         setSize(0.1f, 0.1f);
@@ -215,12 +216,12 @@ public final class EffectParticle extends SingleQuadParticle {
     double far(Vec3 eye, float partialTick) {
         if (mark != null) return Double.MAX_VALUE;
         double far = Math.sqrt(eye.distanceToSqr(Mth.lerp(partialTick, xo, x), Mth.lerp(partialTick, yo, y), Mth.lerp(partialTick, zo, z)));
-        return emitter.light() ? far - THICK * scale * Emitter.at(emitter.size(), 1, 0, Math.min(1, seconds / life)) : far;
+        return emitter.light() ? far - THICK * scale * large * Emitter.at(emitter.size(), 1, 0, Math.min(1, seconds / life)) : far;
     }
 
     /** All the room that it takes, for who wants to know whether it is in view. */
     public net.minecraft.world.phys.AABB whole() {
-        double far = line > 0 ? line / 2 : Emitter.at(emitter.size(), 1, 0, Math.clamp(seconds / life, 0f, 1f)) * scale / 2 * (emitter.more().stretch() > 0 ? EffectDefinition.TALLEST : emitter.more().tall()) * 1.42;
+        double far = line > 0 ? line / 2 : Emitter.at(emitter.size(), 1, 0, Math.clamp(seconds / life, 0f, 1f)) * scale * large / 2 * (emitter.more().stretch() > 0 ? EffectDefinition.TALLEST : emitter.more().tall()) * 1.42;
         return new net.minecraft.world.phys.AABB(x, y, z, x, y, z).inflate(far + 0.1);
     }
 
@@ -370,7 +371,7 @@ public final class EffectParticle extends SingleQuadParticle {
         //? end
         float u = Math.clamp((seconds + partialTick * TICK) / life, 0f, 1f);
         // The game draws only squares: one that is long and thin is a square whose picture takes a part of the width. The sheet is empty beside it
-        float wide = Emitter.at(emitter.size(), 1, 0, u) * scale / 2;
+        float wide = Emitter.at(emitter.size(), 1, 0, u) * scale * large / 2;
         if (line > 0) wide = Math.clamp(wide, line / 2 / EffectDefinition.TALLEST, line / 2);        // a line only gets thinner
         float half = line > 0 ? line / 2 : wide * emitter.aspect(wide * 2, Math.sqrt(xd * xd + yd * yd + zd * zd)), aspect = wide > 0 ? half / wide : 1;
         float alpha = Emitter.at(emitter.color(), 4, 3, u);

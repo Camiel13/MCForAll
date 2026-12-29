@@ -101,23 +101,37 @@ def _pairs(surface: Surface, corners, normals, rows):
     middle = (corners[:, 1] + corners[:, 2]) / 2
     reach = _spread(corners) / 2
     offset = np.einsum("ij,ij->i", normals, middle)
-    near, whole, found = NEAR * np.minimum(1, _spread(corners) / np.maximum(_spread(surface.corners), 1e-9)), len(rows) == n, []
-    for start in range(0, len(rows), 512):
-        block = rows[start:start + 512]
-        turn = normals[block] @ normals.T
+    near, mine = NEAR * np.minimum(1, _spread(corners) / np.maximum(_spread(surface.corners), 1e-9)), np.zeros(n, bool)
+    mine[rows] = True
+    whole, found = mine.all(), []
+    for i, j, turned in _alike(normals, offset, middle, surface.thin):
+        use = (i != j) & mine[i] & ((j > i) | (not whole)) & ((surface.bone[i] != surface.bone[j]) | (surface.cube[i] != surface.cube[j]))
+        i, j = i[use], j[use]
+        turn = np.einsum("ij,ij->i", normals[i], normals[j])
         # Faces that look the other way only matter for skins without thickness
-        same = turn > 0.99998
-        either = surface.thin[block][:, None] | surface.thin[None, :]
-        same |= either & (turn < -0.99998)
-        same &= np.abs(normals[block] @ middle.T - offset[block][:, None]) < np.minimum(near[block][:, None], near)
-        i, j = np.nonzero(same)
-        i = block[i]
-        meet = ((j > i) if whole else (j != i)) & ((surface.bone[i] != surface.bone[j]) | (surface.cube[i] != surface.cube[j])) & (np.linalg.norm(middle[i] - middle[j], axis=1) < reach[i] + reach[j])
-        for i, j in zip(i[meet].tolist(), j[meet].tolist()):
+        same = (turn < -0.99998) & (surface.thin[i] | surface.thin[j]) if turned else turn > 0.99998
+        same &= np.abs(np.einsum("ij,ij->i", normals[i], middle[j]) - offset[i]) < np.minimum(near[i], near[j])
+        same &= np.linalg.norm(middle[i] - middle[j], axis=1) < reach[i] + reach[j]
+        for i, j in zip(i[same].tolist(), j[same].tolist()):
             i, j = min(i, j), max(i, j)
-            if _overlap(corners[i], corners[j]) > AREA:
+            if _overlap(corners[i], corners[j], *(surface.model.bones[surface.bone[k]].cubes[surface.cube[k]].edge for k in (i, j))) > AREA:
                 found.append((i, j))
     yield from sorted(set(found))
+
+
+def _alike(normals, offset, middle, thin):
+    """Pairs of faces whose planes may be one and the same, a few of all that there are: (i, j, whether they look the other way). Every plane gets a number of its way and its place, and only
+    those with nearly the same number are compared."""
+    way = 100 * (normals @ (0.267, 0.535, 0.802))
+    wide = NEAR + 0.0064 * (100 + float(np.linalg.norm(middle, axis=1).max()))
+    for turned, own, other in ((False, np.arange(len(offset)), np.arange(len(offset))), (True, np.arange(len(offset)), np.nonzero(thin)[0]), (True, np.nonzero(thin)[0], np.nonzero(~thin)[0])):
+        key, theirs = (offset + way)[own], (offset + way)[other] * (-1 if turned else 1)
+        order = np.argsort(theirs, kind="stable")
+        low, high = np.searchsorted(theirs[order], key - wide), np.searchsorted(theirs[order], key + wide)
+        many = high - low
+        if many.sum():
+            at = np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many) + np.repeat(low, many)
+            yield np.repeat(own, many), other[order][at], turned
 
 
 def _spread(corners) -> np.ndarray:
@@ -125,18 +139,22 @@ def _spread(corners) -> np.ndarray:
     return np.linalg.norm(corners[:, 1] - corners[:, 2], axis=1)
 
 
-def _overlap(a, b) -> float:
-    """Area that two rectangles in one plane have in common."""
+def _overlap(a, b, cut=None, other=None) -> float:
+    """Area that two faces in one plane have in common. cut, other: the corners of what is left of a and of b, as parts of it; None is the whole rectangle."""
     u, v = a[1] - a[0], a[2] - a[0]
     lu, lv = np.linalg.norm(u), np.linalg.norm(v)
     if lu < 1e-6 or lv < 1e-6:
         return 0.0
     axes = np.array([u / lu, v / lv])
-    shape = [axes @ (p - a[0]) for p in (b[0], b[1], b[1] + b[2] - b[0], b[2])]
-    for axis, limit, keep in ((0, 0.0, 1), (0, lu, -1), (1, 0.0, 1), (1, lv, -1)):
-        out = []
+    shape = [axes @ (b[0] + (b[1] - b[0]) * x + (b[2] - b[0]) * y - a[0]) for x, y in other or WHOLE]
+    border = [np.array((x * lu, y * lv)) for x, y in cut or WHOLE]
+    turn = 1 if _area(border) > 0 else -1
+    for one, two in zip(border, border[1:] + border[:1]):
+        way, out = (two - one) * turn, []
+        if abs(way[0]) + abs(way[1]) < 1e-9:
+            continue
         for p, q in zip(shape, shape[1:] + shape[:1]):
-            dp, dq = (p[axis] - limit) * keep, (q[axis] - limit) * keep
+            dp, dq = (float(way[0] * (r[1] - one[1]) - way[1] * (r[0] - one[0])) for r in (p, q))
             if dp >= 0:
                 out.append(p)
             if dp * dq < 0:
@@ -144,5 +162,13 @@ def _overlap(a, b) -> float:
         shape = out
         if len(shape) < 3:
             return 0.0
+    return abs(_area(shape))
+
+
+WHOLE = ((0, 0), (1, 0), (1, 1), (0, 1))
+
+
+def _area(shape) -> float:
+    """Of a polygon; below 0 when its corners go round the other way."""
     x, y = np.array(shape).T
-    return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2)
+    return float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2

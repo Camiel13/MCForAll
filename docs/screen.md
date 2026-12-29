@@ -48,6 +48,8 @@ mod.item("dream_stone", item.draw(".PP.", "PLPP", "PPPP", ".PP.", P="#8a6ad0", L
 | `fx.sense(what, seconds)` | `darkness`, `blindness`, `nausea`, `night_vision` or `frost`, as the game itself does them |
 | `fx.title(text, under, bar, color)`, `fx.toast(title, text)` | words in the middle, above the hotbar, or in a small message at the top |
 
+Words are a text, or one per language: `fx.title({"en_us": "The Hollow King", "nl_nl": "De Holle Koning"}, bar={"en_us": "Run!", "nl_nl": "Ren!"})`. Who plays in another language reads the English one.
+
 ## For whom
 
 `radius` says for whom, in blocks around the effect. With `radius=0` it is only for the player whom it is about: who uses the item, who rides the creature. That is the default of

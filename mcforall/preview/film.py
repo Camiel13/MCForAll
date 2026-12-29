@@ -51,6 +51,10 @@ class Pose:
         return Pose(straight + (bent - straight) * around, yaw, pitch, far)
 
 
+def _english(text) -> str:
+    return text["en_us"] if isinstance(text, dict) else text
+
+
 def _way(yaw: float, pitch: float) -> np.ndarray:
     y, p = math.radians(yaw), math.radians(pitch)
     return np.array([-math.sin(y) * math.cos(p), -math.sin(p), math.cos(y) * math.cos(p)])
@@ -185,7 +189,7 @@ def _over(image: Image.Image, effect, t: float) -> Image.Image:
         if not 0 <= t - p.start < p.lasts():
             continue
         w, h = image.size
-        for text, at, big, color in ((p.text, 0.42, 26, p.color), (p.under, 0.55, 13, p.color), (p.bar, 0.86, 11, p.color)):
+        for text, at, big, color in ((_english(p.text), 0.42, 26, p.color), (_english(p.under), 0.55, 13, p.color), (_english(p.bar), 0.86, 11, p.color)):
             if text:
                 font = ImageFont.load_default(big)
                 pen.text(((w - pen.textlength(text, font=font)) / 2, h * at - big / 2), text, fill=tuple(round(v * 255) for v in rgba("", color)[:3]), font=font, stroke_width=1, stroke_fill=(30, 30, 30))

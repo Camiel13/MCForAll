@@ -94,11 +94,13 @@ class ClipBuilder:
         return self
 
     def light(self, name: str, keys, ease: str = "smooth") -> "ClipBuilder":
-        """Change how strong a light glows. keys: {seconds: strength} or a function seconds -> strength.
+        """Change how strong a light glows. keys: {seconds: strength}, a function seconds -> strength, or one number for the whole clip.
         1 is as painted, 0 is off, 2 is twice as bright. A light belongs to bones: model.bone(..., light="throat")."""
         where = f"clip {self.name!r}, light {name!r}"
         if name in self._lights:
             raise McfaError(where, "this light is set twice", "put all keys in one call")
+        if isinstance(keys, (int, float)):
+            keys = {0: keys}
         keys = (lambda t, f=keys: (f(t),) * 3) if callable(keys) else {t: (v,) * 3 for t, v in dict(keys).items()}
         self._lights[name] = [(t, max(0.0, v[0])) for t, v in _reduced(self._keys(where, keys, ease), TOLERANCE["light"])]
         return self
@@ -134,7 +136,7 @@ class ClipBuilder:
     def on_purpose(self, what: str, *bones) -> "ClipBuilder":
         """Say that something in this clip is meant to be so, and `mcfa check` is silent about it: `clip.on_purpose("ground", "shard*")` for pieces that fall away under the ground.
 
-        what: "ground", "overlap", "slide", "reach", "snap", "shake", "jump", "wings" or "patter", as the warning itself says. bones: only these, or their names, with * for any text; without them the whole clip."""
+        what: "ground", "overlap", "slide", "reach", "snap", "shake", "jump", "wings", "patter", "air" or "swoop", as the warning itself says. bones: only these, or their names, with * for any text; without them the whole clip."""
         if what not in MEANT:
             raise McfaError(f"clip {self.name!r}, on_purpose", f"there is no warning {what!r}", f"use one of: {', '.join(MEANT)}")
         self._meant.setdefault(what, []).extend([getattr(b, "name", b) for b in bones] or ["*"])
@@ -216,8 +218,16 @@ class ClipBuilder:
                 put(bone, channel, [sample(keys, t) for t in times])
         if self._solvers:
             from .solve import Scene
+            own = {}                                   # per bone of a leg: what the clip does with it apart from standing, walking or flying
             for solver in self._solvers:
+                before = {}
+                for bone in getattr(solver, "whole", ()):          # the last one that says how a leg stands counts: two of them do not add up
+                    if bone in own:
+                        before[bone], tracks[bone] = tracks.get(bone, {}), dict(own[bone])
+                    else:
+                        own[bone] = dict(tracks.get(bone, {}))
                 scene = Scene(self, tracks, times, missed)
+                scene.before = before
                 for (bone, channel), values in solver(scene).items():
                     put(bone, channel, values)
                 fits |= scene.fits

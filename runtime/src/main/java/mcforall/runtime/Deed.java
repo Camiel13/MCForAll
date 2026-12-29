@@ -68,8 +68,25 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
     /** What it is about: a place, the way it goes, and who is there, or null. */
     public record Aim(Vec3 at, Vec3 way, LivingEntity who) {}
 
-    /** Whom a deed with a radius reaches. {@code from}: everyone along the line from there to its place, or null for around its place. {@code cover}: not who is behind a block. */
-    public record Reach(Vec3 from, boolean cover) {}
+    /** Whom a deed with a radius reaches. {@code from}: everyone along the line from there to its place, or null for around its place. {@code cover}: not who is behind a block. {@code way,
+     * degrees}: only who is that way, within half so many degrees to each side; 0 is all around. {@code least}: a ring that runs out over the ground, which is that far now: not who is nearer, and not
+     * who is above it. Below 0 is no ring. */
+    public record Reach(Vec3 from, boolean cover, Vec3 way, double degrees, double least) {
+        private static final double HIGH = 0.4, STEEP = 5;     // blocks off the ground that are enough to jump over it, and how far up and down a hill it goes
+
+        private boolean has(ServerLevel level, LivingEntity e, Vec3 middle, double radius) {
+            Vec3 to = e.position().subtract(middle).multiply(1, 0, 1);
+            if (degrees > 0 && to.length() > 0.5 && way != null) {
+                Vec3 flat = way.multiply(1, 0, 1).normalize();
+                if (to.normalize().dot(flat) < Math.cos(Math.toRadians(degrees / 2))) return false;
+            }
+            if (least < 0) return true;
+            double far = to.length(), wide = e.getBbWidth() / 2;
+            if (far + wide < least || far - wide > radius || Math.abs(e.getY() - middle.y) > STEEP) return false;
+            BlockHitResult floor = level.clip(new ClipContext(e.position().add(0, 0.1, 0), e.position().add(0, -HIGH, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, e));
+            return floor.getType() == HitResult.Type.BLOCK;
+        }
+    }
 
     public static Deed of(JsonObject o) {
         return new Deed(id(o, "effect"), text(o, "at"), id(o, "ray"), Life.sound(o.get("sound")), (float) number(o, "damage"), (float) number(o, "heal"), (float) number(o, "burn"), Inflict.of(o),
@@ -82,6 +99,16 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return new Deed(effect, at, ray, sound, damage * share, heal * share, burn * share, inflict, push * share, lift * share, toss, speed * share, spread, summon, count, most, teleport, run, radius * share);
     }
 
+    /** The same, but nobody feels it. */
+    public Deed harmless() {
+        return new Deed(effect, at, ray, sound, 0, 0, 0, List.of(), 0, 0, toss, speed, spread, summon, count, most, teleport, run, radius);
+    }
+
+    /** What it does to those whom it reaches, and nothing else, with another radius. */
+    public Deed ring(double radius) {
+        return new Deed(null, at, null, null, damage, heal, burn, inflict, push, lift, null, speed, spread, null, count, most, false, null, radius);
+    }
+
     /** What a status effect does at a higher level. */
     Deed level(int n) {
         return new Deed(effect, at, ray, sound, damage * n, heal * n, burn, inflict, push, lift, toss, speed, spread, summon, count, most, teleport, run, radius);
@@ -91,7 +118,7 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return !o.has(key) || o.get(key).isJsonNull() ? null : o.get(key).getAsString();
     }
 
-    static Identifier id(JsonObject o, String key) {
+    public static Identifier id(JsonObject o, String key) {
         String s = text(o, key);
         return s == null ? null : Identifier.parse(s);
     }
@@ -186,7 +213,8 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         List<LivingEntity> to = radius <= 0 ? aim.who() == null ? List.of() : List.of(aim.who())
                 : level.getEntitiesOfClass(LivingEntity.class, new AABB(from, middle).inflate(radius),
                         e -> e != doer && e.isAlive() && !e.isSpectator() && !(e instanceof CarriedMob m && m.definition().scenery())
-                                && (from == middle ? e.getBoundingBox().distanceToSqr(middle) <= radius * radius : along(e.getBoundingBox(), from, middle))
+                                && (from != middle ? along(e.getBoundingBox(), from, middle) : reach != null && reach.least() >= 0 || e.getBoundingBox().distanceToSqr(middle) <= radius * radius)
+                                && (reach == null || reach.has(level, e, middle, radius))
                                 && (reach == null || !reach.cover() || seen(level, doer, from == middle ? middle.add(0, 0.3, 0) : nearest(e.getBoundingBox().getCenter(), from, middle), e)));
         for (LivingEntity e : to) if (done == null || done.add(e)) touch(doer, level, e, look);
     }

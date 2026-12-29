@@ -103,6 +103,7 @@ public class CarriedMob extends PathfinderMob {
     private mcforall.runtime.behavior.Body body;
     private mcforall.runtime.behavior.Home home;
     private mcforall.runtime.behavior.Herd herd;
+    private mcforall.runtime.behavior.Crowd crowd;
     private mcforall.runtime.behavior.Memory memory;       // made when it is asked for
     private BodyPart[] parts;
     private boolean hitPart;
@@ -272,6 +273,11 @@ public class CarriedMob extends PathfinderMob {
         herd = h;
     }
 
+    /** Grows stronger with the players around it, when it has the behavior crowd. Only on the server. */
+    public void crowd(mcforall.runtime.behavior.Crowd c) {
+        crowd = c;
+    }
+
     /** The numbers that it remembers. Only on the server. */
     public mcforall.runtime.behavior.Memory memory() {
         if (memory == null) memory = new mcforall.runtime.behavior.Memory();
@@ -342,10 +348,10 @@ public class CarriedMob extends PathfinderMob {
         return (!still() || definition().clickable()) && super.isPickable();
     }
 
-    /** Solid scenery stands in its own barriers: a little larger, and players still aim at it. */
+    /** Solid scenery stands in its own barriers: a little larger, and players still aim at it. What flies and can be sent back is easy to hit, as the fire ball of a ghast. */
     @Override
     public float getPickRadius() {
-        return still() && definition().solid() != null ? 0.05f : super.getPickRadius();
+        return definition().returns() ? 1 : still() && definition().solid() != null ? 0.05f : super.getPickRadius();
     }
 
     /** Something to stand on, as a boat is. */
@@ -943,11 +949,46 @@ public class CarriedMob extends PathfinderMob {
             BodyPart p = partHitBy(source);
             if (p != null) amount *= p.damage;
         }
-        boolean hurt = thing() ? struck(level, source, amount) : super.hurtServer(level, source, amount);
+        boolean hurt = thing() ? struck(level, source, amount) : crowd == null ? super.hurtServer(level, source, amount) : shared(level, source, amount);
         EntityDefinition d = definition();
         if (hurt && isAlive() && !d.hurts().isEmpty() && action() == null) play(d.clips().get(d.hurts().get(getRandom().nextInt(d.hurts().size())).clip()).name());
         if (hurt && isAlive() && behaviors != null) for (Behavior b : behaviors) b.hurt(this, source, amount);
         return hurt;
+    }
+
+    /** A blow on what grows stronger with the players around it. Each of them has a pause of their own between two blows, so for this one the pause of the game is theirs. */
+    private boolean shared(ServerLevel level, DamageSource source, float amount) {
+        amount /= (float) crowd.strength();
+        if (!(source.getEntity() instanceof net.minecraft.world.entity.player.Player by)) return super.hurtServer(level, source, amount);
+        mcforall.runtime.behavior.Crowd.Blow last = crowd.last(by);
+        int pause = pause();
+        float hard = lastHurt;
+        pause(last == null ? 0 : Math.max(0, last.until() - tickCount));
+        lastHurt = last == null ? 0 : last.amount();
+        boolean hurt = super.hurtServer(level, source, amount);
+        crowd.struck(this, by, new mcforall.runtime.behavior.Crowd.Blow(tickCount + pause(), lastHurt));
+        if (pause() < pause) {
+            pause(pause);
+            lastHurt = hard;
+        }
+        return hurt;
+    }
+
+    /** Ticks in which the game does not let another blow through. */
+    private int pause() {
+        //? if >=26.3
+        //~ return getInvulnerableTime();
+        //? else
+        return invulnerableTime;
+        //? end
+    }
+
+    private void pause(int ticks) {
+        //? if >=26.3
+        //~ setInvulnerableTime(ticks);
+        //? else
+        invulnerableTime = ticks;
+        //? end
     }
 
     /** A blow on a thing. It moves when it has a body that is light enough, and wears down when it can break. */
@@ -1480,10 +1521,11 @@ public class CarriedMob extends PathfinderMob {
         set(s.withBase(base >= 0 ? base : definition().move(movement())));
     }
 
-    /** How it moves now: idle, walk, run, fly, hover, narrow, swim or float. */
+    /** How it moves now: idle, walk, run, fly, glide, hover, narrow, swim or float. */
     protected String movement() {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
         if (flight != null && flight.tucks()) return "narrow";
+        if (flight != null && flight.glides()) return "glide";
         if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";
         if (swimming()) return getDeltaMovement().multiply(1, definition().floats() ? 0 : 1, 1).length() > 0.03 ? "swim" : "float";
         if (standing >= STANDING_TICKS) {
@@ -1525,7 +1567,7 @@ public class CarriedMob extends PathfinderMob {
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
         sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
-        animator.go(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("narrow")));
+        animator.go(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("glide") || s.base() == d.move("narrow")));
         enliven(now, partialTick, body, false);
     }
 

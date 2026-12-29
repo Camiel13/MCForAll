@@ -69,6 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--bones", action="store_true", help="with the pivots and names of the bones on top")
     s.add_argument("--look", type=float, nargs=2, metavar=("YAW", "PITCH"), help="with the head turned: degrees to its right and down (needs look=... in mod.entity)")
     s.add_argument("--flag", action="append", default=[], help="with this flag on, such as 'angry'; may be given more than once")
+    s.add_argument("--variant", metavar="NAME", help="how this variant looks")
     s.add_argument("--overlap", action="store_true", help="red where parts go through each other: the worst moment of every pair, or with --clip that clip")
     s.add_argument("--trail", metavar="BONE", action="append", default=[],
                    help="with --clip: the path of this bone or locator through the clip, in one picture; may be given more than once")
@@ -167,18 +168,29 @@ def pick_clip(entity, name: str):
     return entity.model.clips[name]
 
 
+def _variant(e, name: "str | None"):
+    """This creature with the looks of a variant."""
+    if not name:
+        return e
+    one = next((v for v in e.variants if v.name == name), None)
+    if one is None:
+        raise McfaError(f"entity {e.name!r}", f"it has no variant {name!r}", f"use one of: {', '.join(v.name for v in e.variants) or 'none yet: variants=... of mod.entity makes them'}")
+    from dataclasses import replace
+    return replace(e, model=replace(one.model, clips=e.model.clips))
+
+
 def _preview(args):
     from .preview.make import Shot, preview
     mod = open_project(args)
     shot = Shot(tuple(args.close), tuple(args.view) if args.view else None, args.plain, args.bones, tuple(args.look) if args.look else None, args.overlap,
-                set(args.flag) or None, outline=args.outline)
+                set(args.flag) or None, outline=args.outline, variant=args.variant or "")
     if args.times and not (args.clip or args.effect):
         raise McfaError("preview", "--times needs a clip or an effect", "add --clip <name> or --effect <name>")
     if args.trail:
         from .preview.make import trail_sheet
         if not args.clip:
             raise McfaError("preview", "--trail needs a clip", "add --clip <name>")
-        e = pick_entity(mod, args.entity)
+        e = _variant(pick_entity(mod, args.entity), args.variant)
         pick_clip(e, args.clip)
         written = [trail_sheet(e, args.clip, args.trail, args.root, shot)]
         events.emit(args.root, "preview", "ok", images=written)
@@ -213,7 +225,8 @@ def _preview(args):
         written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := preview_effect(n, mod.effects[n], args.root, args.times, args.moving, n in carried or None))]
         from .preview.film import storyboard
         written += [w for n in ([args.effect] if args.effect else mod.effects) if (w := storyboard(mod, n, args.times))]
-    for e in [] if args.effect or args.sound else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look or args.flag else mod.entities.values():
+    for e in [] if args.effect or args.sound else [pick_entity(mod, args.entity)] if args.entity or args.clip or args.close or args.look or args.flag or args.variant else mod.entities.values():
+        e = _variant(e, args.variant)
         if args.clip:
             pick_clip(e, args.clip)
         for bone in args.close:

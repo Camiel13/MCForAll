@@ -1,6 +1,6 @@
 """What an effect does besides its particles and sounds. Every part has a moment of its own, `start`, in seconds."""
 import math
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import ClassVar
 
 from ..errors import McfaError
@@ -54,6 +54,14 @@ class Part:
     def lasts(self) -> float:
         """Seconds until it is over."""
         return getattr(self, "seconds", 0.0) + sum(getattr(self, name, 0.0) for name in ("into", "hold", "out"))
+
+    def larger(self, times: float) -> "Part":
+        """The same, reaching so many times as far. What is on the screen of who is near stays as it is, but for a shake and a flash."""
+        if self.SCREEN and self.kind not in ("shake", "flash"):
+            return self
+        most = lambda name: self.LIMITS.get(name, (0, math.inf))[1]          # noqa: E731
+        more = {name: min(most(name), getattr(self, name) * times) for name in ("radius", "ahead") if hasattr(self, name)}
+        return replace(self, **more)
 
     def data(self) -> dict:
         """As the runtime reads it."""
@@ -121,6 +129,9 @@ class Rubble(Part):
         if not 0.05 <= self.size[0] <= self.size[1] <= 4:
             raise McfaError("rubble", f"size {self.size} is not possible", "use 0.05 to 4 blocks, the smallest first")
         super().__post_init__()
+
+    def larger(self, times: float) -> "Rubble":
+        return replace(self, size=tuple(min(4.0, max(0.05, v * times)) for v in self.size), speed=min(60.0, self.speed * math.sqrt(times)))        # as high as it is larger
 
     def data(self) -> dict:
         m = self.material
@@ -332,9 +343,9 @@ class Title(Part):
     kind = "title"
     SCREEN = True
     LIMITS = {"into": (0, 60), "hold": (0, 60), "out": (0, 60), "radius": (0, 512)}
-    text: str = ""
-    under: str = ""
-    bar: str = ""
+    text: "str | dict" = ""
+    under: "str | dict" = ""
+    bar: "str | dict" = ""
     color: str = "#ffffff"
     into: float = 0.5
     hold: float = 2.0
@@ -347,8 +358,8 @@ class Toast(Part):
     kind = "toast"
     SCREEN = True
     LIMITS = {"radius": (0, 512)}
-    title: str = ""
-    text: str = ""
+    title: "str | dict" = ""
+    text: "str | dict" = ""
     radius: float = 0.0
 
 

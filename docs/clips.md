@@ -36,7 +36,7 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 ## Two layers
 
-A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `hover`, `narrow`, `swim`, `float`). `narrow` is flying where the wings have no room, between two walls: draw them in. Without that clip it plays `fly`.
+A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. `narrow` is flying where the wings have no room, between two walls: draw them in. Without a clip of that name it plays `fly`.
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
 freezes in between. `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
@@ -105,7 +105,9 @@ mod.entity("fox", fox, width=0.7, height=0.9, speed=0.26, look=head, sways=[tail
 | `gait.pace(legs, "run", speed=5)` | the length, loop and speed of a clip in which legs of this size take steps as a real animal does |
 | `gait.body(clip, body)` | the body bobs, rolls and turns over the feet |
 | `gait.stand(clip, legs)` | feet stay where they are while the body moves |
-| `gait.tuck(clip, legs, amount)` | legs pulled up, for flying |
+| `gait.lift(clip, leg, path)` | one foot goes along a path: a stomp, a kick, a claw that rakes |
+| `gait.fly(clip, legs, trail, fold)` | legs in the air: they hang from the body, stream out behind it or reach forward with their claws, and swing after its wing beats |
+| `gait.tuck(clip, legs, amount)` | legs pulled up and kept there, for something small or for lying down |
 | `gait.lie(clip, body, amount)` | the body comes down until it touches the ground, for who is stunned, sleeps or sits |
 | `gait.hop(clip, body, legs)` | goes in jumps, with legs or without |
 | `gait.roll(clip, wheels)` | wheels, a ball or a log roll at the `speed` of the clip |
@@ -113,6 +115,7 @@ mod.entity("fox", fox, width=0.7, height=0.9, speed=0.26, look=head, sways=[tail
 | `wings.fold` / `wings.beat` / `wings.pose` | folded wings, a beat from shoulder to fingertip, or your own pose |
 | `wings.dive(clip, wings, amount)` | a spear, as a falcon that stoops: wings shut, neck and tail in one line |
 | `chains.wave` / `chains.bend` | a wave through a neck or tail, or a bend shared by its bones |
+| `chains.reach(clip, neck, to, point="mouth")` | the end of a neck, tail or trunk goes to a point or along a path, and all its bones bend for it: a bite at the ground, a head that drinks |
 | `chains.follow(clip, tail)` | the tail swings after the body, like a row of springs |
 | `chains.rest_on_ground(clip, tail)` | bends it up where it would go through the ground |
 | `chains.keep_clear(clip, tail, body)` | turns a tail, neck, arm, leg or wing just enough to stay out of other parts |
@@ -184,6 +187,10 @@ mod.entity("hound", hound, width=0.8, height=1.3, speed=0.26, look=[neck, head],
 - **What players can do**: they walk 4.3 and sprint 5.6 blocks per second. What flees faster than that cannot be hit without a bow. A rabbit that is fun to catch flees at 4 to 5, with pauses.
 - Dogs, cats, horses and deer gallop (the default). `style="trot"` is for something heavy or calm, `style="bound"` for hares and weasels, or use `gait.hop` with a longer and higher jump in the clip `run`. Two legs run as people do.
 - In the water nothing stands on the ground: `gait.walk` or `gait.tuck` in a clip `swim` leaves legs sticking out. What swims with its tail lets its legs trail (`gait.swim(clip, legs)`); what stays in one place paddles a little.
+- In the air nothing stands either. `gait.fly(f, legs)` in a clip `fly` lets legs hang and swing after the beats, with trail=1 out behind it and with trail=0.1 straight down for a clip `hover`; `gait.fly(dive, front, trail=grab, toes=-35)`
+  with a grab that goes to -0.8 brings the claws forward. `amount` lets them come from the ground and go back to it, for a takeoff and a landing. `mcfa check` says it when legs stand in the air, or hang there as of wood.
+- The last thing that says how a leg stands is what counts: after `gait.stand`, a `gait.tuck` or `gait.fly` takes over.
+- Something heavy shows it: `gait.walk(w, legs, step="entity.ravager.step", dust=fx.shake(0.2, 0.2, 12))` gives every foot that lands a sound and an effect.
 - `mcfa check` counts the steps at the speeds that the creature really has, and says it when the legs patter.
 
 ### A dive that ends on the ground
@@ -218,7 +225,7 @@ wings.fold(walk, both)
 gait.walk(walk, legs)
 fly = m.clip("fly", 0.6, loop=True)
 wings.beat(fly, both, body=body)
-gait.tuck(fly, legs)
+gait.fly(fly, legs)
 
 stoop = m.clip("stoop", 4.2).mark("up", 0.1).mark("drop", 1.1).mark("land", 1.8)
 spear, lies = motion.curve({0.7: 0, 1.0: 1, 1.75: 1, 1.9: 0}), motion.curve({1.75: 0, 1.9: 1, 3.4: 1, 4.0: 0})
@@ -412,7 +419,7 @@ An attack, a jump or a greeting is easiest as a few stances with a name: how it 
 - `gait.stand(clip, legs)` after it keeps the feet on the ground.
 
 ```python
-from mcforall import Model, chains, gait, life, mat, mod, rig, shape
+from mcforall import Model, chains, gait, life, mat, mod, motion, rig, shape
 
 FUR, DARK = mat.fur("#9a7b4f"), mat.fur("#4b3a28")
 lynx = Model("lynx")
@@ -441,6 +448,19 @@ lynx.pose("snap", {"body": 5, "neck": 40, "head": -30, "tail": -20}, move={"body
 bite = lynx.clip("bite", 0.9)
 bite.poses({0.35: "coil", 0.48: "snap", 0.58: "snap"}, ease={0.48: "in"}, lag=0.02).mark("hit", 0.48)
 gait.stand(bite, legs)
+
+# One paw goes along a path while the others stand
+swat = lynx.clip("swat", 1).mark("hit", 0.42)
+swat.add(body, rotate={0: (0, 0, 0), 0.28: (-6, 0, -5), 0.42: (5, 6, 0), 1: (0, 0, 0)})
+gait.stand(swat, legs[1:])
+gait.lift(swat, legs[0], {0: (0, 0, 0), 0.28: (1, 5, -2), 0.42: (-1.5, 2, -5), 0.55: (-1.5, 0, -4), 0.9: (0, 0, 0)}, toes={0: 0, 0.28: -30, 0.42: 25, 0.6: 0})
+
+# The mouth goes to the water, and the whole neck bends for it
+head.locator("mouth", (0, 17.4, -18))
+drink = lynx.clip("drink", 3)
+drink.add(body, rotate={0: (0, 0, 0), 0.6: (13, 0, 0), 2.4: (13, 0, 0), 3: (0, 0, 0)}, move={0: (0, 0, 0), 0.6: (0, -2, 0), 2.4: (0, -2, 0), 3: (0, 0, 0)})
+gait.stand(drink, legs)
+chains.reach(drink, neck, (0, 7, -18), point="mouth", look=(0, -1, -0.8), amount=motion.curve({0: 0, 0.6: 1, 2.4: 1, 3: 0}))
 mod.entity("lynx", lynx, width=0.7, height=1.2, look=[*neck, head])
 ```
 
@@ -449,7 +469,7 @@ mod.entity("lynx", lynx, width=0.7, height=1.2, look=[*neck, head])
 `mcfa check` finds feet that slide or sink, feet that cannot come where they should, parts that go through each other ([models](models.md)), tails that go
 through the ground, walks that are too slow for their creature, loops that jump, bones that tremble, sudden snaps, unknown bones and scales of 0.
 
-What is meant to be so, you say in the clip itself. The warning names the word for it: `ground`, `overlap`, `slide`, `reach`, `snap`, `shake`, `jump`, `wings` or `patter`. After it come the bones, with `*` for any text; without bones it goes for the whole clip.
+What is meant to be so, you say in the clip itself. The warning names the word for it: `ground`, `overlap`, `slide`, `reach`, `snap`, `shake`, `jump`, `wings`, `patter`, `air` (legs that stand in the air) or `swoop` (a dive that goes up again). After it come the bones, with `*` for any text; without bones it goes for the whole clip.
 
 ```python
 from mcforall import Model, mat, mod

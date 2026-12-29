@@ -62,7 +62,7 @@ You need Python 3.12 or newer. Download the `.whl` file of the [latest release](
 ```
 python3 -m venv mcforall
 source mcforall/bin/activate            # Windows: mcforall\Scripts\activate
-pip install ./mcforall-0.5.0-py3-none-any.whl
+pip install ./mcforall-0.6.0-py3-none-any.whl
 ```
 
 Only [the test lab](docs/lab.md), which runs the real game, also needs Java 25.

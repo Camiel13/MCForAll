@@ -9,10 +9,13 @@ import functools
 import hashlib
 import itertools
 import marshal
+import multiprocessing
 import os
 import pickle
+import re
 import sys
 import sysconfig
+import threading
 import time
 import types
 import zlib
@@ -23,10 +26,13 @@ import numpy as np
 from . import paths
 
 MOST = 400_000_000                 # bytes in the folder of a project; what was not used for the longest time goes first
+FEW = 4                            # so many things to work out are worth helpers
+ROOM = 400_000_000                 # bytes of free memory for each of them
 QUICK = 0.01                       # seconds: what takes less is not worth a file
 PLAIN = {type(None), bool, int, float, str, bytes}
 UNSURE = {"open", "input", "eval", "exec", "globals", "locals", "getattr", "vars", "__import__"}      # who uses these can depend on something that we do not see
 _folder: "Path | None" = None
+_jobs = None                       # what the helpers work on: they are copies of this process and find it here
 _since = MOST                      # bytes written since the folder was tidied, so that the first one does it
 _LIBRARY = tuple({str(Path(p).resolve()) + os.sep for p in (sysconfig.get_path("stdlib"), sysconfig.get_path("purelib"), sysconfig.get_path("platlib"))})
 
@@ -246,6 +252,52 @@ def kept(kind: str, things, make, known: "dict[int, str] | None" = None):
     if time.perf_counter() - start >= QUICK and mark(kind, *things, known=known) == name:
         _put(path, zlib.compress(pickle.dumps(out), 1))
     return out
+
+
+def kept_all(kind: str, jobs: list, first=None) -> list:
+    """The answers of kept(kind, things, make) for every (things, make), in the same order. What has to be worked out is spread over the cores of the computer when that is worth it.
+    first: called before that, for what all of them share."""
+    global _jobs
+    new = [i for i, (things, _) in enumerate(jobs) if _folder is None or (name := mark(kind, *things)) is UNKNOWN or not (_folder / f"{kind}_{name[:32]}").exists()]
+    hands = min(_hands(), len(new))
+    if len(new) < FEW or hands < 2:
+        return [kept(kind, *job) for job in jobs]
+    if first is not None:
+        first()
+    _jobs = (kind, jobs)
+    try:
+        with multiprocessing.get_context("fork").Pool(hands, _helper) as pool:
+            done = {i: out[0] for i, out in zip(new, pool.map(_one, new, 1)) if out}
+    except OSError:                                    # a computer that allows no helpers can do without
+        done = {}
+    finally:
+        _jobs = None
+    return [done[i] if i in done else kept(kind, *job) for i, job in enumerate(jobs)]
+
+
+def _hands() -> int:
+    """How many can work at once: this has to leave a core and memory for others. Only Linux can go on in a copy of itself safely."""
+    if sys.platform != "linux" or multiprocessing.current_process().daemon or threading.active_count() > 1:
+        return 1
+    try:
+        free = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) * 1024
+    except (OSError, TypeError):
+        return 1
+    return max(1, min(8, len(os.sched_getaffinity(0)) - 1, free // ROOM))
+
+
+def _helper() -> None:
+    global _since
+    _since = 0                                         # the folder is tidied by the one that asked
+
+
+def _one(i: int) -> tuple:
+    """The answer, or nothing after a mistake: that is told by who asked, because not every mistake can travel."""
+    kind, jobs = _jobs
+    try:
+        return (kept(kind, *jobs[i]),)
+    except Exception:
+        return ()
 
 
 def _put(path: Path, data: bytes) -> None:

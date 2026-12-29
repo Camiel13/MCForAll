@@ -276,9 +276,10 @@ def fold_room(model, wing, pose, others, first=None, gap: float = 0.15) -> tuple
         tracks = {n: {c: [(float(t), f[n][k] or REST[c]) for t, f in enumerate(frames)] for k, c in enumerate(("rotation", "scale", "position"))}
                   for n in frames[0]}
         poses = bone_poses(clash.model, Clip("fold", float(len(frames)), "hold", tracks), range(len(frames)))
-        inside = sum(clash.depth(a, b, poses, 1 + len(clash.points[a][0]) // 400, gap).sum(1) for a, b in pairs)
+        inside = sum((clash.depth(a, b, poses, 1 + len(clash.points[a][0]) // 400, gap).sum(1) for a, b in clash.meet(pairs, poses, gap)), np.zeros(len(options)))
         return inside * 20 + [sum((abs(v - r) * p) ** (1 if k > 1 else 2) for k, (v, r, p) in enumerate(zip(o, ROOM, PRICE))) for o in options]
-    best = first or ROOM
+    starts = [first] if first else [(lean, out, narrow, aside, up) for lean in (0.0, 25.0, 50.0) for out in (0.0, 15.0) for narrow in (1.0, 0.6, 0.3) for aside, up in ((0.0, 0.0), (0.0, 1.5), (3.0, 0.0))]
+    best = starts[int(np.argmin(cost(starts)))]        # near the best of a few that differ much: from one place it would end in the first dip that it meets
     for _ in range(8):                                 # one choice at a time, until none gets better
         before = best
         for k, choices in enumerate(CHOICES):

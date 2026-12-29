@@ -93,7 +93,7 @@ mod.scenery("robot", robot, width=0.9, height=2)
 ```
 
 Your own material is a function that gets a patch `p`: `p.u`, `p.v` (0..1, from the top-left), `p.x`, `p.y`, `p.z` (place on the model), `p.noise(seed)`,
-`p.grain(seed)`, `p.cloud(size)`, `p.along(axis)` (0..1 over the box), `p.over(axis)` (0..1 over the whole part), `p.edge(n)`, and `p.rim(n)`: the edges that really stand out. It returns colors `(height, width, 3 or 4)` in
+`p.grain(seed)`, `p.cloud(size)`, `p.along(axis)` (0..1 over the box), `p.over(axis)` (0..1 over the whole part), `p.looks` (the way that this side looks: `p.looks[1]` is 1 on top and -1 below), `p.edge(n)`, and `p.rim(n)`: the edges that really stand out. It returns colors `(height, width, 3 or 4)` in
 `0..255`, or `(colors_rgb, glow_rgb)` where **both** arrays have shape `(height, width, 3)` in `0..255` (use `mat.glow(...)` to apply a 2D `0..1` mask).
 More in `mcfa describe Patch`.
 
@@ -127,7 +127,7 @@ A bare box looks like a box. `shape` puts several together, on every detail leve
 | `shape.loft(bone or chain, [(point, width, height), ...], material)` | a body, head, limb, bottle or leg of a table through its cross-sections; its sides run on smoothly from one to the next |
 | `shape.round(bone, size, material)` | a block with slanting edges; with `axis="z"` a barrel or a wheel |
 | `shape.jaws(head, [(point, width, height), ...], material, hook, teeth)` | a beak, muzzle or snout in two halves that fit on each other, the lower one on a bone of its own |
-| `shape.horn(bone, start, length, size, material, curl, to)` | what runs out into a point, straight or bent: a horn, tusk, claw, fang, ear, spike |
+| `shape.horn(bone, start, length, size, material, curl, to)` | what runs out into a point, straight or bent: a horn, tusk, claw, fang, ear, spike. `boxes=3` makes it of plain boxes, far cheaper, for spines and claws of which there are many |
 | `shape.spot(bone, "left", u, v)`, `shape.spots(...)` | places on the outside of what is there, with their slope |
 | `shape.row(bone, places, size, material, lean, tip)` | copies over those places: spines, rivets, buttons, planks |
 | `shape.scatter(bone, count, sides)` | places strewn over a body, for `shape.row`: warts, crystals, mushrooms, tufts, flowers |
@@ -285,7 +285,7 @@ mod.entity("newt", newt, width=0.8, height=0.6)
 
 - Sizes run from the first bone to the last: `8`, `[8, 5]` or `[(9, 8), (6, 5), (2, 2)]`, with (from side to side, the other way). `bend` is how far a joint turns in clips.
 - `bone.joint(size, material)` is a rounded block around a pivot: a knee, an elbow, a shoulder. `leg.dress` and `arm.dress` make them by themselves.
-- `rig.wing` is a wing of skin between fingers, for dragons, bats and demons; `rig.feathered` one of feathers: see below. `wings.beat`, `wings.fold` and `wings.pose` move both.
+- `rig.wing` is a wing of skin between fingers, for dragons, bats and demons; its fingers run out into points, `ragged=0.4` tears its edge, and `mat.cut` makes holes in the skin. Something mighty has wings that are from tip to tip longer than itself, and holds them a little open at rest (`wings.fold(idle, both, amount=0.8)`), so that their skin shows; `rig.feathered` one of feathers: see below. `wings.beat`, `wings.fold` and `wings.pose` move both.
 - `rig.arm(chest, "left_arm", [shoulder, elbow, wrist], fingers=[...])` has a `.hand`, and `.fingers` that are chains.
 - A long body bends when it is a chain itself, with the legs on its first and last bone: see the hound in [clips.md](clips.md).
 
@@ -293,6 +293,8 @@ A wing with feathers has a bone for every feather, so it opens and closes like a
 `mat.feather` is one feather that fills a flat box, also for a tail, a crest or a hat.
 
 ```python
+import math
+
 from mcforall import Model, behavior as b, chains, gait, life, mat, mod, rig, shape, wings
 
 PLUME, LONG, SHORT = mat.feathers("#8a5a34", 3), mat.feather("#4a2f1e", "#20130c"), mat.feather("#a87446", "#e0bd8a")
@@ -324,8 +326,12 @@ wings.fold(idle, both)
 gait.stand(idle, legs)
 fly = m.clip("fly", 1.2, loop=True)
 wings.beat(fly, both, body=body)
-gait.tuck(fly, legs, up=4)
+gait.fly(fly, legs)
 chains.wave(fly, tail, pitch=5)
+glide = m.clip("glide", 4, loop=True)              # wings still: on its way down, and now and then in between
+wings.pose(glide, both, lift=lambda t: 9 + 2 * math.sin(math.tau * t / 4), bend=lambda t: (-5, -5, -4))
+gait.fly(glide, legs, trail=1, swing=6)
+chains.wave(glide, tail, pitch=3)
 mod.entity("gryphon", m, width=1.2, height=1.8, health=60, behavior=[b.wander(fly=0.5), b.fly()], moves={"hover": "fly"})
 ```
 
@@ -356,6 +362,7 @@ mcfa preview wolf --view 180 0 --plain          # one direction (180 0 is its fr
 mcfa preview wolf --outline                     # only its shadow, large and small: can you tell what it is?
 mcfa preview wolf --bones                       # pivots, lines and names on top
 mcfa preview wolf --flag angry                  # with what shows only with that flag
+mcfa preview wolf --variant snowy               # how a variant looks, also with --clip and all others
 mcfa preview wolf --clip bite --look 60 -20     # with the head turned as far as `look` allows
 mcfa review wolf                                # shape and surface from two corners, every part up close, and numbers
 mcfa preview wolf --overlap                     # red where parts go through each other; with --clip that clip

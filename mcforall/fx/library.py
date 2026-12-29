@@ -8,7 +8,7 @@ import numpy as np
 
 from ..errors import McfaError
 from .effect import Effect, Orbit, particles
-from .parts import Blast, Flash, Force, Glow, Land, Rubble, Shake
+from .parts import Blast, Flash, Force, Glow, Land, Rubble, Shake, rgba
 from .sprites import Sprite, sprite
 
 # core, hot, middle, dark, smoke, dust
@@ -39,13 +39,17 @@ def _any_order(make):
 
 
 def palette(value) -> tuple:
-    """A palette by name, or your own six colors: core, hot, middle, dark, smoke, dust. value: one of those two."""
+    """A palette by name, made from one color such as "#b63cff", or your own six: core, hot, middle, dark, smoke, dust. value: one of those."""
     if isinstance(value, str):
+        if value[:1] == "#":                           # from nearly white, through the color itself, to its own dark
+            own = rgba("palette", value)[:3]
+            return tuple("#" + "".join(f"{round(255 * (c * much + other * (1 - much))):02x}" for c in own)
+                         for much, other in ((0.12, 1.0), (0.5, 1.0), (1.0, 0.0), (0.4, 0.0), (0.12, 0.1), (0.25, 0.4)))
         if value not in PALETTES:
-            raise McfaError("palette", f"unknown palette {value!r}", f"use {', '.join(PALETTES)}, or six colors")
+            raise McfaError("palette", f"unknown palette {value!r}", f"use {', '.join(PALETTES)}, one color such as \"#b63cff\", or six")
         return PALETTES[value]
     if len(value) != 6:
-        raise McfaError("palette", f"it has {len(value)} colors", "give six: core, hot, middle, dark, smoke, dust")
+        raise McfaError("palette", f"it has {len(value)} colors", "give one color as a text, or six: core, hot, middle, dark, smoke, dust")
     return tuple(value)
 
 

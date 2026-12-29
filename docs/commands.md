@@ -21,6 +21,8 @@ For operators, in the game or with `mcfa lab cmd`:
 /mcfa inflict @s my_mod:frostbite 30 2       a status effect of a mod, for 30 seconds at level 2; 0 seconds takes it away, and without a name it says what they have
 /mcfa music my_mod:night @a                   plays music of a mod above all other, until /mcfa music stop @a
 /mcfa menu my_mod:shop @a                     opens a screen of a mod, for you or for others
+/mcfa attack @e[type=my_mod:wolf] bite       one of its attacks, right now and from where it stands; on the nearest player, or on who you name after it
+/mcfa mind @e[type=my_mod:wolf] false        its mind rests: it does only what a command says. `true` gives it its will back
 /mcfa fly @e[type=my_mod:wolf] up            take off (down: land), for creatures with fly()
 /mcfa fog place pond my_mod:swamp -20 60 -20 20 72 20    a fog zone between two corners (also: list, remove pond)
 /mcfa ambient place vent my_mod:dust ~ ~ ~   an effect that goes on there (also: list, remove vent); out of the ground when that place is in a block

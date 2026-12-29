@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .geometry import NORMALS, face_corners
+from .pose import rotation_matrix
 
 GOES_ON = 0.8      # pixels lower that a surface may go on beyond an edge, without the edge standing out
 SOFT = 0.6         # how much a step in a rounded shape counts as an edge
@@ -45,11 +46,12 @@ class Patch:
     longest: "x", "y" or "z", the longest side of the box, or of the whole shape that it is a piece of (shape.loft, shape.round, a beam).
     root: the pivot of the bone that the box is on, or None.
     right, down: the directions on the model in which the texture runs, as (x, y, z).
+    looks: the way that this side looks, as (x, y, z), with the slope of its box: p.looks[1] is 1 on top, -1 below and 0.7 on a slope between top and side.
     tile: 16 for a block, whose pattern has to go on where the next one begins, or 0. noise, grain and cloud do that by themselves; for rows and columns there are fit and turn.
     shaded: the model paints light and shadow over the material (Model(shade=...)), so it needs none of its own.
     """
 
-    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float, part=None, shaded: bool = False, beside=None, way: "str | None" = None, root=None, tile: int = 0):
+    def __init__(self, origin, size, inflate, face: str, width: int, height: int, density: float, part=None, shaded: bool = False, beside=None, way: "str | None" = None, root=None, tile: int = 0, run: "tuple | None" = None, turn: "tuple | None" = None):
         p0, p1, p2 = (np.array(p, np.float32) for p in face_corners(origin, size, inflate, face))
         self.j, self.i = np.mgrid[0:height, 0:width]
         self.u, self.v = (self.i + 0.5) / width, (self.j + 0.5) / height
@@ -64,6 +66,16 @@ class Patch:
         self.root, self.tile = root, tile
         self.right, self.down = ((v - p0) / max(float(np.linalg.norm(v - p0)), 1e-6) for v in (p1, p2))       # which way the texture runs over the model
         self.longest = way or ("y" if tile and max(self._long) - min(self._long) < 0.01 else None) or "xyz"[max(range(3), key=lambda k: (self._long[k], -k))]
+        self._run = run
+        self.looks = rotation_matrix(*turn) @ np.array(NORMALS[face], float) if turn else np.array(NORMALS[face], float)
+
+    def horn(self, axis: str, up: bool) -> tuple:
+        """(share, pixels): how far this is along something that ends in a point. All pieces of one shape.horn count together; of any other box axis is its long side, and the point is at its high end with up."""
+        if self._run is not None and self.longest in "xyz":
+            low, high, whole = self._run
+            at = low + (high - low) * self.along(self.longest)
+            return np.clip(at / max(whole, 1e-6), 0, 1), at
+        return self.along(axis) if up else 1 - self.along(axis), {"x": self.x, "y": self.y, "z": self.z}[axis]
 
     def noise(self, seed: int = 0) -> np.ndarray:
         """Noise 0..1 per texel that is the same wherever faces meet."""

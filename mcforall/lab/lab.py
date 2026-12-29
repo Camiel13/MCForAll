@@ -804,6 +804,9 @@ def place_viewer(x: float, y: float, z: float, yaw: float, pitch: float) -> None
 def clear(radius: int = 48, seconds: float = 20) -> None:
     """Remove every entity near the middle of the test world, also what they drop, until the client sees none."""
     mx, mz = middle()
+    if not any("minecraft:overworld" in line for line in command(f"data get entity {VIEWER} Dimension")):          # it was left in the End, say: it would see what lives there
+        command(f"tp {VIEWER} {mx} {GROUND} {mz}")
+        time.sleep(1.5)
 
     def empty():
         command(f"kill @e[type=!minecraft:player,x={mx - radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={mz - radius - 1},dz={2 * radius + 2}]")

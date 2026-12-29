@@ -68,6 +68,8 @@ public final class Mind implements Behavior, Script.World {
     private final boolean waits;
     private Orders orders;
     private int next;
+    private boolean rests;                                 // told by a command to leave the creature alone
+    private Attack asked;                                  // by a command: until that is over it has nothing to say
     private boolean on, told;                              // whether this is the mind that it uses now; whether it said how to move since it woke up
     private Vec3 born;
     private long hurtAt = Long.MIN_VALUE;
@@ -120,12 +122,41 @@ public final class Mind implements Behavior, Script.World {
         return null;
     }
 
+    /** Let it do nothing by itself, or give it its will back. False when it has none. */
+    public static boolean rest(CarriedMob mob, boolean rests) {
+        List<Mind> all = mob.behaviors(Mind.class);
+        for (Mind m : all) {
+            m.rests = rests;
+            m.next = 0;
+            m.on = false;
+            m.script.restart();
+            m.orders.look(null);
+            m.orders.stay();
+        }
+        return !all.isEmpty();
+    }
+
+    /** Somebody else asks for this attack: it stays where it is for that, looks at its enemy, and then goes on with what it was doing. */
+    static void asked(CarriedMob mob, Attack attack, LivingEntity enemy) {
+        for (Mind m : mob.behaviors(Mind.class)) {
+            m.asked = attack;
+            m.orders.look(enemy);
+            m.orders.stay();
+            m.orders.began(attack);
+        }
+    }
+
     // ---- thinking ----
 
     @Override
     public void tick(CarriedMob mob) {
         if (born == null) born = mob.position();
-        if (mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle() || mob.isNoAi()) return;
+        if (asked != null) {
+            if (asked.running(mob)) return;
+            asked = null;
+            orders.look(null);
+        }
+        if (rests || mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle() || mob.isNoAi()) return;
         Mind now = null;
         for (Mind m : mob.behaviors(Mind.class)) if (now == null && mob.holds(m.when)) now = m;
         if (now != this) {
@@ -221,13 +252,14 @@ public final class Mind implements Behavior, Script.World {
             case "name" -> e.getName().getString();
             case "player" -> e instanceof Player;
             case "alive" -> e.isAlive() && !e.isRemoved();
-            case "ground" -> e.onGround();
+            case "ground" -> e.onGround() && !(e instanceof CarriedMob m && m.flight() != null && m.flight().airborne());         // on its way down it may touch it already
             case "flying" -> e instanceof CarriedMob m ? m.flight() != null && m.flight().airborne() : e.isFallFlying() || e instanceof Player p && p.getAbilities().flying;
             case "water" -> e.isInWater();
             case "lava" -> e.isInLava();
             case "swimming" -> e instanceof CarriedMob m ? m.swimming() : (e.isInWater() || e.isInLava()) && !e.onGround();
             case "depth" -> Math.max(0, surface(e.position()) - e.getY());
             case "burning" -> e.isOnFire();
+            case "safe" -> e.isInvulnerable() || e instanceof Player p && (p.isCreative() || p.isSpectator());
             case "sneaking" -> e.isShiftKeyDown();
             case "sprinting" -> e.isSprinting();
             case "blocking" -> e.isBlocking();
@@ -374,7 +406,9 @@ public final class Mind implements Behavior, Script.World {
                 Attack a = attack(v[0]);
                 if (a == null) yield false;
                 a.start(mob);
-                yield a.running(mob);
+                if (!a.running(mob)) yield false;
+                orders.began(a);
+                yield true;
             }
             case "call" -> {
                 for (CarriedMob m : mob.level().getEntitiesOfClass(CarriedMob.class, mob.getBoundingBox().inflate(Math.clamp(Script.number(v[1]), 0, 128)), m -> m != mob && m.isAlive()
@@ -402,11 +436,21 @@ public final class Mind implements Behavior, Script.World {
 
     /** An attack with this clip that may begin now, or null. */
     private Attack attack(Object clip) {
-        for (Attack a : mob.attacks()) if (a.clip() != null && a.clip().equals(clip) && a.ready(mob)) return a;
+        boolean known = false;
+        for (Attack a : mob.attacks()) {
+            if (a.clip() == null || !a.clip().equals(clip)) continue;
+            if (a.ready(mob)) return a;
+            known = true;
+        }
+        if (!known) throw new Script.Mistake("it has no attack " + Script.what(clip));
         return null;
     }
 
     private List<LivingEntity> near(List<?> whom, double within) {
+        if (whom.size() == 1 && "players".equals(whom.getFirst())) {        // there are few of those, so it can look as far as it likes
+            return mob.level().players().stream().filter(p -> p.isAlive() && !p.isSpectator() && orders.gap(p) <= within)
+                    .sorted(Comparator.comparingDouble(p -> p.distanceToSqr(mob))).limit(MOST_NEAR).map(p -> (LivingEntity) p).toList();
+        }
         double far = Math.clamp(within, 0, 64);
         return mob.level().getEntitiesOfClass(LivingEntity.class, mob.getBoundingBox().inflate(far), e -> e != mob && e.isAlive() && !e.isSpectator() && is(e, whom) && orders.gap(e) <= far).stream()
                 .sorted(Comparator.comparingDouble(e -> e.distanceToSqr(mob))).limit(MOST_NEAR).toList();
@@ -456,6 +500,7 @@ public final class Mind implements Behavior, Script.World {
             var shape = mob.level().getBlockState(p.below()).getCollisionShape(mob.level(), p.below());
             if (shape.isEmpty()) continue;
             Vec3 on = new Vec3(at.x, p.getY() - 1 + shape.bounds().maxY, at.z);
+            for (double up = 0; up < mob.getBbWidth() / 2 && !free(on); up++) on = on.add(0, 1, 0);        // on uneven land who is wide stands on the highest block below it
             if (!free(on) || best != null && Math.abs(on.y - at.y) >= Math.abs(best.y - at.y)) continue;
             best = on;
         }

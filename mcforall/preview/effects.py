@@ -127,7 +127,7 @@ class Swarm:
         self.live.append({"emitter": e, "v": v, "at": start + v * late, "age": late, "life": e.life[0] + (e.life[1] - e.life[0]) * r.random(),
                           "roll": e.angle if e.angle is not None else r.random() * 360 if e.spin else 0.0,
                           "spin": e.spin if e.angle is not None else (r.random() * 2 - 1) * e.spin, "middle": start, "axes": axes, "first": first, "owed": 0.0,
-                          "frame": int(r.random() * self.sheet.place[e.sprite, e.light][4])})
+                          "frame": int(r.random() * self.sheet.place[e.sprite, e.light][4]), **({"large": 1 - e.vary * r.random()} if e.vary else {})})
         if axes:
             p = self.live[-1]
             p["at"], p["v"] = self._around(p), (self._around({**p, "age": late + TICK}) - self._around(p)) / TICK
@@ -166,7 +166,7 @@ def far_first(live, eye, scale: float = 1.0) -> list:
     Light is as thick as it is wide, so it counts from a quarter of its size nearer: else a puff that floats through the middle of it puts it out for a moment."""
     def far(p):
         e = p["emitter"]
-        return math.inf if e.facing in MARKS else float(np.linalg.norm(p["at"] - eye)) - (THICK * scale * at(e.size, p["age"] / p["life"]) if e.light else 0)
+        return math.inf if e.facing in MARKS else float(np.linalg.norm(p["at"] - eye)) - (THICK * scale * p.get("large", 1.0) * at(e.size, p["age"] / p["life"]) if e.light else 0)
     return sorted(live, key=far, reverse=True)
 
 
@@ -191,7 +191,7 @@ def draw(swarm: Swarm, camera: Camera, size=(360, 300), background=BACKGROUND, o
     for p in far_first(swarm.live, eye - np.array(origin), swarm.scale):
         e = p["emitter"]
         u = p["age"] / p["life"]
-        half, color = at(e.size, u) * swarm.scale / 2, at(e.color, u)
+        half, color = at(e.size, u) * swarm.scale * p.get("large", 1.0) / 2, at(e.color, u)
         center = p["at"] + np.array(origin) - eye
         if e.facing in MARKS:                          # it lies on the floor of the picture, and high above that there is less of it, as in Surface.java
             over = max(0.0, center[1] + eye[1] - CLIMBS)

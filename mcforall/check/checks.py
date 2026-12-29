@@ -9,14 +9,14 @@ import numpy as np
 from ..anim.gait import QUICKEST, _natural
 from ..behavior import ATTACKS, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
-from ..kept import kept, mark
+from ..kept import kept, kept_all, mark
 from ..fx.effect import MARKS
 from ..fx.parts import Glow, Haze
 from ..model import ir
 from ..model.builder import swap_side
 from ..model.clash import Clash
 from ..model.lively import named as named_by
-from ..model.pose import Surface, bone_matrices, sample
+from ..model.pose import Surface, bone_matrices, bone_poses, sample
 from ..model.solid import Solids
 from ..preview.sources import EMPTY, block, sources
 from ..project import Mod
@@ -346,9 +346,9 @@ def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False,
             yield Issue("error", what, f"it goes on until {until!r} at {clip.marks[until]:g}s, but {late[0]!r} is at {clip.marks[late[0]]:g}s", "let the mark where it ends come later")
         elif s.params["leap"] and not 0.25 <= (air := min(clip.marks[until] - clip.marks[m] for m in marks)) <= 3:
             yield Issue("warn", what, f"a leap of {air:.2g} seconds {'is hardly off the ground' if air < 1 else 'goes higher than a house'}", f"leave 0.4 to 1.2 seconds between the marks {marks[0]!r} and {until!r}")
-        elif flies and s.params["leap"] and s.params["to"] == "spot" and (after := clip.length - clip.marks[until]) > AFTER and not any(o.params["fly"] == "down" for o in b.params["steps"]):
+        elif flies and s.params["leap"] and s.params["to"] == "spot" and (after := clip.length - clip.marks[until]) > AFTER and not any(o.params["fly"] == "down" for o in b.params["steps"]) and not clip.means("swoop"):
             yield Issue("warn", what, f"it dives on the ground, and flies up again at {until!r} while clip {clip.name!r} goes on for {after:.2g} seconds",
-                        f"let it stay down with at({until!r}, fly=\"down\"), or let the clip end sooner")
+                        f"let it stay down with at({until!r}, fly=\"down\"), or let the clip end sooner; when it is meant to be so: clip.on_purpose('swoop')")
         if s.params.get("climb") and not (flies or swims):
             yield Issue("warn", what, "it climbs through the air, but nothing makes it fly or swim, so nothing happens", "add behavior.fly(...), or use leap=True: that is a jump")
         if s.params["run"] and 0 < s.params["every"] <= 0.1 and re.search(r"\b(tp|teleport) @s ", s.params["run"]):
@@ -459,7 +459,7 @@ def _mind(where: str, b: Behavior, e: ir.Entity, types):
     for name in (n for n in p["attacks"] if n not in attacks):
         yield Issue("error", where, f"its mind uses the attack {name!r}, which it does not have", f"use one of: {', '.join(attacks)}" if attacks else f"add behavior.melee({name!r}) or behavior.attack({name!r}, ...); for only a clip use me.do(clip={name!r})")
     if minds[0] is b and any(not x.params["when"] for x in minds) and not any("usual" in x.params["does"] for x in minds):
-        lost = [n for n in attacks if not any(n in x.params["attacks"] for x in minds)]
+        lost = [n for n in attacks if not any(n in x.params["attacks"] or n in x.params["perhaps"] for x in minds)]
         if lost and "mcforall:ride" not in types:
             yield Issue("warn", where, f"its mind never uses its attack{'s' * (len(lost) > 1)} {', '.join(lost)}", f"use me.attack({lost[0]!r}), or me.usual() to let it fight by itself", never=True)
     if "mcforall:fly" not in types and {"rise", "land"} & {*p["does"]}:
@@ -779,7 +779,7 @@ def _spread(where: str, e: ir.Entity):
     """What walks on the ground keeps its wings against its body."""
     for how in ("walk", "idle"):
         clip = e.model.clips.get(e.moves.get(how, ""))
-        if clip is None or clip.name in (e.moves.get("fly"), e.moves.get("hover")) or "walk" not in e.moves:
+        if clip is None or clip.name in (e.moves.get("fly"), e.moves.get("glide"), e.moves.get("hover")) or "walk" not in e.moves:
             continue
         for wing in e.model.wings[:1]:                     # the other one does the same
             wide, open_ = _span(e.model, wing, None, 0), [_span(e.model, wing, clip, clip.length * k / 4) for k in range(4)]
@@ -863,8 +863,14 @@ def _found(e: ir.Entity):
         yield Issue("warn", f"{where}, its file", what, fix)
     here, base = mark(shape(m), [b.foot for b in m.bones]), m.clips.get(e.default_clip)
     wet = {e.moves.get("swim"), e.moves.get("float")} - {v for k, v in e.moves.items() if k not in ("swim", "float")}      # there is no ground below these
-    for c in m.clips.values():
-        yield from kept("clip_check", (here, where, _numbers(c), base and _numbers(base), c.name in wet), lambda: list(_one_clip(where, m, c, base, c.name in wet, surface)))
+    blows = [b for b in e.behavior if isinstance(b, Behavior) and b.type in ATTACKS]
+    wet |= {b.params["clip"] for b in blows if _place(b) == "air"} - {b.params["clip"] for b in blows if _place(b) != "air"}
+    air = {e.moves.get(k) for k in ("fly", "hover", "glide", "narrow")} - {v for k, v in e.moves.items() if k not in ("fly", "hover", "glide", "narrow")} | wet - {e.moves.get("swim"), e.moves.get("float")}
+    does = {b.params[k]: k for b in e.behavior if isinstance(b, Behavior) and b.type == "mcforall:fly" for k in ("takeoff", "land") if b.params.get(k)}
+    jobs = [((here, where, _numbers(c), base and _numbers(base), c.name in wet, c.name in air, does.get(c.name)),
+             lambda c=c: list(_one_clip(where, m, c, base, c.name in wet, c.name in air, does.get(c.name), surface))) for c in m.clips.values()]
+    for found in kept_all("clip_check", jobs):
+        yield from found
 
 
 def _numbers(c: ir.Clip) -> dict:
@@ -872,13 +878,50 @@ def _numbers(c: ir.Clip) -> dict:
     return {k: v for k, v in vars(c).items() if k not in ("sounds", "effects")}
 
 
-def _one_clip(where: str, m: ir.Model, c: ir.Clip, base: "ir.Clip | None", wet: bool, surface: Surface):
+def _one_clip(where: str, m: ir.Model, c: ir.Clip, base: "ir.Clip | None", wet: bool, air: bool, does: "str | None", surface: Surface):
     yield from _clip(where, m, c)
-    if not wet and not any(b not in {x.name for x in m.bones} for b in c.tracks):
+    if air:
+        yield from _legs_in_air(where, m, c)
+    if not wet and not air and not any(b not in {x.name for x in m.bones} for b in c.tracks):
         yield from _feet(where, m, c, surface)
-        for bone, t, deepest in sinks(c, base, surface):
+        for bone, t, deepest in sinks(c, base, surface, does):
             yield Issue("warn", f"{where}, clip {c.name!r}, bone {bone!r} at {t:.2f}s", f"it goes {-deepest:.1f} pixels into the ground",
                         "raise the body or bend the part up", size=-deepest, about=("ground", c.name, bone))
+
+
+LIMP, TALL = 20.0, 10.0         # degrees from how it stands, and pixels: shorter legs hardly show in the air
+
+
+def _legs_in_air(where: str, m: ir.Model, c: ir.Clip):
+    """Legs that stand in the air as they do on the ground, or that hang there as of wood."""
+    parent, feet = {b.name: b.parent for b in m.bones}, [b.name for b in m.bones if b.foot]
+    pivots, index = {b.name: b.pivot for b in m.bones}, {b.name: i for i, b in enumerate(m.bones)}
+    legs = []
+    for foot in feet:
+        leg = [foot]
+        while (up := parent[leg[-1]]) and not any(up in _above(parent, o) for o in feet if o != foot) and len(leg) < 4 and pivots[up][1] > pivots[leg[-1]][1]:
+            leg.append(up)
+        if len(leg) > 1 and pivots[leg[-1]][1] - pivots[foot][1] >= TALL and parent[leg[-1]]:
+            legs.append(leg)
+    if not legs or c.length < 0.4:
+        return
+    poses = np.array(bone_poses(m, c, [float(t) for t in np.arange(0.0, c.length, max(0.1, c.length / 24))]))[:, :, :3, :3]
+    rest = np.array(bone_poses(m, ir.Clip("", 1.0, "hold", {}), [0.0]))[0, :, :3, :3]
+    turned = poses @ np.transpose(rest, (0, 2, 1))         # of every bone, against how it stands, in the world
+    apart = lambda a: np.degrees(np.arccos(np.clip((np.trace(a, axis1=-2, axis2=-1) - 1) / 2, -1, 1)))
+    stands, still = [], []
+    for leg in legs:
+        own, body = turned[:, [index[b] for b in leg]], turned[:, [index[parent[leg[-1]]]]]
+        inside = np.transpose(body, (0, 1, 3, 2)) @ own
+        if np.mean(np.minimum(apart(own).max(axis=1), apart(inside).max(axis=1)) < LIMP) > 0.6:
+            stands.append(leg)
+        elif apart(np.transpose(inside[:1], (0, 1, 3, 2)) @ inside).max() < 3:
+            still.append(leg)
+    for these, what in ((stands, "it stands in the air as on the ground"), (still, "its legs hang in the air as if they are made of wood")):
+        if these:
+            yield Issue("warn", f"{where}, clip {c.name!r}, bone {these[0][-1]!r}", what + (f" ({len(these)} legs)" if these[1:] else ""),
+                        "let them hang from the body and swing after its wing beats: gait.fly(clip, legs), after the movement of the body",
+                        about=("air", c.name, these[0][-1]))
 
 
 def _hangs(where: str, e: ir.Entity):
@@ -944,7 +987,7 @@ def _way_out(e: ir.Entity, h: "overlap.Hit", parts) -> str:
         if loose:
             return f"let {loose.rstrip('0123456789').rstrip('_')!r} give way: chains.keep_clear(clip, chain, [bones of the leg]), after its other movement" + on_purpose
         return ("a leg that stands cannot give way: put its hip further out, make the body or the top of the leg thinner there, "
-                "lift the feet less (gait.walk(..., lift=2)) or move the body less") + on_purpose
+                "lift the feet less (gait.walk(..., lift=2)), take shorter steps (fewer seconds in m.clip) or move the body less") + on_purpose
     first = f"turn it less far, about {share:.0%} of this turn stays free, or" if share >= 0.2 else "move it further out, or"
     return f"{first} let it give way with chains.keep_clear(clip, part, other)" + on_purpose
 
@@ -956,10 +999,10 @@ def _some(names: list[str], most: int = 3) -> str:
 def budget(m: ir.Model, surface: Surface | None = None) -> tuple[int, int, str]:
     """Guideline for this model: boxes, longest side of the texture, and what kind of creature it is."""
     points = (surface or Surface(m)).points().reshape(-1, 3)
-    # A creature over four blocks fills more of the screen and may use twice as much
-    large = len(points) and np.ptp(points, axis=0).max() / 16 > 4
-    factor = 2 if large else 1
-    return m.detail.cube_budget * factor, min(m.detail.texture_budget * factor, 2048), "a large creature" if large else "a creature"
+    # A creature over four blocks fills more of the screen and may use twice as much. Of one over sixteen there is mostly one at a time, and boxes that fit a small one look coarse on it
+    size = np.ptp(points, axis=0).max() / 16 if len(points) else 0
+    factor, kind = (4 if size > 24 else 3, "a giant") if size > 16 else (2, "a large creature") if size > 4 else (1, "a creature")
+    return m.detail.cube_budget * factor, min(m.detail.texture_budget * factor, 2048), kind
 
 
 def _budget(where: str, m: ir.Model, surface: Surface):

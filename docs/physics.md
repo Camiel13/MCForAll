@@ -57,7 +57,7 @@ mod.entity("post", post, width=0.6, height=1.8, behavior=[b.hunt(players="always
 - `b.body(...)` replaces a will of its own. Such an entity falls, bounces, tumbles, rolls, slides on ice, floats and goes along with a stream, and knocks other
   bodies over. They stack: a wall of crates stands until something hits it. It is a [thing](projects.md#creatures-and-things), so it does not turn red or cry out.
 - `knockback`: a blow moves it by its weight, from the place where it is hit. A fist makes a small stone jump and a crate tip or slide, and a rock stays where it is. 0 is never,
-  3 is three times as hard. `pushed=True` lets whoever walks into it push it along, as a football.
+  3 is three times as hard. `returns=True` sends what flies back to where it came from, as the fire ball of a ghast: [below](#something-to-hit-back). `pushed=True` lets whoever walks into it push it along, as a football.
 - `carries=True` lets players and creatures stand on it and go along: a raft on a stream, a lift, a crate that slides. They stand on its hitbox, so make that as large as the thing. The
   hitbox stays level when the thing tilts. Against a wall it slips away from under them.
 - `shape`: `"box"` tumbles over its corners and comes to rest on a side, `"ball"` rolls. Both are as large as the hitbox and turn around the middle of it, so
@@ -110,6 +110,25 @@ mod.entity("crate", crate, width=0.75, height=0.75, behavior=[
 - `axis`: leave it out and it swings every way. `"x"` is a swing or a wheel, `"y"` a door, `(1, 0, 1)` any other line.
 - `spring`: how often per second it wants to swing back: a post that sways, a punching bag on its foot. `damping`: 0 swings on for long, 1 stops at once.
 - It hangs where it was put, also after the world is saved. Put it up with `/summon` or `/mcfa spawn` and give its feet the right height: 2 blocks under the ceiling for this lamp.
+
+## Something to hit back
+
+`b.body(returns=True)` is what a ghast throws: who hits it in its flight sends it where they look, as fast as it came. It is theirs from then on, so what `on_hit` does hurts whoever threw it.
+An arrow does the same. What lies still or rolls slowly gets the usual blow.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+ember = Model("ember")
+ember.bone("ball", (0, 4, 0)).box((8, 8, 8), mat.glow("#ff9a3c"), center=(0, 4, 0))
+mod.entity("ember", ember, width=0.5, height=0.5, behavior=[b.body(shape="ball", gravity=4, drag=0, life=8, returns=True, on_hit=fx.explosion(2, strength=1, blocks=False), hit_speed=3)])
+
+imp = Model("imp")
+body = imp.bone("body", (0, 0, 0)).box((10, 14, 8), mat.stone("#5a3a34"), center=(0, 7, 0))
+arm = body.bone("arm", (6, 12, 0)).box((3, 10, 3), mat.stone("#6e473f"), center=(7, 7, 0)).locator("hand", (7, 2, 0))
+imp.clip("toss", 0.8).rotate(arm, {0: (0, 0, 0), 0.3: (120, 0, 0), 0.4: (-70, 0, 0), 0.8: (0, 0, 0)}).mark("throw", 0.4)
+mod.entity("imp", imp, width=0.7, height=0.9, health=12, behavior=[b.wander(), b.hunt(), b.throw("toss", "ember", at="hand", speed=14, range=16)])
+```
 
 ## Blow, pull and whirl
 

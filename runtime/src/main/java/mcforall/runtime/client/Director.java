@@ -2,6 +2,7 @@ package mcforall.runtime.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import mcforall.runtime.behavior.Words;
 import mcforall.runtime.fx.CameraPath;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
@@ -101,7 +102,10 @@ public final class Director {
                 if (l.walk()) noWalk = Math.max(noWalk, now() + l.seconds() - p.late());
             }
             case Part.Hide h -> h.what().forEach(w -> HIDDEN.merge(w, now() + h.seconds() - p.late(), Math::max));
-            case Part.Toast t -> SystemToast.add(mc.gui.toastManager(), new SystemToast.SystemToastId(), Component.literal(t.title()), t.text().isEmpty() ? null : Component.literal(t.text()));
+            case Part.Toast t -> {
+                String language = mc.getLanguageManager().getSelected(), text = Words.in(t.text(), language);
+                SystemToast.add(mc.gui.toastManager(), new SystemToast.SystemToastId(), Component.literal(Words.in(t.title(), language)), text.isEmpty() ? null : Component.literal(text));
+            }
             default -> {}
         }
         direct();

@@ -25,6 +25,7 @@ public final class Flight implements Behavior {
 
     private static final int CLIP_TICKS = 60, CLIP_GRACE = 20;    // how long a take-off or landing clip may take at least, and on top of its length
     private static final int LANDING_NO_PROGRESS_TICKS = 60;
+    private static final double LETS_GO = 5;                 // blocks above the ground from which a clip that ends down there lets go
     private static final int MAX_LANDING_TICKS = 300;
     private static final int MAX_LAND_RETRIES = 3;
     private static final int UNRIDDEN_AIR_LIMIT = 20 * 35;
@@ -36,6 +37,8 @@ public final class Flight implements Behavior {
     private static final double SLIDE = 0.3, AIMS = 0.15;  // of what goes another way than its nose, lost in a tick; of its speed, the most that it goes sideways while it looks at somebody
 
     private static final int TUCKED = 14;                  // ticks that its wings stay in after a narrow place, or they would go in and out
+    private static final int BEATS = 30, GLIDES = 30;      // ticks that it beats its wings at least before it glides again, and that it glides at least, up to twice as long, when it flies level
+    private static final int LOOKS = 4;                    // ticks between two times that it looks for a way around
     private static final int FEELS = 2;                    // ticks between two times that it feels for walls
     private static final int[] AHEAD = {0, 6, 14};         // at how many ticks further on
     private static final double CLEAR = 8;                 // blocks that it wants to be free where it goes up
@@ -66,7 +69,9 @@ public final class Flight implements Behavior {
     private Vec3 aside = Vec3.ZERO;                        // away from what its wings are about to touch, 0 to 1 long
     private boolean tight;                                 // on both sides
     private int narrows;                                   // ticks that it still keeps its wings in
+    private int detour;                                    // degrees beside the way to its goal, because something narrow stands there
     private int sweeps;                                    // ticks that it still sweeps on
+    private int glides;                                    // ticks that it still glides, or below 0: that it still beats its wings
 
     Flight(CarriedMob mob, Behaviors.Params p) {
         this.mob = mob;
@@ -161,8 +166,10 @@ public final class Flight implements Behavior {
     public void down() {
         if (state != State.AIR) return;
         Vec3 at = safePosition();
-        if (at.y - ground(at.x, at.z) < 1.8 && dry(at.x, at.z)) touchDown();       // it is there: no gliding down any more
-        else land();
+        double floor = ground(at.x, at.z);
+        if (!dry(at.x, at.z)) land();
+        else if (at.y - floor < LETS_GO) touchDown();      // it is there, or its blow made a hole there: it falls the last bit
+        else startLanding(at, new Vec3(at.x, floor, at.z), 1);
     }
 
     private boolean strikes() {
@@ -422,8 +429,23 @@ public final class Flight implements Behavior {
         }
     }
 
+    /** Whether it holds its wings still now: on its way down, and in turns with beats when it flies level. Not when it climbs or has no speed yet. For who has a clip "glide". */
+    public boolean glides() {
+        return glides > 0 && airborne() && state != State.LANDING;
+    }
+
+    private void glide(Vec3 v) {
+        if (!mob.definition().moves("glide")) return;
+        boolean able = state == State.AIR && Behaviors.finite(v) && v.horizontalDistance() > speed * 0.45 && v.y < speed * 0.1, down = v.y < -speed * 0.1;
+        if (glides < 0) glides++;
+        else if (!able) glides = glides > 0 ? -BEATS : 0;
+        else if (glides == 0) glides = GLIDES + mob.getRandom().nextInt(GLIDES);
+        else if (--glides == 0) glides = down ? 1 : -BEATS - mob.getRandom().nextInt(BEATS);
+    }
+
     /** Move one tick through the air. Called by the creature instead of walking. */
     public void travel() {
+        glide(mob.getDeltaMovement());
         Vec3 at = safePosition();
         Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
         if (goal == null || !Behaviors.finite(goal)) hover();
@@ -451,13 +473,15 @@ public final class Flight implements Behavior {
                 if (land == null || strikes() || !mob.play(land)) touchDown();
             }
             if (mob.onGround() || at.y - floor < 0.05) {
-                if (!landing || land == null) touchDown();
+                if (!landing || land == null || !land.equals(mob.action())) touchDown();      // its clip was broken off
                 want = Vec3.ZERO;
             }
         } else {
             Vec3 to = goal.subtract(at);
             double d = to.length();
             want = !Behaviors.finite(d) || d < 1e-3 ? Vec3.ZERO : to.scale(Math.min(pace, d * 0.12) / d);
+            if ((mob.tickCount + mob.getId()) % LOOKS == 0) round(at, to);
+            if (detour != 0) want = want.yRot((float) Math.toRadians(-detour));
         }
         // Keep clear of the ground ahead, and climb over walls
         Vec3 on = v.multiply(15, 0, 15), nose = Vec3.directionFromRotation(0, mob.getYRot());
@@ -486,6 +510,36 @@ public final class Flight implements Behavior {
         else if (watched != null) face(Math.toDegrees(Math.atan2(-(watched.getX() - at.x), watched.getZ() - at.z)));
         else if (watchedAt != null) face(Math.toDegrees(Math.atan2(-(watchedAt.x - at.x), watchedAt.z - at.z)));
         else face(goesOn ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
+    }
+
+    /** Around what stands between it and its goal, when that is narrow: a tower, a tree, a pillar. Over anything wider it climbs. */
+    private void round(Vec3 at, Vec3 to) {
+        int side = detour < 0 ? -1 : 1;
+        detour = 0;
+        double d = to.horizontalDistance(), look = Math.min(d, Math.clamp(pace * 30, 8, 24));
+        if (sweeps > 0 || !Behaviors.finite(d) || d < wide() + 2) return;
+        Vec3 way = new Vec3(to.x / d, 0, to.z / d), from = at.add(0, mob.getBbHeight() * 0.5, 0);
+        if (open(from, way, look)) return;
+        for (int off = 15; off <= 75; off += 15) {
+            for (int s : new int[]{side, -side}) {
+                Vec3 by = way.yRot((float) Math.toRadians(-off * s)), there = from.add(by.scale(look)), on = at.add(to).subtract(there).multiply(1, 0, 1);
+                double left = on.horizontalDistance();
+                if (!open(from, by, look) || left > 1 && free(there, on.scale(1 / left), Math.min(left, look)) < Math.min(left, look)) continue;
+                detour = off * s;
+                return;
+            }
+        }
+    }
+
+    /** Whether it fits through there with its wings, for so many blocks. */
+    private boolean open(Vec3 from, Vec3 way, double far) {
+        Vec3 side = new Vec3(-way.z, 0, way.x);
+        double wide = wide();
+        for (int s = -1; s <= 1; s++) {
+            Vec3 at = s == 0 ? from : from.add(side.scale(s * Math.max(0, Math.min(wide, free(from, side.scale(s), wide + 1) - 1))));
+            if (free(at, way, far) < far) return false;
+        }
+        return true;
     }
 
     /** How far its wings, or whatever sticks out, reach from its middle. */
@@ -556,6 +610,7 @@ public final class Flight implements Behavior {
     /** Fly as a rider steers: forward where the rider looks, jump to climb, back to sink and land. */
     public void steer(Input input, float yaw, float pitch, double share) {
         if (!Float.isFinite(yaw) || !Float.isFinite(pitch)) return;
+        glide(mob.getDeltaMovement());
         if (state == State.LANDING && !landing && input.jump()) {
             state = State.AIR;   // jump breaks off a landing
             resetLandingTimers();

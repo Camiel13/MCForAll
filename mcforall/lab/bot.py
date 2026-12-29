@@ -44,7 +44,7 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "collides": [{"id": f"{m.id}:{n}", "speed": b.params["above"] + 10, "away": 1.2 + e.width / 2} for m in mods for n, e in m.entities.items() for b in e.behavior
                      if b.type == "mcforall:collide" and b.params["who"] != "creatures" and b.params["per"] and not b.params["when"] and not b.params["hitboxes"]],
         "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width + 2 * span(e), e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
-        "rides": [{"id": f"{m.id}:{n}", "clips": list(e.model.clips), "flies": [c for k in ("fly", "hover", "narrow") if (c := e.moves.get(k))]}
+        "rides": [{"id": f"{m.id}:{n}", "clips": list(e.model.clips), "flies": [c for k in ("fly", "glide", "hover", "narrow") if (c := e.moves.get(k))]}
                   for m in mods for n, e in m.entities.items() if e.seats and "fly" in e.moves and any(b.type == "mcforall:ride" for b in e.behavior)][:2],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],

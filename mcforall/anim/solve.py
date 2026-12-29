@@ -14,6 +14,7 @@ class Scene:
     def __init__(self, clip, tracks, times, missed=None):
         self.times, self.loop = times, clip.loop == "loop"
         self.missed: dict[str, list[float]] = {} if missed is None else missed     # per foot or hand and sample: pixels from its place
+        self.before: dict[str, dict] = {}              # per bone of a leg: its tracks as an earlier solver left them, when this one takes over from it
         self.fits: dict[str, float] = {}               # per foot that cannot take these steps: the length of the cycle that it can do
         bones = [ir.Bone(b.name, b.pivot, b.parent.name if b.parent else None, b.rotation) for b in clip.model._bones]
         self.bones = {b.name: b for b in bones}
@@ -114,7 +115,7 @@ def plant(leg, path):
     names = [b.name for b in leg.bones]
     joints = [np.array(j, float) for j in leg.joints]
     if len(joints) == 2:
-        return _post(names, joints, path, _corners(leg.bones[-1]) - joints[-1])
+        return whole(leg, _post(names, joints, path, _corners(leg.bones[-1]) - joints[-1]))
     sole = _corners(leg.bones[-1]) - joints[-1]
 
     def lowest(pitch):
@@ -137,6 +138,12 @@ def plant(leg, path):
                 turned[name, "rotation"].append(tuple(angles))
         scene.missed[names[-1]] = missed
         return turned
+    return whole(leg, solver)
+
+
+def whole(leg, solver):
+    """Marks a solver that says how a whole leg stands, so that it takes over from an earlier one."""
+    solver.whole = [b.name for b in leg.bones]
     return solver
 
 

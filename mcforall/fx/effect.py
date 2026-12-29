@@ -91,11 +91,20 @@ class Emitter:
     up: bool = False                                   # whatever way the effect goes
     spots: list = field(default_factory=list)          # for a mark: one at each of these places, as (ahead, right) in blocks
     hollow: float = 0.0                                # of a glow that is carried: how much of it, from the middle, is before the thing that gives the light. Only Bedrock needs it
+    vary: float = 0.0                                  # how much smaller than the largest one of them can be, as a share of it
     rises: bool = False                                # lighter than air, and nobody said which way: it goes up when what carries it does not say either
 
     def aspect(self, size: float, speed: float) -> float:
         """How many times as long as it is wide it is, at a size and a speed."""
         return min(TALLEST, self.tall + (self.stretch * speed / size if self.stretch and size > 1e-6 else 0.0))
+
+    def larger(self, times: float) -> "Emitter":
+        """The same, so many times as large, in as many seconds."""
+        orbit = replace(self.orbit, radius={t: v * times for t, v in self.orbit.radius}, rise={t: v * times for t, v in self.orbit.rise}) if self.orbit else None
+        return replace(self, size=[(t, v * times) for t, v in self.size], area=self.area * times, ahead=self.ahead * times, speed=tuple(v * times for v in self.speed), gravity=self.gravity * times,
+                       height=None if self.height is None else self.height * times, orbit=orbit, sway=(self.sway[0] * times, self.sway[1]) if self.sway else None, along=self.along * times,
+                       paths=[[(*(round(v * times, 3) for v in p[:3]), *p[3:6], round(p[6] * times, 3)) for p in line] for line in self.paths], spots=[(round(a * times, 3), round(b * times, 3)) for a, b in self.spots],
+                       trail=self.trail and self.trail.larger(times), end=self.end and self.end.larger(times))
 
     def longest(self) -> float:
         return TALLEST if self.stretch or self.paths else self.tall
@@ -128,7 +137,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
               size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: "bool | str" = False,
               inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
               orbit: "Orbit | None" = None, angle: "float | None" = None, film: "float | str" = 0.0, bounce: float = 0.0, sway=None, stretch: float = 0.0, tall: float = 1.0,
-              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: "bool | None" = None, spots=()) -> Emitter:
+              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: "bool | None" = None, spots=(), vary: float = 0.0) -> Emitter:
     """One kind of particle in an effect.
 
     sprite: glow, flame, fire, smoke, puff, cloud, spark, ember, ring, flash, chunk, beam, shaft, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, scorch, heart
@@ -148,7 +157,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     particle for each piece; `size` is then how wide it is. soft: how far before the ground, a wall or a creature it fades out, as a share of its size, so that
     no line shows where they meet; 0 is a hard edge (default: soft for clouds, smoke, fire and glows). Only on Java.
 
-    What makes it richer. film: it goes through the pictures of its sprite, so many per second, or "life" for once in its life (fire, puff, or your own with more frames).
+    What makes it richer. vary: no two as large: 0.6 is that the smallest is 60% smaller than `size` says; size=(0.1, 0.3) says the same with the smallest and the largest. film: it goes through the pictures of its sprite, so many per second, or "life" for once in its life (fire, puff, or your own with more frames).
     sway: (blocks, seconds) that it swings from side to side, such as (0.4, 2) for a leaf. tall: how many times as high as wide it is, up to 8, with facing camera,
     speed or upright. stretch: with facing="speed" it is as much longer as it goes in so many seconds: 0.05 makes sparks into streaks. trail: what it
     leaves on its way, itself `fx.particles(..., rate=20)`: smoke behind a piece of debris. end: what comes when its life is over, `fx.particles(..., burst=12)`: the stars of a
@@ -208,6 +217,11 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
         soft = SOFT.get(str(sprite), 0.0) if facing == "camera" else 0.0
     if not 0 <= soft <= 2:
         raise McfaError(where, f"soft {soft} is not possible", "use 0 to 2, as a share of its size")
+    if isinstance(size, (tuple, list)):
+        least, size = _range(size)
+        vary = max(vary, 1 - least / size) if size > 0 else vary
+    if not 0 <= vary < 1 or vary and (paths or facing in MARKS):
+        raise McfaError(where, f"vary {vary:g} is not possible here", "use 0 to 0.95, for particles: a line and a mark on the ground have the size that you give")
     sizes = sorted(size.items()) if isinstance(size, dict) else [(0.0, size)]
     if isinstance(color, (list, tuple)) and len(color) > 1 and all(isinstance(c, str) for c in color):
         color = {i / (len(color) - 1): c for i, c in enumerate(color)}
@@ -220,7 +234,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
                    None if angle is None else float(angle), float(film), float(bounce), collide == "end", (float(sway[0]), float(sway[1])) if sway else None, float(stretch), float(tall),
                    max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up), spots,
-                   rises=up is None and str(sprite) in LIGHTER and gravity <= 0 and not (flat or orbit or paths or facing in (*MARKS, "forward")))
+                   vary=round(float(vary), 3), rises=up is None and str(sprite) in LIGHTER and gravity <= 0 and not (flat or orbit or paths or facing in (*MARKS, "forward")))
 
 
 @dataclass(init=False, repr=False)
@@ -287,6 +301,13 @@ class Effect:
             raise McfaError("effect.after", f"{seconds} seconds is not possible", "use 0 or more")
         return Effect([replace(e, start=e.start + seconds) for e in self.emitters], [(t + seconds, *rest) for t, *rest in self.sounds], length=self.length + seconds,
                       parts=[replace(p, start=p.start + seconds) for p in self.parts])
+
+    def larger(self, times: float) -> "Effect":
+        """The same, but so many times as large, in as many seconds: for a creature that is twice as large, `fx.explosion(3).larger(2)`. What it does goes along: how far a blast, a push, a light and a
+        shake reach, but not how hard they are, nor sounds, titles and the camera. times: below 1 is smaller."""
+        if not isinstance(times, (int, float)) or not 0.05 <= times <= 20:
+            raise McfaError("effect.larger", f"{times!r} times is not possible", "use 0.05 to 20; 1 is as it is")
+        return replace(self, emitters=[e.larger(times) for e in self.emitters], parts=[p.larger(times) for p in self.parts])
 
     def over(self) -> float:
         """Seconds until everything in it is over, but for what lies around after a blast."""

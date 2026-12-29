@@ -38,10 +38,10 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
     public static final int FORMAT = 16;
 
     /** What is asked about its behavior in every tick and for every picture, worked out once. {@code types}: of its behaviors. */
-    private record Traits(Set<String> types, boolean leans, boolean turnsFreely, boolean hangs, boolean clickable, boolean floats, boolean carries, boolean sized) {
+    private record Traits(Set<String> types, boolean leans, boolean turnsFreely, boolean hangs, boolean clickable, boolean floats, boolean carries, boolean returns, boolean sized) {
         static Traits of(List<JsonObject> behavior, float smallest, float largest) {
             Set<String> types = new HashSet<>();
-            boolean leans = false, shaped = false, hangs = false, clickable = false, floats = false, carries = false;
+            boolean leans = false, shaped = false, hangs = false, clickable = false, floats = false, carries = false, returns = false;
             for (JsonObject b : behavior) {
                 String type = b.has("type") ? b.get("type").getAsString() : "";
                 types.add(type);
@@ -51,8 +51,9 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 clickable |= b.has("event") && b.get("event").getAsString().equals("used") || type.equals("mcforall:talk") || type.equals("mcforall:trade");
                 floats |= type.equals("mcforall:swim") && b.get("surface").getAsBoolean();
                 carries |= b.has("carries") && b.get("carries").getAsBoolean();
+                returns |= b.has("returns") && b.get("returns").getAsBoolean();
             }
-            return new Traits(Set.copyOf(types), leans, leans || shaped, hangs, clickable, floats, carries, smallest != 1 || largest != 1 || types.contains("mcforall:breed"));
+            return new Traits(Set.copyOf(types), leans, leans || shaped, hangs, clickable, floats, carries, returns, smallest != 1 || largest != 1 || types.contains("mcforall:breed"));
         }
 
         private static boolean there(JsonObject b, String name) {
@@ -278,6 +279,11 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         return traits.types.contains(type);
     }
 
+    /** Whether who hits it sends it back. */
+    public boolean returns() {
+        return traits.returns;
+    }
+
     /** Whether others can stand on it, although it moves. */
     public boolean carries() {
         return traits.carries;
@@ -311,7 +317,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         if (i != null) return i;
         return switch (name) {
             case "fly" -> move("hover");
-            case "narrow" -> move("fly");
+            case "narrow", "glide" -> move("fly");
             case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
             case "walk" -> move("idle");
             case "run" -> move("walk");

@@ -341,12 +341,15 @@ public final class Effects {
         else LATER.computeIfAbsent(level, l -> new ArrayList<>()).add(new Later(level.getGameTime() + ticks, run));
     }
 
+    /** From its feet, or for something large from this far inside its side: a blast against the chest of a dragon is far from its feet. */
+    private static final double LARGE = 1;
+
     static void blast(ServerLevel level, Part.Blast blast, Vec3 at, float scale, Entity source) {
         double radius = blast.radius() * scale;
         LivingEntity owner = source instanceof LivingEntity l ? l : null;
         DamageSource damage = level.damageSources().explosion(source, owner);
         for (Entity e : level.getEntities(source, AABB.ofSize(at, radius * 2, radius * 2, radius * 2))) {
-            double far = Math.sqrt(e.distanceToSqr(at)) / radius;
+            double far = Math.min(Math.sqrt(e.distanceToSqr(at)), Math.sqrt(e.getBoundingBox().distanceToSqr(at)) + LARGE) / radius;
             if (far >= 1 || e.isSpectator() || e instanceof net.minecraft.world.entity.player.Player p && p.isCreative() || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))) continue;
             float seen = ServerExplosion.getSeenPercent(at, e);
             float hit = (float) ((blast.even() ? 1 : 1 - far * 0.8) * seen);

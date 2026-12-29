@@ -62,17 +62,25 @@ public final class Haze {
         }
         if (camera.getFluidInCamera() != FogType.NONE) return;  // water and lava have thicker fog of their own
         float a = amount * amount * (3 - 2 * amount);
-        // At night the sky gives no light to the fog either
-        float day = Math.clamp((fog.red * 0.3f + fog.green * 0.59f + fog.blue * 0.11f) / 0.7f, 0.16f, 1f);
+        // At night the sky gives no light to the fog either. The Nether and the End have no night: there the color is what somebody chose
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        float day = level != null && level.dimensionType().hasFixedTime() ? 1f : Math.clamp((fog.red * 0.3f + fog.green * 0.59f + fog.blue * 0.11f) / 0.7f, 0.16f, 1f);
         fog.red = Mth.lerp(a, fog.red, red * day);
         fog.green = Mth.lerp(a, fog.green, green * day);
         fog.blue = Mth.lerp(a, fog.blue, blue * day);
         float clear = Math.min(fog.end, fog.edge);
-        float far = clear <= end ? clear : clear * (float) Math.pow(end / clear, a); // even steps to the eye
+        // Even steps to the eye. A zone that reaches further than the fog of the game clears the air, but not for who is blind
+        float most = clear > end ? end : blind() ? clear : Math.max(clear, Math.min(end, fog.edge));
+        float far = clear * (float) Math.pow(most / Math.max(clear, 0.01f), a);
         fog.start = Mth.lerp(a, Math.min(fog.start, far), start);
         fog.end = far;
         fog.sky = nearer(fog.sky, a);
         fog.clouds = nearer(fog.clouds, a);
+    }
+
+    private static boolean blind() {
+        net.minecraft.client.player.LocalPlayer p = net.minecraft.client.Minecraft.getInstance().player;
+        return p != null && (p.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS) || p.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS));
     }
 
     private static float nearer(float far, float a) {

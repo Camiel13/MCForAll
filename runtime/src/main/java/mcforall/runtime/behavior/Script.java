@@ -333,6 +333,7 @@ public final class Script {
             case "z" -> p.z;
             case "length" -> p.length();
             case "flat" -> p.horizontalDistance();
+            case "level" -> new Vec3(p.x, 0, p.z);
             case "unit" -> p.lengthSqr() < 1e-12 ? Vec3.ZERO : p.normalize();
             default -> throw new Mistake("a place has no ." + name);
         };

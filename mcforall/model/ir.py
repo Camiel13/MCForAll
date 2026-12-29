@@ -89,6 +89,7 @@ BLEND = 0.25                                           # seconds between two cli
 MEANT = {                                              # what mcfa check says of a clip, and can be so on purpose
     "ground": "goes into the ground", "overlap": "goes through another part", "slide": "slides over the ground", "reach": "does not come where it should",
     "snap": "turns at once", "shake": "trembles", "jump": "jumps when the loop starts over", "wings": "stands or walks with its wings spread", "patter": "takes many small steps",
+    "air": "keeps its legs in the air as if it stands, or still", "swoop": "dives on the ground and flies up again",
 }
 
 

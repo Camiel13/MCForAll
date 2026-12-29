@@ -15,7 +15,7 @@ from .describe import advice, near
 from .errors import McfaError, Mistakes
 from .model.ir import Detail, Entity, Look
 
-MOVES = ("idle", "walk", "run", "fly", "hover", "narrow", "swim", "float")
+MOVES = ("idle", "walk", "run", "fly", "glide", "hover", "narrow", "swim", "float")
 
 _active: list["Mod"] = []
 
@@ -322,7 +322,7 @@ class Mod:
         width, height: hitbox in blocks. speed: walking speed (0.25 is a pig). default_clip: plays when nothing else does
         (default: the clip for "idle", or the first looping one). seats: names of locators where passengers sit, or of bones: then on top of their boxes; effects
         and behaviors that ask for a locator take the middle of a bone. moves: clips for "idle", "walk", "run" (as soon as it
-        goes much faster than it walks), "fly", "hover", "narrow" (in the air, between two walls where its wings do not fit: folded), "swim" and "float" (default: the looping clips with those names). look: bones that turn the head towards a target,
+        goes much faster than it walks), "fly", "glide" (in the air with its wings still: on its way down, and in turns with beats), "hover", "narrow" (in the air, between two walls where its wings do not fit: folded), "swim" and "float" (default: the looping clips with those names). look: bones that turn the head towards a target,
         from neck to head, such as `[*neck, head]`. behavior: list from mcforall.behavior, such as `[wander(), melee("bite")]`
         (default: walking around). hitboxes: `behavior.hitbox(...)` for parts such as the head. on_death: an effect (a name
         or fx.explosion(...)) when it is gone. effects: lights, effects and fog that it always has, such as
@@ -340,7 +340,7 @@ class Mod:
         a large one a little, and none that has a "hurt" clip. sways: what swings after its real movement, on top of every clip: bones or chains such as `[tail, left_ear, right_ear]`; by itself every
         `rig.chain` that points back or down, and `()` is none. weight: how heavy it moves: how long it takes to get going and to halt, how far it leans into a bend and gives way when it lands. 1 is what fits
         its size, 2 twice as heavy, 0 none of that. replaces: "ender_dragon" lets it come instead of the dragon of the End, in new worlds and in those where the dragon still lives. The bar with its health and name, the music, the portal,
-        the egg, the gateways, the experience and calling it back with four crystals stay as they are; `xp` comes on top. It brings its own behavior: crystals do nothing for it by themselves. For any other creature, `wild` lets
+        the egg, the gateways, the experience and calling it back with four crystals stay as they are; `xp` comes on top. It brings its own behavior: with behavior.feed("end_crystal") crystals heal it, and by themselves they do nothing for it. For any other creature, `wild` lets
         yours appear. Players get an item that puts it in the world with `/mcfa give <mod id>:<name>`.
         """
         from .fx.attached import Around, Attached, Lively

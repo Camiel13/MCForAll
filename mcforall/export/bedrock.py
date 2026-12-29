@@ -220,6 +220,7 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant, pictures: "dict[bytes, str]"):
     bone_map = {b.name: b for b in m.bones}
     alive, own = enlivening.lit(e), f"{v.name}_" if v.name else ""
     strongest = _lights(m, e.model.clips, {n: strongest_of(s) for s in shapes(e) for n in s["lights"]})
+    most, brightest = _brightest(m, strongest)
     for light, (bones, top) in strongest.items():
         # One more pass per light with only its own bones, over the first. This is what the game draws the spots of its warden with
         key = f"glow_{light or 'steady'}"
@@ -227,12 +228,12 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant, pictures: "dict[bytes, str]"):
         shows = [{"*": False}, *({b: _vis_expr(mod.id, bone_map[b].visible_when)} for b in bones)]
         controller = {"geometry": f"Geometry.{short}", "materials": [{"*": "Material.glow"}], "part_visibility": shows, "ignore_lighting": True}
         if top is None:
-            steps = [1.0]
+            steps = 1
         else:
-            steps = [1.0, top] if top > 1 else [1.0]    # the second comes over the first when it is stronger than usual
-        for i, strength in enumerate(steps):
-            step = "glow0" if i == 0 else f"{key}_most"
-            out["textures"][own + step] = once(f"{textures}_{step}", kept("png", ("lit", m.texture, m.glow, float(strength)), lambda: png_bytes(_lit(m.texture, m.glow * float(strength)))))
+            steps = 2 if top > 1 else 1                 # the second comes over the first when it is stronger than usual
+        for i in range(steps):
+            step, by = ("glow_most" + str(most[light] or ""), brightest[most[light]]) if i else ("glow0", 1.0)
+            out["textures"][own + step] = once(f"{textures}_{step}", kept("png", ("lit", m.texture, m.glow, by), lambda: png_bytes(_lit(m.texture, m.glow * by))))
             now = f"v.lit_{light} * {alive[light]}" if light in alive else f"v.lit_{light}"
             how = 1.0 if top is None else f"math.clamp({f'({now} - 1) / {number(top - 1)}' if i else now}, 0, 1)"
             if fades:
@@ -242,6 +243,25 @@ def _drawn(mod: Mod, e: ir.Entity, v: ir.Variant, pictures: "dict[bytes, str]"):
                 out["when"][one] = [f"{now} > {1 if i else DARK}"]
             out["controllers"][one] = controller | {"textures": [f"Texture.{own}{step}"], "color": {"r": 1.0, "g": 1.0, "b": 1.0, "a": how}}
     return out, files, shape, strongest
+
+
+def _brightest(m: ir.Model, lights: dict) -> tuple[dict, list]:
+    """The pictures of the lights at their strongest: for each light the number of its picture, and for each picture how many times as strong every place in it is.
+
+    Of a light only its own bones are drawn, so the others can stand in the same picture, unless they share a place of the texture. One for each light would be large for a phone."""
+    of, pictures = {}, []
+    for light, (bones, top) in lights.items():
+        if top is None or top <= 1:
+            continue
+        mine = np.zeros(m.texture.shape[:2], bool)
+        for name in bones:
+            for u, v, w, h in (face for c in m.bone(name).cubes for face in c.uv.values()):
+                mine[v:v + h, min(u, u + w):max(u, u + w)] = True
+        of[light] = next((i for i, p in enumerate(pictures) if np.isin(p[mine], (0, np.float32(top))).all()), len(pictures))
+        if of[light] == len(pictures):
+            pictures.append(np.zeros((*mine.shape, 1), np.float32))
+        pictures[of[light]][mine] = top
+    return of, pictures
 
 
 def _fades(clips: dict) -> bool:

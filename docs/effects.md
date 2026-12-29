@@ -29,7 +29,7 @@ mod.entity("toad", toad, width=0.6, height=0.5, behavior=[b.hunt(players="hurt")
   locator looks: forward in the model.
 - **On its own**: `/mcfa effect my_mod:blast ~ ~ ~ 1.5` (place and scale), or from Java `Mcfa.effect("my_mod:blast").play(level, at)`: see [in a mod of your own](integrate.md).
 - **Always**, for as long as a creature is there: `mod.entity(..., effects=[fx.loop("dust", "vent")])`, with the name of a locator or a bone, or the bone itself. An effect alone comes out of its body. See [light](light.md) and [fog](fog.md).
-- Palettes: `fire`, `frost`, `soul`, `poison`, `void`, or six colors of your own: core, hot, middle, dark, smoke, dust.
+- Palettes: `fire`, `frost`, `soul`, `poison`, `void`, one color such as `"#b63cff"` that the rest is made from, or six of your own: core, hot, middle, dark, smoke, dust.
 - `fx.particles` is the building block, and there are general ones with a sprite and a color: see [your own effects](#your-own-effects).
 - **In a place, for good**: `/mcfa ambient place vent my_mod:dust ~ ~ ~` lets it go on there; it is saved with the world. Inside a block it comes out of the ground above that, and the
   answer says so, or how far it hangs above the ground. `/mcfa ambient list` and `/mcfa ambient remove vent`. In a structure: `plan.effect(...)`, see [structures](structures.md).
@@ -55,6 +55,7 @@ mod.effect("charge", fx.warn(seconds=1.2, lane=(8, 2)) + fx.wave(3).after(1.2)) 
 mod.effect("breath", fx.warn(seconds=1.5, cone=(6, 60), color="#c79bff"))
 mod.effect("claws", fx.slash("#ffffff", marks=3) + fx.slash("#ffffff", angle=150, marks=3).after(0.25))
 mod.effect("autumn", fx.fall("leaf", ["#c8742a", "#8a3d1a"], area=6, height=5, speed=0.9, size=0.3))
+mod.effect("chips", fx.Effect([fx.particles("shard", burst=20, spread=80, speed=(3, 9), gravity=16, life=(0.6, 1.2), size=(0.08, 0.3), spin=400, color="#dff2ff")]))      # large and small ones
 mod.effect("comet", fx.trail("star", ["#ffffff", "#8fd8ff", "#3a5cff"], rate=50, size=0.5, life=1))
 mod.effect("lava", fx.burst("ember", ["#fff2c0", "#ff8a2a", "#7a1a08"], 9, size=0.35, speed=7, spread=30, gravity=14, life=1.6, bounce=0.4,       # drops that jump, smoke and hiss out
                             trail=fx.particles("puff", film="life", rate=16, life=0.8, size={0: 0.15, 1: 0.5}, color=("#5a504a", 0.5)),
@@ -104,6 +105,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 - **A color** is one, or a list that every particle goes through: `["#ffffff", "#8fd8ff", "#1c4fb0"]`. White first and dark last looks like heat.
 - **Sprites**: `glow`, `flame`, `fire`, `smoke`, `puff`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `shaft`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`,
   `scorch`, `heart`, `note`, or your own with `fx.sprite`: rows of characters, a function, or a .png.
+- **No two the same**: `size=(0.1, 0.3)` gives each a size of its own between those, and `vary=0.6` with a size that changes makes some of them up to 60% smaller.
 - **Around something**: `orbit=fx.Orbit(radius, turn, rise, arms, sweep, around)` on `fx.particles`. A tornado is `Orbit(radius={0: 0.3, 1: 2}, rise={0: 0, 1: 4}, turn=400)`.
 - **Like a film**: `film="life"` goes through the pictures of a sprite once in the life of each particle, `film=12` goes round 12 a second. `puff` is smoke that swells and
   dissolves, `fire` a tongue of fire that licks; a sprite of your own takes as many pictures as you give it.
@@ -122,6 +124,8 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
   case: `up=True` on `fx.particles`. Smoke, puffs, clouds and flames that something always carries (`fx.loop`) go up by themselves when neither the locator nor its bone says which way; `up=False` stops that.
 - **What is before what**: particles are drawn from far to near, so smoke hides a light behind it, and a light before it stays whole. On Bedrock the game decides.
 - Good ones have **layers**: something bright and short, something colored that lasts, and a few slow ones that stay behind. Add them with `+` and `.after()`.
+- **Larger or smaller**: `fx.explosion(3).larger(2)` is the same effect twice as large in as many seconds, with all that it does: how far its blast, its light and its shake reach goes along, and how hard they are does not.
+  That is for a creature that became larger, or for a small one of the same kind.
 
 ## Parts that move by themselves, and where effects come out
 
@@ -215,7 +219,7 @@ mod.entity("keg", keg, width=0.5, height=0.65, health=4, on_death="mine")
   `phases=fx.PHASES`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
   Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
 - **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
-- **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing. At the edge a fifth of it is left. For the same damage everywhere within the radius, put your own on it: `fx.Effect([], blast=fx.Blast(damage=8, radius=3, even=True))`, or use a
+- **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing. At the edge a fifth of it is left. Something large feels it against its side too, however far that is from its feet. For the same damage everywhere within the radius, put your own on it: `fx.Effect([], blast=fx.Blast(damage=8, radius=3, even=True))`, or use a
   [step of an attack](behavior.md#an-attack-of-your-own) with a `radius`.
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.
 - `fx.lightning(height, color, branches, damage, width, strikes, vanilla)` comes down on the place where you play it: a thin first line, the bolt, and `strikes` flashes in all, each

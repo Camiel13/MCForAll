@@ -259,6 +259,28 @@ def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str |
     return Behavior("mcforall:boss", {"color": color, "within": within, "parts": parts, "when": _when("behavior.boss", when)})
 
 
+def crowd(more: float = 0.75, within: float = 48, stays: float = 120) -> Behavior:
+    """Stronger with more players, for a boss that is a match for one and for ten: every player more counts for `more` of the first one, as if it had that much more health.
+
+    Its health stays the same number, and a blow takes off less instead: with 0.75 half of it for two players, a third for four. So the bar does not jump when somebody comes, `heal` stays the same share,
+    and the 1024 health that the game allows is no limit. Each player also gets a pause of their own between two blows. The game counts about two blows per second on one creature, of everybody together: without that five
+    players hardly hit harder than two. Its own damage stays as it is. within: blocks around it in which a player takes part, not in creative or as a spectator. stays: seconds that somebody who left or died still counts."""
+    return Behavior("mcforall:crowd", {"more": _within("behavior.crowd", "more", more, 0, 10), "within": _within("behavior.crowd", "within", within, 4, 256), "stays": _within("behavior.crowd", "stays", stays, 0, 3600)})
+
+
+def feed(on, heal: float = 1, every: float = 1, within: float = 32, ray=None, loses: float = 0, clip: "str | None" = None, effect=None, sound=None, when: "str | None" = None) -> Behavior:
+    """It draws strength from something near, until somebody breaks that: a crystal, a totem, an egg, a priest who prays for it.
+
+    on: what feeds it: a name or a list, of this mod or of the game, such as "end_crystal". The nearest one within `within` blocks gives it `heal` health every so many seconds, and only one at a time.
+    ray: an effect from there to it, such as `fx.ray("#c79bff")`; a crystal of the End also shows the beam that it has in the game. loses: health that it loses when the one that feeds it is broken, though never the last.
+    clip, effect, sound: what it does then. The clip breaks off the attack that it was busy with. when: only then."""
+    if not on:
+        raise McfaError("behavior.feed", "there is nothing that feeds it", 'name it: feed("end_crystal")')
+    return Behavior("mcforall:feed", {"on": _names("behavior.feed", on, own=True), "heal": _within("behavior.feed", "heal", heal, 0, 1000), "every": _within("behavior.feed", "every", every, 0.05, 600),
+                                      "within": _within("behavior.feed", "within", within, 1, 128), "ray": ray, "loses": _within("behavior.feed", "loses", loses, 0, 1000), "clip": clip, "effect": effect, "sound": sound,
+                                      "when": _when("behavior.feed", when)}, clips=(clip,) if clip else (), effects=("ray", "effect"), sounds=("sound",), kinds=("on",))
+
+
 def music(name: str, within: float = 40, fight: bool = True, when: "str | None" = None) -> Behavior:
     """Music of `mod.music` for everyone within so many blocks, above all other music: of a boss, a dancer, a parade. fight: only while it has an enemy; False: as long as it lives and `when` holds. It goes on for a few seconds after
     that. The music of a place comes back when it stops. name: of the music."""
@@ -551,7 +573,7 @@ def mind(think, every: float = 0, when: "str | None" = None, **remembers) -> Beh
         if not _mind.constant(v):
             raise McfaError(where, f"{name}={v!r} cannot be remembered", "begin with a number, a text, True, False, None or a list of those")
     p, waits = _mind.program(think, remembers)
-    return Behavior("mcforall:mind", {"every": _within(where, "every", every, 0, 60), "when": _when(where, when), "remembers": remembers, "waits": waits, "functions": p.functions, "attacks": p.attacks, "kinds": p.kinds,
+    return Behavior("mcforall:mind", {"every": _within(where, "every", every, 0, 60), "when": _when(where, when), "remembers": remembers, "waits": waits, "functions": p.functions, "attacks": p.attacks, "perhaps": sorted(p.texts) if p.loose else [], "kinds": p.kinds,
                                       "blocks": p.blocks, "flags": p.flags, "numbers": p.numbers, "does": sorted(p.does), "steps": p.acts}, kinds=("kinds",))
 
 
@@ -601,7 +623,7 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
 def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0,
        lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
        leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None,
-       climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False) -> Behavior:
+       climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False, cone: float = 0, wave: float = 0, each: float = 0, again: bool = False) -> Behavior:
     """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
 
     to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; or "spot", the ground where its enemy stood when the clip began, so
@@ -609,7 +631,10 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     everyone within so many blocks around that place instead, all with the same damage; around itself that is around the locator.
     ahead, aside: the place is so many blocks further on, seen from the creature, and to its right; below 0 back, and to its left. For "self" that is on the ground there: `at("slam", ahead=4, aside=-2, radius=2,
     damage=8, effect=fx.wave(2))`. line: everyone between it and that place, within `radius` of the line, up to the first wall: a beam, a crack in the ground: `at("fire", ahead=16, line=True, radius=0.8, damage=6, ray=fx.burst())`.
-    cover: who stands behind a block does not feel it.
+    cover: who stands behind a block does not feel it. cone: only who is in front of it, within so many degrees: a gust of wind, a shout. wave: the radius does not come all at once but runs out over the ground, so many
+    blocks per second, and who jumps over it feels nothing: `at("slam", radius=12, wave=14, damage=8, lift=10, effect=fx.wave(12, seconds=12 / 14))`.
+    each: not for its enemy alone but for every player within so many blocks, each with a spot of their own: `at("aim", to="spot", each=48, effect=fx.warn(2, 1.2))`. again: the spot is where its enemy stands at this mark, for this step and those
+    after it: a long attack that takes aim twice.
 
     What it does, all that you give: effect: a name or `fx...`. at: where that comes out: a locator, and it goes to the target; "spot", the place that it is for; or
     "feet", on the ground there. Default: the ground for "spot" and for a radius around itself, the target for "target", else the locator of the attack. A thing that is thrown and a ray
@@ -640,6 +665,12 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, "a climb goes straight up, and does nothing else", 'give the leap or the dash a step of its own, from the mark where the climb ends: at("up", climb=6, until="drop"), at("drop", leap=True, until="land")')
     if (leap or dash or every or climb) and not until:
         raise McfaError(where, f"{'leap' if leap else 'dash' if dash else 'climb' if climb else 'every'} goes on for a while", 'say until which mark: until="land"')
+    if each and (to == "self" or leap or dash or climb):
+        raise McfaError(where, "each is for what comes down on others, and this moves itself" if leap or dash or climb else "each is for the others, and to='self' is not", 'use to="spot", or to="target"')
+    if (wave or cone) and not radius:
+        raise McfaError(where, f"{'a wave' if wave else 'cone'} needs a radius", "say how far it comes, such as radius=10")
+    if wave and (line or until or not (damage or burn or inflict or push or lift)):
+        raise McfaError(where, "a wave is a ring over the ground that somebody feels", 'give it damage=, push= or lift=, and leave out line and until: it runs on by itself')
     if leap and (to == "self" or damage or burn or push or lift or radius or inflict or dash):
         raise McfaError(where, "a leap goes to its target or to the spot, and does nothing else", 'put the blow in a step of its own at the mark where it lands: at("land", radius=3, damage=6)')
     if dash and to == "target":
@@ -654,7 +685,7 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, "damage with to='self' would hurt itself", 'use to="target", or a radius for everyone around it')
     if fly not in (None, "up", "down"):
         raise McfaError(where, f"fly={fly!r} is not known", 'use "up" or "down"')
-    if not (leap or dash or flag or fly or climb):
+    if not (leap or dash or flag or fly or climb or again):
         _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
     if not moved and to == "self" and (ray is not None or teleport):
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="target" or to="spot"')
@@ -662,7 +693,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     flag = _when(where, flag, creature=False)
     params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
               "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {}),
-              **({"ahead": _within(where, "ahead", ahead, -64, 64), "aside": _within(where, "aside", aside, -64, 64)} if moved else {}), **({"line": True} if line else {}), **({"cover": True} if cover else {})}
+              **({"ahead": _within(where, "ahead", ahead, -64, 64), "aside": _within(where, "aside", aside, -64, 64)} if moved else {}), **({"line": True} if line else {}), **({"cover": True} if cover else {}),
+              **{k: _within(where, k, v, 0, most) for k, v, most in (("cone", cone, 360), ("wave", wave, 100), ("each", each, 128)) if v}, **({"again": True} if again else {})}
     return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
                 teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
 
@@ -689,7 +721,7 @@ def _within(where: str, name: str, value, low: float, high: float):
 def _deed(where: str, type: str, params: dict, effect, at, ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most, teleport, run, radius, sets=()) -> Behavior:
     """What an item and an attack have in common: things that somebody does at one moment. Not for content files."""
     for name, value, low, high in (("damage", damage, 0, 1000), ("heal", heal, 0, 1000), ("burn", burn, 0, 600), ("push", push, -100, 100), ("lift", lift, -100, 100),
-                                   ("speed", speed, 0, 200), ("radius", radius, 0, 32), ("spread", spread, 0, 90), ("count", count, 1, 32), ("most", most, 1, 64)):
+                                   ("speed", speed, 0, 200), ("radius", radius, 0, 96), ("spread", spread, 0, 90), ("count", count, 1, 32), ("most", most, 1, 64)):
         _within(where, name, value, low, high)
     return Behavior(type, {**params, "effect": effect, "at": at, "ray": ray, "sound": sound, "damage": damage, "heal": heal, "burn": burn, "inflict": _inflict(where, inflict),
                            "push": push, "lift": lift, "throw": throw and _names(where, throw, own=True)[0], "speed": speed, "summon": summon and _names(where, summon, own=True)[0],
@@ -699,7 +731,7 @@ def _deed(where: str, type: str, params: dict, effect, at, ray, sound, damage, h
 
 def fly(takeoff: "str | None" = None, land: "str | None" = None, speed: float = 12, turn: float = 120, low: float = 4, high: float = 14, drift: bool = False) -> Behavior:
     """Flying. takeoff, land: clips; the mark "lift" leaves the ground and "touch" ends the flight. speed: blocks per
-    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover", and "narrow"
+    second. turn: degrees per second. low, high: blocks above the ground. It plays the moves "fly" and "hover", "glide" on its way down and in turns with beats, and "narrow"
     where its wings have no room: it feels for walls beside them, and goes where there is most room.
     It flies where its nose points, in curves, and hangs still for a moment to aim. drift: it goes any way without turning, sideways and backwards too, such as a ghost, a drone or a balloon."""
     clips = tuple(c for c in (takeoff, land) if c)
@@ -743,7 +775,8 @@ def throw(clip: str, what: str, at: "str | None" = None, speed: float = 16, rang
 
 def body(bounce: "float | None" = None, friction: "float | None" = None, gravity: float = 22, life: float = 20, on_hit=None, hit_speed: float = 5,
          shape="box", material="stone", density: "float | None" = None, drag: "float | None" = None, hurt: float = 0, knock=None,
-         hang: "str | None" = None, axis=None, spring: float = 0, damping: float = 0.15, knockback: float = 1, pushed: bool = False, carries: bool = False) -> Behavior:
+         hang: "str | None" = None, axis=None, spring: float = 0, damping: float = 0.15, knockback: float = 1, returns: bool = False, pushed: bool = False,
+         carries: bool = False) -> Behavior:
     """Physics instead of a will of its own: it falls, tumbles, bounces, rolls, stacks, floats and lies still.
 
     shape: "box" tumbles over its corners and comes to rest on a side, "ball" rolls; both as large as the hitbox, so put the
@@ -758,7 +791,7 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
     turns only around that, as a door ("y"), a wheel or a swing ("x"). spring: how many times per second it wants to go back to how it was, for a post that sways or a door that
     closes; 0 does not. damping: 0 swings on and on, 1 stops at once.
     knockback: how hard a blow moves it, at the place where it is hit: 1 is what a fist can do to something of its weight, so a crate slides, a small stone jumps and a rock stays where it is;
-    0 is never. pushed: True lets whoever walks into it push it along, such as a ball. carries: True lets everybody stand on it and go along with it: a raft, a lift, a crate. They
+    0 is never. returns: True sends it back when somebody hits it in its flight, as the fire ball of a ghast: as fast as it came, the way that they look, and from then on it is theirs, so it hurts who threw it. pushed: True lets whoever walks into it push it along, such as a ball. carries: True lets everybody stand on it and go along with it: a raft, a lift, a crate. They
     stand on its hitbox, which stays level when the thing itself tilts, and it is a wall from the side. Try numbers in the game with `/mcfa physics`."""
     where, size = "behavior.body", None
     if isinstance(shape, (tuple, list)):
@@ -781,7 +814,7 @@ def body(bounce: "float | None" = None, friction: "float | None" = None, gravity
     m = _material(material, bounce, friction, density, drag)
     return Behavior("mcforall:body", {
         "bounce": m.bounce, "friction": m.friction, "gravity": gravity, "life": life, "on_hit": on_hit, "hit_speed": hit_speed, "shape": shape, "size": size, "density": m.density,
-        "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping, "knockback": knockback, "pushed": bool(pushed), "carries": bool(carries)},
+        "drag": m.drag, "hurt": hurt, "knock": None if knock is False else knock or m.sound, "hang": hang, "axis": axis and list(axis), "spring": spring, "damping": damping, "knockback": knockback, "returns": bool(returns), "pushed": bool(pushed), "carries": bool(carries)},
         locators=(hang,) if hang else (), effects=("on_hit",), sounds=("knock",))
 
 
@@ -880,4 +913,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "drop", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "mind", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "crowd", "drop", "feed", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "mind", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]

@@ -1,5 +1,7 @@
 """What of one bone lies inside the boxes of another, in any pose. The checker finds mistakes with it, and `chains.keep_clear`
 avoids them."""
+import math
+
 import numpy as np
 
 from . import ir
@@ -9,6 +11,7 @@ from .pose import Surface, around, rotation_matrix
 from .solid import Solids, closed, opaque
 
 AT_ONCE = 500_000                                  # points times boxes in one go
+MOST = 90_000                                       # places on the outside of a model, about
 DEEP = 0.6         # pixels inside a box from which a point counts
 
 
@@ -48,8 +51,12 @@ class Clash:
         self._joints: dict = {}
         n = len(model.bones)
         self.ball, self.block = np.zeros((n, 4)), np.zeros((n, 4))      # middle and radius of the points, and of the solid boxes
+        self.bounds = np.zeros((n, 2, 3))                               # the lowest and highest corner of the solid boxes: a skin or a long limb fills little of its ball
         corners = self.solids.corners()
         for i in range(n):
+            if len(self.boxes[i]):
+                own = corners[self.boxes[i]].reshape(-1, 3)
+                self.bounds[i] = own.min(0), own.max(0)
             for out, p in ((self.ball, self.points[i][0]), (self.block, corners[self.boxes[i]].reshape(-1, 3))):
                 if len(p):
                     middle = (p.min(0) + p.max(0)) / 2
@@ -87,11 +94,12 @@ class Clash:
 
     def _points(self, faces) -> list:
         """Per bone: places on its visible faces, the area in square pixels and the direction of each."""
-        out = [([], [], []) for _ in self.model.bones]
-        for i, corners, normal, visible in faces:
+        out, faces = [([], [], []) for _ in self.model.bones], list(faces)
+        sizes = [(np.linalg.norm(c[1] - c[0]), np.linalg.norm(c[2] - c[0])) for _, c, _, _ in faces]
+        apart = max(1.0, math.sqrt(sum(a * b for a, b in sizes) / MOST))         # a pixel, and more on a giant: one that covers four times as much is not looked at four times as closely
+        for (i, corners, normal, visible), size in zip(faces, sizes):
             across, down = corners[1] - corners[0], corners[2] - corners[0]
-            size = np.linalg.norm(across), np.linalg.norm(down)
-            nu, nv = (max(1, round(float(x))) for x in size)
+            nu, nv = (max(1, round(float(x) / apart)) for x in size)
             # Not in the middle of every pixel but right at the edges too: corners are what goes into something first
             u, v = (g.ravel() for g in np.meshgrid(np.linspace(0.02, 0.98, nu + 1), np.linspace(0.02, 0.98, nv + 1)))
             shown = visible(u, v)
@@ -175,8 +183,8 @@ class Clash:
         ball = rel[:, :3, :3] @ self.ball[a, :3] + rel[:, :3, 3]
         meet = np.nonzero(((ball - c) ** 2).sum(1) < (r + self.ball[a, 3] * np.linalg.norm(rel[:, :3, :3], axis=1).max(1)) ** 2)[0]
         at = points[free] @ rel[meet, :3, :3].transpose(0, 2, 1) + rel[meet, None, :3, 3]
-        away = at - c
-        t, p = np.nonzero(np.einsum("tpk,tpk->tp", away, away) < r * r)
+        low, high = self.bounds[b] + np.array([[-1.0], [1.0]]) * 1.75 * (gap or 0)       # a turned box with a gap around it sticks out that much further at its corners
+        t, p = np.nonzero(((at > low) & (at < high)).all(-1))
         if not len(t):
             return out
         near, t = at[t, p], meet[t]
@@ -203,6 +211,15 @@ class Clash:
         flat = np.linalg.det(m)[:, None, None] * np.linalg.inv(m).transpose(0, 2, 1)       # what a scale does to an area
         size = np.linalg.norm(np.einsum("tij,pj->tpi", flat, normals[::step]), axis=-1)
         return (deep * size * areas[::step]).sum(1) * step
+
+    def meet(self, pairs, poses, gap: float = 0.0) -> list:
+        """Those of these pairs whose bounds come within the gap of each other at any moment."""
+        a, b = np.array(pairs, int).reshape(-1, 2).T
+        ball = np.einsum("tbij,bj->tbi", poses[:, :, :3, :3], self.ball[:, :3]) + poses[:, :, :3, 3]
+        block = np.einsum("tbij,bj->tbi", poses[:, :, :3, :3], self.block[:, :3]) + poses[:, :, :3, 3]
+        grown = np.linalg.norm(poses[..., :3, :3], axis=2).max(-1)
+        close = ((ball[:, a] - block[:, b]) ** 2).sum(-1) < (self.ball[a, 3] * grown[:, a] + self.block[b, 3] * grown[:, b] + gap) ** 2
+        return [pairs[k] for k in np.nonzero(close.any(0))[0]]
 
     def near(self, poses) -> dict:
         """{(a, b): (moments, which of these every moment is like, all moments)} at which the bounds of two bones meet, in another way

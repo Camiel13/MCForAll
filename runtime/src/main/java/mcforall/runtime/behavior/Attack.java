@@ -158,6 +158,21 @@ public abstract class Attack implements Behavior {
         ready = mob.tickCount + lengthTicks + cooldown;
     }
 
+    /** This attack right now, however far its enemy is and however short ago the last time was. enemy: null is the one that it has, or else the nearest player. */
+    public static boolean order(CarriedMob mob, String clip, LivingEntity enemy) {
+        if (mob.isDeadOrDying() || mob.action() != null) return false;
+        for (Attack a : mob.attacks()) {
+            if (!clip.equals(a.clip) || !a.open(mob) || !a.possible(mob)) continue;
+            LivingEntity to = enemy != null ? enemy : mob.getTarget() != null ? mob.getTarget() : mob.level().getNearestPlayer(mob, 128);
+            if (to != null && to != mob) mob.setTarget(to);
+            a.start(mob);
+            if (!a.running(mob)) return false;
+            Mind.asked(mob, a, to);
+            return true;
+        }
+        return false;
+    }
+
     public boolean running(CarriedMob mob) {
         return clip != null && clip.equals(mob.action()) && mob.mine(this);
     }

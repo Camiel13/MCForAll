@@ -7,7 +7,7 @@ def _game(self, *a, **k):
 
 class Someone:
     """Somebody that a mind knows of: its enemy, or who is near. Places are three numbers, in blocks: `foe.place.y`, `foe.place + (0, 2, 0)`, `(foe.place - me.place).length`.
-    A place also has `flat`, its length without the height, and `unit`, the same way with a length of 1."""
+    A place also has `flat`, its length without the height, `level`, the same way without the height, and `unit`, the same way with a length of 1."""
     whole = True                                       # `mcfa describe` shows all of it at once
     place = property(_game, doc="Where its feet are.")
     eyes = property(_game, doc="Where its eyes are.")
@@ -29,6 +29,7 @@ class Someone:
     swimming = property(_game, doc="Whether it swims: in water or lava, and not with its feet on the ground.")
     depth = property(_game, doc="Blocks from its feet up to the surface of the water or lava that it is in; 0 when it is dry.")
     burning = property(_game, doc="Whether it is on fire.")
+    safe = property(_game, doc="Whether nothing can hurt it, such as somebody who builds or only watches.")
     sneaking = property(_game, doc="Whether it sneaks.")
     sprinting = property(_game, doc="Whether it runs.")
     blocking = property(_game, doc="Whether it holds up a shield.")
@@ -57,7 +58,7 @@ class Me(Someone):
     stuck = property(_game, doc="Whether it wants to go somewhere and hardly gets further.")
 
     def near(self, kinds="any", within=16):
-        """Who is near, the nearest first, 32 at most. kinds: "players", "own" (its own kind), "monsters", "animals", "any", or a creature, a tag or a list, as `("cow", "#minecraft:undead")`. within: blocks."""
+        """Who is near, the nearest first, 32 at most. kinds: "players", "own" (its own kind), "monsters", "animals", "any", or a creature, a tag or a list, as `("cow", "#minecraft:undead")`. within: blocks, 64 at most; "players" alone it finds at any distance."""
     def nearest(self, kinds="any", within=16):
         """The nearest of those, or None. kinds, within: as for near."""
     def far(self, to):
@@ -130,7 +131,7 @@ class Me(Someone):
 
     # ---- what it does ----
     def attack(self, name):
-        """Begin one of its attacks, at its enemy. name: of its clip. True when it began: not while another plays, or before it rested."""
+        """Begin one of its attacks, at its enemy. name: of its clip; `me.pick(["bite", "claw"])` and a name that a function gets work too. True when it began: not while another plays, or before it rested."""
     def do(self, who=None, *, clip=None, stay=False, effect=None, sound=None, at=None, flag=None, toggle=None, drop=None, heal=0, summon=None, count=1, most=8, become=None, run=None, gone=False, add=None,
            set=None, variant=None, say=None, earn=None, opens=None, keep=True):
         """All that behavior.on can do, with the same names, as in behavior.on: `me.do(clip="howl", sound="howl", summon="pup", count=2)`. who: the player that `say`, `earn`, `opens` and numbers of a player are about."""

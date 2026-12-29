@@ -22,6 +22,8 @@ mod.entity("kettle", kettle, width=0.7, height=0.55, effects=[fx.loop("vapor", "
 - **Around a creature**: `fx.fog_around(fog, radius, when)`. It goes along, and goes away with the creature.
 - `start` and `end` are blocks from the eye: where the fog begins, and where you see nothing else. `end=20` is thick, `end=60` a haze.
   `blend`: seconds to change when you walk in or out.
+- An `end` further away than the fog of the game clears the air: `mod.fog("clear", "#1c1030", start=40, end=300)` lets you look far in the Nether or the End, as far as the world is loaded. Java only.
+- By day the color is as you give it, and at night darker, as the sky is. The Nether and the End have no night.
 - `mist=` lets an effect drift over the floor of the zone, only close to players: `fx.mist(color, area, height, density)`.
 - Mist fades out before the ground and walls. If you still see a line, make the clouds larger or raise `soft` (see [effects](effects.md)).
 - `fx.smoke_bank()` hangs in the air, `fx.steam(length)` is a jet out of a vent. Let a creature carry them with `fx.loop(effect, locator, when)`,

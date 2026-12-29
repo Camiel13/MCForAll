@@ -6,11 +6,11 @@ import numpy as np
 
 from ..errors import McfaError
 from .motion import wave
-from ..model.pose import around, euler, rotation_matrix
-from .solve import _corners, about, crouch, longest_step, nearest, plant, sideways
+from ..model.pose import around, euler, rotation_matrix, sample
+from .solve import _corners, about, crouch, longest_step, nearest, plant, sideways, whole as takes_over
 
 
-def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4):
+def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: float = 32.0, step: "str | None" = None, loud: float = 0.4, dust=None):
     """Let legs walk at the speed of the clip: `w = m.clip("walk", **gait.pace(legs)); gait.walk(w, legs)`, or m.clip("walk", 1.2, loop=True, speed=2.5) with numbers of your own. Running is gait.run.
 
     The body comes down by itself when the steps are long for its legs, by a fifth of them at most; for longer steps `mcfa check` tells which
@@ -20,6 +20,7 @@ def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: 
     take turns, as insects and spiders do. toes: how far they point down when a foot leaves the ground; for legs that
     stand out sideways 0 is best. Those turn around the hip by themselves, see anim/solve.py. step: a sound (mod.sound, or one of the game) at
     the moment that each foot lands, as loud as `loud`; give the entity `voice=behavior.voice(step=False)` then, or it has the steps of the game too.
+    dust: an effect, a name (mod.effect) or `fx...`, under each foot that lands: dust, a splash, or for something huge `fx.shake(0.2, 0.2, 12)`.
     """
     if clip.loop != "loop" or not clip.speed:
         raise McfaError(f"clip {clip.name!r}", "walking needs a looping clip with a speed", "use model.clip(name, length, loop=True, speed=2.5)")
@@ -32,6 +33,8 @@ def walk(clip, legs, lift: float = 4.0, stand: float = 0.62, phases=None, toes: 
         clip.solve(plant(leg, path))
         if step:                                       # no two feet sound quite the same
             clip.sound(step, at=phase % 1.0 * clip.length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
+        if dust is not None:
+            clip.effect(dust, leg.bones[-1], phase % 1.0 * clip.length)
     return clip
 
 
@@ -73,7 +76,7 @@ GAITS = {"gallop": ((0.46, 0.60, 0.0, 0.13), 0.30), "trot": ((0.0, 0.5, 0.5, 0.0
 
 
 def run(clip, legs, body=None, neck=None, style: "str | None" = None, stand: "float | None" = None, lift: "float | None" = None, bend: float = 1.0, toes: float = 45.0,
-        step: "str | None" = None, loud: float = 0.5):
+        step: "str | None" = None, loud: float = 0.5, dust=None):
     """Let legs run: long steps with moments in which no foot touches the ground, and a body that goes along with them. `r = m.clip("run", **gait.pace(legs, "run")); gait.run(r, legs, body, neck)`.
     A creature with a looping clip "run" plays it by itself as soon as it goes much faster than its "walk" was made for: when it hunts, flees or charges. Do not use gait.body as well.
 
@@ -81,7 +84,7 @@ def run(clip, legs, body=None, neck=None, style: "str | None" = None, stand: "fl
     style: for four legs "gallop" (default: hind legs one after the other, then the front legs; dogs, cats, horses, deer), "trot" (the legs across from each other together, the body level; for a heavy or a
     calm one) or "bound" (both hind legs together; hares, weasels). Two legs run as people do, six and more keep the order of gait.many.
     stand: share of the cycle that a foot is on the ground (default: what fits the style and the reach of the legs). lift: how high a foot comes, in pixels (default: what fits the legs). bend: how much the body rocks, goes up and down and leans, 1 as in an animal.
-    toes: how far they point down in the air. step, loud: the sound of a foot that lands, as in gait.walk.
+    toes: how far they point down in the air. step, loud: the sound of a foot that lands, dust: an effect under it, as in gait.walk.
     """
     where = f"run in clip {clip.name!r}"
     if clip.loop != "loop" or not clip.speed:
@@ -126,6 +129,8 @@ def run(clip, legs, body=None, neck=None, style: "str | None" = None, stand: "fl
         clip.solve(plant(leg, path))
         if step:
             clip.sound(step, at=phase % 1.0 * length, volume=loud, pitch=1 + 0.06 * math.sin(2.4 * len(clip._sounds)))
+        if dust is not None:
+            clip.effect(dust, leg.bones[-1], phase % 1.0 * length)
     return clip
 
 
@@ -170,7 +175,7 @@ def _loose(leg, length, phase, paddle, sway, spread, down):
             for n, angles in zip(names, last):
                 out[n, "rotation"].append(tuple(angles))
         return out
-    return solver
+    return takes_over(leg, solver)
 
 
 def _between(first, second) -> np.ndarray:
@@ -214,6 +219,31 @@ def stand(clip, legs, spread=0.0):
         side = 1 if leg.joints[-1][0] > 0 else -1
         clip.solve(plant(leg, lambda t, side=side: (side * at(t), 0.0, 0.0, 0.0)))
     return clip
+
+
+def lift(clip, leg, path, toes=0.0, ease: str = "smooth"):
+    """Take one foot off the ground along a path, while the body leans on the others: a stomp, a kick, a claw that rakes, a paw that is given. Call it after the movement of the body, and gait.stand for
+    the legs that stay where they are.
+
+    leg: the one that goes, as rig.leg returned it. path: how far it goes from the place where it stands, in pixels: {seconds: (x, y, z)}, or a function seconds -> (x, y, z). The front is -z, and (0, 0, 0) is back in its place.
+    toes: degrees that they point down, below 0 up; {seconds: degrees} or a function. ease: between keys.
+    Example: gait.lift(rake, legs[0], {0: (0, 0, 0), .5: (6, 26, 4), .7: (-8, 0, -14), 1.4: (0, 0, 0)}, toes={0: 0, .5: -30, .7: 25, 1.4: 0})
+    """
+    from .arms import _path
+    where = f"clip {clip.name!r}, lift of a foot"
+    if not hasattr(leg, "joints") or not hasattr(leg, "foot"):
+        raise McfaError(where, "this is not one leg", "use what rig.leg returned, one at a time; the others stand with gait.stand")
+    at = _path(where, path, ease)
+    tip = toes if callable(toes) else _number(where, toes, ease)
+    return clip.solve(plant(leg, lambda t: (*at(t), tip(t))))
+
+
+def _number(where, value, ease):
+    from .arms import _path
+    if not isinstance(value, dict):
+        return lambda t: value
+    line = _path(where, {t: (v, 0, 0) for t, v in value.items()}, ease)
+    return lambda t: line(t)[0]
 
 
 def hop(clip, body, legs=(), high: float = 8.0, jumps: int = 1, stand: float = 0.4, lean: float = 8.0, step: "str | None" = None, loud: float = 0.4):
@@ -351,7 +381,115 @@ def _tucked(leg, amount, back, up, toes):
             for k in high:
                 out[k].append(part[k])
         return out
-    return solver
+    return takes_over(leg, solver)
+
+
+def fly(clip, legs, trail=0.7, fold=0.5, swing: float = 10.0, beat: "float | None" = None, toes=65.0, amount=1.0):
+    """Legs in the air: they hang from the body with their own weight, bent and with limp toes, and swing after its wing beats, every part a little later than the one before it. No two legs
+    do the same. `gait.fly(f, legs)` in a clip "fly", and with trail=0.1 in a clip "hover". gait.tuck only pulls them up, as the wheels of a plane.
+
+    legs: rig.Leg parts, in pairs from front to back; give front and hind legs a call of their own when they should hang differently. trail: 1 lets them stream out behind it, as when it goes
+    fast, 0 hang straight down, as when it hangs on its wings, and below 0 reach forward, to -1: claws that come first in a dive. fold: 0 nearly straight, 1 folded up under the body. toes: degrees
+    that the feet hang down from level; below 0 the claws stand up, to seize. Those three are a number or a function of the time. swing: degrees that they go along with the beats, 0 for legs as of
+    wood. beat: seconds of one wing beat; by itself the length of the clip. amount: 1 is in the air, and 0 what they did before in this clip, or else standing on the ground; a function of the time
+    for a takeoff and a landing.
+    Call it after the movement of the body: they hang down in the world, however the body leans."""
+    where = f"gait.fly in clip {clip.name!r}"
+    if not 0 <= swing <= 60 or beat is not None and not 0.1 <= beat <= 60:
+        raise McfaError(where, f"swing={swing}, beat={beat} is not possible", "use a swing of 0 to 60 degrees and a beat of 0.1 to 60 seconds")
+    for name, given, low, high in (("trail", trail, -1, 1), ("fold", fold, 0, 1), ("toes", toes, -90, 180), ("amount", amount, 0, 1)):
+        if not callable(given) and not low <= given <= high:
+            raise McfaError(where, f"{name}={given} is not possible", f"use {low} to {high}, or a function of the time")
+    at = [v if callable(v) else (lambda t, v=v: v) for v in (trail, fold, toes, amount)]
+    beats = max(1, round(clip.length / (beat or clip.length)))
+    for k, leg in enumerate(legs):
+        clip.solve(_flown(leg, k, clip.length, beats, swing, *at))
+    return clip
+
+
+def _flown(leg, k, length, beats, swing, trail, fold, toes, amount):
+    """Solver of one leg in the air. Every bone gets a direction in the plane of the leg, as an angle from down to behind."""
+    joints, names = [np.array(j, float) for j in leg.joints], [b.name for b in leg.bones]
+    rests = [(b - a) / max(1e-6, float(np.linalg.norm(b - a))) for a, b in zip(joints, joints[1:])]
+    wide, front = sideways(joints) is not None, joints[-1][2] < 0
+    chord = joints[-1] - joints[0]
+    tilt = math.degrees(math.atan2(chord[2], -chord[1]))
+    angles = [math.degrees(math.atan2(r[2], -r[1])) for r in rests]
+    bends = [0.0 if wide or len(rests) < 2 else a - tilt for a in angles]                         # what makes a knee of it
+    if not wide and len(rests) > 1 and max(map(abs, bends)) < 12:                                  # a post with a joint in it: an elbow behind, a knee in front
+        bends = [(25.0 if front == (i % 2 == 0) else -25.0) for i in range(len(rests))]
+    beat, slow = math.tau * beats / length, math.tau * max(1, round(beats / 3)) / length
+    calm = 0.6 if beats > 1 else 0.25                                                              # share of the slow swing; with one beat it takes as long, and could undo the other
+    late = 0.45 * (k % 2) + 0.9 * (k // 2 % 2)                                                     # its own moment
+
+    def solver(scene):
+        parent = scene.bones[names[0]].parent
+        out, last = {(n, "rotation"): [] for n in names}, None
+        ground, missed = None, scene.missed.get(names[-1])
+        if any(amount(t) < 1 for t in scene.times):
+            if scene.before:                               # what it did before: standing, lying, walking
+                ground = {(b, "rotation"): [sample(scene.before[b].get("rotation", [(0.0, (0.0, 0.0, 0.0))]), t) for t in scene.times] for b in names}
+            else:
+                ground = plant(leg, lambda t: (0.0, 0.0, 0.0, 0.0))(scene)
+                missed = scene.missed[names[-1]]
+        for n, (t, mats) in enumerate(zip(scene.times, scene.matrices)):
+            much, back, folded = min(1.0, max(0.0, amount(t))), min(1.0, max(-1.0, trail(t))), min(1.0, max(0.0, fold(t)))
+            pulls = math.sin(beat * t - late)              # the body goes up, and they stay behind
+            own = math.sin(slow * t + 2.4 * k + 1.0)
+            lean = _hangs(mats[parent][:3, :3], 1 - 0.7 * abs(back))
+            tilts = (58 if front else 66) * back if back > 0 else 72 * back
+            bend = 0.4 + 2.3 * folded - 0.014 * swing * pulls
+            whole, turns = np.eye(3), []
+            for i, name in enumerate(names):
+                sways = swing * (0.45 + 0.3 * i) * (math.sin(beat * t - late - 0.75 * (i + 1)) + calm * math.sin(slow * t + 2.4 * k + 1.0 - 0.6 * i)) / (0.7 + calm)
+                if i < len(rests):
+                    a = math.radians(max(-125.0, min(155.0, tilts + bends[i] * bend + sways + (tilt if wide else 0))))
+                    x = rests[i][0] * (1.0 if wide else 0.8) + 0.05 * swing / 10 * own * math.copysign(1.0, joints[-1][0] or 1.0)
+                    flat = math.sqrt(max(0.0, 1 - x * x))
+                    if wide:                                # it stands out: it swings around its hip, and its feet hang
+                        way = rotation_matrix(0.6 * math.degrees(a), 0, 0) @ rests[i] - np.array([0, 0.25 * folded + 0.1, 0])
+                        way /= np.linalg.norm(way)
+                    else:
+                        way = np.array([x, -math.cos(a) * flat, math.sin(a) * flat])
+                    turned = lean @ _between(rests[i], way)
+                else:
+                    turned = lean @ rotation_matrix(toes(t) + (0.9 * tilts if back > 0 else 0.3 * tilts) + 1.2 * sways, 0, 0)
+                turns.append(np.linalg.solve(whole, turned))
+                whole = turned
+            if much < 1:
+                turns = [_part(rotation_matrix(*ground[name, "rotation"][n]), r, much) for name, r in zip(names, turns)]
+            last = [nearest(euler(r), last[j] if last else np.zeros(3)) for j, r in enumerate(turns)]
+            for name, turn in zip(names, last):
+                out[name, "rotation"].append(tuple(turn))
+        scene.missed[names[-1]] = [m * (1 - min(1.0, max(0.0, amount(t)))) for m, t in zip(missed or [0.0] * len(scene.times), scene.times)]
+        return out
+    return takes_over(leg, solver)
+
+
+def _hangs(body, share: float) -> np.ndarray:
+    """The turn in the body that lets something hang straight down in the world however the body leans, up to 55 degrees from its own down. share: how much of it."""
+    down = body.T @ np.array([0.0, -1.0, 0.0])
+    own = np.array([0.0, -1.0, 0.0])
+    away = math.acos(max(-1.0, min(1.0, float(own @ down))))
+    if away < 1e-4:
+        return np.eye(3)
+    return _part(np.eye(3), _between(own, down), share * min(1.0, math.radians(55) / away) * min(1.0, 2 * (1 - away / math.pi)))
+
+
+def _part(first, second, share: float) -> np.ndarray:
+    """Part of the way from one turn to another, the shortest way."""
+    turn = first.T @ second
+    angle = math.acos(max(-1.0, min(1.0, (float(np.trace(turn)) - 1) / 2)))
+    if angle < 1e-5:
+        return second
+    if angle > math.pi - 1e-3:                             # half a turn has no shortest way: any will do
+        axis = np.sqrt(np.maximum(0.0, (np.diag(turn) + 1) / 2))
+    else:
+        axis = np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]]) / (2 * math.sin(angle))
+    axis = axis / np.linalg.norm(axis)
+    x, y, z = axis
+    k, a = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]]), angle * share
+    return first @ (np.eye(3) + math.sin(a) * k + (1 - math.cos(a)) * (k @ k))
 
 
 def _lowest(leg, scene):

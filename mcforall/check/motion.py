@@ -41,13 +41,27 @@ def slips(clip: ir.Clip, surface: Surface):
             yield bones[k].name, float(times[int(worst.argmax())]), float(worst.max()), float(points[:, mine, :, 1].min())
 
 
-def sinks(clip: ir.Clip, base: "ir.Clip | None", surface: Surface):
-    """Per bone that goes into the ground while an action plays on a base that stands on it: (bone, time, lowest point)."""
+def _above(clip: ir.Clip, does: "str | None", times) -> np.ndarray:
+    """Pixels that the game has it above the ground at these moments of a landing or a takeoff, as Flight.java does it."""
+    high = np.zeros(len(times))
+    if does == "land" and (touch := clip.marks.get("touch")):
+        at, falls = 1.8, [1.8]
+        for _ in range(round(touch * 20)):
+            at -= min(0.22, at * 0.2)
+            falls.append(at)
+        high = np.where(times < touch, np.interp(times * 20, range(len(falls)), falls), 0.0)
+    elif does == "takeoff" and (lift := clip.marks.get("lift")):
+        high = np.clip((times - lift) * 20, 0, None) * 0.3
+    return high * 16
+
+
+def sinks(clip: ir.Clip, base: "ir.Clip | None", surface: Surface, does: "str | None" = None):
+    """Per bone that goes into the ground while an action plays on a base that stands on it: (bone, time, lowest point). does: "land" or "takeoff", which begins or ends in the air."""
     if clip.loop == "loop" or clip.ground or base is None or surface.points(base, 0.0)[..., 1].min() > 1.0:
         return
     shown = on_base(clip, base)
     times = np.arange(0.0, clip.length + 1e-6, STEP)
-    low = surface.path(shown, times)[..., 1].min(axis=2)                                   # (time, face)
+    low = surface.path(shown, times)[..., 1].min(axis=2) + _above(clip, does, times)[:, None]                  # (time, face)
     for k, bone in enumerate(surface.model.bones):
         mine = low[:, surface.bone == k]
         if mine.size and mine.min() < -SINK:

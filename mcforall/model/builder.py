@@ -59,6 +59,7 @@ class Box:
     mirror_of: "Box | None" = None
     soft: bool = False                                 # part of a rounded shape: its edges are steps of a curve
     way: str | None = None                             # "x", "y" or "z": how the whole shape runs that this box is a piece of, for wood grain
+    run: "tuple | None" = None                         # for a piece of a horn: how far along it its low and its high end are along `way`, in pixels, and how long all of it is
     edge: "tuple | None" = None                        # for a box of which one side is there, as skin: the corners of what is left of that side, as (part of its width, part of its height)
 
 

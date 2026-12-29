@@ -88,7 +88,10 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
     else:
         _creature(t, kind, e, types) if e.alive else _thing(t, kind, e)
         if e.alive and {"walk", "run"} <= set(e.moves) and e.moves["walk"] != e.moves["run"]:
-            _runs(t, kind, e)
+            if {"mcforall:mind", "mcforall:fly"} <= set(types):
+                print("not checked: that it walks when it goes slowly and runs when it goes fast, for its mind decides, and that may fly", flush=True)
+            else:
+                _runs(t, kind, e)
         _attacks(t, mod, kind, e)
         _wears(t, mod, kind, e)
         _dies(t, mod, kind, e)
@@ -345,43 +348,63 @@ def _wears(t, mod: Mod, kind: str, e):
     trial.clear()
 
 
+def _ready(p: dict) -> None:
+    """Bring a creature whose mind rests into the air or on the ground, as this attack asks."""
+    asked = (p["when"] or "").split("&")
+    if "is.flying" in asked:
+        trial.cmd(f"mcfa fly {ME} up")
+        trial.until(lambda: (at := trial.place(ME)) and at[1] > G + 3, 6)
+    elif "!is.flying" in asked:
+        trial.cmd(f"mcfa fly {ME} down")
+    _meet("&".join(x for x in asked if not x.endswith("is.flying")) or None)
+
+
+def _told(clip: str) -> list[float]:
+    """Let it do this attack on the cow. Returns where it was then."""
+    at = []
+
+    def goes():
+        at[:] = trial.place(ME)
+        return "changed" in trial.cmd(f"mcfa attack {ME} {clip} {OTHER}")[0]
+    trial.until(goes, 12, 0.25)
+    return at
+
+
 def _attacks(t, mod: Mod, kind: str, e):
     """The attacks that the mod put together itself, on a cow that stands still: does each begin, and does everything happen that its steps say?"""
     mine = [b.params for b in e.behavior if b.type == "mcforall:attack"]
     if mine and not any(b.type == "mcforall:hunt" for b in e.behavior):
         print("not checked: its attacks, because nothing starts them without behavior.hunt()", flush=True)
         return
+    minds = any(b.type == "mcforall:mind" for b in e.behavior)
     for p in mine:
         trial.clear()
         clip, (near, far) = p["clip"], p["range"]
-        away = e.width / 2 + near + min(4.0, (far - near) * 0.6)
+        runs = minds and any(s.params["dash"] for s in p["steps"])          # it does not come closer by itself first
+        away = e.width / 2 + near + min(4.0, (far - near) * (0.2 if runs else 0.6))
         there = next((s.params["ahead"] for s in p["steps"] if s.params.get("ahead", 0) > 0 and not s.params["aside"] and s.params["to"] == "self"), None)
         if there and near <= there <= far:                                  # the blow comes down at a place, so somebody has to stand there
             away = there
         trial.cmd(f"summon minecraft:cow 0.5 {G} {0.5 + away:.1f} {{Tags:[\"mcfa_other\"],Rotation:[180f,0f]}}", f"attribute {OTHER} minecraft:movement_speed base set 0",
                   f"attribute {OTHER} minecraft:max_health base set 400", f"data merge entity {OTHER} {{Health:300f}}")
         _summon(kind)
+        if minds:                                                           # it fights when it wants to: here it gets no say in it, from the start, as who was just hit feels nothing for half a second
+            trial.cmd(f"mcfa mind {ME} false")
         trial.until(_there, 3)
-        _meet(p["when"])
-        time.sleep(0.5)                                                     # the game forgets a blow in the first tick of its life
-        trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {OTHER}")
         index = list(e.model.clips).index(clip)
+        if minds:
+            _ready(p)
+            if any(s.params["heal"] for s in p["steps"]):                   # who is whole cannot get better
+                trial.cmd(f"damage {ME} 1")
+        else:
+            _meet(p["when"])
+            time.sleep(0.5)                                                 # the game forgets a blow in the first tick of its life
+            trial.cmd(f"damage {ME} 1 minecraft:mob_attack by {OTHER}")
         climbs = any(s.params.get("climb") for s in p["steps"])
         high = []                                                           # how high it was, from before the attack on: a climb is over in less than a second
-
-        def begins():
-            if climbs:
-                high.append(trial.place(ME)[1])
-                del high[:-3]
-            return (v := trial.find_entity(kind)) and v["action"] == index
-
-        if trial.until(begins, 15, 0.05) is None:
-            t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
-            continue
-        said, start, late = {}, trial.place(ME), {}
-        floor = G + (2.0 if start[1] > G + 1 else 0.1)                      # who dives out of the air comes to its enemy, and stays in the air
-        for s in (s.params for s in p["steps"]):
-            if s.get("aside"):                                              # nobody stands there
+        said, start, late = {}, [], {}
+        for s in (s.params for s in p["steps"]):                            # before it begins: a blow can land sooner than this can ask how the cow was
+            if s.get("aside") or s["to"] == "self" and s.get("ahead", 0) < -1:     # nobody stands there, beside it or behind it
                 s = s | {"damage": 0, "burn": 0, "inflict": [], "push": 0, "lift": 0}
             for to, test in _outcomes(mod, s | {"heal": s["heal"] and not s["radius"]}, ME if s["to"] == "self" and not s["radius"] else OTHER, ME).items():
                 said.setdefault(f"{s['marks'][0]}: {to}", test)
@@ -394,6 +417,22 @@ def _attacks(t, mod: Mod, kind: str, e):
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
                 said[f"{s['marks'][0]}: flag {s['flag']}"] = lambda s=s: ("true" in trial.cmd(f"mcfa flag {ME} {s['flag'].lstrip('!')}")[0].lower()) != s["flag"].startswith("!")
+            if s["teleport"]:
+                said[f"{s['marks'][0]}: teleport"] = lambda: math.dist(trial.place(ME), start) > 0.7
+        if minds:
+            start = _told(clip)
+
+        def begins():
+            if climbs:
+                high.append(trial.place(ME)[1])
+                del high[:-3]
+            return (v := trial.find_entity(kind)) and v["action"] == index
+
+        if trial.until(begins, 15, 0.05) is None:
+            t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
+            continue
+        start = start or trial.place(ME)
+        floor = G + (2.0 if start[1] > G + 1 else 0.1)                      # who dives out of the air comes to its enemy, and stays in the air
         throws = [s.params for s in p["steps"] if s.params["throw"]]
         thrown = 0
         end, late = time.time() + e.model.clips[clip].length + 3, dict(said)
@@ -703,7 +742,8 @@ def _reacts(t, mod, kind, e, at):
         for f in (p["flag"],) if p["flag"] and p["flag"].lstrip("!") not in ir.asked(when)[0] and event != "spawn" else ():
             trial.cmd(f"mcfa flag {ME} {f.lstrip('!')} {str(f.startswith('!')).lower()}")
         flags, counts = {f: _flag(f) for f in b.sets}, {n: _count(n) for n in (*(p["add"] or ()), *(p["set"] or ()))}
-        time.sleep(0.3)
+        if event != "spawn":                               # that has happened, and what is there for a second would be gone
+            time.sleep(0.3)
         _happens(mod, event, p, e, at)
         said = _seen(mod, e, kind, b, p, flags)
         if event == "dying" and not p["gone"] and not p["become"]:
@@ -1283,6 +1323,13 @@ def _body(t, mod, kind, e):
     lies = max(0, e.height / 2 - min(v for b in boxes for v in b[3:])) if boxes else 0          # its place is under its middle by half its height, also when it lies on its side
     t.check("does not sink into the ground", lowest > -0.1 - lies, f"lowest {lowest:.2f}")
     deep = 2 * max(abs(b[2]) + b[5] for b in boxes) if boxes else 9
+    if _physics(e)["returns"]:
+        _summon(kind, ",Motion:[0.0,0.1,-0.5]", (0.5, G + 4, 0.5))
+        trial.cmd(f"tp {lab.VIEWER} 0.5 {G} -9.5 0 0")
+        time.sleep(0.25)
+        there = trial.cmd(f"damage {ME} 1 minecraft:player_attack by {lab.VIEWER}") and trial.place(ME)
+        far = trial.until(lambda: (at := trial.place(ME)) and there and at[2] > there[2] + 0.4 and at, 1.5, 0.05)
+        t.check("flies back when somebody hits it", bool(far), f"hit at {there}")
     if bursts or deep > e.width - 0.1:
         return
     # Thinner than its hitbox: neighbours within that box, but beside its shape, leave each other alone
@@ -1335,7 +1382,7 @@ def _reddest(kind: str, seconds: float = 0.5) -> int:
 
 def _thing(t, kind, e):
     """Not alive: a blow does not turn it red, it pushes nobody, nobody pushes it, and it breaks only when it has health."""
-    if any(b.type == "mcforall:on" and b.params["event"] in ("hurt", "near") for b in e.behavior):          # that would move or change it, and has its own check
+    if any(b.type == "mcforall:on" and (b.params["event"] in ("hurt", "near") or b.params["event"] == "every" and b.params["gone"]) for b in e.behavior):          # that would move or change it, and has its own check, or it is gone
         return
     trial.clear()
     trial.cmd(f"effect give {lab.VIEWER} minecraft:resistance 60 4 true", f"gamemode survival {lab.VIEWER}")

@@ -1,6 +1,7 @@
 package mcforall.runtime.fx;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.resources.Identifier;
 
@@ -107,9 +108,10 @@ public sealed interface Part {
 
     record Sense(float start, float seconds, float radius, String what, float strength) implements Timed {}
 
-    record Title(float start, String text, String under, String bar, int color, float into, float hold, float out, float radius) implements Screen {}
+    /** Words are a text, or one for each language. */
+    record Title(float start, JsonElement text, JsonElement under, JsonElement bar, int color, float into, float hold, float out, float radius) implements Screen {}
 
-    record Toast(float start, String title, String text, float radius) implements Screen {}
+    record Toast(float start, JsonElement title, JsonElement text, float radius) implements Screen {}
 
     Gson GSON = new Gson();
     Map<String, Class<? extends Part>> KINDS = Map.ofEntries(Map.entry("glow", Glow.class), Map.entry("blast", Blast.class), Map.entry("rubble", Rubble.class), Map.entry("land", Land.class), Map.entry("bolt", Bolt.class), Map.entry("force", Force.class),

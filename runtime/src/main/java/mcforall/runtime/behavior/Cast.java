@@ -14,8 +14,10 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -23,11 +25,14 @@ import java.util.Set;
  * its enemy, for itself, or for the spot where its enemy stood when the clip began, which gives them a chance to get away.
  */
 final class Cast extends Attack {
+    private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final double MOST = 4, FASTEST = 2.4;   // blocks per tick that a leap may go at, and a stoop through the air
 
-    /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. */
+    /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. {@code each}: for
+     * every player within so many blocks, or 0 for its enemy alone. {@code wave}: blocks per tick that the {@code ring}, what others feel of it, runs out over the ground. {@code cone}: degrees in front
+     * of it, 0 is all around. {@code again}: the spot is where its enemy is now. */
     private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, double climb, String flag, String fly, boolean holds, Deed deed,
-                        double ahead, double aside, boolean line, boolean cover) {
+                        double ahead, double aside, boolean line, boolean cover, double each, double wave, Deed ring, double cone, boolean again) {
         boolean moved() {
             return ahead != 0 || aside != 0;
         }
@@ -42,11 +47,28 @@ final class Cast extends Attack {
         private double fast = -1;                          // blocks per tick of a dash so far
     }
 
+    /** A wave on its way. */
+    private static final class Ring {
+        private final Set<LivingEntity> done = new HashSet<>();
+        private final Step step;
+        private final Vec3 middle, way;
+        private double far;
+
+        private Ring(Step step, Vec3 middle, Vec3 way) {
+            this.step = step;
+            this.middle = middle;
+            this.way = way;
+        }
+    }
+
     private final double near, far;
+    private final List<Ring> rings = new ArrayList<>();
+    private final Map<LivingEntity, Vec3> spots = new HashMap<>();          // where each of the players was when the clip began
     private final List<Step> steps = new ArrayList<>();
     private final Going[] going;
     private final boolean warns;                       // some of it is shown at its own feet
     private boolean held;
+    private boolean lies;                              // it came down on the ground, and nothing that follows is for its enemy: it stays as it came down
     private final boolean aims;                        // some of it is for its enemy, or goes there
     private Vec3 spot;
 
@@ -59,14 +81,21 @@ final class Cast extends Attack {
             JsonObject o = e.getAsJsonObject();
             List<String> marks = new ArrayList<>();
             for (JsonElement m : o.getAsJsonArray("marks")) marks.add(m.getAsString());
+            Deed deed = Deed.of(o);
+            double wave = o.has("wave") ? Deed.number(o, "wave") / 20 : 0;
             steps.add(new Step(marks, Deed.text(o, "until"), (int) Math.round(Deed.number(o, "every") * 20), Deed.text(o, "to"), Deed.text(o, "from"), o.get("leap").getAsBoolean(),
                     Deed.number(o, "dash") / 20, o.has("climb") ? Deed.number(o, "climb") : 0, Deed.text(o, "flag"), Deed.text(o, "fly"),
-                    "self".equals(Deed.text(o, "to")) && Deed.text(o, "effect") != null && "feet".equals(Deed.text(o, "at")), Deed.of(o),
-                    o.has("ahead") ? Deed.number(o, "ahead") : 0, o.has("aside") ? Deed.number(o, "aside") : 0, o.has("line"), o.has("cover")));
+                    "self".equals(Deed.text(o, "to")) && Deed.text(o, "effect") != null && "feet".equals(Deed.text(o, "at")), wave > 0 ? deed.harmless() : deed,
+                    o.has("ahead") ? Deed.number(o, "ahead") : 0, o.has("aside") ? Deed.number(o, "aside") : 0, o.has("line"), o.has("cover"), o.has("each") ? Deed.number(o, "each") : 0, wave, deed,
+                    o.has("cone") ? Deed.number(o, "cone") : 0, o.has("again")));
         }
         going = new Going[steps.size()];
         warns = steps.stream().anyMatch(Step::holds);
-        aims = steps.stream().anyMatch(s -> !s.to().equals("self") || s.dash() != 0 || s.from() != null) || at != null;
+        aims = steps.stream().anyMatch(Cast::aims) || at != null;
+    }
+
+    private static boolean aims(Step s) {
+        return !s.to().equals("self") || s.dash() != 0 || s.from() != null;
     }
 
     @Override
@@ -91,7 +120,7 @@ final class Cast extends Attack {
 
     @Override
     boolean holds() {
-        return held;
+        return held || lies;
     }
 
     @Override
@@ -108,8 +137,32 @@ final class Cast extends Attack {
     @Override
     public void start(CarriedMob mob) {
         super.start(mob);
-        held = false;
+        held = lies = false;
+        look(mob);
+    }
+
+    /** Where its enemy and the others are now is the spot. */
+    private void look(CarriedMob mob) {
         spot = ground(mob);
+        spots.clear();
+        double most = steps.stream().mapToDouble(Step::each).max().orElse(0);
+        if (most > 0) for (LivingEntity e : everyone(mob, most)) spots.put(e, floor(mob, e.position(), 0.5));
+    }
+
+    /** Every player so near that it may hurt, and its enemy. */
+    private List<LivingEntity> everyone(CarriedMob mob, double within) {
+        List<LivingEntity> all = new ArrayList<>();
+        for (net.minecraft.world.entity.player.Player p : mob.level().players()) {
+            if (p.isAlive() && !p.isSpectator() && !p.isCreative() && p.distanceToSqr(mob) <= within * within && !Deed.spares(mob, p)) all.add(p);
+        }
+        LivingEntity t = target(mob);
+        if (t != null && !all.contains(t)) all.add(t);
+        return all;
+    }
+
+    /** What a step is for at this moment: one place or somebody, or as many as there are players. */
+    private List<Deed.Aim> aims(CarriedMob mob, Step s) {
+        return s.each() <= 0 ? List.of(aim(mob, s, null)) : everyone(mob, s.each()).stream().map(e -> aim(mob, s, e)).toList();
     }
 
     @Override
@@ -125,10 +178,12 @@ final class Cast extends Attack {
     private void begin(CarriedMob mob, ServerLevel level, Rig.Clip c, String name, int i) {
         Step s = steps.get(i);
         held |= s.holds();
+        if ("down".equals(s.fly())) lies = steps.stream().noneMatch(o -> aims(o) && o.marks().stream().anyMatch(m -> c.marks().getOrDefault(m, 0f) > c.marks().get(name)));
+        if (s.again()) look(mob);
         if (s.flag() != null) mob.setFlag(s.flag().replace("!", ""), !s.flag().startsWith("!"));
-        Deed.Aim aim = aim(mob, s), hand = hand(mob, s, aim);
+        Deed.Aim aim = aim(mob, s, null), hand = hand(mob, s, aim);
         Going g = s.until() == null ? null : new Going();
-        s.deed().run(mob, level, aim, hand, g == null ? null : g.done, reach(s, hand));
+        run(mob, level, s, g == null ? null : g.done);
         if (s.fly() != null && mob.flight() != null) {
             if (s.fly().equals("up")) mob.flight().up();
             else mob.flight().down();
@@ -142,9 +197,33 @@ final class Cast extends Attack {
         else if (s.dash() != 0) dash(mob, s, g);
     }
 
+    private void run(CarriedMob mob, ServerLevel level, Step s, Set<LivingEntity> done) {
+        for (Deed.Aim to : aims(mob, s)) {
+            Deed.Aim hand = hand(mob, s, to);
+            s.deed().run(mob, level, to, hand, done, reach(mob, s, hand));
+            if (s.wave() > 0) rings.add(new Ring(s, to.who() == mob ? floor(mob, mob.position(), 1) : to.at(), ahead(mob)));
+        }
+    }
+
+    /** The waves run on, also when its clip is over. */
+    private void waves(CarriedMob mob) {
+        if (rings.isEmpty()) return;
+        if (mob.isRemoved() || !(mob.level() instanceof ServerLevel level)) {
+            rings.clear();
+            return;
+        }
+        for (Ring r : rings) {
+            double from = Math.max(0, r.far - 0.4);
+            r.far = Math.min(r.step.ring().radius(), r.far + r.step.wave());
+            r.step.ring().ring(r.far).touch(mob, level, new Deed.Aim(r.middle, UP, null), r.way, r.done, new Deed.Reach(null, r.step.cover(), r.way, r.step.cone(), from));
+        }
+        rings.removeIf(r -> r.far >= r.step.ring().radius());
+    }
+
     @Override
     public void tick(CarriedMob mob) {
         super.tick(mob);
+        waves(mob);
         boolean on = running(mob) && !mob.isDeadOrDying() && !mob.isRemoved();
         for (int i = 0; i < going.length; i++) {
             Going g = going[i];
@@ -156,23 +235,23 @@ final class Cast extends Attack {
             Step s = steps.get(i);
             if (s.leap()) {
                 mob.resetFallDistance();
-                if (free(mob)) stoop(mob, aim(mob, s), Math.max(1, g.lasts - g.age), g.age);
+                if (free(mob)) stoop(mob, aim(mob, s, null), Math.max(1, g.lasts - g.age), g.age);
             }
             else if (s.dash() != 0) dash(mob, s, g);
             else if (s.climb() != 0 && free(mob)) climb(mob, g);
             if (s.every() > 0 && g.age % s.every() == 0) {
-                Deed.Aim aim = aim(mob, s);
-                Deed.Aim hand = hand(mob, s, aim);
-                s.deed().run(mob, level, aim, hand, null, reach(s, hand));
+                run(mob, level, s, null);
             } else if (s.every() == 0 && s.deed().radius() > 0 && s.deed().touches()) {        // whoever comes near while it goes on, once each
-                Deed.Aim aim = aim(mob, s);
-                Deed.Aim hand = hand(mob, s, aim);
-                s.deed().touch(mob, level, aim, hand.way(), g.done, reach(s, hand));
+                for (Deed.Aim to : aims(mob, s)) {
+                    Deed.Aim hand = hand(mob, s, to);
+                    s.deed().touch(mob, level, to, hand.way(), g.done, reach(mob, s, hand));
+                }
             }
         }
         if (!on) {
             spot = null;
-            held = false;
+            spots.clear();
+            held = lies = false;
         }
     }
 
@@ -265,10 +344,11 @@ final class Cast extends Attack {
         return Behaviors.finite(p) ? p : mob.getBoundingBox().getCenter();
     }
 
-    /** Its enemy, when that is still about as near as where the attack may start, or whom its rider looks at. */
-    private Deed.Aim aim(CarriedMob mob, Step s) {
+    /** Its enemy, when that is still about as near as where the attack may start, or whom its rider looks at. {@code who}: one of the players instead, or null. */
+    private Deed.Aim aim(CarriedMob mob, Step s, LivingEntity who) {
         Vec3 from = origin(mob, s);
         if (s.to().equals("spot") && spot == null) spot = ground(mob);
+        Vec3 spot = who == null ? this.spot : spots.computeIfAbsent(who, e -> floor(mob, e.position(), 0.5));
         if (s.moved()) {                                   // so far on and aside, on the ground there; a line stops at the first wall
             Vec3 way = Vec3.directionFromRotation(0, mob.getYRot()), start = s.to().equals("spot") ? spot : mob.position();
             Vec3 at = floor(mob, start.add(way.scale(s.ahead())).add(new Vec3(-way.z, 0, way.x).scale(s.aside())), 2.5);
@@ -276,7 +356,7 @@ final class Cast extends Attack {
         }
         if (s.to().equals("self")) return new Deed.Aim(from, mob.getViewVector(1f), mob);
         if (s.to().equals("spot")) return new Deed.Aim(s.line() ? before(mob, from, spot) : spot, new Vec3(0, 1, 0), null);
-        LivingEntity t = target(mob);
+        LivingEntity t = who != null ? who : target(mob);
         Vec3 view = looker(mob).getViewVector(1f);
         Vec3 to = t != null ? t.getBoundingBox().getCenter() : from.add(view.scale(far));
         BlockHitResult wall = mob.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
@@ -284,8 +364,13 @@ final class Cast extends Attack {
         return new Deed.Aim(to, t == null ? view : to.subtract(from).normalize(), t);
     }
 
-    private static Deed.Reach reach(Step s, Deed.Aim hand) {
-        return s.line() || s.cover() ? new Deed.Reach(s.line() ? hand.at() : null, s.cover()) : null;
+    private static Deed.Reach reach(CarriedMob mob, Step s, Deed.Aim hand) {
+        return s.line() || s.cover() || s.cone() > 0 ? new Deed.Reach(s.line() ? hand.at() : null, s.cover(), ahead(mob), s.cone(), -1) : null;
+    }
+
+    /** The way that something in front of it goes: that in which a warning on the ground was drawn. */
+    private static Vec3 ahead(CarriedMob mob) {
+        return mcforall.runtime.fx.Spots.ahead(UP, mob);
     }
 
     /** That place, or where a block is in the way. */
@@ -323,9 +408,9 @@ final class Cast extends Attack {
         return floor(mob, at, 0.5);
     }
 
-    /** The ground there, from so much higher down. */
+    /** The ground there, from so much higher down. Who flies looks further down than who stands. */
     private static Vec3 floor(CarriedMob mob, Vec3 at, double up) {
-        BlockHitResult floor = mob.level().clip(new ClipContext(at.add(0, up, 0), at.add(0, -12, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
+        BlockHitResult floor = mob.level().clip(new ClipContext(at.add(0, up, 0), at.add(0, mob.flight() != null && mob.flight().airborne() ? -48 : -12, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
         return floor.getType() == HitResult.Type.BLOCK ? floor.getLocation() : at;
     }
 }

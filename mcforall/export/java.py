@@ -349,7 +349,7 @@ def reach(e: ir.Entity) -> float:
 
 def span(e: ir.Entity) -> float:
     """How many blocks its wings stick out of the hitbox to one side while it is in the air."""
-    clips = [e.model.clips[c] for c in dict.fromkeys(e.moves[k] for k in ("fly", "hover") if k in e.moves) if c in e.model.clips]
+    clips = [e.model.clips[c] for c in dict.fromkeys(e.moves[k] for k in ("fly", "glide", "hover") if k in e.moves) if c in e.model.clips]
     if not clips:
         return 0.0
     surface = Surface(e.model)

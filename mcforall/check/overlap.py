@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..kept import kept, mark
+from ..kept import kept_all, mark
 from ..model import ir
 from ..model.clash import DEEP, Clash
 from ..model.parts import branches
@@ -99,9 +99,9 @@ def find(e: ir.Entity) -> list[Hit]:
         clips.setdefault(name, []).append((clip, head))
     parts = functools.cache(lambda: (o := Clash(m), Plates(o)))
     solid = mark(shape(m), [[b.touches, [_cut(m.texture[..., 3], c) for c in b.cubes]] for b in m.bones])
-    hits = [h for name, shown in clips.items()
-            for h in kept("overlap", (solid, name, [(c and (c.length, c.loop, c.tracks, c.loose), head) for c, head in shown], m.clips[name].tracks if name in m.clips else None),
-                          lambda: _in_clip(*parts(), name, shown, m.clips.get(name)))
+    jobs = [((solid, name, [(c and (c.length, c.loop, c.tracks, c.loose), head) for c, head in shown], m.clips[name].tracks if name in m.clips else None),
+             lambda name=name, shown=shown: _in_clip(*parts(), name, shown, m.clips.get(name))) for name, shown in clips.items()]
+    hits = [h for name, found in zip(clips, kept_all("overlap", jobs, parts)) for h in found
             if name not in m.clips or not m.clips[name].means("overlap", (h.bone, h.into))]
     m._overlap = _joined(m, hits)
     return m._overlap

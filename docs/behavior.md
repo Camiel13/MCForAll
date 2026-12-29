@@ -44,6 +44,8 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.ride(...)`: a saddle and keys, see [riding.md](riding.md).
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws another entity at the mark `throw`, and `b.body(...)` gives such a thing
   physics instead of a will: see [physics](physics.md).
+- `b.crowd(more=0.75)`: a boss that is a match for one player and for ten: the more of them take part, the less a blow takes off. The bar does not jump when somebody comes, and everybody's blows count.
+- `b.feed("end_crystal", heal=2)`: it draws strength from something near until somebody breaks that, a crystal, a totem or a priest: see [below](#what-gives-it-strength).
 - `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
 - `b.attack(clip, b.at(mark, ...), ...)`: an attack of your own, made of steps: [below](#an-attack-of-your-own).
 - `inflict=("poison", 5, 2)` on `b.melee` and `b.breath`: an effect of the game for who it hits, with seconds and level.
@@ -212,12 +214,17 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 - **How long**: `until="off"` goes on up to that mark. With `every=0.2` all of it happens again and again; without it, whoever comes within `radius` in the meantime is touched once.
 - **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; in the air and in the water both go straight through it, so a leap from above is a dive, after which it sweeps on past its enemy and up again; `teleport=True` appears behind
   its enemy.
+- **For everybody in the fight**: `each=48` does the step for every player within so many blocks, each on a spot of their own, and `again=True` looks once more where they stand, for an attack that takes aim twice.
+- **A wave**: `wave=14` lets the blow run out over the ground at 14 blocks per second, up to `radius`, and who jumps over it feels nothing. `cone=70` hits only who is within that many degrees in front of it.
+- **Where it stays**: after a warning at its own feet, and after a dive with `fly="down"`, it stands still and does not turn along any more, so that who saw it coming can get away, or hit back.
 
-**Warn first.** A blow that nobody can see coming is not fair. `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow
+### Warnings, and attacks that work
+
+A blow that nobody can see coming is not fair. `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow
 lands: put it on a mark that is `seconds` before that one. `lane=(8, 2)` is a strip ahead for a charge or a beam, `cone=(6, 60)` for a breath or a sweep; those go where the creature
 looks, so use them with `to="self"`.
 
-Some that work:
+Ideas:
 
 | Idea | Steps |
 |---|---|
@@ -228,6 +235,9 @@ Some that work:
 | shield or rage | `at("roar", to="self", inflict=[("resistance", 6, 2), ("speed", 6)], flag="angry")` |
 | three blows next to each other | `at("one", ahead=4, aside=-3, radius=1.6, damage=7, effect=fx.wave(2))`, and the same at `"two"` with `aside=0` and at `"three"` with `aside=3` |
 | a beam to walk out of | `at("aim", to="self", effect=fx.warn(seconds=1, lane=(16, 1.6)))`, `at("fire", ahead=16, line=True, radius=0.8, damage=9, ray=fx.burst("spark", "#ff5030", 4))` |
+| a stamp to jump over | `at("hit", radius=18, wave=14, damage=8, lift=9)`, with `effect=fx.wave(18, seconds=18 / 14)` in the same step |
+| something out of the sky for all of them | `at("aim", to="spot", each=48, again=True, effect=fx.warn(2.5, 1.2))`, `at("fall", to="spot", each=48, radius=2.5, damage=9, effect=fx.explosion(2))` |
+| three gusts of wind | `at(["one", "two", "three"], to="self", radius=24, cone=70, cover=True, push=20, lift=6)` |
 | a blast to hide from | `at("burst", radius=12, damage=14, cover=True, effect=fx.explosion(3))` |
 | blink and stab | `at("gone", teleport=True, effect=...)`, `at("stab", radius=2, damage=6)` |
 
@@ -291,6 +301,31 @@ mod.entity("ram", ram, width=0.9, height=1.1, health=20, behavior=[
 - `push` is the share of the speed that they get. A light body gives less of it and is stopped, a heavy one goes on. `burn`, `inflict`, `effect` and `sound` as in an attack; `b.on("hit", over=8, ...)` for anything else.
 - **What it costs**: a server looks for others only in the ticks in which it is that fast, and only close around it. However fast it goes, it does not pass through somebody without hitting.
 - It is not a wall: nobody stands on it or is stopped by it. For that there is `b.body(carries=True)`, see [physics](physics.md#bodies).
+
+## What gives it strength
+
+A boss that heals until its players find out why gives a fight a beginning. `b.feed` does that with anything that can be broken, of your mod or of the game, and `b.crowd` keeps it a match for a group.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod
+
+t = Model("totem")
+t.bone("body").box((6, 18, 6), mat.wood("#5a3f2a"), center=(0, 9, 0)).box((4, 4, 1), mat.glow("#8affc0"), center=(0, 13, -3.2))
+mod.entity("totem", t, width=0.5, height=1.2, health=12, on_death=fx.explosion(1.5, "soul", strength=0))
+
+m = Model("shaman")
+body = m.bone("body")
+body.box((9, 20, 7), mat.cloth("#3d4a3a"), center=(0, 10, 0))
+head = body.bone("head", pivot=(0, 20, 0)).box((8, 8, 8), mat.wood("#c9a56b"), center=(0, 24, 0)).box((5, 1.5, 1), mat.glow("#8affc0"), center=(0, 25, -4.2))
+m.clip("reel", 0.9).rotate(body, {0: (0, 0, 0), 0.15: (-18, 0, 10), 0.9: (0, 0, 0)}, ease="smooth")
+m.clip("smack", 0.8).rotate(body, {0: (0, 0, 0), 0.25: (-14, 0, 0), 0.4: (22, 0, 0), 0.8: (0, 0, 0)}, ease="smooth").mark("hit", 0.4)
+mod.entity("shaman", m, width=0.7, height=1.8, health=120, look=head, behavior=[
+    b.wander(), b.hunt("always"), b.melee("smack", damage=5, reach=2), b.crowd(0.75),
+    b.feed("totem", heal=3, every=1, within=16, ray=fx.ray("#8affc0"), loses=10, clip="reel", effect=fx.burst("spark", "#8affc0", 20))])
+```
+
+- The nearest one feeds it, one at a time, and `ray` shows from where. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with.
+- `b.crowd(more, within, stays)`: who is in creative or only watches does not count, and who left or died counts for two minutes more. Its own damage stays the same: give it attacks with `each=` for more to do.
 
 ## Hitboxes
 

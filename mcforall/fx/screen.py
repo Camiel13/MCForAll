@@ -131,14 +131,20 @@ def sense(what: str = "darkness", seconds: float = 4.0, strength: float = 1.0, r
     return _only(Sense(float(seconds), float(radius), what, float(strength)), seconds)
 
 
-def title(text: str = "", under: str = "", bar: str = "", color: str = "#ffffff", into: float = 0.5, hold: float = 2.0, out: float = 0.7, radius: float = 32.0) -> Effect:
+def _said(where: str, what: str, text):
+    """A text for players as it was written, or one per language with English among them."""
+    from ..behavior import _words
+    return _words(where, what, text, 120) if text else ""
+
+
+def title(text="", under="", bar="", color: str = "#ffffff", into: float = 0.5, hold: float = 2.0, out: float = 0.7, radius: float = 32.0) -> Effect:
     """Large words in the middle of the screen, smaller ones under them, and a line above the hotbar (bar): the name of a boss, of a place, a warning.
-    into, hold, out: seconds to come, to stay and to go."""
+    text, under, bar: a text, or one per language, `{"en_us": "The Hollow King", "nl_nl": "De Holle Koning"}`. into, hold, out: seconds to come, to stay and to go."""
     if not (text or under or bar):
         raise McfaError("fx.title", "there are no words in it", 'write fx.title("The Hollow King")')
-    return _only(Title(str(text), str(under), str(bar), color, float(into), float(hold), float(out), float(radius)), into + hold + out)
+    return _only(Title(*(_said("fx.title", n, v) for n, v in (("text", text), ("under", under), ("bar", bar))), color, float(into), float(hold), float(out), float(radius)), into + hold + out)
 
 
-def toast(title: str, text: str = "", radius: float = 0.0) -> Effect:
-    """A small message that slides in at the top: a discovery, a quest, a gift."""
-    return _only(Toast(str(title), str(text), float(radius)), 1.0)
+def toast(title, text="", radius: float = 0.0) -> Effect:
+    """A small message that slides in at the top: a discovery, a quest, a gift. title, text: a text, or one per language, as in fx.title."""
+    return _only(Toast(_said("fx.toast", "title", title), _said("fx.toast", "text", text), float(radius)), 1.0)

@@ -13,7 +13,9 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import mcforall.runtime.behavior.Attack;
 import mcforall.runtime.behavior.Body;
+import mcforall.runtime.behavior.Mind;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Bodies;
 import mcforall.runtime.fx.Effects;
@@ -40,9 +42,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
@@ -72,6 +74,9 @@ final class McfaCommand {
             c -> CarriedTypes.all().values().stream().flatMap(d -> d.clips().stream()).map(Rig.Clip::name).distinct());
     private static final SuggestionProvider<CommandSourceStack> FLAGS = names(
             c -> CarriedTypes.all().values().stream().flatMap(d -> Stream.concat(d.flags().stream(), d.life().states().stream())).distinct());
+
+    private static final SuggestionProvider<CommandSourceStack> ATTACKS = names(
+            c -> CarriedTypes.all().values().stream().flatMap(d -> d.behavior().stream()).filter(b -> b.has("cooldown") && b.has("clip") && !b.get("clip").isJsonNull()).map(b -> b.get("clip").getAsString()).distinct());
 
     private McfaCommand() {}
 
@@ -191,6 +196,15 @@ final class McfaCommand {
                 .then(literal("fly").then(argument("targets", EntityArgument.entities())
                         .then(literal("up").executes(c -> each(c, m -> m.flight() != null && fly(m, true))))
                         .then(literal("down").executes(c -> each(c, m -> m.flight() != null && fly(m, false))))))
+                .then(literal("attack").then(argument("targets", EntityArgument.entities())
+                        .then(argument("attack", StringArgumentType.word()).suggests(ATTACKS)
+                                .executes(c -> each(c, m -> Attack.order(m, StringArgumentType.getString(c, "attack"), null)))
+                                .then(argument("enemy", EntityArgument.entity()).executes(c -> {
+                                    Entity who = EntityArgument.getEntity(c, "enemy");
+                                    return each(c, m -> who instanceof LivingEntity e && e != m && Attack.order(m, StringArgumentType.getString(c, "attack"), e));
+                                })))))
+                .then(literal("mind").then(argument("targets", EntityArgument.entities())
+                        .then(argument("on", BoolArgumentType.bool()).executes(c -> each(c, m -> Mind.rest(m, !BoolArgumentType.getBool(c, "on")))))))
                 .then(literal("flag").then(argument("targets", EntityArgument.entities())
                         .then(argument("name", StringArgumentType.word()).suggests(FLAGS)
                                 .executes(McfaCommand::getFlag)

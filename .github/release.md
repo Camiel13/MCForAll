@@ -5,20 +5,19 @@ It needs only Python 3.12 or newer:
 ```
 python3 -m venv mcforall
 source mcforall/bin/activate            # Windows: mcforall\Scripts\activate
-pip install ./mcforall-0.5.0-py3-none-any.whl
+pip install ./mcforall-0.6.0-py3-none-any.whl
 mcfa new my_mod
 ```
 
-## New in 0.5.0
+## New in 0.6.0
 
-- **Creatures with a mind of their own**: a Python function that decides what they do, and `b.fight`, which picks an attack and goes to where it works.
-- **Movement with weight**: creatures get going, lean into a bend and halt by their size. Tails and ears swing after them, animals trot, run and hop at a natural pace, and what flies or swims goes where its nose points.
-- **Smoother models**: bodies, limbs, horns and beaks with one skin, eyes, and coats that color a whole animal at once. Models can fade in and out.
-- **Items drawn from shapes**, and blocks whose pattern goes on in the next one, both in the style of the game.
-- **Livelier effects**: glowing parts that float, turn and pulse, smoke that rises out of the ground, and land that changes in a wave.
-- **A world to begin in**: `mcfa lab world` makes one with your mod in it, to play in or to give away.
-- **Checks that see more**, from legs that slide over the ground to rewards that nobody gets, and each says how to solve it.
-- **On Bedrock** distant creatures keep moving, large wings stay in view, and players read how to get off what they ride.
+- **Your own creature instead of the ender dragon**: the portal, the egg, the crystals and calling it back stay those of the game.
+- **Bosses for a group**: `crowd` makes a creature stronger with every player that joins, and each of them has a pause of their own between two blows. `feed` lets it live on something nearby, such as a crystal.
+- **More kinds of blows**: a wave that you jump over, a cone, one for each player, aiming again, and something that you can hit back.
+- **Better flying**: gliding on still wings, legs that hang or lie back in the air, and heads and tails that reach for a place.
+- **Large models**: horns, claws and ragged wings, a budget for giants, and something large stays visible when its feet are out of sight.
+- **Attacks on command**: `/mcfa attack` and `/mcfa mind`, to try a fight or to film it.
+- **Smaller Bedrock packs** for creatures with several lights, and checks that are faster and see more.
 
 ## Good to know
 

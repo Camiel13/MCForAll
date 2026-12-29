@@ -40,6 +40,7 @@ public final class Body implements Behavior, Bodies.Mover {
     private static final double SOMEBODY = 0.65, QUIET = 1.2; // as heavy as a player, in blocks of water; a softer touch is not heard
     // A blow with the hand: its force, as weight times blocks per second; no faster than this; and what would go slower than that stays where it is
     private static final double BLOW = 0.75, FASTEST = 4.5, STAYS = 0.75, REACH = 8;
+    private static final double FLIES = 0.2;             // blocks per tick: what goes slower than that is not in its flight, and is not sent back
 
     /** The numbers that can change while the game runs, with the names that they have in Python. */
     public static final List<String> SETTINGS = List.of("bounce", "friction", "gravity", "density", "drag", "knockback");
@@ -47,7 +48,7 @@ public final class Body implements Behavior, Bodies.Mover {
     private final RigidBody rigid;                       // or null
     private final Setting[] settings;
     private double bounce, friction, gravity, density, drag, knockback;
-    private final boolean pushed;
+    private final boolean pushed, returns;
     private final double hitSpeed;
     private final int life;
     private final Identifier onHit;
@@ -79,6 +80,7 @@ public final class Body implements Behavior, Bodies.Mover {
                 new Setting(0, 20, () -> drag, v -> drag = v), new Setting(0, 20, () -> knockback, v -> knockback = v)};
         knockback = Behaviors.clampFinite(p.number("knockback", 1), 1, 0, 20);
         pushed = p.flag("pushed", false);
+        returns = p.flag("returns", false);
         hitSpeed = Behaviors.clampFinite(p.number("hit_speed", 5), 5, 0, 200) / 20;
         life = (int) Math.round(Behaviors.clampFinite(p.number("life", 20), 20, 0, 86400) * 20);
         String effect = p.text("on_hit", null), shape = p.text("shape", null);
@@ -306,6 +308,10 @@ public final class Body implements Behavior, Bodies.Mover {
         Entity by = source.getDirectEntity();
         if (by == null || by == mob || source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION) || !(mob.level() instanceof ServerLevel level)) return;
         if (knock != null && Bodies.mayKnock(level)) Sounds.play(level, knock, mob.position(), SoundSource.NEUTRAL, 0.5f, 1.1f, p -> true);
+        if (returns && source.getEntity() instanceof LivingEntity e && e != thrower && left.length() > FLIES) {
+            back(e);
+            return;
+        }
         boolean hand = by instanceof LivingEntity;
         Vec3 look = hand ? by.getViewVector(1f) : by.getDeltaMovement().normalize(), from = hand ? by.getEyePosition() : by.position().subtract(look);
         Vec3 way = new Vec3(look.x, Math.max(0.1, look.y * 0.5), look.z).normalize();
@@ -314,6 +320,15 @@ public final class Body implements Behavior, Bodies.Mover {
         if (fast < STAYS) return;
         if (rigid == null || was == null) mob.setDeltaMovement(mob.getDeltaMovement().add(way.scale(fast / 20)));
         else rigid.strike(new Vector3d(way.x, way.y, way.z).mul(fast), rigid.meets(new Vector3d(from.x, from.y, from.z), new Vector3d(look.x, look.y, look.z), REACH));
+    }
+
+    /** As fast as it came, the way that this one looks. It is theirs now. */
+    private void back(LivingEntity e) {
+        Vec3 to = e.getViewVector(1f).scale(left.length());
+        if (rigid == null || was == null) mob.setDeltaMovement(to);
+        else rigid.strike(new Vector3d(to.x, to.y, to.z).mul(20).sub(rigid.velocity), new Vector3d());
+        thrower = e;
+        age = 1;                                           // it just left their hand
     }
 
     // ---- for Collide ----

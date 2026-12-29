@@ -16,7 +16,7 @@ from pathlib import Path
 from ..errors import McfaError
 from .me import Me, Someone
 
-PLACE = ("x", "y", "z", "length", "flat", "unit")
+PLACE = ("x", "y", "z", "length", "flat", "level", "unit")
 MATH = {"sin": 1, "cos": 1, "tan": 1, "asin": 1, "acos": 1, "atan": 1, "atan2": 2, "sqrt": 1, "hypot": 2, "floor": 1, "ceil": 1, "degrees": 1, "radians": 1, "exp": 1, "dist": 2, "copysign": 2}
 WORDS = ("players", "own", "monsters", "animals", "any")   # kinds of creatures that are no name of the game
 BINARY = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//", ast.Mod: "%", ast.Pow: "**"}
@@ -45,6 +45,8 @@ class Program:
         self.known: dict = {}                          # (function, which of its parameters are the creature) -> number
         self.acts, self.attacks, self.kinds, self.blocks, self.flags, self.numbers = [], [], [], [], [], []
         self.does: set[str] = set()                    # methods that it uses
+        self.texts: set[str] = set()                   # every text in it: a name of an attack that is only known in the game is one of these
+        self.loose = False                             # whether there is such a name
 
     def add(self, f, mine: tuple, call: "tuple | None" = None) -> int:
         """The number of this function, which is made when it is new. mine: which parameters are the creature. call: (where, line) for a mistake."""
@@ -113,6 +115,8 @@ class _Function:
         raise McfaError(f"behavior.mind, {self.file} line {getattr(node or self.where, 'lineno', self.node.lineno)}", cause, fix)
 
     def emit(self, *op) -> int:
+        if op[0] == "const":
+            self.program.texts.update(t for t in (op[1] if isinstance(op[1], (list, tuple)) else [op[1]]) if isinstance(t, str))
         self.code.append(list(op))
         self.lines.append(getattr(self.where, "lineno", self.node.lineno))
         return len(self.code) - 1
@@ -298,6 +302,8 @@ class _Function:
             case ast.Attribute(value=v, attr=name):
                 if name not in SENSES and name not in PLACE:
                     self.no(f"only the creature itself has {name!r}" if name in MINE or name in METHODS else f"nothing has {name!r}", f"use one of: {', '.join([*sorted(SENSES), *PLACE])}", n)
+                if isinstance(v, ast.Attribute) and v.attr in ("x", "y", "z", "length", "flat"):
+                    self.no(f".{v.attr} is a number already, and has no .{name}", "for a way without its height use .level, such as (foe.place - me.place).level.unit" if v.attr == "flat" else f"leave out .{name}", n)
                 self.expr(v)
                 self.emit("get", name)
             case ast.BinOp(left=a, op=op, right=b) if type(op) in BINARY:
@@ -513,7 +519,7 @@ class _Function:
         for p in list(signature.parameters.values())[1:]:
             v = given.get(p.name)
             if (name, p.name) in (("ready", "attack"), ("can", "attack"), ("attack", "name")):
-                self.emit("const", self.noted(self.program.attacks, self.text(v, f"the attack of me.{name}")))
+                self.attack(v, f"the attack of me.{name}")
             elif name in ("near", "nearest") and p.name == "kinds":
                 self.emit("const", self.whom(p.default if v is None else self.fixed(v, f"kinds= of me.{name}"), n))
             elif name == "find" and p.name == "block":
@@ -527,6 +533,42 @@ class _Function:
                 self.expr(v)
             count += 1
         self.emit("do", name, count)
+
+    def attack(self, n, what: str) -> None:
+        """The name of an attack: written out, a choice between written ones, or something that the game knows, such as a parameter."""
+        if isinstance(n, ast.IfExp):
+            self.expr(n.test)
+            other = self.emit("unless", 0)
+            self.attack(n.body, what)
+            end = self.emit("jump", 0)
+            self.land(other)
+            self.attack(n.orelse, what)
+            self.land(end)
+        elif self.in_game(n):
+            for one in self.written(n.args[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "pick" and n.args else ():
+                self.noted(self.program.attacks, one)
+            self.program.loose = True
+            self.expr(n)
+        else:
+            self.emit("const", self.noted(self.program.attacks, self.text(n, what)))
+
+    def in_game(self, n) -> bool:
+        """Whether this can be a text that is only known in the game: a parameter, something that it remembers, or the answer of a function."""
+        if isinstance(n, ast.Attribute) and self.is_me(n.value):
+            return isinstance(self.program.memory.get(n.attr), str)
+        return isinstance(n, ast.Subscript) or isinstance(n, (ast.Name, ast.Attribute)) and not self.outside(n)[0] \
+            or isinstance(n, ast.Call) and (self.is_mine(n) or not self.outside(n.func)[0])
+
+    def is_mine(self, n: ast.Call) -> bool:
+        """Whether a function gets the creature, so that its answer is only known in the game."""
+        return any(self.is_me(a) for a in n.args)
+
+    @classmethod
+    def written(cls, n) -> list[str]:
+        """The texts in a list that is written out, also when it is a choice between two."""
+        if isinstance(n, ast.IfExp):
+            return [*cls.written(n.body), *cls.written(n.orelse)]
+        return [x.value for x in n.elts if isinstance(x, ast.Constant) and isinstance(x.value, str)] if isinstance(n, (ast.List, ast.Tuple)) else []
 
     def text(self, n, what: str) -> str:
         v = self.fixed(n, what)

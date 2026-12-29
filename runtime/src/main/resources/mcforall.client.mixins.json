@@ -8,6 +8,7 @@
     "ClientPacketListenerMixin",
     "FeetMixin",
     "HeadMixin",
+    "InSightMixin",
     "BossHealthOverlayAccessor",
     //? if <1.21.6
     //~ "GuiMixin",

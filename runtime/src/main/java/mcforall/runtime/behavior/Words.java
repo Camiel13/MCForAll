@@ -28,15 +28,15 @@ public final class Words {
         return of(text, p, p);
     }
 
+    /** As it stands there in a language such as "nl_nl", without numbers in it. */
+    public static String in(JsonElement text, String language) {
+        if (!(text instanceof JsonObject all)) return text.getAsString();
+        return (all.has(language) ? all.get(language) : all.get("en_us")).getAsString();
+    }
+
     /** {@code about}: whose name and numbers are in it. */
     public static MutableComponent of(JsonElement text, ServerPlayer reader, Player about) {
-        String said;
-        if (text instanceof JsonObject all) {
-            JsonElement own = all.get(reader.clientInformation().language());
-            said = (own != null ? own : all.get("en_us")).getAsString();
-        } else {
-            said = text.getAsString();
-        }
+        String said = in(text, reader.clientInformation().language());
         return Component.literal(said.indexOf('{') < 0 ? said : filled(said, reader.level().getServer(), about));
     }
 

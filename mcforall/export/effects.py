@@ -84,7 +84,7 @@ def _emitter(e: Emitter, art) -> dict:
         "angle": None if e.angle is None else number(e.angle), "orbit": _orbit(e.orbit) if e.orbit else None,
         "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
         # What most do not have is only there when they do
-        **{k: number(v) for k, v in (("film", e.film), ("bounce", e.bounce), ("stretch", e.stretch), ("tall", e.tall - 1), ("along", e.along)) if v},
+        **{k: number(v) for k, v in (("film", e.film), ("vary", e.vary), ("bounce", e.bounce), ("stretch", e.stretch), ("tall", e.tall - 1), ("along", e.along)) if v},
         **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"rises": True} if e.rises else {}), **({"spots": [number(v) for p in e.spots for v in p]} if e.spots else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
         **{k: _emitter(child, art) for k, child in (("trail", e.trail), ("end", e.end)) if child}}
 
@@ -213,7 +213,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         kind, shape["radius"] = "sphere", f"{number(e.area)} * v.scale"
     if haze:
         kind, shape["radius"], shape["surface_only"] = "sphere", f"{number(haze[1])} * v.scale", True
-    size = [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else ["v.size * v.scale", _height(e)]
+    size = [f"math.clamp(v.size * v.scale, v.line / {number(TALLEST)}, v.line)", "v.line"] if e.paths else [_wide(e), _height(e)]
     components = {
         "minecraft:emitter_initialization": {"creation_expression": " ".join((
             f"v.scale = v.scale ?? 1; v.time = v.time ?? {number(effect.length)}; v.line = v.line ?? 0.5;",
@@ -357,12 +357,17 @@ def _pushed(e: Emitter) -> list:
 
 def _height(e: Emitter) -> str:
     """Bedrock does not tell how fast a particle goes, so it is worked out: how it began, slowed down, and what its weight adds."""
-    high = "v.size * v.scale" + (f" * {number(e.tall)}" if e.tall != 1 else "")
+    high = _wide(e) + (f" * {number(e.tall)}" if e.tall != 1 else "")
     if not e.stretch:
         return high
     began, fall = _between(*e.speed, "v.particle_random_4"), number(abs(e.gravity))
     speed = f"(({began}) * math.exp({number(-e.drag)} * v.particle_age)" + (f" + {fall} * v.particle_age * 0.5)" if e.gravity else ")")
-    return f"math.min({high} + {number(e.stretch / 2)} * v.scale * {speed}, {number(TALLEST)} * v.size * v.scale)"
+    return f"math.min({high} + {number(e.stretch / 2)} * v.scale * {speed}, {number(TALLEST)} * {_wide(e)})"
+
+
+def _wide(e: Emitter) -> str:
+    """Half how wide it is now. Bedrock has four random numbers for each particle, which all say something already; the last digits of one of them are as good as a fifth."""
+    return "v.size * v.scale" + (f" * (1 - {number(e.vary)} * math.mod(v.particle_random_3 * 37, 1))" if e.vary else "")
 
 
 def _frame(e: Emitter, frames: int) -> str:

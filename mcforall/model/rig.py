@@ -9,6 +9,7 @@ import numpy as np
 from ..errors import McfaError
 from . import ir
 from .builder import Bone, along, flip, rounded, settle, swap_side, vec
+from .paint import hash01
 from .taper import Slice, skin
 
 
@@ -273,13 +274,16 @@ def arm(parent: Bone, name: str, joints, fingers=(), light: "str | None" = None,
 
 
 def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers, angles, bone, skin, thickness: float = 3.0,
-         depth: float = 30.0, scallop: float = 0.22, claw=None, light: "str | None" = None, density: "float | None" = None) -> Wing:
+         depth: float = 30.0, scallop: float = 0.22, claw=None, light: "str | None" = None, density: "float | None" = None, ragged: float = 0.0) -> Wing:
     """A bat wing on the left side, spread flat. Use `.mirrored()` for the right one and `wings.fold` to fold it.
 
     arm, forearm: lengths in pixels. fingers: length of every finger. angles: their direction in degrees, 0 is outward and
     90 is straight back. bone, skin: materials. depth: how far the skin runs back along the arm. scallop: how deep the
     skin curves in between the fingers, 0..1. claw: material of a claw on the wrist. shoulder: where it is fixed to the body, (x, y, z).
+    ragged: how torn the skin is along its edge and near it, 0 (whole) to 1, for something old, dead or that has fought a lot.
     """
+    if not 0 <= ragged <= 1:
+        raise McfaError(f"wing {name!r}", f"ragged={ragged!r} is not possible", "use 0, for whole skin, to 1")
     if len(fingers) != len(angles) or len(fingers) < 2:
         raise McfaError(f"wing {name!r}", "fingers and angles do not match", "give one angle per finger, and at least two fingers")
     x, y, z = shoulder = vec(shoulder, f"wing {name!r} shoulder")
@@ -297,6 +301,19 @@ def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers,
         """Scallop: 1 at both ends and deeper halfway."""
         return 1 - scallop * np.sin(np.pi * np.clip(u, 0, 1))
 
+    def torn(p, u, out, seed):
+        """True where skin is left. u: 0..1 along the edge, out: 0 at the bones to 1 at the edge."""
+        if not ragged:
+            return True
+        at = np.clip(u, 0, 1) * 14 + 40.0
+        i = np.floor(at).astype(int)
+        nick = hash01(i, np.full(p.shape, seed)) * (1 - np.abs(at - i - 0.5) * 2) * 0.11            # small teeth all along it
+        for k in range(3):                                                                     # and a few slits that run up into the skin
+            a, b, c = (float(hash01(np.array([seed * 7 + k]), np.array([90 + j]))[0]) for j in range(3))
+            nick = np.maximum(nick, (0.16 + 0.3 * b) * np.clip(1 - np.abs(u - (k + 0.2 + 0.6 * a) / 3 - 0.05 * (1 - out)) / (0.02 + 0.03 * c), 0, 1) ** 0.6)
+        hole = (p.cloud(6, seed + 7) > 1.0 - 0.09 * ragged) & (out > 0.45)
+        return (out <= 1 - nick * ragged) & ~hole
+
     upper = parent.bone(f"{name}_arm", shoulder, light=light, density=density)
     elbow, wrist = (x + arm, y, z), (x + arm + forearm, y, z)
     upper.beam(shoulder, elbow, (t * 1.25, t * 1.35), bone, axis="x", extend=t * 0.2)
@@ -307,23 +324,28 @@ def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers,
 
     back = fingers[-1] * math.sin(math.radians(angles[-1]))
     parts = []
+    pieces = parent.model.detail.pick(1, 2, 3)
     for k, (length, angle) in enumerate(zip(fingers, angles)):
         # Small steps in height keep folded fingers and their skin out of each other's plane
         fy, half = y - 0.16 * k, round(length * 0.52, 2)
         points = [(wrist[0], fy, z), (wrist[0] + half, fy, z), (wrist[0] + length, fy, z)]
         base = lower.bone(f"{name}_finger{k + 1}", points[0], rotation=(0, -angle, 0))
         tip = base.bone(f"{name}_finger{k + 1}_tip", points[1])
-        base.beam(points[0], points[1], (t * 0.62, t * 0.7), bone, axis="x", inflate=-0.01 * k)
-        tip.beam(points[1], points[2], (t * 0.4, t * 0.45), bone, axis="x", inflate=-0.01 * k)
+        for part, (a, b), (thick, thin) in ((base, points[:2], (0.7, 0.52)), (tip, points[1:], (0.46, 0.2))):         # they run out into a point
+            for i in range(pieces):
+                at = [tuple(p + (q - p) * v / pieces for p, q in zip(a, b)) for v in (i, i + 1)]
+                size = t * (thick + (thin - thick) * (i + 0.5) / pieces if pieces > 1 else thick * 0.9)
+                part.beam(*at, (size * 0.9, size), bone, axis="x", inflate=-0.01 * k)
         parts.append(Chain(f"{name}_finger{k + 1}", [base, tip], points))
         if k + 1 < len(fingers):
             gap, after = math.radians(angles[k + 1] - angle), fingers[k + 1]
             wide = min(length, after) * math.sin(gap) * 1.02 if gap < math.pi / 2 else after
 
-            def shape(p, x0=wrist[0], length=length, after=after, gap=gap):
+            def shape(p, x0=wrist[0], length=length, after=after, gap=gap, seed=k + 1):
                 dx, dz = p.x - x0, p.z - z
                 f = np.arctan2(dz, np.maximum(dx, 1e-6)) / gap
-                return (f <= 1.02) & (np.hypot(dx, dz) <= (length + (after - length) * f) * edge(f))
+                far = np.hypot(dx, dz) / ((length + (after - length) * f) * edge(f))
+                return (f <= 1.02) & (far <= 1) & torn(p, f, far, seed)
             webs.append(sheet(base, "web", (wrist[0], z), (points[1][0], z + wide), fy - 0.5, shape))
             webs.append(sheet(tip, "web", (points[1][0], z), (points[2][0], z + wide), fy - 0.5, shape))
 
@@ -331,12 +353,15 @@ def wing(parent: Bone, name: str, shoulder, arm: float, forearm: float, fingers,
 
     def trailing(p):
         f = (p.x - x) / (end - x)
-        return p.z - z <= (depth + (back - depth) * np.clip(f, 0, 1)) * edge(f) + 0.5
+        far = (depth + (back - depth) * np.clip(f, 0, 1)) * edge(f) + 0.5
+        return (p.z - z <= far) & torn(p, f, (p.z - z) / far, 11)
     far = max(back, depth) + 1
     low = y - 0.16 * len(fingers) - 0.5
     webs.append(sheet(lower, "web", (elbow[0], z), (max(wrist[0], end), z + far), low, trailing))
     # Runs on under the skin of the forearm, so that no gap opens when the elbow bends
     webs.append(sheet(upper, "web", (x, z), (elbow[0] + depth * 0.5, z + far), low - 0.16, trailing))
+    for one in (*webs, *(b for part in parts for b in part)):          # closed they lie against each other, as a fan does
+        one.touches(*(o for o in (lower, *webs, *(b for part in parts for b in part)) if o is not one))
     return Wing(name, 1, upper, lower, parts, list(angles), webs)
 
 

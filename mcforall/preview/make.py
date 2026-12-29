@@ -22,7 +22,7 @@ SIDES = [("front", 180, 8), ("right side", -90, 8), ("back", 0, 8), ("left side"
 @dataclass
 class Shot:
     """How to draw a model. close: only these bones and what is below them (`only`: without what is below). view: yaw and pitch of the camera instead of every
-    side. plain: grey. outline: only its shadow, large and as it is from far. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. overlap: red where a part is inside another. They combine."""
+    side. plain: grey. outline: only its shadow, large and as it is from far. bones: pivots and names on top. look: how far the head is turned, yaw and pitch. overlap: red where a part is inside another. variant: how that one looks. They combine."""
     close: tuple = ()
     view: "tuple[float, float] | None" = None
     plain: bool = False
@@ -32,11 +32,12 @@ class Shot:
     flags: "set | None" = None
     only: bool = False
     outline: bool = False
+    variant: str = ""
 
     @property
     def name(self) -> str:
         """What sets its files apart from those without options."""
-        words = [*self.close, *(["view"] if self.view else []), *(["plain"] if self.plain else []), *(["bones"] if self.bones else []),
+        words = [*([self.variant] if self.variant else []), *self.close, *(["view"] if self.view else []), *(["plain"] if self.plain else []), *(["bones"] if self.bones else []),
                  *(["look"] if self.look else []), *(["overlap"] if self.overlap else []), *(["outline"] if self.outline else [])]
         return "".join(f"_{w}" for w in words)
 
@@ -111,7 +112,8 @@ def preview(entity: ir.Entity, root: Path, clip: str | None = None, times=None, 
         at = list(times) if times else [c.length * i / frames for i in range(frames)]
         # One camera that holds the whole clip, so movement between frames is real movement
         moments = [(c, float(t)) for t in (*at, *np.linspace(0, c.length, 9))]
-        images = [shot.draw(entity, *view, 480 if shot.bones else 300, c, t, moments) for t in at]
+        size = 720 if len(at) == 1 else 480 if shot.bones or len(at) <= 4 else 300                # few moments are asked for to see them well
+        images = [shot.draw(entity, *view, size, c, t, moments) for t in at]
         written.append(_save(sheet(images, [f"{c.name} {t:.2f}s" for t in at], min(4, len(at))), out / f"{entity.name}_{c.name}{shot.name}.png"))
     return written
 
@@ -228,7 +230,7 @@ def preview_effect(name: str, effect, root: Path, times=None, moving: float = 0.
         for p in swarm.live:
             shown = p["emitter"].color
             if at(shown, p["age"] / p["life"])[3] > 0.08:
-                half = at(p["emitter"].size, p["age"] / p["life"]) * p.get("size", 1.0) / 2 * 0.7
+                half = at(p["emitter"].size, p["age"] / p["life"]) * p.get("size", 1.0) * p.get("large", 1.0) / 2 * 0.7
                 points.append(np.array([p["at"] - half, p["at"] + half]))
     points = np.concatenate(points)
     low, high = np.percentile(points, 3, axis=0), np.percentile(points, 97, axis=0)
