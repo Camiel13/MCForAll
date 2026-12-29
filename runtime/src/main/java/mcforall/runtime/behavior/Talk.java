@@ -211,7 +211,7 @@ public final class Talk implements Behavior {
 
             @Override
             public boolean canUse() {
-                return mob.getTarget() == null && !mob.isVehicle() && listener() != null;
+                return mob.getTarget() == null && !mob.ridden() && listener() != null;
             }
 
             @Override

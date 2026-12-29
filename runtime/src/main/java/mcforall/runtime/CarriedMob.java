@@ -104,6 +104,8 @@ public class CarriedMob extends PathfinderMob {
     private mcforall.runtime.behavior.Home home;
     private mcforall.runtime.behavior.Herd herd;
     private mcforall.runtime.behavior.Crowd crowd;
+    private mcforall.runtime.behavior.Peace peace;
+    private mcforall.runtime.behavior.Toughen tough;
     private mcforall.runtime.behavior.Memory memory;       // made when it is asked for
     private BodyPart[] parts;
     private boolean hitPart;
@@ -473,7 +475,17 @@ public class CarriedMob extends PathfinderMob {
     /** Things that obey physics touch each other as the shapes that they are. Their hitboxes only lie around those. */
     @Override
     public void push(Entity other) {
-        if (!thing() && !(rigid(this) && rigid(other))) super.push(other);
+        if (!thing() && !(rigid(this) && rigid(other)) && !thrown(other)) super.push(other);
+    }
+
+    @Override
+    protected void doPush(Entity other) {
+        if (!thrown(other)) super.doPush(other);
+    }
+
+    /** Whom it held a moment ago flies right through its body, and would be pushed off its way by that. On the client too: there a player moves. */
+    private boolean thrown(Entity other) {
+        return other == heldLast && tickCount - heldAt < THROWN;
     }
 
     private static boolean rigid(Entity e) {
@@ -593,7 +605,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** Ridden, fighting, sent somewhere or dying: wandering waits. */
     public boolean busy() {
-        return isVehicle() || getTarget() != null || isDeadOrDying() || order != null || resting != null;
+        return ridden() || getTarget() != null || isDeadOrDying() || order != null || resting != null;
     }
 
     /** Walk there, or fly there when it is in the air. Wandering waits until it arrives. */
@@ -620,7 +632,7 @@ public class CarriedMob extends PathfinderMob {
         boolean fresh = tickCount - ordered <= 2;          // what it was doing ends only now, and stands still at its end: say it again
         if (fresh) goOn();
         boolean air = flight != null && flight.airborne(), there = !fresh && (swimming() ? swim.arrived() : !air && getNavigation().isDone());
-        if (position().distanceToSqr(order) < (air ? 4 : 2.5) || there || isVehicle() || getTarget() != null) {
+        if (position().distanceToSqr(order) < (air ? 4 : 2.5) || there || ridden() || getTarget() != null) {
             order = null;
             if (air || swimming()) halt();
         }
@@ -635,9 +647,104 @@ public class CarriedMob extends PathfinderMob {
         owner = player;
     }
 
-    /** Whether it would never attack this one: its owner, and who has the same owner. */
+    /** Whether it would never attack this one: its owner, who has the same owner, and whom it has peace with. */
     public boolean trusts(LivingEntity e) {
-        return e != null && owner != null && (owner.equals(e.getUUID()) || e instanceof CarriedMob m && owner.equals(m.owner));
+        return e != null && (owner != null && (owner.equals(e.getUUID()) || e instanceof CarriedMob m && owner.equals(m.owner)) || peace(e));
+    }
+
+    /** Has the behavior peace. Only on the server. */
+    public void peace(mcforall.runtime.behavior.Peace p) {
+        peace = p;
+    }
+
+    /** Whether this one leaves it alone, and it that one, whatever happens. */
+    public boolean peace(LivingEntity e) {
+        return peace != null && peace.with(this, e);
+    }
+
+    /** Has the behavior toughen. Only on the server. */
+    public void tough(mcforall.runtime.behavior.Toughen t) {
+        tough = t;
+    }
+
+    // ---- holding somebody ----
+
+    private static final int HOLDS = 20 * 15;            // ticks after which it lets go by itself
+    private int holds;                                   // the tick in which it took hold
+
+    /** Whom it has in its claws or its mouth, or null. Not a rider: who is held cannot get off and steers nothing. */
+    public LivingEntity held() {
+        Held h = getAttached(McForAll.HELD);
+        if (h == null) return null;
+        for (Entity e : getPassengers()) if (e.getId() == h.who()) return (LivingEntity) e;
+        return null;
+    }
+
+    /** Somebody sits on it, and is not only held. */
+    public boolean ridden() {
+        LivingEntity h = isVehicle() ? held() : null;
+        return isVehicle() && (h == null || getPassengers().size() > 1);
+    }
+
+    /** Whether this one rides it. */
+    public boolean rides(Entity e) {
+        return hasPassenger(e) && e != held();
+    }
+
+    /** Take somebody along at this locator. One at a time, and nobody who rides something of their own accord comes off that way. */
+    public boolean hold(LivingEntity who, String locator) {
+        if (level().isClientSide() || isVehicle() || who == this || !who.isAlive() || who.isSpectator() || who.isVehicle() || hasIndirectPassenger(who)) return false;
+        who.stopRiding();
+        setAttached(McForAll.HELD, new Held(who.getId(), locator));
+        //? if >=1.21.9
+        boolean on = who.startRiding(this, true, true);
+        //? else
+        //~ boolean on = who.startRiding(this, true);
+        //? end
+        if (!on) {
+            removeAttached(McForAll.HELD);
+            return false;
+        }
+        holds = tickCount;
+        // The game tells them how to get off, and that does not go here
+        if (who instanceof ServerPlayer p) p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(net.minecraft.network.chat.Component.empty()));
+        return true;
+    }
+
+    /** Let go of whom it holds. {@code to}: where they come down, or null for right here, as fast as it goes itself. {@code high}: blocks that they go up on their way, above the highest of both places. */
+    public boolean letGo(Vec3 to, double high) {
+        LivingEntity who = held();
+        if (who == null) return false;
+        Vec3 at = who.position();
+        who.stopRiding();
+        who.resetFallDistance();
+        who.setDeltaMovement(to == null ? getDeltaMovement() : mcforall.runtime.behavior.Steps.toss(at, to, high, who.getGravity()));
+        who.hurtMarked = true;
+        return true;
+    }
+
+    private boolean spills;                              // it held somebody when it was saved, and does not know any more whom
+
+    private void holdOn() {
+        if (spills) ejectPassengers();
+        spills = false;
+        if (!hasAttached(McForAll.HELD)) return;
+        LivingEntity who = held();
+        if (who == null) removeAttached(McForAll.HELD);
+        else if (tickCount - holds > HOLDS) letGo(null, 0);
+        else who.resetFallDistance();
+    }
+
+    /** The game takes what a player rides out of the world together with them. Not what holds them. */
+    @Override
+    public boolean hasExactlyOnePlayerPassenger() {
+        return ridden() && super.hasExactlyOnePlayerPassenger();
+    }
+
+    /** Who is held falls from where they hang, and does not step down beside it. */
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        return passenger == letsGo ? passenger.position() : super.getDismountLocationForPassenger(passenger);
     }
 
     /** Whether players can ride it. */
@@ -921,6 +1028,11 @@ public class CarriedMob extends PathfinderMob {
     /** Riders sit on the seat locators, and move with the body. */
     @Override
     public Vec3 getPassengerRidingPosition(Entity passenger) {
+        Held h = getAttached(McForAll.HELD);
+        if (h != null && h.who() == passenger.getId()) {
+            Vec3 at = locator(h.at());
+            if (at != null) return at.add(passenger.getVehicleAttachmentPoint(this)).subtract(0, passenger.getBbHeight() * HANGS, 0);
+        }
         List<String> seats = definition().seats();
         int i = Math.max(0, getPassengers().indexOf(passenger));
         Vec3 seat = seats.isEmpty() ? null : locator(seats.get(Math.min(i, seats.size() - 1)));
@@ -929,9 +1041,19 @@ public class CarriedMob extends PathfinderMob {
 
     @Override
     protected void removePassenger(Entity passenger) {
+        boolean held = passenger == held();
         super.removePassenger(passenger);
-        if (!level().isClientSide() && ride != null && passenger instanceof LivingEntity l) ride.gotOff(this, l);
+        if (level().isClientSide()) return;
+        letsGo = held ? passenger : null;
+        if (held) removeAttached(McForAll.HELD);
+        else if (ride != null && passenger instanceof LivingEntity l) ride.gotOff(this, l);
     }
+
+    private static final double HANGS = 0.8;             // of the height of who is held is below the locator
+    private static final int THROWN = 30;                // ticks in which it does not touch whom it threw
+    private Entity letsGo;                               // who was held until just now
+    private Entity heldLast;                             // the same, on both sides, for a while
+    private int heldAt;
 
     @Override
     public boolean causeFallDamage(double distance, float multiplier, DamageSource source) {
@@ -941,8 +1063,8 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
         if (still()) return false;
-        if (source.getEntity() != null && (hasPassenger(source.getEntity()) || source.getEntity() == this)) return false;
-        double share = definition().life().share(source);
+        if (source.getEntity() != null && (rides(source.getEntity()) || source.getEntity() == this || source.getEntity() instanceof LivingEntity by && peace(by))) return false;
+        double share = definition().life().share(source) * (tough == null ? 1 : tough.share(this, source));
         if (share <= 0) return false;
         amount *= (float) share;
         if (!hitPart && parts != null) {
@@ -1107,7 +1229,12 @@ public class CarriedMob extends PathfinderMob {
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
-        if (++deathTime == 1) ejectPassengers();
+        if (++deathTime == 1) {
+            LivingEntity who = held();
+            if (who instanceof Player) who.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOW_FALLING, 100, 0, false, false));       // it won, and does not fall to their death with it
+            letGo(null, 0);
+            ejectPassengers();
+        }
         float ends = d.deaths().isEmpty() ? 0 : (dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies).length() * 20 + 6;
         if (fight != null && level() instanceof ServerLevel level && !isRemoved()) fight.dying(this, level, Mth.ceil(ends) - deathTime);
         if (deathTime >= ends && level() instanceof ServerLevel level && !isRemoved()) {
@@ -1122,6 +1249,7 @@ public class CarriedMob extends PathfinderMob {
     public void addAdditionalSaveData(ValueOutput out) {
         super.addAdditionalSaveData(out);
         if (behaviors != null) behaviors.forEach(b -> b.save(out));
+        if (held() != null && !(held() instanceof Player)) out.putBoolean("mcforall_holds", true);
         if (scenery != null) scenery.save(out);
         if (owner != null) out.putString("mcforall_owner", owner.toString());
         if (wild) out.putBoolean("mcforall_wild", true);
@@ -1134,6 +1262,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void readAdditionalSaveData(ValueInput in) {
         super.readAdditionalSaveData(in);
+        spills = in.getBooleanOr("mcforall_holds", false);
         ClipState s = getAttached(McForAll.CLIP);
         int clips = definition().clips().size();
         if (s != null && (s.base() >= clips || s.action() >= clips)) setAttached(McForAll.CLIP, new ClipState(definition().defaultClip(), -1, s.sequence(), -1f));     // saved by a version of the mod with more clips
@@ -1327,7 +1456,7 @@ public class CarriedMob extends PathfinderMob {
 
     /** Whether something else than itself turned it, such as a command: then its body looks that way at once, or its clip, its effects and a camera on it would go the old way. */
     public void turned() {
-        if (level().isClientSide() || body != null || still() || isPassenger() || isVehicle()) return;
+        if (level().isClientSide() || body != null || still() || isPassenger() || ridden()) return;
         float now = getYRot();
         if (!Float.isNaN(looked) && Math.abs(Mth.wrapDegrees(now - looked)) < 0.5f) return;
         boolean first = Float.isNaN(looked);
@@ -1351,6 +1480,10 @@ public class CarriedMob extends PathfinderMob {
         turned();
         super.tick();
         looked = getYRot();
+        if (isVehicle() && held() instanceof LivingEntity who) {
+            heldLast = who;
+            heldAt = tickCount;
+        } else if (heldLast != null && tickCount - heldAt >= THROWN) heldLast = null;
         if (turns > 0 && level().isClientSide()) {
             turns--;
             yBodyRot = yBodyRotO = getYRot();
@@ -1360,6 +1493,7 @@ public class CarriedMob extends PathfinderMob {
             if (definition().turnsFreely() && !definition().leans()) followPlaces();
         } else {
             sent = getAttached(McForAll.TURN);
+            holdOn();
             chooseClips();
             if (stays != null && !stays.equals(action())) stay(null);
         }
@@ -1373,7 +1507,7 @@ public class CarriedMob extends PathfinderMob {
         // The game lets a body jump to where it looks. Not when something put it there: then it looks that way at once
         float turns = onGround() ? turning() : turning() * 2;                    // in the air and in water it has a speed of its own for that, and its body goes along with it
         float off = Mth.wrapDegrees(yBodyRot - yBodyRotO);
-        if (!thing() && !still() && body == null && !isVehicle() && tickCount > 3 && position().distanceToSqr(xo, yo, zo) < LEAP) {
+        if (!thing() && !still() && body == null && !ridden() && tickCount > 3 && position().distanceToSqr(xo, yo, zo) < LEAP) {
             boolean stands = onGround() && Mth.square(getX() - xo) + Mth.square(getZ() - zo) < 2.5e-7;          // then the game only turns it now and then, and it still has some to go
             if (stands) off = Math.abs(off) > 0.01f ? Math.clamp(off, -1.5f * turns, 1.5f * turns) : bodyOwes;
             bodyTurns = mcforall.runtime.behavior.Steps.follow(off, bodyTurns, turns, mcforall.runtime.behavior.Steps.quick(turns, definition().heavy() * getScale()));
@@ -1610,7 +1744,7 @@ public class CarriedMob extends PathfinderMob {
     @Override
     public void moveRelative(float speed, Vec3 input) {
         float ticks = definition().heavy() * getScale();
-        if (ticks < 1.2f || !onGround() || isVehicle() || isInWater() || isInLava() || isDeadOrDying()) {
+        if (ticks < 1.2f || !onGround() || ridden() || isInWater() || isInLava() || isDeadOrDying()) {
             push = Vec3.ZERO;
             super.moveRelative(speed, input);
             return;

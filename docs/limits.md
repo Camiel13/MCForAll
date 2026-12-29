@@ -19,8 +19,8 @@
 - `mcfa check` leaves out thin plates (under two pixels) that cross at a flat angle, as the feathers of a wing do. What lies in each other at rest is no warning but a line of `mcfa review`.
   It looks 20 times per second at what moves fast and at every moment at which a part turns back, so what is wrong for a shorter moment can escape it.
 - `chains.keep_clear` lets go when there is no room: it leaves the part where the clip had it, without a jump, and `mcfa check` still says so.
-- What flies does not search for a way as a walker does: it goes straight, over what is in front of it, and under trees and roofs when it is lower than those. Out of a closed room or a long tunnel it does not find its way.
-- Only the hitbox collides. In the air a creature keeps the ground and the walls around its wings in mind; close along a high wall, when it takes off, or on the ground among trees, a wing, tail or neck still goes into blocks: 3% of the time for a large bird among towers, as `mcfa lab behave --land narrow` measures.
+- What flies looks ahead as far as it needs for a bend, and goes around or over what stands there. It does not search for a way as a walker does: out of a closed room or a long tunnel it does not find one.
+- Only the hitbox collides. Close along a high wall, when it takes off, or on the ground among trees, a wing, tail or neck still goes into blocks: 3% of the time for a large bird among towers, as `mcfa lab behave --land narrow` measures.
 - A [mind](mind.md) runs on the server, 20 times per second at most. It does not know what a player clicks (`b.on("used", flag=...)` can tell it), and what it asks about creatures and blocks reaches 64 and 16 blocks. `mcfa lab train` changes its numbers, never what it does.
 - `mcfa lab behave` measures one player, who with `--armed` hits back, without shield or bow. Fights with several players were not measured, and how a fight feels only somebody who plays can say.
 - `wings.fold` finds room for a wing that is all the way in. For the way there, give the clip `chains.keep_clear` as well.
@@ -30,10 +30,10 @@
 - The shading is in the texture, which cannot change while something moves. It belongs to the pose at rest, or to the moments that `model.light_from` names. Parts that are not joined do not shade
   each other. On faces of one or two texels it hardly shows.
 - The blinks of `life.blink` come back with the clip. A clip of 6 seconds or more hides that.
-- `arms.reach` has one direction in which the arm has to jump: straight behind the back. A path that passes there needs a detour.
+- `arms.reach`: straight behind the back an arm has to jump. A path that passes there needs a detour.
 - Neither game can color the light on blocks: it is always white, and the color is a glow around the source.
 - With `behavior.scatter(old=True)` old land that already had this scenery from an earlier version of the mod, but where a player took it away, gets it once more.
-- How a body leans and what swings after it is calculated with the same formulas on Bedrock as on Java, and a test holds them against each other; how it looks in that game was not checked.
+- How a body leans and what swings after it is calculated on Bedrock with the formulas of Java, and a test compares them; how it looks there was not checked.
 - What swings after a body can go through its own legs or a wall in a sharp turn: neither `mcfa check` nor the game looks at that.
 - A small or large creature (`sizes`) has the hitbox that the server says, on Bedrock too; whether that game makes it as large as the picture was not checked.
 - Before Minecraft 1.21.6 a conversation is a chest with papers to click on, because that game has no dialogs.
@@ -51,6 +51,7 @@
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
   checked.
 - `b.collide` works on the server, so a Bedrock player loses health and is pushed as a Java player is: a program that joins as one got both. How that push feels in that game was not checked.
+- Whom a creature holds (`b.at(hold=...)`) hangs in its middle for Bedrock players, not from the locator: not checked how that looks.
 - Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
 - Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).

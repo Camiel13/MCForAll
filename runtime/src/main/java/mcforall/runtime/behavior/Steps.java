@@ -53,6 +53,20 @@ public final class Steps extends MoveControl<CarriedMob> {
         left = 0;
     }
 
+    /** How something leaves one place, in blocks per tick, to come down at another after going {@code high} blocks above both. The numbers are those with which the game lets a body fly. */
+    public static Vec3 toss(Vec3 from, Vec3 to, double high, double gravity) {
+        Vec3 way = to.subtract(from);
+        double flat = way.horizontalDistance(), top = Math.max(0, way.y) + Math.max(0.3, high);
+        double[] v = {0, 0};
+        for (int ticks = 6; ticks <= 160; ticks++) {
+            v = Cast.speeds(flat, way.y, ticks, gravity);
+            double y = 0, up = v[1];
+            for (; up > 0; up = (up - gravity) * 0.98) y += up;
+            if (y >= top && v[0] < 3.5) break;
+        }
+        return flat < 1e-3 ? new Vec3(0, v[1], 0) : new Vec3(way.x / flat * v[0], v[1], way.z / flat * v[0]);
+    }
+
     /**
      * Degrees to turn in this tick when it still has {@code off} to go and turned {@code before} in the last one. {@code quick}: how much faster it can turn than a tick ago. It begins to
      * slow down in time to be still when it is there.

@@ -56,7 +56,7 @@ final class Flee implements Behavior {
 
         @Override
         public boolean canUse() {
-            if (mob.isVehicle() || mob.isDeadOrDying() || !mob.holds(when)) return false;
+            if (mob.ridden() || mob.isDeadOrDying() || !mob.holds(when)) return false;
             LivingEntity from = danger();
             if (from == null || !Behaviors.finite(from.position())) return false;
             if (mob.flight() != null) {
@@ -87,7 +87,7 @@ final class Flee implements Behavior {
 
         @Override
         public boolean canContinueToUse() {
-            return --left > 0 && !mob.isDeadOrDying() && !mob.isVehicle() && (mob.flight() != null || (mob.swimming() ? !mob.swim().arrived() : !mob.getNavigation().isDone()));
+            return --left > 0 && !mob.isDeadOrDying() && !mob.ridden() && (mob.flight() != null || (mob.swimming() ? !mob.swim().arrived() : !mob.getNavigation().isDone()));
         }
 
         @Override

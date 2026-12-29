@@ -93,6 +93,8 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
             else:
                 _runs(t, kind, e)
         _attacks(t, mod, kind, e)
+        _keeps_peace(t, kind, e)
+        _toughens(t, kind, e)
         _wears(t, mod, kind, e)
         _dies(t, mod, kind, e)
         swim = next((b.params for b in e.behavior if b.type == "mcforall:swim"), None)
@@ -417,6 +419,8 @@ def _attacks(t, mod: Mod, kind: str, e):
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
                 said[f"{s['marks'][0]}: flag {s['flag']}"] = lambda s=s: ("true" in trial.cmd(f"mcfa flag {ME} {s['flag'].lstrip('!')}")[0].lower()) != s["flag"].startswith("!")
+            if s.get("hold"):
+                said[f"{s['marks'][0]}: holds it"] = _held
             if s["teleport"]:
                 said[f"{s['marks'][0]}: teleport"] = lambda: math.dist(trial.place(ME), start) > 0.7
         if minds:
@@ -449,6 +453,59 @@ def _attacks(t, mod: Mod, kind: str, e):
         t.check(f"attack {clip}: {', '.join(said) or 'begins'}", not late, f"not: {', '.join(late)}" if late else "")
         if throws:
             t.check(f"attack {clip}: throws no more than it should", thrown <= (most := sum(s["count"] for s in throws)), f"{thrown} of {most}")
+    trial.clear()
+
+
+def _held() -> bool:
+    return "following entity data" in trial.cmd(f"execute as {ME} on passengers if entity @s[tag=mcfa_other] run data get entity @s Pos")[0]
+
+
+def _keeps_peace(t, kind: str, e):
+    """Who it has peace with does not get angry when it hits them, and does not hurt it."""
+    who = next((n for b in e.behavior if b.type == "mcforall:peace" for n in b.params["with"] if "#" not in n and n not in ("monsters", "animals", "any") and n.split(":")[0] in (n, "minecraft")), None)
+    if not who:
+        return
+    trial.clear()
+    trial.cmd(f"summon {who if ':' in who else 'minecraft:' + who} 2.5 {G} {1 + e.width:.1f} {{Tags:[\"mcfa_other\"],PersistenceRequired:1b}}")
+    _summon(kind)
+    if not trial.until(lambda: _there() and trial.passed(f"execute if entity {OTHER}"), 3):
+        t.check(f"{who} is there to have peace with", False)
+        return
+    if any(b.type == "mcforall:mind" for b in e.behavior):
+        trial.cmd(f"mcfa mind {ME} false")
+    _rest(0.6)
+    trial.cmd(f"damage {OTHER} 1 minecraft:mob_attack by {ME}")
+    health = trial.number(ME, "Health")
+    angry = trial.until(lambda: trial.passed(f"execute as {OTHER} on target if entity @s[tag=mcfa_test]"), 1.5 / SPEED)
+    trial.cmd(f"damage {ME} 2 minecraft:mob_attack by {OTHER}")
+    t.check(f"has peace with {who}", not angry and trial.number(ME, "Health") >= health, "it fights back" if angry else "")
+    trial.clear()
+
+
+def _toughens(t, kind: str, e):
+    """The first blows of somebody count in full, those after them for as much as it says, and after a moment of rest it begins anew."""
+    p = next((b.params for b in e.behavior if b.type == "mcforall:toughen"), None)
+    if not p or p["when"] or p["within"] < 0.8:                              # faster than the game counts blows of one creature
+        return
+    trial.clear()
+    trial.cmd(f"summon minecraft:cow 0.5 {G} {4 + e.width:.1f} {{Tags:[\"mcfa_other\"],NoAI:1b}}")
+    _summon(kind)
+    trial.until(_there, 3)
+    trial.cmd(f"attribute {ME} minecraft:max_health base set 1000", f"data merge entity {ME} {{Health:900f}}", *([f"mcfa mind {ME} false"] if any(b.type == "mcforall:mind" for b in e.behavior) else []))
+    _rest(0.6)
+
+    def blow() -> float:
+        before = trial.number(ME, "Health")
+        trial.cmd(f"damage {ME} 5 minecraft:mob_attack by {OTHER}")
+        lost = before - trial.number(ME, "Health")
+        _rest(0.55)
+        return lost
+    lost = [blow() for _ in range(p["after"] + 1)]
+    _rest(p["within"] + 0.3)
+    again = blow()
+    full = lost[0]
+    t.check(f"after {p['after']} blows in a row they count for {p['to']}", full > 0 and all(abs(v - full) < 0.05 * full for v in lost[:-1]) and abs(lost[-1] / full - p["to"]) < 0.05 and abs(again - full) < 0.05 * full,
+            f"{[round(v, 2) for v in lost]}, after a rest {again:.2f}")
     trial.clear()
 
 

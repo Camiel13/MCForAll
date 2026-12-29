@@ -44,6 +44,10 @@ public final class McForAll implements ModInitializer {
             Identifier.fromNamespaceAndPath("mcforall", "variant"),
             b -> b.persistent(Codec.INT).syncWith(ByteBufCodecs.VAR_INT, AttachmentSyncPredicate.all()));
 
+    /** Whom it holds, for Java clients that have this mod. */
+    public static final AttachmentType<Held> HELD = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "held"), b -> b.syncWith(Held.STREAM_CODEC, AttachmentSyncPredicate.all()));
+
     /** How something with free physics lies: saved with the world. While it moves, Java clients hear it together with its place, see {@link mcforall.runtime.fx.PlacesPayload}. */
     public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "turn"),

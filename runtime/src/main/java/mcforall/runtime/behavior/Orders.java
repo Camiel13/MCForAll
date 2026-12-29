@@ -159,7 +159,7 @@ final class Orders extends Goal {
 
     @Override
     public boolean canUse() {
-        return (kind != Kind.USUAL || goes() instanceof Attack a && a == mine && (a.holds() || plants(a))) && !mob.isVehicle() && !mob.isDeadOrDying();
+        return (kind != Kind.USUAL || goes() instanceof Attack a && a == mine && (a.holds() || plants(a))) && !mob.ridden() && !mob.isDeadOrDying();
     }
 
     /** An attack for which it stands on its feet: what it was told before that waits until it is over, or its feet would slide. */

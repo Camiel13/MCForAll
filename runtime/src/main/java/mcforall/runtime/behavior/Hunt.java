@@ -24,7 +24,7 @@ final class Hunt implements Behavior {
             @Override
             public boolean canUse() {
                 LivingEntity attacker = self.getLastHurtByMob();
-                return !self.isVehicle()
+                return !self.ridden()
                         && !self.isDeadOrDying()
                         && self.holds(when)
                         && attacker != null
@@ -35,11 +35,11 @@ final class Hunt implements Behavior {
         });
         if (players.equals("always")) {
             mob.targetGoal(2, new NearestAttackableTargetGoal<>(mob, Player.class, true,
-                    (target, level) -> !self.isVehicle() && !self.isDeadOrDying() && self.holds(when) && !self.trusts(target)));
+                    (target, level) -> !self.ridden() && !self.isDeadOrDying() && self.holds(when) && !self.trusts(target)));
         }
         if (!also.none()) {
             mob.targetGoal(3, new NearestAttackableTargetGoal<>(mob, LivingEntity.class, true,
-                    (target, level) -> !self.isVehicle() && !self.isDeadOrDying() && self.holds(when) && also.has(target) && !self.trusts(target)));
+                    (target, level) -> !self.ridden() && !self.isDeadOrDying() && self.holds(when) && also.has(target) && !self.trusts(target)));
         }
     }
 
@@ -47,7 +47,7 @@ final class Hunt implements Behavior {
     public void tick(CarriedMob mob) {
         LivingEntity target = mob.getTarget();
         if (target == null) return;
-        if (mob.isVehicle()
+        if (mob.ridden()
                 || mob.isDeadOrDying()
                 || mob.trusts(target)
                 || !target.isAlive()

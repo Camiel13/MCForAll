@@ -363,7 +363,8 @@ public final class Effects {
         DamageSource damage = level.damageSources().explosion(source, owner);
         for (Entity e : level.getEntities(source, AABB.ofSize(at, radius * 2, radius * 2, radius * 2))) {
             double far = Math.min(Math.sqrt(e.distanceToSqr(at)), Math.sqrt(e.getBoundingBox().distanceToSqr(at)) + LARGE) / radius;
-            if (far >= 1 || e.isSpectator() || e instanceof net.minecraft.world.entity.player.Player p && p.isCreative() || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))) continue;
+            if (far >= 1 || e.isSpectator() || e instanceof net.minecraft.world.entity.player.Player p && p.isCreative() || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))
+                    || source instanceof mcforall.runtime.CarriedMob m && e instanceof LivingEntity l && m.peace(l)) continue;
             float seen = ServerExplosion.getSeenPercent(at, e);
             float hit = (float) ((blast.even() ? 1 : 1 - far * 0.8) * seen);
             if (blast.damage() > 0 && hit > 0) e.hurtServer(level, damage, blast.damage() * hit);

@@ -45,6 +45,8 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws another entity at the mark `throw`, and `b.body(...)` gives such a thing
   physics instead of a will: see [physics](physics.md).
 - `b.crowd(more=0.75)`: a boss that is a match for one player and for ten: the more of them take part, the less a blow takes off. The bar does not jump when somebody comes, and everybody's blows count.
+- `b.toughen(after=4, within=1.5, to=0.25)`: who hits it many times in a row gets less out of that: see [below](#it-takes-hold-and-does-not-let-itself-be-beaten).
+- `b.peace("enderman")`: those never fight it and it never hurts them, also not by accident. For a boss that shares its home with monsters of the game.
 - `b.feed("end_crystal", heal=2)`: it draws strength from something near until somebody breaks that, a crystal, a totem or a priest: see [below](#what-gives-it-strength).
 - `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
 - `b.attack(clip, b.at(mark, ...), ...)`: an attack of your own, made of steps: [below](#an-attack-of-your-own).
@@ -301,6 +303,86 @@ mod.entity("ram", ram, width=0.9, height=1.1, health=20, behavior=[
 - `push` is the share of the speed that they get. A light body gives less of it and is stopped, a heavy one goes on. `burn`, `inflict`, `effect` and `sound` as in an attack; `b.on("hit", over=8, ...)` for anything else.
 - **What it costs**: a server looks for others only in the ticks in which it is that fast, and only close around it. However fast it goes, it does not pass through somebody without hitting.
 - It is not a wall: nobody stands on it or is stopped by it. For that there is `b.body(carries=True)`, see [physics](physics.md#bodies).
+
+## It takes hold, and does not let itself be beaten
+
+`b.at(mark, hold="claw", radius=2)` takes whom it reaches around that locator, its enemy before others: they hang there, go along with every move of it, and cannot get off. They can still hit it. With `until=` it lets go at that mark. Without
+it, that is up to a [mind](mind.md): `me.holds` is who it has, and `me.let_go(place, high=4)` throws them there in an arc. After 15 seconds, or when it dies, it lets go anyway; when it dies high up, a player comes down slowly.
+
+A strong player can win from many bosses by standing before them and hitting. `b.toughen(after=4)` lets only so many blows in a row count in full, until they leave it alone for `within` seconds. Show it with `effect` or `flag`, or they think that
+something is broken; and let it do something about it, with `me.blows(3)`: how many times it was hit in the last 3 seconds.
+
+```python
+from mcforall import Model, arms, attack, behavior as b, fx, gait, life, mat, mod, rig, shape
+
+FUR, FACE, HORN = mat.fur("#8d949c", 3), mat.skin("#5d6a78"), mat.horn("#d8cdb8")
+m = Model("yeti")
+body = m.bone("body", pivot=(0, 20, 0))
+shape.loft(body, [((0, 16, 1), 15, 11), ((0, 26, 0), 20, 13), ((0, 37, -1), 22, 13), ((0, 43, -1), 13, 10)], FUR)
+head = body.bone("head", pivot=(0, 42, -4))
+shape.round(head, (11, 11, 10), FUR, center=(0, 46, -7))
+shape.round(head, (8, 7, 3), FACE, center=(0, 45, -11.4))
+shape.eyes(head, (2, 1.4), mat.glow("#9fe8ff"), FACE, at=(2.2, 47, -12.6), brow=15)
+shape.horn(head, (4.5, 50, -7), 8, 3, HORN, way=(1, 0.5, -0.3), curl=50, to="up", both=True)
+arm = rig.arm(body, "left_arm", [(13, 38, 0), (17, 27, 1), (16, 15, -4)]).dress([(8, 8), (8, 8)], FUR)
+shape.round(arm.bones[-1], (8, 8, 8), FACE, center=(16, 12, -5))
+arm.bones[-1].locator("left_hand", (16, 9, -7))
+leg = rig.leg(m, "left_leg", [(5.5, 18, 0), (6, 3, 0)]).dress([(8, 9)], FUR)
+leg.bones[-1].box((8, 3, 11), FACE, center=(6, 1.5, -1.5))
+both, legs = [arm, arm.mirrored()], [leg, leg.mirrored()]
+body.touches("left_leg_upper", "right_leg_upper")
+for one in both:
+    one.bones[0].touches(body, head)
+head.touches(body)
+
+idle = m.clip("idle", 4, loop=True)
+life.breathe(idle, body)
+walk = m.clip("walk", 1.1, loop=True, speed=0.9)
+gait.body(walk, body, bob=0.8, roll=3)
+gait.walk(walk, legs, lift=3)
+arms.swing(walk, both, 22)
+run = m.clip("run", **gait.pace(legs, "run", speed=5))
+gait.run(run, legs, body)
+arms.swing(run, both, 45)
+
+# It takes them up in one hand
+grab = m.clip("grab", 1.4, look=0.5).mark("aim", 0.05).mark("hit", 0.6)
+grab.rotate(both[0].bones[0], attack.Strike(grab, 0.35, 0.6, hold=0.6)((25, 0, 0), (-62, 0, 0)))
+# and throws them as far as it can
+toss = m.clip("toss", 1.2, look=0.5).rotate(both[0].bones[0], {0: (-62, 0, 0), 0.3: (15, 0, 0), 0.7: (-125, 0, 0), 1.2: (0, 0, 0)}, ease="smooth")
+toss.rotate(body, {0: (0, 0, 0), 0.3: (-8, 0, 0), 0.65: (14, 0, 0), 1.2: (0, 0, 0)}, ease="smooth")
+# Both arms wide: away from me
+shove = m.clip("shove", 1.1, look=0.5).mark("hit", 0.4)
+for one, s in zip(both, (1, -1)):
+    shove.rotate(one.bones[0], {0: (0, 0, 0), 0.25: (-60, 6 * s, 0), 0.42: (-75, -45 * s, 0), 0.6: (-65, -45 * s, 0), 1.1: (0, 0, 0)}, ease="smooth")
+
+
+def fights(me):
+    foe = me.enemy
+    if me.holds:
+        yield 0.8
+        me.do(clip="toss")
+        yield 0.5
+        me.let_go(me.ahead(14), high=4)
+        yield 0.8
+    elif not foe:
+        me.usual()
+    elif me.blows(3) > 3 and me.can("shove"):
+        me.attack("shove")
+    elif me.can("grab"):
+        me.attack("grab")
+        while me.busy and not me.holds:
+            yield 0.05
+    else:
+        me.go(foe, near=2, speed=1.6)
+
+
+mod.entity("yeti", m, width=1.4, height=3, health=80, speed=0.18, look=head, behavior=[
+    b.wander(), b.hunt("always"), b.mind(fights), b.peace("polar_bear", "stray"),
+    b.toughen(after=4, within=1.5, to=0.3, effect=fx.burst("spark", "#cfe6f2", 8), sound="block.snow.break"),
+    b.attack("grab", b.at("aim", to="self", effect=fx.warn(1.8, 0.55)), b.at("hit", hold="left_hand", radius=2.4, damage=3), range=(0, 2.6), cooldown=9),
+    b.attack("shove", b.at("hit", radius=3.5, damage=4, push=18, lift=6, effect=fx.wave(3.5)), range=(0, 3.5), cooldown=5)])
+```
 
 ## What gives it strength
 

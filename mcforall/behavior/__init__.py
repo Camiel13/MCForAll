@@ -281,6 +281,30 @@ def feed(on, heal: float = 1, every: float = 1, within: float = 32, ray=None, lo
                                       "when": _when("behavior.feed", when)}, clips=(clip,) if clip else (), effects=("ray", "effect"), sounds=("sound",), kinds=("on",))
 
 
+def peace(*who) -> Behavior:
+    """It has peace with some creatures: they never fight it, also not when it hits them by accident, and its blows spare them. `peace("enderman")` for something that lives in the End.
+
+    who: names of creatures, of this mod or of the game, a tag such as "#minecraft:undead", "monsters", "animals" or "any". Never players: for those there is behavior.tame."""
+    if not who or "players" in who or "minecraft:player" in who or "player" in who:
+        raise McfaError("behavior.peace", "there is nobody that it has peace with" if not who else "players are not creatures", 'name them: peace("enderman"). Whoever tames it with behavior.tame has peace with it too')
+    return Behavior("mcforall:peace", {"with": _names("behavior.peace", list(who), own=True, words=("monsters", "animals", "any"))}, kinds=("with",))
+
+
+def toughen(after: int = 4, within: float = 1.5, to: float = 0.25, flag: "str | None" = None, effect=None, sound=None, when: "str | None" = None) -> Behavior:
+    """Whoever keeps hitting it gets less out of that, so that nobody beats a boss by standing before it and hitting as fast as they can.
+
+    after: so many blows of one player in a row count in full. within: seconds after a blow in which the next one belongs to the same row; who leaves it alone for that long begins anew. A sword is ready again after 0.6 seconds and an axe
+    after 1 to 1.25. to: what each blow after those counts for, 0.25 is a quarter and 0 nothing. Every player has a row of their own.
+    flag: is on while somebody hits it in vain, for a part of the model with `visible_when` or a condition. effect, sound: at every blow that counts for less, where it lands: show it, or players think that something is broken. when: only then.
+    `me.blows(3)` in behavior.mind lets it do something about them as well."""
+    where = "behavior.toughen"
+    if not isinstance(after, int) or not 1 <= after <= 100:
+        raise McfaError(where, f"after={after!r} is not possible", "use a whole number from 1 to 100")
+    flag = _when(where, flag, creature=False)
+    return Behavior("mcforall:toughen", {"after": after, "within": _within(where, "within", within, 0.1, 60), "to": _within(where, "to", to, 0, 1), "flag": flag, "effect": effect, "sound": sound, "when": _when(where, when)},
+                    effects=("effect",), sounds=("sound",), sets=(flag,) if flag else ())
+
+
 def music(name: str, within: float = 40, fight: bool = True, when: "str | None" = None) -> Behavior:
     """Music of `mod.music` for everyone within so many blocks, above all other music: of a boss, a dancer, a parade. fight: only while it has an enemy; False: as long as it lives and `when` holds. It goes on for a few seconds after
     that. The music of a place comes back when it stops. name: of the music."""
@@ -617,13 +641,13 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
     if not all(isinstance(v, (int, float)) for v in (near, far)) or not 0 <= near < far <= 128:
         raise McfaError(name, f"range={range!r} is not possible", "use the most, or (least, most), in blocks up to 128")
     return Behavior("mcforall:attack", {"weight": _within(name, "weight", weight, 0.01, 100), "clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _place(name, where, when), "steps": list(steps)}, (clip,),
-                    tuple(n for n in (at, *(s.params["from"] for s in steps)) if n), sets=tuple(n for s in steps for n in s.sets))
+                    tuple(n for n in (at, *(s.params["from"] for s in steps), *(s.params.get("hold") for s in steps)) if n), sets=tuple(n for s in steps for n in s.sets))
 
 
 def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=None, sound=None, damage: float = 0, heal: float = 0, burn: float = 0, inflict=(), push: float = 0,
        lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
        leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None,
-       climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False, cone: float = 0, wave: float = 0, each: float = 0, again: bool = False) -> Behavior:
+       climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False, cone: float = 0, wave: float = 0, each: float = 0, again: bool = False, hold: "str | None" = None) -> Behavior:
     """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
 
     to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; or "spot", the ground where its enemy stood when the clip began, so
@@ -650,6 +674,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     to where its target was at the start. In the air and in the water both go straight through it, also down on its enemy. climb: in the air or in the water it goes
     so many blocks up by that mark, below 0 down, such as before a dive. With a radius everyone who comes that near in the meantime is touched once; with `every`, all of it happens again and again,
     so many seconds apart: a beam, a rain of arrows. The game itself counts at most two blows per second on one creature.
+    hold: whom it reaches within `radius` of this locator, its enemy before others, hangs there from that mark on: a claw, a mouth, a tentacle. With `until` it lets go at that mark, without it that is up to its mind: `me.holds` and
+    `me.let_go(place)`, which throws them there. After 15 seconds it lets go anyway. They cannot get off, but they can hit it: `at("snatch", hold="claw", radius=3)`. Bedrock players hang at the middle of it and not at the locator.
     It does nothing to its rider, to friends, or to creatures of its own mod that it does not fight. Players on Bedrock see and feel the same.
     """
     where = "behavior.at"
@@ -685,7 +711,9 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, "damage with to='self' would hurt itself", 'use to="target", or a radius for everyone around it')
     if fly not in (None, "up", "down"):
         raise McfaError(where, f"fly={fly!r} is not known", 'use "up" or "down"')
-    if not (leap or dash or flag or fly or climb or again):
+    if hold and (not radius or to != "self" or wave or line or moved):
+        raise McfaError(where, f"hold={hold!r} takes whom it reaches around that locator", "say how far it reaches, such as radius=3, and leave out to=, ahead=, line= and wave=")
+    if not (leap or dash or flag or fly or climb or again or hold):
         _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
     if not moved and to == "self" and (ray is not None or teleport):
         raise McfaError(where, f"{'teleport' if teleport else 'ray'} needs a place to go to", 'use to="target" or to="spot"')
@@ -694,7 +722,7 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
               "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {}),
               **({"ahead": _within(where, "ahead", ahead, -64, 64), "aside": _within(where, "aside", aside, -64, 64)} if moved else {}), **({"line": True} if line else {}), **({"cover": True} if cover else {}),
-              **{k: _within(where, k, v, 0, most) for k, v, most in (("cone", cone, 360), ("wave", wave, 100), ("each", each, 128)) if v}, **({"again": True} if again else {})}
+              **{k: _within(where, k, v, 0, most) for k, v, most in (("cone", cone, 360), ("wave", wave, 100), ("each", each, 128)) if v}, **({"again": True} if again else {}), **({"hold": hold} if hold else {})}
     return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
                 teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
 
@@ -913,4 +941,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "crowd", "drop", "feed", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "mind", "music", "offer", "on", "ride", "scatter", "swim", "talk", "tame", "throw", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "crowd", "drop", "feed", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "mind", "music", "offer", "on", "peace", "ride", "scatter", "swim", "talk", "tame", "throw", "toughen", "trade", "voice", "wander", "wears", "wild"]

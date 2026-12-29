@@ -274,6 +274,9 @@ def _holds(step: dict) -> bool:
     return step["to"] == "self" and bool(step["effect"] and step["at"] == "feet" or step["radius"] or step["run"] and re.search(r"[~^]", step["run"]))
 
 
+NECK, LEADS = 4, -0.5                                 # from so many bones, with the head, what looks around is a neck; and how much of the way up or down it goes ahead
+
+
 def sway(e: Entity) -> "dict | None":
     """How its body answers to the way that it really moves, on top of every clip: the numbers for `rig/Sway.java` and for `export/swaying.py`. None for a thing."""
     kinds = {getattr(b, "type", None) for b in e.behavior}
@@ -288,6 +291,9 @@ def sway(e: Entity) -> "dict | None":
         much = (0.6 if n == 1 else 1.0) / sum(shares) / long
         bones += [(name, round(i / max(1, n - 1), 3), *(round(v * much * share, 4) for v in way)) for i, (name, share) in enumerate(zip(names, shares))]
     swung = {name for names, _ in e.sways for name in names}
+    if e.look and e.weight and len(e.look.bones) >= NECK:                # a neck goes ahead: into the bend, up before it climbs and down before it dives
+        shares = [1 - 0.5 * i / (len(e.look.bones) - 1) for i in range(len(e.look.bones))]
+        bones += [(name, 0.0, 0.0, 0.0, round(-share * min(1.2, w) / sum(shares), 4), LEADS) for (name, _), share in zip(e.look.bones, shares)]
     return {"lean": 7 * w / max(1.0, e.width) ** 0.5, "bank": 30 * w / size ** 0.25, "climb": 0.7 * w if flies and not tilts else 0.0, "nod": 0.0 if tilts else 5 * w / size ** 0.25,
             "soft": 7 / size ** 0.5, "spring": swing * swing, "damp": 0.8 * swing, "late": swing * 0.8, "kick": 0.25 * w, "press": falls * falls, "press_damp": falls,
             "beat": 0.12 / size ** 0.5 if flies and w else 0.0, "middle": e.height / 2 if flies else 0.0, "bones": bones,

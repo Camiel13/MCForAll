@@ -74,6 +74,8 @@ public final class Mind implements Behavior, Script.World {
     private Vec3 born;
     private long hurtAt = Long.MIN_VALUE;
     private LivingEntity hurtBy;
+    private static final int MOST_BLOWS = 128;
+    private final java.util.ArrayDeque<Long> blows = new java.util.ArrayDeque<>();     // when it was hit, the last ones
     private String note;
 
     Mind(CarriedMob mob, Behaviors.Params p) {
@@ -156,7 +158,7 @@ public final class Mind implements Behavior, Script.World {
             asked = null;
             orders.look(null);
         }
-        if (rests || mob.isDeadOrDying() || mob.isRemoved() || mob.isVehicle() || mob.isNoAi()) return;
+        if (rests || mob.isDeadOrDying() || mob.isRemoved() || mob.ridden() || mob.isNoAi()) return;
         Mind now = null;
         for (Mind m : mob.behaviors(Mind.class)) if (now == null && mob.holds(m.when)) now = m;
         if (now != this) {
@@ -199,6 +201,8 @@ public final class Mind implements Behavior, Script.World {
     @Override
     public void hurt(CarriedMob mob, DamageSource source, float amount) {
         hurtAt = mob.level().getGameTime();
+        blows.addLast(hurtAt);
+        if (blows.size() > MOST_BLOWS) blows.removeFirst();
         if (source.getEntity() instanceof LivingEntity e) hurtBy = e;
     }
 
@@ -292,6 +296,7 @@ public final class Mind implements Behavior, Script.World {
             case "rain" -> mob.level().isRaining();
             case "light" -> (double) mob.level().getMaxLocalRawBrightness(mob.blockPosition());
             case "stuck" -> orders.stuck();
+            case "holds" -> mob.held();
             default -> throw new Script.Mistake("this version of the runtime does not know me." + name);
         };
     }
@@ -394,6 +399,12 @@ public final class Mind implements Behavior, Script.World {
                 orders.push(Orders.spot(v[0]).scale(0.05));
                 yield null;
             }
+            case "blows" -> {
+                long since = mob.level().getGameTime() - Math.round(Script.number(v[0]) * 20);
+                yield (double) blows.stream().filter(t -> t >= since).count();
+            }
+            case "clear" -> clears(v[1] == null ? mob.position() : Orders.spot(v[1]), Orders.spot(v[0]));
+            case "let_go" -> mob.letGo(v[0] == null ? null : Orders.spot(v[0]), Math.clamp(Script.number(v[1]), 0, 32));
             case "teleport" -> {
                 Vec3 at = Orders.spot(v[0]);
                 if (!mob.level().hasChunkAt(BlockPos.containing(at)) || !free(at)) yield false;
@@ -485,6 +496,14 @@ public final class Mind implements Behavior, Script.World {
 
     private boolean clear(Vec3 from, Vec3 to) {
         return mob.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
+    }
+
+    /** Whether it can go from there to there in one straight line: with its wings when it flies, else with its body. */
+    private boolean clears(Vec3 from, Vec3 to) {
+        if (mob.flight() != null && mob.flight().airborne()) return mob.flight().fits(from, to);
+        double far = from.distanceTo(to);
+        for (double d = 0; d < far; d += 0.8) if (!free(from.lerp(to, d / far))) return false;
+        return free(to);
     }
 
     private boolean free(Vec3 at) {

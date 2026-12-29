@@ -33,7 +33,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                Set<String> glowing, List<String> flags, Map<String, String> visibleWhen,
                                Rig rig, List<JsonObject> behavior, List<Part> parts, Identifier onDeath,
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
-                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span,
+                               boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span, float tucked,
                                float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively, Identifier replaces, Traits traits) {
     public static final int FORMAT = 16;
 
@@ -117,7 +117,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                 attached(json), json.get("light_every").getAsInt(), fogs(json),
                 json.get("scenery").getAsBoolean(), solid(json), Life.parse(json.getAsJsonObject("life")),
                 variants(json), smallest, largest, json.has("flinch") ? json.get("flinch").getAsFloat() : 0,
-                json.has("span") ? json.get("span").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
+                json.has("span") ? json.get("span").getAsFloat() : 0, json.has("tucked") ? json.get("tucked").getAsFloat() : 0, json.has("heavy") ? json.get("heavy").getAsFloat() : 0,
                 json.has("roams") ? Set.copyOf(strings(json.getAsJsonArray("roams"))) : Set.of(),
                 !json.has("sway") || json.get("sway").isJsonNull() ? null : Sway.Shape.parse(json.getAsJsonObject("sway")), json.get("brisk").getAsFloat(),
                 json.getAsJsonArray("lively").asList().stream().map(l -> Lively.Shape.parse(l.getAsJsonObject())).toList(),

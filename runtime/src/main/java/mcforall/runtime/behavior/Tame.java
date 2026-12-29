@@ -71,7 +71,7 @@ final class Tame implements Behavior {
 
             @Override
             public boolean canUse() {
-                return mob.flag("sitting") && !mob.isInWater() && !mob.isVehicle();
+                return mob.flag("sitting") && !mob.isInWater() && !mob.ridden();
             }
 
             @Override

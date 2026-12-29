@@ -30,7 +30,7 @@ public final class Sway {
             List<Hangs> bones = new ArrayList<>();
             for (JsonElement e : o.getAsJsonArray("bones")) {
                 JsonArray a = e.getAsJsonArray();
-                bones.add(new Hangs(a.get(0).getAsString(), a.get(1).getAsFloat(), a.get(2).getAsFloat(), a.get(3).getAsFloat(), a.get(4).getAsFloat()));
+                bones.add(new Hangs(a.get(0).getAsString(), a.get(1).getAsFloat(), a.get(2).getAsFloat(), a.get(3).getAsFloat(), a.get(4).getAsFloat(), a.size() > 5 ? a.get(5).getAsFloat() : 1));
             }
             Set<String> calm = new HashSet<>(), aims = new HashSet<>();
             for (JsonElement e : o.getAsJsonArray("calm")) calm.add(e.getAsString());
@@ -44,8 +44,11 @@ public final class Sway {
         }
     }
 
-    /** A bone that swings. {@code late}: 0 for the first of its chain to 1 for the last. {@code x, y, z}: the way that the chain points, times the share of this bone. */
-    public record Hangs(String name, float late, float x, float y, float z) {}
+    /**
+     * A bone that swings. {@code late}: 0 for the first of its chain to 1 for the last. {@code x, y, z}: the way that the chain points, times the share of this bone. {@code up}: how much of the way up and
+     * down it follows: 1 stays behind, as a tail, and below 0 it goes ahead, as a neck.
+     */
+    public record Hangs(String name, float late, float x, float y, float z, float up) {}
 
     private final Shape shape;
     private final int[] bones;
@@ -108,7 +111,7 @@ public final class Sway {
         for (int i = 0; i < bones.length; i++) {
             if (bones[i] < 0) continue;
             Hangs b = shape.bones().get(i);
-            float x = to(0, b.late()), y = to(1, b.late()), z = to(2, b.late());
+            float x = to(0, b.late()), y = to(1, b.late()) * b.up(), z = to(2, b.late());
             pose.turn(bones[i], (b.z() * y - b.y() * z) * calm, (b.z() * x - b.x() * z) * calm, (-b.x() * y - 0.5f * b.y() * x) * calm);
         }
     }

@@ -132,7 +132,7 @@ def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -
         "default_clip": e.default_clip,
         "moves": e.moves,
         "look": {"bones": look.bones, "yaw": look.yaw, "pitch": look.pitch, "quick": ir.looks(e)},
-        "reach": reach(e), "span": span(e),
+        "reach": reach(e), "span": span(e), **({"tucked": tucked(e)} if "narrow" in e.moves else {}),
         "glowing": glowing_bones(e.model),
         "flags": ir.flags(e),
         "visible_when": {b.name: b.visible_when for b in e.model.bones if b.visible_when},
@@ -347,14 +347,19 @@ def reach(e: ir.Entity) -> float:
     return round(max(0.0, far - e.width / 2, high - e.height, -low), 2)
 
 
-def span(e: ir.Entity) -> float:
+def span(e: ir.Entity, moves=("fly", "glide", "hover")) -> float:
     """How many blocks its wings stick out of the hitbox to one side while it is in the air."""
-    clips = [e.model.clips[c] for c in dict.fromkeys(e.moves[k] for k in ("fly", "glide", "hover") if k in e.moves) if c in e.model.clips]
+    clips = [e.model.clips[c] for c in dict.fromkeys(e.moves[k] for k in moves if k in e.moves) if c in e.model.clips]
     if not clips:
         return 0.0
     surface = Surface(e.model)
     side = max(float(np.abs(surface.path(c, np.linspace(0, c.length, 9))[..., 0]).max()) for c in clips) / 16
     return round(max(0.0, side - e.width / 2), 2)
+
+
+def tucked(e: ir.Entity) -> float:
+    """The same when it holds them in."""
+    return span(e, ("narrow",))
 
 
 def rig(mod: Mod, e: ir.Entity) -> dict:

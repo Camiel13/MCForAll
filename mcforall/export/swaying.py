@@ -36,8 +36,10 @@ def animation(e: ir.Entity, bone: str) -> dict:
     s, bones = ir.sway(e), {}
     much, high = "math.clamp(v.s_p, -0.04, 0.12)", number(s["middle"] * 16)
     bones[bone] = {"rotation": ["-v.s_pitch", 0, "-v.s_roll"], "position": [0, f"-{high} * {much}", 0], "scale": [f"1 + {much} / 2", f"1 - {much}", f"1 + {much} / 2"]}
-    for name, late, x, y, z in s["bones"]:
+    for name, late, x, y, z, *up in s["bones"]:
         a = {k: f"(v.s_{k} + (v.s_{k}2 - v.s_{k}) * {number(late)})" for k in "xyz"}
+        if up:
+            a["y"] = f"{a['y']} * {number(up[0])}"
         turn = [((-y, "z"), (z, "y")), ((z, "x"), (-x, "z")), ((-x, "y"), (-0.5 * y, "x"))]
         bones[name] = {"rotation": [f"({' + '.join(f'{a[k]} * {number(v)}' for v, k in axis if abs(v) > 1e-4)}) * v.s_calm" if any(abs(v) > 1e-4 for v, _ in axis) else 0 for axis in turn]}
     return {"loop": True, "bones": bones}

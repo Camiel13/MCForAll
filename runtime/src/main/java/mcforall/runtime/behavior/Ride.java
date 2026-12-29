@@ -58,7 +58,7 @@ public final class Ride implements Behavior {
             }
             return InteractionResult.SUCCESS;
         }
-        if ((item.none() || saddled && stack.isEmpty()) && !mob.isVehicle()) {
+        if ((item.none() || saddled && stack.isEmpty()) && !mob.ridden()) {
             if (!player.level().isClientSide()) player.startRiding(mob);
             return InteractionResult.SUCCESS;
         }
@@ -68,6 +68,7 @@ public final class Ride implements Behavior {
     /** One tick of movement while someone rides it. False: no rider, the creature moves by itself. */
     public boolean travel(CarriedMob mob) {
         if (!(mob.getFirstPassenger() instanceof ServerPlayer rider)
+                || !mob.rides(rider)
                 || mob.isDeadOrDying()
                 || mob.isRemoved()
                 || !rider.isAlive()
@@ -142,8 +143,8 @@ public final class Ride implements Behavior {
             // Manual toggle via /mcfa flag keeps Ride.saddled in sync with visual state.
             saddled = mob.flag("saddled");
         }
-        if (mob.isVehicle() && mob.getTarget() != null) mob.setTarget(null);
-        if (!mob.isVehicle()) swung = false;
+        if (mob.ridden() && mob.getTarget() != null) mob.setTarget(null);
+        if (!mob.ridden()) swung = false;
     }
 
     @Override

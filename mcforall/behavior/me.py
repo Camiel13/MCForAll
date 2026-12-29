@@ -55,6 +55,7 @@ class Me(Someone):
     day = property(_game, doc="Whether it is day.")
     rain = property(_game, doc="Whether it rains.")
     light = property(_game, doc="How light it is here, 0 to 15.")
+    holds = property(_game, doc="Whom it has in its claws or its mouth, or None: see `hold=` of behavior.at.")
     stuck = property(_game, doc="Whether it wants to go somewhere and hardly gets further.")
 
     def near(self, kinds="any", within=16):
@@ -95,6 +96,10 @@ class Me(Someone):
         """The nearest place where all of it fits in what it swims in, or None. within: up to 24 blocks. It looks once a second."""
     def cover(self, who, within=12):
         """The nearest place that somebody cannot see, or None. who: from whom it hides. within: blocks."""
+    def clear(self, to, start=None):
+        """Whether it can go somewhere in one straight line without touching anything: with its wings while it flies, else with its body. to: somebody or a place. start: from where; without it from where it is."""
+    def blows(self, seconds):
+        """How many times somebody hurt it lately, 128 at most: `if me.blows(3) > 4: me.attack("shake_off")`. seconds: how long back."""
     def random(self, least=0, most=1):
         """Any number between two. least, most: those two."""
     def chance(self, share):
@@ -126,6 +131,9 @@ class Me(Someone):
         """Come down again; over water or lava that it swims in, into that."""
     def push(self, way):
         """Move at once: a dash, or a blow that throws it back. way: how fast and which way, in blocks per second, such as `(foe.place - me.place).unit * 12`."""
+    def let_go(self, to=None, high=4):
+        """Let go of whom it holds. True when it held somebody. to: somebody or a place where they come down, thrown in an arc; without it they fall from where they are. high: blocks that they go up on their way there. A throw
+        does not hurt by itself, the fall may. After 15 seconds it lets go anyway."""
     def teleport(self, to, look=None):
         """Be somewhere at once, when its body fits. True when that worked. to: the place. look: somebody or a place that it looks at from the first moment; without it, it looks the way that it did."""
 

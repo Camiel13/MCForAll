@@ -48,7 +48,7 @@ public final class Fight extends Goal {
     @Override
     public boolean canUse() {
         LivingEntity t = mob.getTarget();
-        return t != null && t.isAlive() && !t.isRemoved() && !mob.trusts(t) && !mob.isVehicle() && !mob.isDeadOrDying();
+        return t != null && t.isAlive() && !t.isRemoved() && !mob.trusts(t) && !mob.ridden() && !mob.isDeadOrDying();
     }
 
     @Override

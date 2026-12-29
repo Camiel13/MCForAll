@@ -31,9 +31,9 @@ final class Cast extends Attack {
 
     /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. {@code each}: for
      * every player within so many blocks, or 0 for its enemy alone. {@code wave}: blocks per tick that the {@code ring}, what others feel of it, runs out over the ground. {@code cone}: degrees in front
-     * of it, 0 is all around. {@code again}: the spot is where its enemy is now. */
+     * of it, 0 is all around. {@code again}: the spot is where its enemy is now. {@code hold}: the locator at which it holds whom it reaches. */
     private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, double climb, String flag, String fly, boolean holds, Deed deed,
-                        double ahead, double aside, boolean line, boolean cover, double each, double wave, Deed ring, double cone, boolean again) {
+                        double ahead, double aside, boolean line, boolean cover, double each, double wave, Deed ring, double cone, boolean again, String hold) {
         boolean moved() {
             return ahead != 0 || aside != 0;
         }
@@ -88,7 +88,7 @@ final class Cast extends Attack {
                     Deed.number(o, "dash") / 20, o.has("climb") ? Deed.number(o, "climb") : 0, Deed.text(o, "flag"), Deed.text(o, "fly"),
                     "self".equals(Deed.text(o, "to")) && Deed.text(o, "effect") != null && "feet".equals(Deed.text(o, "at")), wave > 0 ? deed.harmless() : deed,
                     o.has("ahead") ? Deed.number(o, "ahead") : 0, o.has("aside") ? Deed.number(o, "aside") : 0, o.has("line"), o.has("cover"), o.has("each") ? Deed.number(o, "each") : 0, wave, deed,
-                    o.has("cone") ? Deed.number(o, "cone") : 0, o.has("again")));
+                    o.has("cone") ? Deed.number(o, "cone") : 0, o.has("again"), Deed.text(o, "hold")));
         }
         going = new Going[steps.size()];
         warns = steps.stream().anyMatch(Step::holds);
@@ -185,6 +185,7 @@ final class Cast extends Attack {
         Deed.Aim aim = aim(mob, s, null), hand = hand(mob, s, aim);
         Going g = s.until() == null ? null : new Going();
         run(mob, level, s, g == null ? null : g.done);
+        if (s.hold() != null) take(mob, level, s);
         if (s.fly() != null && mob.flight() != null) {
             if (s.fly().equals("up")) mob.flight().up();
             else mob.flight().down();
@@ -204,6 +205,23 @@ final class Cast extends Attack {
             s.deed().run(mob, level, to, hand, done, reach(mob, s, hand));
             if (s.wave() > 0) rings.add(new Ring(s, to.who() == mob ? floor(mob, mob.position(), 1) : to.at(), ahead(mob)));
         }
+    }
+
+    /** Hold whom it reaches: its enemy when that is near enough, or else who is nearest. */
+    private void take(CarriedMob mob, ServerLevel level, Step s) {
+        Vec3 at = mob.locator(s.hold());
+        if (!Behaviors.finite(at) || mob.held() != null) return;
+        double within = s.deed().radius();
+        LivingEntity best = null;
+        double nearest = within * within;
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(at, at).inflate(within), e -> e != mob && e.isAlive() && !e.isSpectator()
+                && !(e instanceof net.minecraft.world.entity.player.Player p && p.isCreative()) && !(e instanceof CarriedMob m && !m.definition().alive()) && !Deed.spares(mob, e))) {
+            double d = e == mob.getTarget() ? -1 : e.getBoundingBox().distanceToSqr(at);
+            if (e == mob.getTarget() && e.getBoundingBox().distanceToSqr(at) > within * within || d > nearest) continue;
+            nearest = d;
+            best = e;
+        }
+        if (best != null) mob.hold(best, s.hold());
     }
 
     /** The waves run on, also when its clip is over. */
@@ -260,6 +278,7 @@ final class Cast extends Attack {
     private void end(CarriedMob mob, int i, boolean lands) {
         Step s = steps.get(i);
         going[i] = null;
+        if (s.hold() != null) mob.letGo(null, 0);
         if (!s.leap() && s.dash() == 0) return;
         if (lands && mob.flight() != null && mob.flight().airborne()) mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.4, 1, 0.4));
         else if (mob.flight() != null && mob.flight().airborne()) mob.flight().sweep(mob.getDeltaMovement());        // on past its enemy and up again
@@ -277,9 +296,10 @@ final class Cast extends Attack {
         return mob.flight() != null && mob.flight().airborne() || mob.swimming();
     }
 
-    private static void drive(CarriedMob mob, Vec3 v) {
+    /** {@code far}: blocks that it still has to go that way. */
+    private static void drive(CarriedMob mob, Vec3 v, double far) {
         if (mob.swimming()) mob.swim().drive(v);
-        else mob.flight().drive(v);
+        else mob.flight().drive(v, far);
     }
 
     /** Down on its target, or up to it, so that it is there in so many ticks. */
@@ -287,7 +307,7 @@ final class Cast extends Attack {
         Vec3 way = (to.who() == null ? to.at() : to.who().position().add(0, to.who().getBbHeight() * 0.3, 0)).subtract(mob.position());
         double room = to.who() == null ? 0 : (to.who().getBbWidth() + mob.getBbWidth()) * 0.4, far = way.length();
         if (far - room < 0.3) {                            // it is there: on past them, and slower, not dead still in one tick
-            drive(mob, mob.getDeltaMovement().multiply(0.75, 0.4, 0.75));
+            drive(mob, mob.getDeltaMovement().multiply(0.75, 0.4, 0.75), 0);
             return;
         }
         double quick = mob.nimble(0.4), late = 1 / quick - 1, share = (far - room) / far;
@@ -295,20 +315,20 @@ final class Cast extends Attack {
         Vec3 v = new Vec3(way.x * share / ticks, way.y * share / Math.max(1, ticks * LEVELS), way.z * share / ticks);
         v = Steps.noseFirst(v, mob.getYRot());             // who it flew past while it drew itself up is behind it: then it comes down there
         if (v.length() > FASTEST) v = v.normalize().scale(FASTEST);
-        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? Math.max(quick, 0.5) : quick)));
+        drive(mob, mob.getDeltaMovement().add(v.subtract(mob.getDeltaMovement()).scale(left < 3 ? Math.max(quick, 0.5) : quick)), way.horizontalDistance());
     }
 
     /** Straight up, or down, so that it is that high in time. What it had of speed along the ground runs out. */
     private static void climb(CarriedMob mob, Going g) {
         Vec3 v = mob.getDeltaMovement();
         double quick = mob.nimble(0.4), late = 1 / quick - 1, up = Math.clamp((g.top - mob.getY()) / Math.max(1, g.lasts - g.age - (g.age < late * 3 ? late : 0)), -FASTEST, FASTEST);
-        drive(mob, new Vec3(v.x * 0.92, v.y + (up - v.y) * quick, v.z * 0.92));
+        drive(mob, new Vec3(v.x * 0.92, v.y + (up - v.y) * quick, v.z * 0.92), 0);
     }
 
     private static void dash(CarriedMob mob, Step s, Going g) {
         if (free(mob)) {
             Vec3 v = mob.getDeltaMovement();
-            drive(mob, v.add(g.way.scale(s.dash()).subtract(v).scale(mob.nimble(1))));
+            drive(mob, v.add(g.way.scale(s.dash()).subtract(v).scale(mob.nimble(1))), Math.abs(s.dash()) * (g.lasts - g.age));
             return;
         }
         double quick = Math.clamp(mob.nimble(), 0.3, 0.5), lost = Math.min(g.lasts * 0.4, (1 - quick) / quick);          // as far as without the ticks in which it gets going
@@ -393,7 +413,7 @@ final class Cast extends Attack {
     }
 
     private static LivingEntity looker(CarriedMob mob) {
-        return mob.getFirstPassenger() instanceof LivingEntity rider && mob.rideable() ? rider : mob;
+        return mob.rideable() && mob.getFirstPassenger() instanceof LivingEntity rider && mob.rides(rider) ? rider : mob;
     }
 
     private LivingEntity target(CarriedMob mob) {

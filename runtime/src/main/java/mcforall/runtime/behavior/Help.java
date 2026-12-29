@@ -26,14 +26,14 @@ final class Help extends Goal {
 
     @Override
     public boolean canUse() {
-        if (mob.flag("sitting") || mob.isVehicle() || !mob.fights()) return false;
+        if (mob.flag("sitting") || mob.ridden() || !mob.fights()) return false;
         enemy = whose.get();
         return fits(mob, enemy);
     }
 
     @Override
     public boolean canContinueToUse() {
-        return fits(mob, enemy) && mob.getTarget() == enemy && !mob.isVehicle();
+        return fits(mob, enemy) && mob.getTarget() == enemy && !mob.ridden();
     }
 
     @Override
