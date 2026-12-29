@@ -13,6 +13,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import threading
 import time
 import uuid
 import zipfile
@@ -745,7 +746,7 @@ def wake(seconds: float = WATCHED, fps: int = 15) -> None:
     if asleep or until < now + seconds:
         if not asleep:
             fps = max(fps, int(f.read_text()))         # somebody is filming
-        tmp = f.with_name("awake.tmp")
+        tmp = f.with_name(f"awake.{os.getpid()}.{threading.get_ident()}.tmp")       # another command may do the same right now
         tmp.write_text(str(fps))
         os.utime(tmp, (now + seconds,) * 2)
         tmp.replace(f)
