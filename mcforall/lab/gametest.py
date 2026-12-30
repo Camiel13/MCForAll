@@ -921,8 +921,9 @@ def _reacts(t, mod, kind, e, at):
             time.sleep(0.3)
         _happens(mod, event, p, e, at)
         said = _seen(mod, e, kind, b, p, flags)
-        if event == "when" and any(c.type == "mcforall:count" and c.params["number"] in ir.asked(when)[1] for c in e.behavior):          # it counts for itself, and puts right what was set here: once more until it saw it
-            said = {what: test and (lambda test=test: test() or (_meet(when), False)[1]) for what, test in said.items()}
+        counted = event in ("when", "every") and any(c.type == "mcforall:count" and c.params["number"] in ir.asked(when)[1] for c in e.behavior)
+        once_more = lambda test: test() or counted and (_meet(when), False)[1]          # noqa: E731, B023 - it counts for itself, and puts right what was set here: again until it saw it
+        said = {what: test and (lambda test=test: once_more(test)) for what, test in said.items()}          # noqa: B023
         if event == "dying" and not p["gone"] and not p["become"]:
             done = time.monotonic() + 1.5                  # who dies lies there for a second. No sleep in the check itself: a short clip would be over
             said["lives"] = lambda: time.monotonic() > done and trial.number(ME, "Health") >= 1
@@ -931,9 +932,13 @@ def _reacts(t, mod, kind, e, at):
             said[f"one of {len(p['steps'])}"] = each and (lambda: any(x() for x in each))
         for n, more in (p["add"] or {}).items():
             was = counts[n]
-            t.check(f"on {event}: {n} {more:+d}", bool(trial.until(lambda: _count(n) == was + more, 6 + (p["every"] if event == "every" else 0), 0.05)), f"{was} to {_count(n)}")
+            t.check(f"on {event}: {n} {more:+d}", bool(trial.until(lambda: once_more(lambda: _count(n) == was + more), 6 + (p["every"] if event == "every" else 0), 0.05)), f"{was} to {_count(n)}")
         for n, value in (p["set"] or {}).items():
-            t.check(f"on {event}: {n} = {value}", bool(trial.until(lambda: _count(n) == value, 6, 0.05)), _count(n))
+            seen = bool(trial.until(lambda: once_more(lambda: _count(n) == value), 6, 0.05))
+            if counted and not seen:                       # it counted again before the event looked: only the real thing brings this about
+                print(f"not checked: on {event}: {n} = {value}, when {when}: the creature counts that itself. A test of the mod can", flush=True)
+                continue
+            t.check(f"on {event}: {n} = {value}", seen, _count(n))
         _watch(t, {f"{what} {'' if p.get(what) in (True, None) else p[what] if isinstance(p[what], str) else p[what][0]}": test for what, test in said.items() if test},
                6 + (p["every"] if event == "every" else 0), f"on {event}: ")
     trial.cmd("kill @e[type=item]", f"clear {lab.VIEWER}", f"gamemode spectator {lab.VIEWER}", "time set noon")

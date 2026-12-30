@@ -450,7 +450,6 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     mods = [*jars] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
     if bedrock and not shipped:
         mods.append(download.geyser())
-        mods += [download.helper(m) for m in paths.VERSIONS.get("geyser_with", [])]     # they translate for a Geyser of another version
     _room_for(SERVER)
     level, ground, about = WORLDS[world]
     marked = game if world == HALL else f"{game}, {DEEP} deep"
@@ -468,11 +467,6 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
                                                                                          **({} if land == "flat" else {"level-type": "minecraft\\:normal", "generate-structures": "true"}), "rcon.password": password}.items()))
     config = folder / "config"
     (config / "Geyser-Fabric").mkdir(parents=True, exist_ok=True)
-    loader = config / "fabric_loader_dependencies.json"
-    if shipped:
-        loader.unlink(missing_ok=True)
-    else:                                              # the loader must accept a Geyser that was made for another version of the game
-        loader.write_text(json.dumps({"version": 1, "overrides": {"geyser-fabric": {"-depends": {"minecraft": ""}}}}, indent=1))
     (config / "Geyser-Fabric" / "config.yml").write_text(json.dumps(_geyser_config(phone_host, raknet), indent=1))  # JSON is YAML too
     began = time.monotonic()
     _save({**_state(), "rcon": password, "minecraft": game, "world": world})

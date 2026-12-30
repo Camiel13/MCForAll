@@ -24,8 +24,11 @@ Each version needs its own runtime, a Java mod that travels inside yours. In a c
 
 | Minecraft | Differs |
 |---|---|
-| 26.1 and newer | Java and Bedrock players |
-| before 26.1 | Java players only: the Geyser of those versions cannot show entities of mods |
+| 26.4.1 and 26.3 | Java and Bedrock players |
+| 26.2 | Java players, and Bedrock players with version 26.30 to 26.52: its Geyser lets no newer one in |
+| 26.4, 26.1 and before | Java players only: there is no Geyser for that version that shows entities of mods |
 | 1.21.1 | sprint does nothing while riding, and all items with a wait show that wait at once |
+
+Bedrock updates itself, and mostly only the newest Geyser knows the newest Bedrock: for Bedrock players, build for the newest version of Minecraft.
 
 Before you share a mod for a version, play it there: `mcfa lab start --shipped --minecraft 1.21.4` and `mcfa lab test --minecraft 1.21.4`. See [the lab](lab.md).

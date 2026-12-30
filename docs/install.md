@@ -8,10 +8,25 @@
 
 - Exact versions: `mcfa versions`, and the `included-mods.txt` inside each jar.
 - Server and players need the same version of Minecraft, and the jars that were built for it.
-- Fabric API is inside both, and Geyser, Floodgate, ViaFabric and cloud inside the server jar. Not with `--no-bundle`.
+- Fabric API is inside both, and Geyser and Floodgate inside the server jar, on the versions where Bedrock players can join.
 - Both jars hold the runtime. A server only loads the server jar, and the game of a player only the client jar.
 - **Playing alone** needs only the client jar: a world of one's own has everything of the mod, creatures and rules too. Friends who join that world over the network need the client jar as well.
 - Several MCForAll mods can be installed together. Fabric Loader takes the newest runtime among them and loads it once.
+
+## One small jar, for a website
+
+`mcfa build --no-bundle`, or `bundle = false` in `mcfa.toml`, makes one jar per version of Minecraft, `<id>-<version>+<minecraft>.jar`. Players and servers use the same one. It holds the mod, the runtime of
+MCForAll and the Bedrock pack, and no mods of others. Use it where people install those themselves, such as Modrinth:
+
+| Mod | Who needs it |
+|---|---|
+| Fabric API | everybody: a required dependency |
+| Geyser | a server with Bedrock players: an optional dependency |
+| Floodgate | the same server, so that they need no Java account: optional |
+
+- **Take the Geyser that was made for that version of Minecraft.** Fabric refuses another one. The files with everything inside hold that same Geyser.
+- On a version whose Geyser cannot show creatures of mods, the server says so in its log, and everything works for Java players. [Versions](versions.md#what-players-get) says which those are.
+- Bedrock updates itself, and mostly only the newest Geyser knows the newest Bedrock. So promise Bedrock for the newest version of Minecraft, and Java for all that you build.
 
 ## A world to begin in
 

@@ -212,7 +212,7 @@ public final class Body implements Behavior, Bodies.Mover {
         }
         if (step.speed() > gravity * 3) mob.needsSync = true;
         if (step.speed() > 0.05) mob.hit(step.speed() * 20);
-        Vec3 now = mob.getDeltaMovement();
+        Vec3 now = left = mob.getDeltaMovement();
         if (now.horizontalDistanceSqr() > 1e-4) {      // it rolls the way it goes
             float yaw = (float) Math.toDegrees(Math.atan2(-now.x, now.z));
             mob.setYRot(yaw);

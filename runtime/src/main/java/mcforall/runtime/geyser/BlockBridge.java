@@ -3,7 +3,6 @@ package mcforall.runtime.geyser;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.OwnBlock;
 import mcforall.runtime.OwnBlocks;
-import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,9 +17,6 @@ import org.geysermc.geyser.api.block.custom.nonvanilla.JavaBlockState;
 import org.geysermc.geyser.api.block.custom.nonvanilla.JavaBoundingBox;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineCustomBlocksEvent;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -28,8 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Tells Geyser about our blocks. Every look of a block, for every side that its front looks at, is a block of its own on Bedrock: "mod:name_1_east". Geyser speaks the language of one version of the
- * game. On another one ViaVersion translates in between, and makes air of every block that it does not know: {@link #translate} teaches it to let ours through.
+ * Tells Geyser about our blocks. Every look of a block, for every side that its front looks at, is a block of its own on Bedrock: "mod:name_1_east".
  */
 final class BlockBridge {
     private static final String[] SIDES = {"north", "east", "south", "west"};
@@ -38,13 +33,6 @@ final class BlockBridge {
 
     static void define(GeyserDefineCustomBlocksEvent event) {
         if (OwnBlocks.all().isEmpty()) return;
-        List<Object> way;
-        try {
-            way = translate();
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            McForAll.LOGGER.error("[MCForAll] This ViaVersion does not let blocks of mods through, so Bedrock players do not see them", e);
-            return;
-        }
         int states = 0;
         for (OwnBlock block : OwnBlocks.all().values()) {
             Map<String, CustomBlockData> made = new HashMap<>();
@@ -62,9 +50,9 @@ final class BlockBridge {
                         event.register(data = block(block.kind, stage, shape, form.texture(), turn == 0 ? boxes : form.boxes(), turn, file));
                         made.put(file, data);
                     }
-                    event.registerOverride(state(block, s, boxes, way), data.defaultBlockState());
+                    event.registerOverride(state(block, s, boxes), data.defaultBlockState());
                     states++;
-                } catch (RuntimeException | ReflectiveOperationException | LinkageError e) {
+                } catch (RuntimeException | LinkageError e) {
                     McForAll.LOGGER.error("[MCForAll] Geyser did not accept the block {}, so Bedrock players do not see it", s, e);
                 }
             }
@@ -86,14 +74,14 @@ final class BlockBridge {
         return NonVanillaCustomBlockData.builder().namespace(mod).name(file).components(c.build()).build();
     }
 
-    private static JavaBlockState state(OwnBlock block, BlockState s, double[][] boxes, List<Object> way) throws ReflectiveOperationException {
+    private static JavaBlockState state(OwnBlock block, BlockState s, double[][] boxes) {
         OwnBlocks.Kind k = block.kind;
         JavaBoundingBox[] stops = !k.solid() ? new JavaBoundingBox[0] : Arrays.stream(boxes).map(b -> new JavaBoundingBox((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, b[3] - b[0], b[4] - b[1], b[5] - b[2])).toArray(JavaBoundingBox[]::new);
         List<String> values = new ArrayList<>();
         for (var p : s.getProperties()) values.add(p.getName() + "=" + value(s, p));
         values.sort(null);
         return JavaBlockState.builder().identifier(k.id() + (values.isEmpty() ? "" : "[" + String.join(",", values) + "]"))
-                .javaId(through(way, "getNewBlockStateId", Block.getId(s))).stateGroupId(through(way, "getNewBlockId", BuiltInRegistries.BLOCK.getId(block)))
+                .javaId(Block.getId(s)).stateGroupId(BuiltInRegistries.BLOCK.getId(block))
                 .blockHardness(k.hardness()).waterlogged(false).collision(stops).canBreakWithHand(!k.needsTool()).pistonBehavior(!k.solid() ? "destroy" : k.large() ? "block" : "normal").build();
     }
 
@@ -113,70 +101,5 @@ final class BlockBridge {
             out[i + 3] = Math.max(out[i + 3], b[i + 3]);
         }
         return out;
-    }
-
-    // ---- ViaVersion ----
-
-    private static int through(List<Object> way, String what, int id) throws ReflectiveOperationException {
-        for (Object data : way) {
-            id = (int) Class.forName("com.viaversion.viaversion.api.data.MappingData").getMethod(what, int.class).invoke(data, id);
-        }
-        return id;
-    }
-
-    /** The lists of numbers between the version of this server and that of Geyser, which from now on also know blocks of mods: those come after the blocks of the game, on both sides. */
-    private static List<Object> translate() throws ReflectiveOperationException {
-        int from = SharedConstants.getProtocolVersion(), to = (int) Class.forName("org.geysermc.geyser.network.bedrock.GameProtocol").getMethod("getJavaProtocolVersion").invoke(null);
-        if (from == to) return List.of();
-        String api = "com.viaversion.viaversion.api.";
-        Object manager = Class.forName(api + "Via").getMethod("getManager").invoke(null), protocols = Class.forName(api + "ViaManager").getMethod("getProtocolManager").invoke(manager);
-        Class<?> all = Class.forName(api + "protocol.ProtocolManager"), one = Class.forName(api + "protocol.Protocol"), database = Class.forName(api + "data.MappingDataBase");
-        List<?> path = (List<?>) all.getMethod("getProtocolPath", int.class, int.class).invoke(protocols, to, from);
-        if (path == null) throw new IllegalStateException("no way from " + from + " to " + to);
-        List<Object> out = new ArrayList<>();
-        int states = Block.BLOCK_STATE_REGISTRY.size(), blocks = BuiltInRegistries.BLOCK.size();
-        for (Object step : path.reversed()) {                        // the path goes from the player to the server, and blocks go the other way
-            Object protocol = Class.forName(api + "protocol.ProtocolPathEntry").getMethod("protocol").invoke(step);
-            all.getMethod("completeMappingDataLoading", Class.class).invoke(protocols, protocol.getClass());
-            Object data = one.getMethod("getMappingData").invoke(protocol);
-            if (!database.isInstance(data)) continue;                // nothing changed between these two
-            states = longer(database.getDeclaredField("blockStateMappings"), data, states);
-            blocks = longer(database.getDeclaredField("blockMappings"), data, blocks);
-            out.add(data);
-        }
-        return out;
-    }
-
-    /** Let one list go on after its end, up to {@code size}. Returns how long the numbers on the other side are then. */
-    private static int longer(Field field, Object data, int size) throws ReflectiveOperationException {
-        field.setAccessible(true);
-        Object old = field.get(data);
-        if (old == null) return size;
-        Class<?> mappings = Class.forName("com.viaversion.viaversion.api.data.Mappings");
-        int ends = (int) mappings.getMethod("size").invoke(old), starts = (int) mappings.getMethod("mappedSize").invoke(old), more = size - ends;
-        field.set(data, Proxy.newProxyInstance(mappings.getClassLoader(), interfaces(old.getClass()), (self, method, given) -> {
-            switch (method.getName()) {
-                case "getNewId", "getNewIdOrDefault", "contains" -> {
-                    int id = (int) given[0];
-                    if (id >= ends && id < size) return method.getName().equals("contains") ? (Object) true : (Object) (starts + id - ends);
-                }
-                case "size" -> { return size; }
-                case "mappedSize" -> { return starts + more; }
-                case "isIdentity", "isIntIdIdentity" -> { if (starts != ends) return false; }
-                default -> { }
-            }
-            try {
-                return method.invoke(old, given);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
-        }));
-        return starts + more;
-    }
-
-    private static Class<?>[] interfaces(Class<?> of) {
-        List<Class<?>> out = new ArrayList<>();
-        for (Class<?> c = of; c != null; c = c.getSuperclass()) for (Class<?> i : c.getInterfaces()) if (!out.contains(i)) out.add(i);
-        return out.toArray(Class<?>[]::new);
     }
 }

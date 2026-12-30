@@ -151,8 +151,9 @@ A project may also hold only effects, fogs or sounds.
 - `<id>-<version>+<minecraft>-server.jar` for the server: the runtime, the Bedrock pack, and the content without pictures and sounds, which only a client needs.
 - `<id>-<version>.mcpack`: that same Bedrock pack on its own.
 
-Both jars also hold every other mod they need, listed in their `included-mods.txt`: Fabric API, and for servers from 26.1 Geyser, Floodgate,
-ViaFabric and cloud. They are downloaded once. Without them: `--no-bundle`, or `bundle = false` in `mcfa.toml`. The lab does not use `dist/`, but
+Both jars also hold every other mod they need, listed in their `included-mods.txt`: Fabric API, and for servers Geyser and Floodgate,
+on the versions where Bedrock players can join. They are downloaded once. Without them, with `--no-bundle` or `bundle = false` in `mcfa.toml`, there is one jar for players and servers,
+`<id>-<version>+<minecraft>.jar`: see [one small jar](install.md#one-small-jar-for-a-website). The lab does not use `dist/`, but
 builds small files in `.mcfa/lab/`.
 
 Where they go: [install](install.md). Every [version of Minecraft](versions.md) needs its runtime. What you installed holds them all; in a copy of the source you build one with

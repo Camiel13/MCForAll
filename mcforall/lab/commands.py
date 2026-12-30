@@ -179,7 +179,8 @@ def _files(mod) -> dict:
     """The files that the lab runs."""
     from ..export.build import DIST, LAB, files
     from . import lab
-    return files(mod, DIST if (lab.remembered() or {}).get("shipped") else LAB)
+    shipped = bool((lab.remembered() or {}).get("shipped"))
+    return files(mod, DIST if shipped else LAB, whole=shipped)
 
 
 def _remember(args, world: str) -> None:

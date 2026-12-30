@@ -123,6 +123,10 @@ ember = Model("ember")
 ember.bone("ball", (0, 4, 0)).box((8, 8, 8), mat.glow("#ff9a3c"), center=(0, 4, 0))
 mod.entity("ember", ember, width=0.5, height=0.5, behavior=[b.body(shape="ball", gravity=4, drag=0, life=8, returns=True, on_hit=fx.explosion(2, strength=1, blocks=False), hit_speed=3)])
 
+comet = Model("comet")                                   # shape=None: it does not tumble, its nose goes first
+comet.bone("rock", (0, 5, 0)).box((7, 7, 9), mat.glow("#ffb45c"), center=(0, 5, -2)).box((3, 3, 9), mat.glow("#ff6a3c"), center=(0, 5, 7))
+mod.entity("comet", comet, width=0.6, height=0.6, behavior=[b.body(shape=None, gravity=4, drag=0, life=8, returns=True, on_hit=fx.explosion(2, strength=1, blocks=False), hit_speed=3)])
+
 imp = Model("imp")
 body = imp.bone("body", (0, 0, 0)).box((10, 14, 8), mat.stone("#5a3a34"), center=(0, 7, 0))
 arm = body.bone("arm", (6, 12, 0)).box((3, 10, 3), mat.stone("#6e473f"), center=(7, 7, 0)).locator("hand", (7, 2, 0))

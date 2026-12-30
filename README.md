@@ -95,9 +95,9 @@ The first build for a version of Minecraft downloads the game and takes a few mi
 |---|---|
 | Server | [Fabric Loader](https://fabricmc.net/use/server/) and the `-server.jar` |
 | Java player | [Fabric Loader](https://fabricmc.net/use/installer/) and the `-client.jar` |
-| Bedrock player | nothing, from Minecraft 26.1 |
+| Bedrock player | nothing; see [which versions](#versions) |
 
-Fabric API and Geyser are inside these files. More about ports, servers, and a world to try your mod in: [installing](docs/install.md).
+Fabric API and Geyser are inside these files. For a website such as Modrinth, `mcfa build --no-bundle` makes one small jar for players and servers without them. More about ports, servers, and a world to try your mod in: [installing](docs/install.md).
 
 ## Documentation
 
@@ -115,22 +115,24 @@ A mod is made for 26.2 unless its `mcfa.toml` says otherwise. One project can be
 <details>
 <summary>All 14 versions, and who can play</summary>
 
-| Minecraft | Java | Players |
-|---|---|---|
-| 26.4.1 | 25 | Java and Bedrock |
-| 26.4 | 25 | Java and Bedrock |
-| 26.3 | 25 | Java and Bedrock |
-| 26.2 | 25 | Java and Bedrock |
-| 26.1.2 | 25 | Java and Bedrock |
-| 26.1.1 | 25 | Java and Bedrock |
-| 26.1 | 25 | Java and Bedrock |
-| 1.21.11 | 21 | Java |
-| 1.21.10 | 21 | Java |
-| 1.21.8 | 21 | Java |
-| 1.21.5 | 21 | Java |
-| 1.21.4 | 21 | Java |
-| 1.21.3 | 21 | Java |
-| 1.21.1 | 21 | Java |
+| Minecraft | Needs Java | Java players | Bedrock players |
+|---|---|---|---|
+| 26.4.1 | 25 | ✅ | ✅ |
+| 26.4 | 25 | ✅ | ❌ |
+| 26.3 | 25 | ✅ | ✅ |
+| 26.2 | 25 | ✅ | ⭕ |
+| 26.1.2 | 25 | ✅ | ❌ |
+| 26.1.1 | 25 | ✅ | ❌ |
+| 26.1 | 25 | ✅ | ❌ |
+| 1.21.11 | 21 | ✅ | ❌ |
+| 1.21.10 | 21 | ✅ | ❌ |
+| 1.21.8 | 21 | ✅ | ❌ |
+| 1.21.5 | 21 | ✅ | ❌ |
+| 1.21.4 | 21 | ✅ | ❌ |
+| 1.21.3 | 21 | ✅ | ❌ |
+| 1.21.1 | 21 | ✅ | ❌ |
+
+✅ works. ⭕ only for players with Bedrock 26.30 to 26.52, which is what the Geyser for that version lets in. ❌ there is no Geyser for that version that shows creatures of mods.
 
 </details>
 

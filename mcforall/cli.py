@@ -77,8 +77,8 @@ def _parser() -> argparse.ArgumentParser:
         "name", nargs="?", help="one entity, item, effect or sound")
     add("logic", _logic, "what a creature can come to, without the game: how each reaction, answer and phase is reached, and what never happens", project).add_argument(
         "name", nargs="?", help="one entity")
-    add("build", _build, "write the client jar, the server jar and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
-        "--no-bundle", action="store_true", help="leave Fabric API, Geyser and other mods out, for who installs those separately")
+    add("build", _build, "write the jars and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
+        "--no-bundle", action="store_true", help="one small jar for players and servers, without Fabric API, Geyser and other mods: for a website, or who installs those separately")
     add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
         "folder", type=Path, help="the folder of that mod, with its build.gradle")
     s = add("names", _names, "find a name of the game: items, blocks, creatures, status effects, sounds, biomes and tags with this word in them", common)
@@ -305,11 +305,11 @@ def _build(args):
     whole = mod.bundle and not args.no_bundle
     games = {v: build(mod if v == mod.minecraft else load(args.root, args.detail, v), whole=whole) for v in wanted}
     for v, out in games.items():
-        lines += [f"Minecraft {v}", f"  Java players:  {out['client']}", f"  server:        {out['server']}"]
+        lines += [f"Minecraft {v}", *([f"  Java players:  {out['client']}", f"  server:        {out['server']}"] if whole else [f"  players and servers: {out['client']}"])]
     out = games[mod.minecraft]
-    lines.append(f"Bedrock pack:  {out['mcpack']} (version {'.'.join(map(str, out['pack_version']))}, also inside the server file)")
+    lines.append(f"Bedrock pack:  {out['mcpack']} (version {'.'.join(map(str, out['pack_version']))}, also inside the {'server file' if whole else 'jar'})")
     lines.append("Everything is inside: only Fabric Loader has to be installed. The list is in included-mods.txt in each file" if whole
-                 else "Fabric API must be installed too, and on a server for Bedrock players also Geyser")
+                 else "Fabric API must be installed too, and on a server for Bedrock players also the Geyser for that version of Minecraft")
     if issues:                                         # the last thing that somebody reads
         lines += verdict(issues, "build")
     result = {**out, "bundle": whole, "minecraft": {v: {"client": o["client"], "server": o["server"]} for v, o in games.items()}}

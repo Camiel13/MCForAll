@@ -1,4 +1,4 @@
-"""Puts the files of a mod together in dist/: one for Java players, one for the server, and the Bedrock pack."""
+"""Puts the files of a mod together in dist/: one jar for players and servers, or one for each with every other mod inside, and the Bedrock pack."""
 import os
 import shutil
 import subprocess
@@ -29,11 +29,12 @@ def _same_hitboxes(mod: Mod) -> None:
 
 
 def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
-    """Write three files to a folder of the project and return their paths.
+    """Write the files of a mod to a folder of the project and return their paths.
 
-    client: content and runtime, for Java players. server: the Bedrock pack, the runtime, and the content without its pictures and sounds.
+    client and server: the same jar for both, with the content, the runtime and the Bedrock pack.
     mcpack: that same pack on its own; it is the same for every version of Minecraft.
-    whole: with every other mod that they need inside, see bundle.py.
+    whole: with every other mod that they need inside, see bundle.py. A server then needs much that a player does not, so each has a jar of its own:
+    client without the Bedrock pack, server without pictures and sounds.
     """
     dist = mod.root / folder
     dist.mkdir(parents=True, exist_ok=True)
@@ -42,6 +43,7 @@ def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
     runtime = _runtime()
     pack, pack_version = bedrock_files(mod)
     mcpack, content = zip_bytes(pack), java_files(mod)
+    for_bedrock = {f"mcforall/bedrock/{mod.id}.mcpack": mcpack}
 
     def jar(side: str, content: dict[str, bytes], more: dict[str, bytes]) -> bytes:
         others = bundle.mods(side) if whole else []
@@ -49,13 +51,18 @@ def build(mod: Mod, folder: str = DIST, whole: bool = False) -> dict:
         if others:
             more = {**more, **bundle.notices(others)}
         return zip_bytes({**content, **more, **inside, "fabric.mod.json": json_bytes(mod_json(mod, side, inside), compact=False)})
-    data = {"client": jar("client", content, {}), "server": jar("server", {n: d for n, d in content.items() if _for_server(n)}, {f"mcforall/bedrock/{mod.id}.mcpack": mcpack}), "mcpack": mcpack}
-    out = files(mod, folder)
+    out = files(mod, folder, whole)
+    if whole:
+        data = {out["client"]: jar("client", content, {}), out["server"]: jar("server", {n: d for n, d in content.items() if _for_server(n)}, for_bedrock)}
+    else:
+        data = {out["client"]: jar("*", content, for_bedrock)}
+    data[out["mcpack"]] = mcpack
+    other_way = files(mod, folder, not whole).values()
     for old in dist.glob(f"{mod.id}-*"):
-        if old.suffix in (".jar", ".mcpack") and old not in out.values() and not old.name.startswith(f"{mod.id}-{mod.version}+"):
+        if old.suffix in (".jar", ".mcpack") and old not in data and (old in other_way or not old.name.startswith(f"{mod.id}-{mod.version}+")):
             old.unlink()
-    for key, path in out.items():
-        _replace(path, data[key])
+    for path, made in data.items():
+        _replace(path, made)
     return {**out, "pack_version": pack_version}
 
 
@@ -64,10 +71,11 @@ def _for_server(name: str) -> bool:
     return not name.startswith(("assets/", "mcforall/models/")) or "/lang/" in name
 
 
-def files(mod: Mod, folder: str = DIST) -> dict[str, Path]:
-    """Where the three files of a mod are, built or not."""
-    name, game = mod.root / folder / f"{mod.id}-{mod.version}", f"+{mod.minecraft}"
-    return {"client": Path(f"{name}{game}-client.jar"), "server": Path(f"{name}{game}-server.jar"), "mcpack": Path(f"{name}.mcpack")}
+def files(mod: Mod, folder: str = DIST, whole: bool = False) -> dict[str, Path]:
+    """Where the files of a mod are, built or not."""
+    name = mod.root / folder / f"{mod.id}-{mod.version}"
+    client, server = ("-client", "-server") if whole else ("", "")
+    return {"client": Path(f"{name}+{mod.minecraft}{client}.jar"), "server": Path(f"{name}+{mod.minecraft}{server}.jar"), "mcpack": Path(f"{name}.mcpack")}
 
 
 def _runtime() -> Path:

@@ -94,7 +94,7 @@ public final class McForAll implements ModInitializer {
         try {
             Class.forName("org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent");
         } catch (ClassNotFoundException e) {
-            LOGGER.warn("[MCForAll] This Geyser cannot show entities of mods, which needs Geyser 2.12 or newer: Bedrock players will not see them.");
+            LOGGER.warn("[MCForAll] This Geyser cannot show creatures of mods, so Bedrock players will not see them. Java players do. It works from Minecraft 26.2 on, with the Geyser for that version (2.11.3 or newer).");
             return;
         }
         GeyserBridge.start();
