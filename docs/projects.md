@@ -82,6 +82,7 @@ my_mod/
   bedrock-pack.lock.json  made by build, keep it in git
   dist/                   the results
   .mcfa/                  previews, photos, scene export, event log, and what the tool remembers; keep it out of git
+  .mcfa/work/             your own temporary things: scripts to try something, films, copies; the tool never touches it
 ```
 
 ```toml

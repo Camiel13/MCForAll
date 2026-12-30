@@ -18,3 +18,6 @@ names of everything as a Java class and a page about how to call it.
 `mcfa docs` shows the pages and their parts, with examples that work: start with `mcfa docs modeling` for a model that looks good. `mcfa docs <word>` reads only the part about that word. `mcfa list` shows the names of the whole API,
 `mcfa list <subject or word>` what they do, and `mcfa describe <name>` explains one: `shape`, `mat`, `rig` and `life` do most of the work for a model, and `art` for the picture of an item (`mcfa docs picture`). Keep `bedrock-pack.lock.json` in git: without it
 Bedrock players keep an old pack.
+
+Keep this folder tidy. `.mcfa/` is for everything that is not the mod: the tool keeps its own things there, and what you make along the way goes in `.mcfa/work/`: scripts to try something, films, pictures,
+copies, notes. Nothing of it gets into git or into the finished files. Remove it when the work is done. A script that stays useful goes in `tools/`.
