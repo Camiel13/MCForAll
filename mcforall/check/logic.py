@@ -72,7 +72,7 @@ def _event(mod: Mod, b: Behavior) -> str:
     if b.type in ("mcforall:talk", "mcforall:trade") or p["event"] == "used":
         return "used" + (f" with {_plain(mod, p['item'][0])}" + (f" ×{p['cost']}" if p.get("use") == "consume" and p["cost"] > 1 else "") if p["item"] else "")
     return {"dying": "a blow that would kill it", "low": f"health below {p.get('below', 0.5):.0%}", "every": f"after {p.get('every', 0):g} s", "near": "a player comes near", "away": "the last player leaves", "kill": "kills somebody",
-            "target": "gets an enemy", "calm": "has no enemy any more", "spawn": "appears", "day": "it becomes day", "night": "it becomes night", "hit": "hits something", "when": f"when {p['when']}"}.get(p["event"], p["event"])
+            "target": "gets an enemy", "calm": "has no enemy any more", "spawn": "appears", "day": "it becomes day", "night": "it becomes night", "hit": "hits something", "battered": f"loses {p.get('lost', 0.1):.0%} of its health in {p.get('during', 3):g} s", "when": f"when {p['when']}"}.get(p["event"], p["event"])
 
 
 class _Play:

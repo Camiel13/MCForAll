@@ -89,19 +89,23 @@ class Blast(Part):
     """What an effect does to the world. damage: in the middle; at the edge of the radius a fifth of that is left, and blocks give cover.
     even: the same damage everywhere within the radius, such as for a trap or a floor that burns.
     radius: in blocks. blocks: makes a crater (off by default): each block holds out as long as vanilla says, and nothing
-    breaks while the game rule mobGriefing is off. fire: leaves fire behind, by the same rule."""
+    breaks while the game rule mobGriefing is off. fire: leaves fire behind, by the same rule.
+    knockback: how hard it pushes away from the middle, less towards the edge. lift: how fast it throws everybody up who sees it, in blocks per second: 8 is about two blocks high. Who stands on the ground is
+    held by it, so without lift a push gets them no further than a few blocks. With it the push itself goes level, also when the middle is over their heads."""
     kind = "blast"
+    LIMITS = {"lift": (0, 60)}
     damage: float = 10.0
     radius: float = 4.0
     knockback: float = 1.0
     blocks: bool = False
     fire: bool = False
     even: bool = False
+    lift: float = 0.0
 
 
 @dataclass
 class Rubble(Part):
-    """Pieces of blocks that fly away: of what lies around the place, or of `block`. They tumble, bounce, lie still and
+    """Pieces of blocks that fly away: of what lies around the place, or of `block`. Where nothing lies within five blocks, high in the air, no pieces come. They tumble, bounce, lie still and
     shrink away; they never drop anything and are never put back.
 
     count: how many, up to 64. speed: blocks per second. life: seconds. block: such as "minecraft:glass". size: in blocks,

@@ -1,7 +1,9 @@
 package mcforall.runtime.behavior;
 
 import com.google.gson.JsonElement;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import mcforall.runtime.CarriedMob;
 import net.minecraft.world.InteractionHand;
@@ -17,19 +19,23 @@ import net.minecraft.world.level.storage.ValueOutput;
  * When something happens it does an {@link Act}. {@code event}: "used" (a player uses {@code item} on it), "hurt", "kill",
  * "target" and "calm" (it gets an enemy, and has none any more), "low" (less than the share {@code below} of its health),
  * "near" and "away" (a player comes within {@code within} blocks, and the last one leaves), "spawn" (once in its life),
- * "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), "hit" (a body hits something faster than {@code over} blocks per second, or a creature somebody with {@link Collide}),
+ * "battered" (it lost the share {@code lost} of its health in {@code during} seconds), "every" ({@code every} seconds), "day", "night", "when" (what {@code when} says becomes true), "hit" (a body hits something faster than {@code over} blocks per second, or a creature somebody with {@link Collide}),
  * and "dying" (a blow takes its last health, and it goes on). {@code steps}: others to do, of which it does one each time.
  */
 final class On implements Behavior {
+    private record Loss(int at, double share) {}
+
     private final String event, when, use, key;
     private final Names.Items item;
-    private final double within, below, chance, over;
-    private final int every, cooldown, cost;
+    private final double within, below, chance, over, lost;
+    private final int every, cooldown, cost, during;
     private final Act act;
     private final List<Act> either = new ArrayList<>();    // one of these each time, and not the same twice in a row
     private int left, ready, took = -1;
     private Boolean was;
-    private Player last;                                   // who was near
+    private Player last;                                   // who was near, or who hit it last
+    private final Deque<Loss> losses = new ArrayDeque<>();
+    private float had = -1;                                // its health a tick ago
 
     On(CarriedMob mob, Behaviors.Params p) {
         event = p.text("event", "");
@@ -40,6 +46,8 @@ final class On implements Behavior {
         within = Behaviors.clampFinite(p.number("within", 8), 8, 0.5, 64);
         below = Behaviors.clampFinite(p.number("below", 0.5), 0.5, 0, 1);
         over = Behaviors.clampFinite(p.number("over", 5), 5, 0, 200);
+        lost = Behaviors.clampFinite(p.number("lost", 0.1), 0.1, 0, 1);
+        during = (int) Math.max(1, Math.round(Behaviors.clampFinite(p.number("during", 3), 3, 0.05, 600) * 20));
         chance = Behaviors.clampFinite(p.number("chance", 1), 1, 0, 1);
         every = Math.max(1, (int) Math.round(Behaviors.clampFinite(p.number("every", 30), 30, 0.05, 86400) * 20));
         cooldown = (int) Math.round(Behaviors.clampFinite(p.number("cooldown", 0), 0, 0, 86400) * 20);
@@ -80,6 +88,7 @@ final class On implements Behavior {
     @Override
     public void hurt(CarriedMob mob, DamageSource source, float amount) {
         if (event.equals("hurt")) go(mob, source.getEntity() instanceof Player p ? p : null);
+        if (event.equals("battered")) last = source.getEntity() instanceof Player p ? p : null;
     }
 
     /** Once, or again after its cooldown. */
@@ -120,6 +129,7 @@ final class On implements Behavior {
             case "target" -> turns(mob, mob.getTarget() != null, false, mob.getTarget() instanceof Player p ? p : null);
             case "calm" -> turns(mob, mob.getTarget() == null, true, null);
             case "low" -> turns(mob, mob.getHealth() < below * mob.getMaxHealth(), false, null);
+            case "battered" -> battered(mob);
             case "day" -> turns(mob, day(mob), day(mob), null);
             case "night" -> turns(mob, !day(mob), !day(mob), null);
             case "near", "away" -> {
@@ -134,6 +144,17 @@ final class On implements Behavior {
             case "when" -> turns(mob, mob.holds(when), false, null);
             default -> {}
         }
+    }
+
+    /** What it lost in so many seconds, whatever took it. What it gets back meanwhile does not count. */
+    private void battered(CarriedMob mob) {
+        float now = mob.getHealth();
+        if (had > now) losses.add(new Loss(mob.tickCount, (had - now) / Math.max(1, mob.getMaxHealth())));
+        had = now;
+        losses.removeIf(l -> mob.tickCount - l.at() >= during);
+        if (losses.isEmpty() || losses.stream().mapToDouble(Loss::share).sum() < lost - 1e-6 || !may(mob, last)) return;
+        losses.clear();
+        go(mob, last);
     }
 
     /** Do it when something becomes true. {@code first}: how it counts before the first look. */

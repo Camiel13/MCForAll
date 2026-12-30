@@ -8,7 +8,7 @@ import net.minecraft.world.entity.player.Player;
 
 import java.util.List;
 
-/** It has peace with some creatures: they never fight it, it never fights them, and its blows spare them. {@code LivingEntityMixin} keeps the creatures of the game to it. */
+/** It has peace with some creatures: they never fight it, it never fights them, and its blows and blasts spare them. {@code LivingEntityMixin} keeps the creatures of the game to it. */
 public final class Peace implements Behavior {
     private final Names.Kinds with;
     private final boolean monsters, animals, any;
@@ -23,9 +23,9 @@ public final class Peace implements Behavior {
     }
 
     public boolean with(CarriedMob mob, Entity e) {
-        if (!(e instanceof LivingEntity) || e == mob) return false;
-        if (with.has(e)) return true;
-        if (e instanceof Player) return false;
+        if (e == mob) return false;
+        if (with.has(e)) return true;                      // also a thing, such as the crystal that heals it
+        if (!(e instanceof LivingEntity) || e instanceof Player) return false;
         MobCategory c = e.getType().getCategory();
         return any || monsters && c == MobCategory.MONSTER || animals && c != MobCategory.MONSTER && c != MobCategory.MISC;
     }

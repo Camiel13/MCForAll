@@ -28,6 +28,7 @@ final class Feed implements Behavior {
     private final float heal, loses;
     private final int every;
     private final String when, clip;
+    private final boolean breaks;                          // its clip ends what it was busy with
     private final Identifier ray, effect;
     private final SoundEvent sound;
     private Entity from;
@@ -41,6 +42,7 @@ final class Feed implements Behavior {
         every = (int) Math.max(1, Math.round(Behaviors.clampFinite(p.number("every", 1), 1, 0.05, 600) * 20));
         when = p.text("when", null);
         clip = p.text("clip", null);
+        breaks = p.flag("breaks", true);
         ray = Deed.id(p.json(), "ray");
         effect = Deed.id(p.json(), "effect");
         sound = Life.sound(p.json().get("sound"));
@@ -81,7 +83,7 @@ final class Feed implements Behavior {
         Vec3 middle = mob.getBoundingBox().getCenter();
         if (effect != null) Effects.play(level, effect, middle, new Vec3(0, 1, 0), 1f, mob);
         if (sound != null) Sounds.play(level, sound, middle, SoundSource.HOSTILE, 1f, 1f, p -> true);
-        if (clip != null) mob.play(clip);
+        if (clip != null && (breaks || mob.action() == null)) mob.play(clip);
     }
 
     @Override

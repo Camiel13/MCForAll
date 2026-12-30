@@ -28,7 +28,7 @@ public sealed interface Part {
     /** Real light on the blocks around it. {@code ahead}: how far in front of the effect. */
     record Glow(float start, int level, float seconds, float ahead) implements Part {}
 
-    record Blast(float start, float damage, float radius, float knockback, boolean blocks, boolean fire, boolean even) implements Part {}
+    record Blast(float start, float damage, float radius, float knockback, boolean blocks, boolean fire, boolean even, float lift) implements Part {}
 
     /**
      * Pieces of blocks that fly away. {@code size}: the smallest and the largest. {@code rough}: how uneven, 0 is a cube. {@code spin}: degrees per

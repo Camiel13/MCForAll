@@ -364,15 +364,16 @@ public final class Effects {
         for (Entity e : level.getEntities(source, AABB.ofSize(at, radius * 2, radius * 2, radius * 2))) {
             double far = Math.min(Math.sqrt(e.distanceToSqr(at)), Math.sqrt(e.getBoundingBox().distanceToSqr(at)) + LARGE) / radius;
             if (far >= 1 || e.isSpectator() || e instanceof net.minecraft.world.entity.player.Player p && p.isCreative() || source != null && (e.isPassengerOfSameVehicle(source) || source.hasIndirectPassenger(e))
-                    || source instanceof mcforall.runtime.CarriedMob m && e instanceof LivingEntity l && m.peace(l)) continue;
+                    || source instanceof mcforall.runtime.CarriedMob m && m.peace(e)) continue;
             float seen = ServerExplosion.getSeenPercent(at, e);
             float hit = (float) ((blast.even() ? 1 : 1 - far * 0.8) * seen);
             if (blast.damage() > 0 && hit > 0) e.hurtServer(level, damage, blast.damage() * hit);
-            Vec3 away = e.getEyePosition().subtract(at);
+            Vec3 away = e.getEyePosition().subtract(at).multiply(1, blast.lift() > 0 ? 0 : 1, 1);           // up is what lift says: from above it would press them into the ground
             if (away.lengthSqr() > 1e-4) {
                 double push = blast.knockback() * (1 - far) * seen
                         * (e instanceof LivingEntity l ? 1 - l.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.EXPLOSION_KNOCKBACK_RESISTANCE) : 1);
                 e.push(away.normalize().scale(push));
+                if (blast.lift() > 0) e.setDeltaMovement(e.getDeltaMovement().x, Math.max(e.getDeltaMovement().y, blast.lift() / 20 * seen), e.getDeltaMovement().z);
                 e.hurtMarked = true;
             }
         }

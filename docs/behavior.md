@@ -47,7 +47,7 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.crowd(more=0.75)`: a boss that is a match for one player and for ten: the more of them take part, the less a blow takes off. The bar does not jump when somebody comes, and everybody's blows count.
 - `b.toughen(after=4, within=1.5, to=0.25)`: who hits it many times in a row gets less out of that: see [below](#it-takes-hold-and-does-not-let-itself-be-beaten).
 - `b.might(pierce=0.5, most=0.85)`: how hard all that comes from it lands: partly through armor, and never enough to kill who is unhurt: see [below](#harder-to-get-away-from).
-- `b.peace("enderman")`: those never fight it and it never hurts them, also not by accident. For a boss that shares its home with monsters of the game.
+- `b.peace("enderman")`: those never fight it and it never hurts them, also not by accident. For a boss that shares its home with monsters of the game. A thing works too: with `b.peace("end_crystal")` its own blasts do not break the crystals that heal it.
 - `b.feed("end_crystal", heal=2)`: it draws strength from something near until somebody breaks that, a crystal, a totem or a priest: see [below](#what-gives-it-strength).
 - `b.count("end_crystal", "crystals", within=90)` and `b.bar("Crystals {crystals}/10", "crystals", 10)`: how many of something are left, on the screen of everybody near: see [below](#what-gives-it-strength).
 - `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
@@ -249,13 +249,17 @@ What the clip shows, such as smoke from a mouth, stays in the clip: `clip.effect
 
 ### Harder to get away from
 
-Who keeps running leaves most blows behind. Four things change that, and each of them still has an answer that a player can find:
+Who keeps running leaves most blows behind. These change that, and each of them still has an answer that a player can find:
 
 - **It leads**: `at("aim", to="spot", again=True, lead=0.8)` takes the place where they will be 0.8 seconds later when they go on like that. Running straight on does not help, and turning does.
 - **It chases**: `at("fire", to="spot", chase=4.8, until="out", ...)` lets the spot go after them at 4.8 blocks per second, for a ray that follows over the ground. A player walks 4.3 and sprints 5.6, so they have to run, or get behind something.
 - **It seeks**: `b.body(seeks=60)` lets what is thrown bend towards its target, 60 degrees per second. Once it is past them it goes straight on: stepping aside late works, and early does not.
 - **It is felt**: in good armor a blow of 10 is a scratch, and a blow that is felt there kills who wears nothing. `b.might(pierce=0.6, most=0.85)` lets 60% of what armor and enchantments would stop through, and takes no more than 85% of somebody's full health at once, and with `within=2.5` no more than that in 2.5 seconds. It counts for its blows,
   what it throws, its blasts and its breath.
+- **It comes down where it is seen**: `at("fire", to="look", every=0.15, until="out", radius=2, damage=3, effect="lands")` is for the first block that the locator `at` looks at, within the range of the attack. Fire out of a mouth hurts there and nowhere else, whatever way the neck
+  bends and however fast it flies. Give the breath itself `fx.fire_breath(..., inherit=0)`, so that its flames go exactly there too. With `line=True` also who stands in the stream is hurt. A head looks no more than 45 degrees down, so what flies eight blocks high needs a `range` from eight blocks on.
+- **It throws them off**: `b.on("battered", lost=0.15, during=3, cooldown=8, breaks=False, effect=...)` happens when it lost that share of its health in so many seconds, whoever did it. With an `fx.Blast` in the effect everybody around it is thrown back (`lift=8` takes them off the ground, which would hold them), so that nobody can
+  go on hitting it without end. `breaks=False` lets it finish an attack that it is busy with: then only its clip is left out.
 
 A leap in the air goes through its target and sweeps up again. `above=3` lets it end three blocks over them, and it stays there: something with wings that does not touch the ground.
 What a [mind](mind.md) sends to a place right over the ground, `me.go((x, me.ground(place).y + 2, z))`, hangs there as well, whatever `low` says.
@@ -289,6 +293,7 @@ death.on_purpose("ground")
 physics.collapse(death, [eye, *plates], start=1.0, burst=5, spin=300)
 
 spits = m.clip("spits", 1.2).rotate(eye, {0: (0, 0, 0), 0.4: (12, 0, 0), 0.5: (-14, 0, 0), 1.2: (0, 0, 0)}).mark("shot", 0.5)
+scorch = m.clip("scorch", 2.6, look=1).mark("fire", 0.6).mark("out", 2.2).effect(fx.fire_breath("soul", length=14, width=0.7, inherit=0), "pupil", 0.6, 2.2)
 ray = m.clip("ray", 3.2).mark("aim", 0.1).mark("fire", 1.0).mark("out", 2.8).effect(fx.gather("glow", "#8affd0", radius=1.5, seconds=0.9), "pupil", 0.1)
 stoop = m.clip("stoop", 2.0).mark("aim", 0.05).mark("dive", 0.8).mark("hit", 1.4)
 
@@ -297,6 +302,8 @@ mod.entity("warden_eye", m, width=1, height=1.4, health=30, look=eye, behavior=[
     b.attack("spits", b.at("shot", throw="bolt", speed=16), at="pupil", range=(5, 24), cooldown=4, where="air"),
     b.attack("ray", b.at("aim", to="spot", again=True, lead=0.5, effect=fx.warn(1.4, 0.9)),
              b.at("fire", to="spot", chase=4.8, until="out", every=0.2, at="pupil", line=True, radius=0.9, damage=5, ray=fx.ray("#8affd0", seconds=0.25)), at="pupil", range=(4, 20), cooldown=8, where="air"),
+    b.attack("scorch", b.at("fire", to="look", every=0.2, until="out", line=True, radius=1.4, damage=3, burn=2, effect=fx.burst("flame", ["#d8fff4", "#59e0c8", "#1c5a6e"], 6, size=0.7, speed=3)), at="pupil", range=(8, 18), cooldown=6, where="air"),
+    b.on("battered", lost=0.3, during=2, cooldown=6, breaks=False, effect=fx.wave(5) + fx.Effect(blast=fx.Blast(damage=3, radius=5, knockback=1.5, lift=8, even=True)), at="pupil"),
     b.attack("stoop", b.at("aim", to="spot", again=True, lead=0.8, effect=fx.warn(3, 1.35)), b.at("dive", leap=True, to="spot", above=1.5, until="hit"),
              b.at("hit", to="self", radius=3.5, damage=9, push=12, lift=5, effect=fx.wave(3.5)), range=(3, 20), cooldown=7, where="air")])
 ```
@@ -464,7 +471,7 @@ mod.entity("shaman", m, width=0.7, height=1.8, health=120, look=head, behavior=[
     b.on("when", when="totems==0", effect=fx.title(bar="Nothing feeds it any more", radius=24))])
 ```
 
-- The nearest one feeds it, one at a time, and `ray` shows from where. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with.
+- The nearest one feeds it, one at a time, and `ray` shows from where. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with; `breaks=False` leaves the clip out then, so that it does what it announced.
 - Tell players what is left. `b.count(on, number, within)` keeps a number at how many there are around the place where it came into the world, or its `b.home`, wherever it is itself. `b.bar(text, value, most)` shows a number of a
   creature at the top of the screen, below the bar of `b.boss` when it stands after it in the list. The numbers in its text are its own, `{totems}`, or of who reads it, `{score.tasks}`. `when="totems>=1"` takes it away after the last one.
 - `b.crowd(more, within, stays)`: who is in creative or only watches does not count, and who left or died counts for two minutes more. Its own damage stays the same: give it attacks with `each=` for more to do.

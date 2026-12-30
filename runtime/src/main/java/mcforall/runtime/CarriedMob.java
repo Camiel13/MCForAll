@@ -663,7 +663,7 @@ public class CarriedMob extends PathfinderMob {
     }
 
     /** Whether this one leaves it alone, and it that one, whatever happens. */
-    public boolean peace(LivingEntity e) {
+    public boolean peace(Entity e) {
         return peace != null && peace.with(this, e);
     }
 

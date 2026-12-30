@@ -108,6 +108,11 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         return new Deed(effect, at, ray, sound, 0, 0, 0, List.of(), 0, 0, toss, speed, spread, summon, count, most, teleport, run, radius);
     }
 
+    /** The same where there is no ground to do it on: nothing shows there, and only who is on the way feels it. */
+    public Deed nowhere() {
+        return new Deed("spot".equals(at) ? null : effect, at, ray, sound, damage, heal, burn, inflict, push, lift, toss, speed, spread, null, count, most, false, null, radius);
+    }
+
     /** What it does to those whom it reaches, and nothing else, with another radius. */
     public Deed ring(double radius) {
         return new Deed(null, at, null, null, damage, heal, burn, inflict, push, lift, null, speed, spread, null, count, most, false, null, radius);

@@ -420,7 +420,7 @@ def _attacks(t, mod: Mod, kind: str, e):
                 said[f"{s['marks'][0]}: leaps"] = lambda: trial.place(ME)[1] > G + 0.25
                 said[f"{s['until']}: lands there"] = lambda up=f"{s['marks'][0]}: leaps": up not in late and (q := trial.place(ME))[1] < floor and math.dist(q[::2], trial.place(OTHER)[::2]) < e.width + 1.5
             if s.get("climb"):
-                said[f"{s['marks'][0]}: climbs"] = lambda up=s["climb"], high=high: max((y - high[0]) / up for y in high) > 0.4
+                said[f"{s['marks'][0]}: {'climbs' if s['climb'] > 0 else 'sinks'}"] = lambda up=s["climb"], high=high: max((y - high[0]) / up for y in high) > 0.4 or up < 0 and min(high) < min(high[0] - 0.4, G + 1)          # down as far as the ground lets it
             if s["dash"]:
                 said[f"{s['marks'][0]}: dashes"] = lambda: math.dist(trial.place(ME), start) > 1
             if s["flag"]:
@@ -476,6 +476,8 @@ def _keeps_peace(t, kind: str, e):
     _summon(kind)
     if not trial.until(lambda: _there() and trial.passed(f"execute if entity {OTHER}"), 3):
         t.check(f"{who} is there to have peace with", False)
+        return
+    if not trial.passed(f"execute if entity {OTHER} if data entity {OTHER} Health"):                     # a thing fights nobody
         return
     if any(b.type == "mcforall:mind" for b in e.behavior):
         trial.cmd(f"mcfa mind {ME} false")
@@ -919,6 +921,8 @@ def _reacts(t, mod, kind, e, at):
             time.sleep(0.3)
         _happens(mod, event, p, e, at)
         said = _seen(mod, e, kind, b, p, flags)
+        if event == "when" and any(c.type == "mcforall:count" and c.params["number"] in ir.asked(when)[1] for c in e.behavior):          # it counts for itself, and puts right what was set here: once more until it saw it
+            said = {what: test and (lambda test=test: test() or (_meet(when), False)[1]) for what, test in said.items()}
         if event == "dying" and not p["gone"] and not p["become"]:
             done = time.monotonic() + 1.5                  # who dies lies there for a second. No sleep in the check itself: a short clip would be over
             said["lives"] = lambda: time.monotonic() > done and trial.number(ME, "Health") >= 1
@@ -1028,6 +1032,8 @@ def _happens(mod, event, p, e, at):
         trial.cmd(f"damage {ME} 100000 minecraft:mob_attack by {lab.VIEWER}")
     elif event == "low":
         trial.cmd(f"data merge entity {ME} {{Health:{max(0.5, e.health * p['below'] - 0.5)}f}}")
+    elif event == "battered":
+        trial.cmd(f"data merge entity {ME} {{Health:{max(0.5, e.health * (1 - 1.1 * p['lost']) - 0.5)}f}}")
     elif event == "near":
         trial.tp(lab.VIEWER, at[0], G, at[2] - max(1.0, min(e.width / 2 + 1, p["within"] - 0.5)))
     elif event == "away":
@@ -1669,6 +1675,11 @@ def _effects(t, mod: Mod):
         shown = trial.until(lambda: lab.client_view()["effects_started"] > before, 2, 0.05) if effect.emitters else True
         flies = trial.until(lambda: _status()["rubble"] > 0, 2, 0.05) if effect.of(Rubble) else True
         t.check(name, bool(shown and flies), "" if shown and flies else "no particles" if not shown else "no rubble")
+    loose = next((n for n in names if mod.effects[n].of(Rubble) and all(r.block is None for r in mod.effects[n].of(Rubble))), None)
+    if loose:
+        trial.until(lambda: _status()["rubble"] == 0, 20, 0.3)
+        trial.cmd(f"mcfa effect {mod.id}:{loose} 0.5 {G + 60} 0.5")
+        t.check(f"{loose} high in the air breaks no blocks that are not there", trial.until(lambda: _status()["rubble"] > 0, 1.5, 0.05) is None, _status()["rubble"])
     _screens(t, mod, [n for n in names if any(p.SCREEN for p in mod.effects[n].parts)])
     longest = max(max([e.lasts(), *(r.start + r.life for r in e.of(Rubble))]) for e in (mod.effects[n] for n in names))
     for name in names:

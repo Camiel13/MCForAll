@@ -29,7 +29,7 @@ final class Act {
     private static final int AROUND = 32;
 
     private final String clip, at, flag, toggle, run, variant;
-    private final boolean stay;
+    private final boolean stay, breaks;                    // breaks: its clip ends what it was busy with
     private final Identifier effect, summon, become, earn, opens;
     private final SoundEvent sound;
     private final Life.Drop drop;
@@ -44,6 +44,7 @@ final class Act {
         JsonObject json = p.json();
         clip = p.text("clip", null);
         stay = p.json().has("stay") && p.json().get("stay").getAsBoolean();
+        breaks = p.flag("breaks", true);
         at = p.text("at", null);
         flag = p.text("flag", null);
         toggle = p.text("toggle", null);
@@ -82,7 +83,7 @@ final class Act {
         Words.tell(say, who, who);
         mcforall.runtime.Advances.earn(who, earn);
         if (opens != null) mcforall.runtime.Menus.ask(who, opens);
-        if (clip != null && mob.play(clip) && stay) mob.stay(clip);
+        if (clip != null && (breaks || mob.action() == null) && mob.play(clip) && stay) mob.stay(clip);
         if (sound != null) mob.playSound(sound, 1f, 0.95f + level.getRandom().nextFloat() * 0.1f);
         if (heal > 0) mob.heal((float) heal);
         Vec3 from = at == null ? null : mob.locator(at);

@@ -107,7 +107,7 @@ mod.entity("moth_queen", m, width=2, height=1.6, health=250, replaces="ender_dra
 
 - **Events**: `used` (a player uses `item` on it; `"empty"` is a bare hand), `hurt`, `kill`, `target` and `calm` (it gets an enemy, it has none any
   more), `low` (health below the share `below`), `near` and `away` (a player comes `within` so many blocks, the last one leaves), `spawn`, `every`
-  so many seconds, `day` and `night`, `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, `when`: what `when=` says becomes true, and
+  so many seconds, `day` and `night`, `battered`: it lost the share `lost` of its health in `during` seconds ([an example](behavior.md#harder-to-get-away-from)), `hit`: something with [physics](physics.md) hits anything faster than `over` blocks per second, `when`: what `when=` says becomes true, and
   `dying`: [a blow would kill it, and does not](#not-dead-yet).
 - **What it does**: `clip`, `effect`, `sound`, `flag` or `toggle`, `add` or `set` a [number](#what-it-remembers), `drop`, `heal`, `summon` with `count` and `most`, `variant` to look like another of its [variants](#not-all-the-same-and-young-ones), `become` another entity of the mod (a chest that bites, a troll that turns to stone), `gone=True` to
   disappear, or `run` a command such as `"effect give @p speed 10"`. For `used`, `use="consume"` takes the item and `"wear"` wears it down, by `cost`.

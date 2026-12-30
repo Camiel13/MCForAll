@@ -27,13 +27,14 @@ import java.util.Set;
 final class Cast extends Attack {
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final double RUNS = 0.45;               // blocks per tick: nobody is led further than who sprints and jumps
-    private static final double MOST = 4, FASTEST = 2.4;   // blocks per tick that a leap may go at, and a stoop through the air
+    private static final double MOST = 4, FASTEST = 3.6;   // blocks per tick that a leap may go at, and a stoop through the air: it has to be down at its mark, also from high up
     private static final double LEVELS = 0.7;              // of the time of a dive, in which it is down: it comes out of it along the ground, and not in one tick
 
     /** {@code every}: ticks between two times, or 0 for once. {@code leap}: it is at that place at the mark {@code until}. {@code dash}: blocks per tick. {@code climb}: blocks up. {@code each}: for
      * every player within so many blocks, or 0 for its enemy alone. {@code wave}: blocks per tick that the {@code ring}, what others feel of it, runs out over the ground. {@code cone}: degrees in front
      * of it, 0 is all around. {@code again}: the spot is where its enemy is now. {@code hold}: the locator at which it holds whom it reaches.
-     * {@code lead}: seconds that its enemy goes on to the new spot. {@code chase}: blocks per tick that the spot goes after them. {@code above}: blocks over its target that a leap through the air ends. */
+     * {@code lead}: seconds that its enemy goes on to the new spot. {@code chase}: blocks per tick that the spot goes after them. {@code above}: blocks over its target that a leap through the air ends.
+     * {@code to}: "look" is the first block that its locator looks at. */
     private record Step(List<String> marks, String until, int every, String to, String from, boolean leap, double dash, double climb, String flag, String fly, boolean holds, Deed deed,
                         double ahead, double aside, boolean line, boolean cover, double each, double wave, Deed ring, double cone, boolean again, String hold,
                         double lead, double chase, double above) {
@@ -230,7 +231,7 @@ final class Cast extends Attack {
     private void run(CarriedMob mob, ServerLevel level, Step s, Set<LivingEntity> done) {
         for (Deed.Aim to : aims(mob, s)) {
             Deed.Aim hand = hand(mob, s, to);
-            s.deed().run(mob, level, to, hand, done, reach(mob, s, hand));
+            (s.to().equals("look") && looks(mob, s).getType() != HitResult.Type.BLOCK ? s.deed().nowhere() : s.deed()).run(mob, level, to, hand, done, reach(mob, s, hand));
             if (s.wave() > 0) rings.add(new Ring(s, to.who() == mob ? floor(mob, mob.position(), 1) : to.at(), ahead(mob)));
         }
     }
@@ -410,6 +411,10 @@ final class Cast extends Attack {
             return new Deed.Aim(s.line() ? before(mob, from, at.add(0, s.deed().radius(), 0)) : at, new Vec3(0, 1, 0), null);
         }
         if (s.to().equals("self")) return new Deed.Aim(from, mob.getViewVector(1f), mob);
+        if (s.to().equals("look")) {
+            BlockHitResult seen = looks(mob, s);
+            return new Deed.Aim(seen.getLocation(), seen.getType() == HitResult.Type.BLOCK ? Vec3.atLowerCornerOf(seen.getDirection().getUnitVec3i()) : UP, null);
+        }
         if (s.to().equals("spot")) return new Deed.Aim(s.line() ? before(mob, from, spot) : spot, new Vec3(0, 1, 0), null);
         LivingEntity t = who != null ? who : target(mob);
         Vec3 view = looker(mob).getViewVector(1f);
@@ -417,6 +422,14 @@ final class Cast extends Attack {
         BlockHitResult wall = mob.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
         if (wall.getType() == HitResult.Type.BLOCK) return new Deed.Aim(wall.getLocation(), Vec3.atLowerCornerOf(wall.getDirection().getUnitVec3i()), null);
         return new Deed.Aim(to, t == null ? view : to.subtract(from).normalize(), t);
+    }
+
+    /** The first block that its locator looks at, no further than it reaches. */
+    private BlockHitResult looks(CarriedMob mob, Step s) {
+        String by = s.from() != null ? s.from() : at;
+        Vec3 from = origin(mob, s), way = by == null ? null : mob.locatorDirection(by);
+        if (!Behaviors.finite(way) || way.lengthSqr() < 1e-6) way = mob.getViewVector(1f);
+        return mob.level().clip(new ClipContext(from, from.add(way.normalize().scale(far)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob));
     }
 
     private static Deed.Reach reach(CarriedMob mob, Step s, Deed.Aim hand) {

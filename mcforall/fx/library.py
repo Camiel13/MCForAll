@@ -60,15 +60,16 @@ def _many(count: float) -> float:
 
 
 @_any_order
-def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=None) -> Effect:
+def fire_breath(palette="fire", length: float = 9.0, width: float = 1.0, sound=None, inherit: float = 1.0) -> Effect:
     """A stream of fire from wherever it is put: a white-hot core, flames that grow and cool, smoke, embers and a glow.
 
     palette: a name from fx.PALETTES or six colors. length: how far it reaches, in blocks. width: 1 is about three blocks
-    wide at the end. sound: plays at the start.
+    wide at the end. sound: plays at the start. inherit: how much of the speed of whoever breathes it goes along with the flames, 1 is as usual. With 0 they go exactly where the mouth points at that
+    moment, also out of something that flies fast: for fire that has to come down where `behavior.at(..., to="look")` says.
     """
     core, hot, middle, dark, smoke, _ = _palette(palette)
     v, w = length * 2.0, width
-    return Effect([replace(e, rises=False) for e in (
+    return Effect([replace(e, rises=False, inherit=e.inherit * inherit) for e in (
         particles("puff", film="life", rate=_many(14), start=0.12, spread=8 * w, ahead=length * 0.12, speed=(v * 0.6, v * 0.85), drag=1.9, gravity=-2.2,
                   life=(0.9, 1.6), size={0: 0.4 * w, 1: 2.4 * w}, color={0: (smoke, 0), 0.3: (smoke, 0.6), 1: (smoke, 0.4)},
                   spin=60, collide=True, inherit=0.5),

@@ -219,7 +219,8 @@ mod.entity("keg", keg, width=0.5, height=0.65, health=4, on_death="mine")
 - **Phases**: `flash`, `fireball`, `shockwave`, `debris`, `sparks`, `smoke`, `embers`, and `scorch`, a burnt spot that stays on the ground, steps and walls for a while and only comes when you name it:
   `phases=fx.PHASES`. Choose with `phases=`, or make one with `fx.phase(name, size)`.
   Effects add up with `+`, and `.after(seconds)` lets one come later, with its light, its shake and its damage.
-- **Rubble**: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
+- **Rubble** is of the blocks that lie there, and high in the air there is none: `rubble=8`, or `fx.Rubble(...)` for its size, spin and material. See [physics](physics.md).
+- **Thrown back**: `knockback` pushes away from the middle, and who stands on the ground is soon held by it. `lift=8` throws them two blocks up as well, and then they fly: `fx.Blast(damage=4, radius=8, knockback=2, lift=8)`.
 - **Damage** is strongest in the middle and less behind cover: what cannot see the middle gets less, or nothing. At the edge a fifth of it is left. Something large feels it against its side too, however far that is from its feet. For the same damage everywhere within the radius, put your own on it: `fx.Effect([], blast=fx.Blast(damage=8, radius=3, even=True))`, or use a
   [step of an attack](behavior.md#an-attack-of-your-own) with a `radius`.
 - **Craters** are off. With `blocks=True` hard blocks resist as they do in vanilla, and nothing breaks while the game rule `mob_griefing` is off, whoever set it off.

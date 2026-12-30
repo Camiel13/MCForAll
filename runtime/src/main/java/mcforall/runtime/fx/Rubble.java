@@ -11,7 +11,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -54,6 +53,7 @@ public final class Rubble extends Display.BlockDisplay {
     public static void scatter(ServerLevel level, Part.Rubble r, Vec3 at, Vec3 forward, float scale) {
         RandomSource random = level.getRandom();
         List<BlockState> found = blocks(level, r, at);
+        if (found.isEmpty()) return;                          // up in the air there is nothing to break
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         Vec3 side = Math.abs(way.y) > 0.99 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0).cross(way).normalize(), up = way.cross(side);
         boolean bedrock = level.players().stream().anyMatch(p -> p.distanceToSqr(at) < 96 * 96 && Effects.other().knows(p));
@@ -88,21 +88,26 @@ public final class Rubble extends Display.BlockDisplay {
         return 1 - r.rough() * random.nextFloat();
     }
 
-    /** The block of the effect, or whole blocks from around the place. */
+    /** The block of the effect, or whole blocks from around the place; none when there are none. */
     private static List<BlockState> blocks(ServerLevel level, Part.Rubble r, Vec3 at) {
         List<BlockState> found = new ArrayList<>();
         if (r.block() != null) {
             found.add(BuiltInRegistries.BLOCK.getValue(Part.id(r.block())).defaultBlockState());
             return found;
         }
+        around(level, at, 2, found);
+        if (found.isEmpty()) around(level, at, 5, found);       // the hole that a blast just made, or the ground under something that hangs low
+        return found;
+    }
+
+    /** What could break within so many blocks, and nothing that is not there. */
+    private static void around(ServerLevel level, Vec3 at, int far, List<BlockState> found) {
         BlockPos middle = BlockPos.containing(at);
-        for (BlockPos pos : BlockPos.betweenClosed(middle.offset(-2, -2, -2), middle.offset(2, 1, 2))) {
+        for (BlockPos pos : BlockPos.betweenClosed(middle.offset(-far, -far, -far), middle.offset(far, far - 1, far))) {
             BlockState s = level.getBlockState(pos);
             float hard = s.getDestroySpeed(level, pos);
             if (hard >= 0 && hard < 60 && s.getRenderShape() == RenderShape.MODEL && !s.hasBlockEntity() && s.isCollisionShapeFullBlock(level, pos)) found.add(s);
         }
-        if (found.isEmpty()) found.add(Blocks.COBBLESTONE.defaultBlockState());
-        return found;
     }
 
     /** Where it is and how it lies. A block display turns around a corner, so it moves along to turn around its middle. The
@@ -135,6 +140,10 @@ public final class Rubble extends Display.BlockDisplay {
         if (body.asleep() && shown) return;
         body.tick(0.05, Bodies.world(level));
         if (!body.asleep() || !slept || !shown) show(1f);
+        if (!level.isPositionEntityTicking(blockPosition())) {        // thrown to where the game stands still: it would hang there for as long as that lasts
+            discard();
+            return;
+        }
         if (dust && puffs > 0 && body.hit() > LOUD) {
             puffs--;
             touch(level);
