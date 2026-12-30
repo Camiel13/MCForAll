@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 
 from ..anim.gait import QUICKEST, _natural
-from ..behavior import ATTACKS, SHARED, Behavior, _asked
+from ..behavior import ATTACKS, OWN, SHARED, Behavior, _asked
 from ..errors import McfaError, meant
 from ..kept import kept, kept_all, mark
 from ..fx.effect import MARKS
@@ -504,7 +504,7 @@ def _life(mod: Mod, e: ir.Entity):
     if e.wild and not e.scenery and "mcforall:body" in types:
         yield Issue("error", where, "it has wild=... but body() instead of a will of its own", "let only creatures appear by themselves")
     changed = {n for b in behaviors for n in b.sets} | logic.outside(mod)
-    counted = mod.from_outside | {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | _shared(mod) | logic.brought(mod, e)
+    counted = mod.from_outside | {n for b in behaviors for k in ("add", "set") for n in b.params.get(k) or ()} | {b.params["number"] for b in behaviors if b.type == "mcforall:count"} | _shared(mod) | logic.brought(mod, e)
     yield from _at_once(mod, where, e, behaviors)
     for b in behaviors:
         when, p = b.params.get("when"), b.params
@@ -518,6 +518,10 @@ def _life(mod: Mod, e: ir.Entity):
             yield Issue("warn", where, f"{named.said(b)} waits for the flag {n!r}, and nothing here turns that on or off", f"add behavior.on(..., flag={n!r}). When somebody does it with `/mcfa flag`, say so: mod.outside({n!r})", never=lost)
         for n in (n for n in numbers if n not in counted and n.count(".") < 2):
             yield Issue("warn", where, f"{named.said(b)} waits for the number {n!r}, and nothing {'in this mod' if re.match(SHARED, n) else 'here'} changes it", _change(n), never=lost)
+        if b.type == "mcforall:bar":
+            shown = {p["value"], *([p["most"]] if not p["most"].isdigit() else []), *(n for one in (p["text"].values() if isinstance(p["text"], dict) else [p["text"]]) for n in re.findall(OWN, one) if n != "player")}
+            for n in sorted(n for n in shown if n not in counted and n.count(".") < 2):
+                yield Issue("warn", where, f"bar: it shows the number {n!r}, and nothing {'in this mod' if re.match(SHARED, n) else 'here'} changes it", _change(n) if re.match(SHARED, n) else f"add behavior.on(..., add={n!r}) or behavior.count(..., {n!r})")
         if b.type == "mcforall:guard" and not any(o.type in ATTACKS for o in behaviors):
             yield Issue("warn", where, "it guards others but cannot fight", "give it an attack, such as behavior.melee(...)", never=True)
         if b.type == "mcforall:herd" and p["leader"]:

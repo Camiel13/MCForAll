@@ -11,6 +11,7 @@ import net.minecraft.world.entity.player.Player;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -21,6 +22,8 @@ import java.util.stream.Collectors;
  */
 public final class Words {
     private static final Pattern NUMBER = Pattern.compile("\\{(?:(best|time) )?((?:score|team|world)\\.[a-z0-9_.-]+)}|\\{player}");
+
+    private static final Pattern OWN = Pattern.compile("\\{(time )?([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)?)}");       // those of players and the server have the name of their mod in them, and so one dot more
 
     private Words() {}
 
@@ -38,6 +41,13 @@ public final class Words {
     public static MutableComponent of(JsonElement text, ServerPlayer reader, Player about) {
         String said = in(text, reader.clientInformation().language());
         return Component.literal(said.indexOf('{') < 0 ? said : filled(said, reader.level().getServer(), about));
+    }
+
+    /** The same with numbers of a creature in it, "{fed}" and "{time left}", besides those of the player who reads it. */
+    static MutableComponent of(JsonElement text, ServerPlayer reader, ToIntFunction<String> own) {
+        String said = OWN.matcher(in(text, reader.clientInformation().language())).replaceAll(m -> m.group().equals("{player}") ? Matcher.quoteReplacement(m.group())
+                : m.group(1) == null ? String.valueOf(own.applyAsInt(m.group(2))) : time(own.applyAsInt(m.group(2))));
+        return Component.literal(filled(said, reader.level().getServer(), reader));
     }
 
     /** Say it in the chat of one player. Nothing for null. */

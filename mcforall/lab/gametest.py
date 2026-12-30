@@ -96,6 +96,7 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         _keeps_peace(t, kind, e)
         _toughens(t, kind, e)
         _might(t, kind, e)
+        _counts(t, mod, kind, e)
         _plunges(t, kind, e)
         _wears(t, mod, kind, e)
         _dies(t, mod, kind, e)
@@ -131,7 +132,10 @@ def _shines(t, mod: Mod):
         trial.look(600 + 40 * i, G + 60, 0, (0, G, 0), floor=False)
         time.sleep(1.5)
         trial.look(*eye, (0.5, eye[1], 0.5), floor=False)
-        seen.append(trial.until(lambda: lit() >= before - 1, 20) is not None)
+        back = trial.until(lambda: lit() >= before - 1 or i and not _there(), 20) is not None          # noqa: B023
+        if i and not _there():
+            break                                  # it does not live so long
+        seen.append(back)
     t.check("also for who was away and comes back", all(seen), seen)
     trial.clear()
 
@@ -524,9 +528,12 @@ def _might(t, kind: str, e):
     trial.cmd(*([f"mcfa mind {ME} false"] if any(b.type == "mcforall:mind" for b in e.behavior) else []))
 
     def blow(points: float, soon: bool = False) -> float:
-        trial.cmd(f"effect give {v} minecraft:instant_health 1 6 true")
-        _rest(0.7 if soon else 0.7 + p.get("within", 0))
-        before = trial.number(v, "Health")
+        for _ in range(5):
+            trial.cmd(f"effect give {v} minecraft:instant_health 1 6 true")
+            _rest(0.7 if soon else 0.7 + p.get("within", 0))
+            before = trial.number(v, "Health")
+            if soon or before > 19.9:
+                break                              # else it did something of its own meanwhile, such as a thing that bursts, and right after that nothing hurts them
         trial.cmd(f"damage {v} {points} minecraft:mob_attack by {ME}")
         return before - trial.number(v, "Health")
     bare = blow(10)
@@ -545,6 +552,40 @@ def _might(t, kind: str, e):
             trial.cmd(f"damage {v} 500 minecraft:fall")
             t.check("nor the fall after it", trial.number(v, "Health") > 0, trial.number(v, "Health"))
     trial.cmd(f"effect give {v} minecraft:instant_health 1 6 true", f"gamemode spectator {v}")
+    trial.clear()
+
+
+def _counts(t, mod: Mod, kind: str, e):
+    """Its numbers follow what stands around it, and its bars say them."""
+    from ..export.java import params
+    v = lab.VIEWER
+    counts = [p for b in e.behavior if b.type == "mcforall:count" and (p := params(mod, b))["on"][0][0] != "#" and p["on"][0] != "players"]
+    bars = [params(mod, b) for b in e.behavior if b.type == "mcforall:bar"]
+    if not counts and not bars:
+        return
+    trial.clear()
+    trial.cmd(f"gamemode spectator {v}", f"tp {v} 0.5 {G + 2} -8 0 10")
+    _summon(kind, ",NoAI:1b")
+    trial.until(_there, 3)
+    for p in counts:
+        trial.cmd(*trial.meet(ME, p["when"]))
+        now = lambda: _count(p["number"])          # noqa: E731, B023
+        before = trial.until(lambda: (n := now()) >= 0 and (n + 1), 2) - 1
+        trial.cmd(*(f"summon {p['on'][0]} {x} {G + 1} {2.5 + e.width:.1f} {{Tags:[\"mcfa_other\"],NoAI:1b,NoGravity:1b}}" for x in (-1.5, 1.5)))
+        more = trial.until(lambda: now() == before + 2, 3)
+        trial.cmd("kill @e[tag=mcfa_other,limit=1]")
+        t.check(f"counts {p['on'][0]} as {p['number']}", bool(more) and trial.until(lambda: now() == before + 1, 3) is not None, now())
+        trial.cmd("kill @e[tag=mcfa_other]")
+    for p in bars:
+        text = trial.plain(p["text"])
+        trial.cmd(*trial.meet(ME, p["when"]))
+        seen = lambda: [name for name, _ in lab.client_view()["words"]["bars"] if text in name]          # noqa: E731, B023
+        there = trial.until(seen, 4) is not None
+        t.check(f"its bar: {text or p['value']}", there and "{" not in "".join(seen()), seen())
+        trial.cmd(f"kill {ME}")
+        t.check("and it goes away with it", trial.until(lambda: not seen(), 4) is not None, seen())
+        _summon(kind, ",NoAI:1b")
+        trial.until(_there, 3)
     trial.clear()
 
 
@@ -571,7 +612,9 @@ def _plunges(t, kind: str, e):
         return seen and seen[-1][0].startswith(e.death_clip)
     began = trial.until(look, 14, 0.05)
     t.check("comes down when it dies in the air", high > G + 5 and any(c == e.moves["plunge"] for c, _ in seen), f"from {high - G:.1f} blocks, {seen[:3]}")
-    t.check("and its last clip begins on the ground", began and seen[-1][1] < 1.2, seen[-1:])
+    high = seen[-1][1] if began else 0
+    lies = trial.until(lambda: look() and seen[-1][1] < 1.2, 2)                  # what a player sees comes some ticks after where it is, and it falls more than a block in a tick
+    t.check("and its last clip begins on the ground", began and high < 4 and lies, [round(high, 1), seen[-1:]])
     trial.clear()
     _rest(1)
     trial.cmd(f"summon {kind} 0.5 {G + 12} 0.5 {{Tags:[\"mcfa_test\"],NoAI:1b}}")

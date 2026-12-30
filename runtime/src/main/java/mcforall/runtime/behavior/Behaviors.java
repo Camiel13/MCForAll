@@ -34,6 +34,8 @@ public final class Behaviors {
         register("mcforall:lure", Lure::new);
         register("mcforall:tame", Tame::new);
         register("mcforall:boss", Boss::new);
+        register("mcforall:bar", Bar::new);
+        register("mcforall:count", Count::new);
         register("mcforall:music", Tune::new);
         register("mcforall:crowd", Crowd::new);
         register("mcforall:feed", Feed::new);

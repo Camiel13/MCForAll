@@ -49,6 +49,7 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.might(pierce=0.5, most=0.85)`: how hard all that comes from it lands: partly through armor, and never enough to kill who is unhurt: see [below](#harder-to-get-away-from).
 - `b.peace("enderman")`: those never fight it and it never hurts them, also not by accident. For a boss that shares its home with monsters of the game.
 - `b.feed("end_crystal", heal=2)`: it draws strength from something near until somebody breaks that, a crystal, a totem or a priest: see [below](#what-gives-it-strength).
+- `b.count("end_crystal", "crystals", within=90)` and `b.bar("Crystals {crystals}/10", "crystals", 10)`: how many of something are left, on the screen of everybody near: see [below](#what-gives-it-strength).
 - `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
 - `b.attack(clip, b.at(mark, ...), ...)`: an attack of your own, made of steps: [below](#an-attack-of-your-own).
 - `inflict=("poison", 5, 2)` on `b.melee` and `b.breath`: an effect of the game for who it hits, with seconds and level.
@@ -458,10 +459,14 @@ m.clip("reel", 0.9).rotate(body, {0: (0, 0, 0), 0.15: (-18, 0, 10), 0.9: (0, 0, 
 m.clip("smack", 0.8).rotate(body, {0: (0, 0, 0), 0.25: (-14, 0, 0), 0.4: (22, 0, 0), 0.8: (0, 0, 0)}, ease="smooth").mark("hit", 0.4)
 mod.entity("shaman", m, width=0.7, height=1.8, health=120, look=head, behavior=[
     b.wander(), b.hunt("always"), b.melee("smack", damage=5, reach=2), b.crowd(0.75),
-    b.feed("totem", heal=3, every=1, within=16, ray=fx.ray("#8affc0"), loses=10, clip="reel", effect=fx.burst("spark", "#8affc0", 20))])
+    b.feed("totem", heal=3, every=1, within=16, ray=fx.ray("#8affc0"), loses=10, clip="reel", effect=fx.burst("spark", "#8affc0", 20)),
+    b.boss("green"), b.count("totem", "totems", within=16), b.bar({"en_us": "Totems: {totems}", "nl_nl": "Totems: {totems}"}, "totems", 6, "white", parts=6, when="totems>=1"),
+    b.on("when", when="totems==0", effect=fx.title(bar="Nothing feeds it any more", radius=24))])
 ```
 
 - The nearest one feeds it, one at a time, and `ray` shows from where. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with.
+- Tell players what is left. `b.count(on, number, within)` keeps a number at how many there are around the place where it came into the world, or its `b.home`, wherever it is itself. `b.bar(text, value, most)` shows a number of a
+  creature at the top of the screen, below the bar of `b.boss` when it stands after it in the list. The numbers in its text are its own, `{totems}`, or of who reads it, `{score.tasks}`. `when="totems>=1"` takes it away after the last one.
 - `b.crowd(more, within, stays)`: who is in creative or only watches does not count, and who left or died counts for two minutes more. Its own damage stays the same: give it attacks with `each=` for more to do.
 
 ## Hitboxes

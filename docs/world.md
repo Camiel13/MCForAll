@@ -461,7 +461,7 @@ mod.entity("peddler", m, width=0.7, height=1.7, health=20, speed=0.2, look="face
 - `b.lure(item)`: it comes to who holds that. `b.flee(of, within, hurt)`: it runs, or flies when it can, from who hurt it and from those kinds.
 - `b.hunt(also=["sheep", "#undead", "mossling"])`: creatures of the game, tags, and entities of this mod.
 - `inflict=("poison", 5)` on `b.melee` and `b.breath` gives who it hits an effect of the game, for so many seconds; a third number is the level.
-- `b.boss(color, within, parts)`: a bar with its name and health.
+- `b.boss(color, within, parts)`: a bar with its name and health. `b.bar(text, value, most)` is one for any other number that it remembers, see [what gives it strength](behavior.md#what-gives-it-strength).
 
 It never hurts its owner, its riders, or creatures with the same owner.
 

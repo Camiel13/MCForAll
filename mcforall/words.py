@@ -7,6 +7,8 @@ MISSING: what the tool cannot make, and what comes closest. Take a word out of i
 WORDS = {
     # a whole thing
     "behavior.boss": "bossbar boss_bar health_bar healthbar",
+    "behavior.bar": "bossbar second_bar shield_bar rage_bar crystal_counter counter hud progress energy",
+    "behavior.count": "counter amount how_many left remaining tally alive_count minion_count",
     "behavior.ride": "mount rideable riding vehicle drive steer horse saddle mountable car boat",
     "Mod.entity": "mob creature monster animal npc character boss vehicle car boat chair furniture minion villager statue register spawn_egg model actor",
     "Mod.entity(variants=)": "variant skin color texture breed kind random_look morph",

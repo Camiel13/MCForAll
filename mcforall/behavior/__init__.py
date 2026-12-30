@@ -34,6 +34,7 @@ STYLES = {"brute": {"circle": 0, "rest": (0.6, 1.6)},
           "shoot": {"keep": (7, 13), "circle": 0.5, "rest": (0.4, 1.2)},
           "swoop": {"air": 1, "rest": (0.4, 1.4)},
           "pack": {"keep": (3, 6), "circle": 0.8, "rest": (0.3, 1), "pack": 1}}
+OWN = rf"\{{(?:time )?((?:player\.)?{NAME})\}}"                  # the same of the creature itself
 BAR_COLORS = ("pink", "blue", "red", "green", "yellow", "purple", "white")
 
 
@@ -253,10 +254,43 @@ def breed(item, grow: float = 1200, young: float = 0.5, wait: float = 300) -> Be
 
 
 def boss(color: str = "purple", within: float = 40, parts: int = 1, when: "str | None" = None) -> Behavior:
-    """A bar with its name and health, for everyone within so many blocks. parts: 1, or notches at 6, 10, 12 or 20."""
+    """A bar with its name and health, for everyone within so many blocks. parts: 1, or notches at 6, 10, 12 or 20. For another number of it: behavior.bar."""
     if color not in BAR_COLORS or parts not in (1, 6, 10, 12, 20):
         raise McfaError("behavior.boss", f"color={color!r}, parts={parts!r} is not possible", f"colors: {', '.join(BAR_COLORS)}; parts: 1, 6, 10, 12, 20")
     return Behavior("mcforall:boss", {"color": color, "within": within, "parts": parts, "when": _when("behavior.boss", when)})
+
+
+def bar(text, value: str, most: "int | str" = 100, color: str = "white", parts: int = 1, within: float = 40, when: "str | None" = None) -> Behavior:
+    """A bar at the top of the screen with a number of this creature, for everyone within so many blocks: crystals that are left, how far its shield is, how hungry it is.
+    `bar("Totems {totems}/4", "totems", 4, parts=...)`; below the one of behavior.boss when it comes after it in the list. rule.bar is for a number of nobody.
+
+    text: above it, one or one per language, with numbers of this creature in it when you like, "{totems}" or "{time left}" for minutes and seconds, and of who reads it, "{score.tasks}". value: the number that fills it, and most:
+    with how much it is full, or the name of a number. color: pink, blue, red, green, yellow, purple or white. parts: 1, or notches at 6, 10, 12 or 20. within: up to 256. when: under which condition it is there.
+    Players of Java and Bedrock both see it."""
+    where = "behavior.bar"
+    if color not in BAR_COLORS or parts not in (1, 6, 10, 12, 20):
+        raise McfaError(where, f"color={color!r}, parts={parts!r} is not possible", f"colors: {', '.join(BAR_COLORS)}; parts: 1, 6, 10, 12, 20")
+    for name, one in (("value", value), ("most", most)):
+        if not (name == "most" and type(one) is int and one > 0) and not (isinstance(one, str) and re.fullmatch(rf"(?:{SHARED}|player\.)?{NAME}", one)):
+            raise McfaError(where, f"{name}={one!r} is not possible", 'use the name of a number that it remembers, such as "totems"' + (", or a whole number above 0" if name == "most" else ""))
+    out = _words(where, "text", text, 120)
+    for name in (n for one in (out.values() if isinstance(out, dict) else [out]) for n in re.findall(r"\{[^{}]*\}", one)):
+        if name != "{player}" and not re.fullmatch(FILLED, name) and not re.fullmatch(OWN, name):
+            raise McfaError(where, f"text: {name} is not possible in a text", "use {totems} for a number that it remembers, {time left} for minutes and seconds, or {score.tasks} for one of the player")
+    return Behavior("mcforall:bar", {"text": out, "value": value, "most": str(most), "color": color, "parts": parts, "within": _within(where, "within", within, 4, 256), "when": _when(where, when, True)})
+
+
+def count(on, number: str, within: float = 48, when: "str | None" = None) -> Behavior:
+    """Keeps a number at how many of something there are: `count("end_crystal", "crystals", within=90)`. Then behavior.bar shows it, `on("when", when="guards==0")` does something when the last one is gone, and `when=` elsewhere asks for it.
+
+    on: what it counts: a name or a list, of this mod or of the game, a tag, or "players". number: the name of the number, that it remembers; two times a second it is right again. within: blocks around the place where it came into
+    the world, or its home with behavior.home, 128 at most: so not around itself, and it can go far away from them. when: only then, and else the number stays as it was."""
+    where = "behavior.count"
+    if not on:
+        raise McfaError(where, "there is nothing to count", 'name it: count("end_crystal", "crystals")')
+    if not isinstance(number, str) or not re.fullmatch(NAME, number):
+        raise McfaError(where, f"number={number!r} is not the name of a number", 'use small letters, digits and _: count("end_crystal", "crystals")')
+    return Behavior("mcforall:count", {"on": _names(where, on, ("players",), own=True), "number": number, "within": _within(where, "within", within, 1, 128), "when": _when(where, when)}, kinds=("on",))
 
 
 def crowd(more: float = 0.75, within: float = 48, stays: float = 120) -> Behavior:
@@ -965,4 +999,4 @@ def scatter(biomes, chunks: float = 12, group=1, height=(-64, 320), place: str =
     return Wild(_names(where, biomes), 1, int(least), int(most), False, "any", int(height[0]), int(height[1]), place == "water", float(chunks), place == "cave", bool(old))
 
 
-__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "body", "boss", "breath", "breed", "choice", "collide", "crowd", "drop", "feed", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "might", "mind", "music", "offer", "on", "peace", "ride", "scatter", "swim", "talk", "tame", "throw", "toughen", "trade", "voice", "wander", "wears", "wild"]
+__all__ = ["Behavior", "Hitbox", "Me", "Someone", "at", "attack", "bar", "body", "boss", "breath", "breed", "choice", "collide", "count", "crowd", "drop", "feed", "fight", "flee", "fly", "guard", "herd", "hitbox", "home", "hunt", "java", "lure", "melee", "might", "mind", "music", "offer", "on", "peace", "ride", "scatter", "swim", "talk", "tame", "throw", "toughen", "trade", "voice", "wander", "wears", "wild"]

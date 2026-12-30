@@ -82,6 +82,7 @@ import java.util.function.Supplier;
  */
 public class CarriedMob extends PathfinderMob {
     private static final double WALKING = 0.4;         // blocks per second
+    private static final int ALOFT_TICKS = 12;          // that it keeps to one way of flying: a beat that stops halfway looks like a jerk
     private static final int STANDING_TICKS = 4;
     private static final int AHEAD = 3;                // places of its body that may wait on a client
 
@@ -91,6 +92,9 @@ public class CarriedMob extends PathfinderMob {
     private int standing = STANDING_TICKS;
     private double pace;                               // blocks per second on foot, for its size, over the last ticks
     private boolean running;
+    private boolean slow;                              // in the air, and hardly on its way
+    private String aloft;                              // fly, glide or hover, and for how many ticks
+    private int aloftTicks;
 
     // Made while the superclass is built (registerGoals), so these have no initial value of their own
     private List<Behavior> behaviors;
@@ -1704,8 +1708,16 @@ public class CarriedMob extends PathfinderMob {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
         if (flight != null && flight.plunges()) return "plunge";
         if (flight != null && flight.tucks()) return "narrow";
-        if (flight != null && flight.glides()) return "glide";
-        if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";
+        if (flight != null && flight.airborne()) {
+            slow = getDeltaMovement().horizontalDistance() < (slow ? 0.2 : 0.13);                // two borders, or it would go to and fro between the two
+            String now = flight.glides() ? "glide" : slow ? "hover" : "fly";
+            if (++aloftTicks >= ALOFT_TICKS || aloft == null) {
+                if (!now.equals(aloft)) aloftTicks = 0;
+                aloft = now;
+            }
+            return aloft;
+        }
+        aloft = null;
         if (swimming()) return getDeltaMovement().multiply(1, definition().floats() ? 0 : 1, 1).length() > 0.03 ? "swim" : "float";
         if (standing >= STANDING_TICKS) {
             pace = 0;
