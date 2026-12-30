@@ -95,6 +95,8 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
         _attacks(t, mod, kind, e)
         _keeps_peace(t, kind, e)
         _toughens(t, kind, e)
+        _might(t, kind, e)
+        _plunges(t, kind, e)
         _wears(t, mod, kind, e)
         _dies(t, mod, kind, e)
         swim = next((b.params for b in e.behavior if b.type == "mcforall:swim"), None)
@@ -506,6 +508,77 @@ def _toughens(t, kind: str, e):
     full = lost[0]
     t.check(f"after {p['after']} blows in a row they count for {p['to']}", full > 0 and all(abs(v - full) < 0.05 * full for v in lost[:-1]) and abs(lost[-1] / full - p["to"]) < 0.05 and abs(again - full) < 0.05 * full,
             f"{[round(v, 2) for v in lost]}, after a rest {again:.2f}")
+    trial.clear()
+
+
+def _might(t, kind: str, e):
+    """Its blows go through armor as far as it says, and none of them kills a player who is unhurt."""
+    p = next((b.params for b in e.behavior if b.type == "mcforall:might"), None)
+    if not p:
+        return
+    v = lab.VIEWER
+    trial.clear()
+    trial.cmd("difficulty normal", f"gamemode survival {v}", f"clear {v}", f"effect clear {v}", f"tp {v} 0.5 {G} -5", "gamerule natural_health_regeneration false")
+    _summon(kind, ",NoAI:1b")
+    trial.until(_there, 3)
+    trial.cmd(*([f"mcfa mind {ME} false"] if any(b.type == "mcforall:mind" for b in e.behavior) else []))
+
+    def blow(points: float, soon: bool = False) -> float:
+        trial.cmd(f"effect give {v} minecraft:instant_health 1 6 true")
+        _rest(0.7 if soon else 0.7 + p.get("within", 0))
+        before = trial.number(v, "Health")
+        trial.cmd(f"damage {v} {points} minecraft:mob_attack by {ME}")
+        return before - trial.number(v, "Health")
+    bare = blow(10)
+    trial.cmd(*(f"item replace entity {v} armor.{slot} with minecraft:diamond_{thing}" for slot, thing in (("head", "helmet"), ("chest", "chestplate"), ("legs", "leggings"), ("feet", "boots"))))
+    worn, stopped = blow(10), 10 * (20 - 10 / 4) / 25                              # what 20 points of armor and 8 of toughness stop of 10
+    t.check(f"armor stops {1 - p['pierce']:.0%} of what it would", abs(bare - min(10, 20 * (p["most"] or 1))) < 0.1 and abs(worn - min(10 - stopped * (1 - p["pierce"]), 20 * (p["most"] or 1))) < 0.3, f"{bare:.1f} without and {worn:.1f} with it")
+    trial.cmd(f"clear {v}")
+    if p["most"]:
+        t.check(f"no blow takes more than {p['most']:.0%} of somebody", abs(blow(500) - 20 * p["most"]) < 0.1 or p["most"] == 1, trial.number(v, "Health"))
+        if p.get("within", 0) > 1.5:
+            t.check(f"nor all of them in {p['within']:g} seconds", blow(500, soon=True) < 0.1, trial.number(v, "Health"))
+        if p["most"] < 1:
+            _rest(5)                                                               # so long a fall belongs to a blow
+            blow(500)
+            _rest(0.7)
+            trial.cmd(f"damage {v} 500 minecraft:fall")
+            t.check("nor the fall after it", trial.number(v, "Health") > 0, trial.number(v, "Health"))
+    trial.cmd(f"effect give {v} minecraft:instant_health 1 6 true", f"gamemode spectator {v}")
+    trial.clear()
+
+
+def _plunges(t, kind: str, e):
+    """It dies high up: first it comes down, and only there its last clip begins."""
+    if "plunge" not in e.moves or not e.death_clip or not any(b.type == "mcforall:fly" for b in e.behavior):
+        return
+    trial.clear()
+    trial.cmd(f"gamemode spectator {lab.VIEWER}", f"tp {lab.VIEWER} 0.5 {G + 6} -18 0 0")
+    trial.cmd(f"summon {kind} 0.5 {G + 16} 0.5 {{Tags:[\"mcfa_test\"]}}")
+    trial.until(_there, 3)
+    trial.cmd(f"mcfa mind {ME} false", f"mcfa fly {ME} up")
+    _rest(1.5)                                                                     # until it flies: before that it falls
+    trial.cmd(f"tp {ME} 0.5 {G + 16} 0.5")
+    _rest(0.4)
+    clips, seen = list(e.model.clips), []
+    high = trial.place(ME)[1]
+    trial.cmd(f"kill {ME}")
+
+    def look():
+        v = trial.find_entity(kind, alive_only=False)                              # as a player sees it: no selector finds what is dying
+        if v:
+            seen.append((clips[v["action"]] if v["action"] >= 0 else clips[v["base"]], v["y"] - G))
+        return seen and seen[-1][0].startswith(e.death_clip)
+    began = trial.until(look, 14, 0.05)
+    t.check("comes down when it dies in the air", high > G + 5 and any(c == e.moves["plunge"] for c, _ in seen), f"from {high - G:.1f} blocks, {seen[:3]}")
+    t.check("and its last clip begins on the ground", began and seen[-1][1] < 1.2, seen[-1:])
+    trial.clear()
+    _rest(1)
+    trial.cmd(f"summon {kind} 0.5 {G + 12} 0.5 {{Tags:[\"mcfa_test\"],NoAI:1b}}")
+    trial.until(_there, 3)
+    _rest(0.5)
+    trial.cmd(f"kill {ME}")
+    t.check("and dies where it is when it cannot move", trial.until(lambda: (v := trial.find_entity(kind, alive_only=False)) and v["action"] >= 0 and clips[v["action"]].startswith(e.death_clip), 5), trial.find_entity(kind, alive_only=False))
     trial.clear()
 
 

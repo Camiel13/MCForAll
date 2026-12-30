@@ -40,6 +40,7 @@ public final class Body implements Behavior, Bodies.Mover {
     private static final double SOMEBODY = 0.65, QUIET = 1.2; // as heavy as a player, in blocks of water; a softer touch is not heard
     // A blow with the hand: its force, as weight times blocks per second; no faster than this; and what would go slower than that stays where it is
     private static final double BLOW = 0.75, FASTEST = 4.5, STAYS = 0.75, REACH = 8;
+    private static final double SEEN = 64;               // blocks away that a player can look at who it goes to
     private static final double FLIES = 0.2;             // blocks per tick: what goes slower than that is not in its flight, and is not sent back
 
     /** The numbers that can change while the game runs, with the names that they have in Python. */
@@ -56,7 +57,9 @@ public final class Body implements Behavior, Bodies.Mover {
     private final float hurt;
     private final Vec3 hook, axis;                       // where it hangs and the line that it turns around, in its own space, from its middle; or null
     private final double spring, damping;
+    private final double seeks;                          // degrees per tick that it bends towards whom it was thrown at
     private final CarriedMob mob;
+    private Entity prey;                                 // whom, or null: also when it went by
     private boolean slept;
     private Entity thrower;
     private int age;
@@ -81,6 +84,7 @@ public final class Body implements Behavior, Bodies.Mover {
         knockback = Behaviors.clampFinite(p.number("knockback", 1), 1, 0, 20);
         pushed = p.flag("pushed", false);
         returns = p.flag("returns", false);
+        seeks = Behaviors.clampFinite(p.number("seeks", 0), 0, 0, 720) / 20;
         hitSpeed = Behaviors.clampFinite(p.number("hit_speed", 5), 5, 0, 200) / 20;
         life = (int) Math.round(Behaviors.clampFinite(p.number("life", 20), 20, 0, 86400) * 20);
         String effect = p.text("on_hit", null), shape = p.text("shape", null);
@@ -153,6 +157,28 @@ public final class Body implements Behavior, Bodies.Mover {
 
     public void thrownBy(Entity e) {
         thrower = e;
+        if (seeks <= 0) return;
+        mcforall.runtime.Deed.Aim seen = e instanceof net.minecraft.world.entity.player.Player p ? mcforall.runtime.Deed.look(p, SEEN) : null;
+        prey = seen != null ? seen.who() : e instanceof net.minecraft.world.entity.Mob m ? m.getTarget() : null;
+    }
+
+    /** It bends towards them until it went by: who steps aside at the right moment is rid of it. */
+    private Vec3 seek(Vec3 v) {
+        double fast = v.length();
+        if (prey == null || fast < FLIES) return v;
+        Vec3 to = prey.getBoundingBox().getCenter().subtract(mob.getBoundingBox().getCenter());
+        if (!prey.isAlive() || prey.isRemoved() || prey.level() != mob.level() || age > 3 && to.dot(v) < 0) {
+            prey = null;
+            return v;
+        }
+        if (to.lengthSqr() < 1e-4) return v;
+        Vec3 now = Steps.bend(v.scale(1 / fast), to.normalize(), seeks).scale(fast), more = now.subtract(v).scale(20);
+        mob.setDeltaMovement(now);
+        if (rigid != null && was != null) {
+            rigid.strike(new Vector3d(more.x, more.y, more.z), new Vector3d());
+            left = now;
+        }
+        return now;
     }
 
     @Override
@@ -166,7 +192,7 @@ public final class Body implements Behavior, Bodies.Mover {
     public void travel(CarriedMob mob) {
         if (mob.isRemoved() || !(mob.level() instanceof ServerLevel level)) return;
         if (!Behaviors.finite(mob.getDeltaMovement())) mob.setDeltaMovement(Vec3.ZERO);
-        Vec3 v = mob.getDeltaMovement();
+        Vec3 v = seek(mob.getDeltaMovement());
         if (onHit != null && v.length() >= hitSpeed) {
             Entity met = meets(mob, v);
             if (met != null) {
@@ -327,6 +353,7 @@ public final class Body implements Behavior, Bodies.Mover {
         Vec3 to = e.getViewVector(1f).scale(left.length());
         if (rigid == null || was == null) mob.setDeltaMovement(to);
         else rigid.strike(new Vector3d(to.x, to.y, to.z).mul(20).sub(rigid.velocity), new Vector3d());
+        prey = seeks > 0 ? thrower : null;
         thrower = e;
         age = 1;                                           // it just left their hand
     }

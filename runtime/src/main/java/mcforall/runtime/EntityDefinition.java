@@ -317,7 +317,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
         if (i != null) return i;
         return switch (name) {
             case "fly" -> move("hover");
-            case "narrow", "glide" -> move("fly");
+            case "narrow", "glide", "plunge" -> move("fly");
             case "hover" -> moves.containsKey("fly") ? moves.get("fly") : move("idle");
             case "walk" -> move("idle");
             case "run" -> move("walk");

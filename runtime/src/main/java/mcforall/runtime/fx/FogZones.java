@@ -47,6 +47,7 @@ public final class FogZones {
     private static final int EVERY = 5, MIST_EVERY = 40, CELL = 14;
     private static final double MIST_SEEN = 26;
 
+    public static final int STAYS = 20;                    // ticks that the fog around something stays when nobody says again that it is there
     private static final Map<Identifier, FogDefinition> ALL = new TreeMap<>();
     private static final Map<ServerLevel, Map<Object, Ball>> BALLS = new WeakHashMap<>();
     private static final Map<UUID, Identifier> INSIDE = new HashMap<>();
@@ -141,7 +142,7 @@ public final class FogZones {
 
     /** A ball of fog that moves along. Call it again and again; without a call for a second it is gone. */
     public static void around(ServerLevel level, Object key, Identifier fog, Vec3 at, double radius) {
-        BALLS.computeIfAbsent(level, l -> new HashMap<>()).put(key, new Ball(fog, at, radius, level.getGameTime() + 20));
+        BALLS.computeIfAbsent(level, l -> new HashMap<>()).put(key, new Ball(fog, at, radius, level.getGameTime() + STAYS));
     }
 
     /** A fog before the eyes of one player for so many seconds, wherever they go. */

@@ -95,7 +95,7 @@ mod.entity("moth_queen", m, width=2, height=1.6, health=250, replaces="ender_dra
 - **What stays as it is**: the bar at the top, with its name and health, the music, the portal, the egg, the gateways, the experience, both advancements and calling it back. So leave out `b.boss()`. `xp` and `drops` come on top of that.
 - **What it brings itself**: everything else. For crystals that heal it, with the beam of the game, and that hurt it when somebody breaks one: `b.feed("end_crystal", heal=2, within=32, loses=10)`. For more health with more players:
   [`b.crowd()`](behavior.md#what-gives-it-strength). The dragon breaks blocks; yours only with a blast that does (`fx.explosion(3, blocks=True)`).
-- **When the portal opens**: at the end of its clip `death`.
+- **When the portal opens** and its experience comes free: at the end of its clip `death`, or at the mark `portal` in it. `death.mark("portal", 6)` lets that happen when it bursts, and its pieces can lie there for ten seconds more. The [fog around it](fog.md) is gone by then, for that is when the sky of the End comes back.
 - It cannot `become` something else, for the fight would go on without it: give it phases with a flag. One mod can have one such creature, and with two of those mods the first one comes.
 - **Dragon's breath** goes into a bottle when the cloud is its own: `run="data modify entity @e[type=area_effect_cloud,distance=..9,limit=1,sort=nearest] Owner set from entity @s UUID"`.
 - Looking at it through a spyglass does not give "Is It a Plane?": that asks for the dragon of the game.

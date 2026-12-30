@@ -3,6 +3,7 @@
 It costs nothing in the game and looks the same on Java and Bedrock. The other side of it: a clip always falls the same way,
 over the ground that it was made for, so make a few of them and let the game choose. For things that react to the world, see `behavior.body`; what those are made of is here too.
 """
+import fnmatch
 import math
 
 import numpy as np
@@ -15,20 +16,23 @@ from .solve import _corners, euler, nearest
 __all__ = ["MATERIALS", "Material", "collapse", "hang", "material", "ragdoll"]
 PIXELS = 16.0
 STEPS = 12          # small steps per sample of the clip
+CREEP, TIPS = 24.0, 9.0   # pixels and radians per second that a loose piece gets at most from what pushes it out: enough to slide off and to fall over
 SIDES, EDGE = ("front", "back", "left", "right"), 8.0           # where the ground may differ, and how far from the middle that begins
 MOST_TURN = 55.0    # degrees per sample; `mcfa check` calls more a jump
 
 
-def collapse(clip, bones, start: float = 0.0, push=(0.0, 0.0, 0.0), burst: float = 1.5, spin: float = 90.0, bounce: float = 0.25,
-             friction: float = 0.6, gravity: float = 20.0, seed: int = 1, ground: "dict[str, float] | None" = None):
+def collapse(clip, bones=None, start: float = 0.0, push=(0.0, 0.0, 0.0), burst: float = 1.5, spin: float = 90.0, bounce: float = 0.25,
+             friction: float = 0.6, gravity: float = 20.0, seed: int = 1, ground: "dict[str, float] | None" = None, keep=()):
     """Let a model fall apart: from `start` every bone in the list comes loose, with the smaller bones below it, and falls.
 
-    bones: loose pieces; leave out what should stay with its parent. push: blocks per second that all pieces get. burst:
+    bones: loose pieces; leave out what should stay with its parent (default: every bone with boxes, except those of `keep`: names, such as ["*_eye", "*_lid"]). push: blocks per second that all pieces get. burst:
     how hard they fly away from the middle. spin: most degrees per second. bounce, friction: 0 to 1. gravity: blocks per
     second per second. The movement of the clip up to `start` goes on in the pieces. Call it last. For "once" or "hold" clips.
     seed: another number is another fall. ground: how high it is beside the middle block, in pixels, on the sides "front", "back", "left" and "right": {"front": -16} falls over the edge of a
     block. For dying, the game chooses between the clips death, death_2, death_3 and so on: those whose ground looks most like what is there, and one of them at random.
     """
+    if bones is None:
+        bones = [b for b in clip.model._bones if b.cubes and not any(fnmatch.fnmatchcase(b.name, k) for k in ([keep] if isinstance(keep, str) else keep))]
     clip._loose += _names(clip, bones, "collapse")
     clip._ground = _sides(clip, ground, "collapse")
     return clip.solve(_fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed, None, clip._ground))
@@ -223,7 +227,7 @@ def _fall(clip, bones, start, push, burst, spin, bounce, friction, gravity, seed
 
 
 def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend, ground):
-    old = [(p.at, p.turn, p.v.copy()) for p in pieces]
+    old, spun = [(p.at, p.turn, p.v.copy()) for p in pieces], [p.w.copy() for p in pieces]
     for p in pieces:
         p.v[1] -= gravity * h
         p.v *= 1 - 0.05 * h
@@ -274,6 +278,10 @@ def _advance(pieces, joints, gaps, h, gravity, bounce, friction, bend, ground):
         at, turn, v = old[i]
         p.v = (p.at - at) / h
         p.w = _axis(p.turn @ turn.T) / h
+        if bend is None:                               # what comes out of the ground or out of another piece is put there, and not shot away
+            for now, most in ((p.v, max(float(np.linalg.norm(v)) + gravity * h, CREEP)), (p.w, max(float(np.linalg.norm(spun[i])), TIPS))):
+                if (fast := float(np.linalg.norm(now))) > most:
+                    now *= most / fast
         if i in touching:
             if v[1] < -40:                             # a real fall, not lying there
                 p.v[1] = max(p.v[1], -v[1] * bounce)

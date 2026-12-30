@@ -36,7 +36,7 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 ## Two layers
 
-A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. `narrow` is flying where the wings have no room, between two walls: draw them in. Without a clip of that name it plays `fly`.
+A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `plunge`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. `narrow` is flying where the wings have no room, between two walls: draw them in. `plunge` is coming down after it died in the air. Without a clip of that name it plays `fly`.
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
 freezes in between, and wings go on with the beat that they were in (on Bedrock every clip begins at its own beginning). `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.

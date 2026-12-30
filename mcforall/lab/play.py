@@ -24,6 +24,7 @@ class Creature:
     def __init__(self, play: "Play", kind: str, tag: str, wide: float, high: float):
         self._play, self.kind, self._tag, self._wide, self._high = play, kind, tag, wide, high
         self.selector = f"@e[tag={tag},limit=1]"
+        self._last: list[float] = []                       # where it was seen last
 
     def __repr__(self) -> str:
         return self.kind.split(":")[1]
@@ -41,8 +42,10 @@ class Creature:
 
     @property
     def at(self) -> list[float]:
-        """Where its feet are, [x, y, z], or an empty list when it is gone."""
-        return trial.place(self.selector)
+        """Where its feet are, [x, y, z], or an empty list when it is gone or dying."""
+        here = trial.place(self.selector)
+        self._last = here or self._last
+        return here
 
     @property
     def distance(self) -> float:
@@ -52,8 +55,8 @@ class Creature:
 
     @property
     def clip(self) -> "str | None":
-        """The clip that plays on top of the others now, or else the one that goes round; None when it stands still."""
-        here = self.at
+        """The clip that plays on top of the others now, or else the one that goes round; None when it stands still. Also while it dies, when the game no longer finds it: `t.expect("it falls", lambda: boss.clip == "death")`."""
+        here = self.at or self._last or trial.place(lab.VIEWER)
         seen = [e for e in lab.client_view()["entities"] if e["type"] == self.kind and "base" in e]
         if not here or not seen:
             return None

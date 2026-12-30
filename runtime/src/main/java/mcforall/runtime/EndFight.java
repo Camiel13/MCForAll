@@ -31,7 +31,11 @@ public final class EndFight {
 
     private EnderDragon shadow;
     private boolean ours;                                      // it is, or was, the dragon of the fight
-    private int paid;
+    private int paid, left = Integer.MAX_VALUE;                // left: ticks until it counts as dead, once it is dying
+    private boolean over;                                      // the portal is open, and what is left of it still lies there
+
+    /** The mark in its last clip at which it counts as dead: what is left of it can stay for a while. */
+    static final String PORTAL = "portal";
 
     /** The creature that comes instead of the dragon, or null. */
     static EntityType<?> instead() {
@@ -100,15 +104,18 @@ public final class EndFight {
         if (mob.getKillCredit() instanceof ServerPlayer p) CriteriaTriggers.PLAYER_KILLED_ENTITY.trigger(p, shadow(mob), source);
     }
 
-    /** {@code left}: ticks until it is gone. */
+    /** {@code left}: ticks until it counts as dead. */
     void dying(CarriedMob mob, ServerLevel level, int left) {
+        this.left = left;
+        if (left <= 0) dead(mob, level);
         if (left > 0 && left <= SHARES * EVERY && left % EVERY == 0) pay(mob, level, SHARE);
     }
 
-    /** It is gone: the portal opens. */
+    /** It is dead: the portal opens, once. */
     void dead(CarriedMob mob, ServerLevel level) {
-        EnderDragonFight f = fight(mob, level);
+        EnderDragonFight f = over ? null : fight(mob, level);
         if (f == null) return;
+        over = true;
         pay(mob, level, 1);
         f.setDragonKilled(shadow(mob));
     }
@@ -120,6 +127,19 @@ public final class EndFight {
         paid += now;
         Vec3 middle = mob.getBoundingBox().getCenter();
         if (now > 0) ExperienceOrb.award(level, middle, now);
+    }
+
+    /** The game draws no sky while its bar is there. A fog that needs so many seconds to go is gone when the sky comes back, or what is far off would stand out against it in the color of that fog. */
+    boolean clears(float seconds) {
+        return left <= seconds * 20 + mcforall.runtime.fx.FogZones.STAYS;
+    }
+
+    boolean over() {
+        return over;
+    }
+
+    void over(boolean was) {
+        over = was;
     }
 
     boolean ours() {

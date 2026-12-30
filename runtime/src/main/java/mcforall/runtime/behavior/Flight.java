@@ -47,6 +47,8 @@ public final class Flight implements Behavior {
     private static final double CLEAR = 8;                 // blocks that it wants to be free where it goes up
     private static final double FALLS = -0.5, DEEP = 6;    // blocks per tick, and blocks above the ground: from there it catches itself
     private static final double FRONT = 5;                 // blocks that it looks ahead at least while it flies on
+    private static final int PLUNGES = 240;                // ticks in which something that died in the air is down, wherever it is by then
+    private static final double DROPS = 1.3;               // blocks per tick that it comes down at most
     private static final double EDGES = 0.02;              // blocks per tick, every tick again, that it moves aside without turning
 
     private final CarriedMob mob;
@@ -76,6 +78,8 @@ public final class Flight implements Behavior {
     private Clearance.Choice way = Clearance.Choice.STRAIGHT;          // how it goes around what stands between it and its goal
     private double drivenFar;                              // blocks that whoever drives it still wants to go that way
     private int sweeps;                                    // ticks that it still sweeps on
+    private int plunges;                                   // ticks since it died in the air, while it comes down
+    private Vec3 grave;                                    // where it comes down then, or null
     private int glides;                                    // ticks that it still glides, or below 0: that it still beats its wings
 
     Flight(CarriedMob mob, Behaviors.Params p) {
@@ -256,7 +260,7 @@ public final class Flight implements Behavior {
             goal = rests();
             settled = false;
         } else if (!settled && (mob.getDeltaMovement().lengthSqr() < 0.0025 || goal.subtract(mob.position()).dot(Vec3.directionFromRotation(0, mob.getYRot())) < 0)) {
-            goal = safePosition();                         // near enough: it does not go sideways or backwards for the last blocks
+            goal = rests();                                // near enough: it does not go sideways or backwards for the last blocks
             settled = true;
         }
         hangs = true;
@@ -401,6 +405,7 @@ public final class Flight implements Behavior {
         if (goal != null && !Behaviors.finite(goal)) {
             goal = at;
         }
+        if (plunges > 0) return;
         if ((mob.isDeadOrDying() || mob.isRemoved()) && state != State.GROUND) {
             touchDown(); // it falls
             return;
@@ -478,6 +483,10 @@ public final class Flight implements Behavior {
 
     /** Move one tick through the air. Called by the creature instead of walking. */
     public void travel() {
+        if (plunges > 0) {
+            fall();
+            return;
+        }
         glide(mob.getDeltaMovement());
         Vec3 at = safePosition();
         Vec3 v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
@@ -544,6 +553,82 @@ public final class Flight implements Behavior {
         else if (watched != null) face(Math.toDegrees(Math.atan2(-(watched.getX() - at.x), watched.getZ() - at.z)));
         else if (watchedAt != null) face(Math.toDegrees(Math.atan2(-(watchedAt.x - at.x), watchedAt.z - at.z)));
         else face(goesOn ? Math.toDegrees(Math.atan2(-want.x, want.z)) : faceTo());
+    }
+
+    // ---- its last way down ----
+
+    /** It died up there, and has a clip for coming down. False when it lets itself fall. */
+    public boolean plunge() {
+        if (!airborne() || !mob.definition().moves("plunge") || mob.isNoAi() || mob.isPassenger()) return false;       // what does not move cannot come down either
+        reset();
+        state = State.AIR;
+        sweeps = narrows = glides = 0;
+        driven = null;
+        plunges = 1;
+        grave = grave(safePosition());
+        return true;
+    }
+
+    public boolean plunges() {
+        return plunges > 0;
+    }
+
+    /** Every tick in which it is dying: whether it still comes down. Whatever keeps it up there, such as a command, it does not hang there for ever. */
+    public boolean comesDown() {
+        if (plunges > 0 && ++waited > PLUNGES + 20) {
+            plunges = 0;
+            mob.liesDown();
+        }
+        return plunges > 0;
+    }
+
+    /** Down in one line, faster and faster, to where it can lie. */
+    private void fall() {
+        Vec3 at = safePosition(), v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
+        double floor = ground(at.x, at.z);
+        if (++plunges > PLUNGES || mob.onGround() || floor > mob.level().getMinY() && at.y - floor < 0.1 || at.y < mob.level().getMinY()) {
+            plunges = 0;
+            touchDown();
+            mob.setDeltaMovement(mob.getDeltaMovement().multiply(0.4, 0, 0.4));
+            mob.liesDown();
+            return;
+        }
+        Vec3 to = grave == null || mob.horizontalCollision ? new Vec3(v.x, -8, v.z) : grave.subtract(at).add(0, -0.5, 0);
+        double fast = Math.min(DROPS, Math.max(v.length(), 0.2) + 0.03), quick = Math.min(0.25, 0.04 + plunges * 0.004);
+        Vec3 way = to.lengthSqr() < 1e-4 ? new Vec3(0, -1, 0) : to.normalize();
+        move(v.add(way.scale(fast).subtract(v).scale(quick)));
+        if (v.horizontalDistance() > 0.12) face(Math.toDegrees(Math.atan2(-v.x, v.z)));
+    }
+
+    /** Flat ground with room for its wings, rather ahead of it and about as far on as it is high. Null when there is only sea or void. */
+    private Vec3 grave(Vec3 at) {
+        double high = Math.clamp(at.y - ground(at.x, at.z), 0, 40), best = 0.35;
+        Vec3 found = null;
+        for (Vec3 from : lastDry == null ? new Vec3[]{at} : new Vec3[]{at, lastDry}) {
+            for (int turn = 0; turn < 360; turn += 30) {
+                for (double far : new double[]{0, high * 0.5, high * 0.9, high * 1.4 + 6}) {
+                    if (far == 0 && turn > 0) continue;
+                    Vec3 there = from.add(Vec3.directionFromRotation(0, mob.getYRot() + turn).scale(far));
+                    if (!dry(there.x, there.z)) continue;
+                    double y = ground(there.x, there.z), good = flat(there.x, there.z, y) - Math.min(turn, 360 - turn) / 500.0 - Math.abs(far - high * 0.9) / 120;
+                    if (good <= best || y > at.y + 1) continue;
+                    best = good;
+                    found = new Vec3(there.x, y, there.z);
+                }
+            }
+            if (found != null) return found;
+        }
+        return lastDry;
+    }
+
+    /** How much of the ground around a place is as high as that place itself, 0 to 1. */
+    private double flat(double x, double z, double y) {
+        int same = 0;
+        for (int i = 0; i < 16; i++) {
+            Vec3 out = Vec3.directionFromRotation(0, i * 45).scale(wide() * (i < 8 ? 0.4 : 0.9));
+            if (Math.abs(ground(x + out.x, z + out.z) - y) < 2.5) same++;
+        }
+        return same / 16.0;
     }
 
     /** Around what stands between it and its goal, with room for its wings: see {@link Clearance}. */

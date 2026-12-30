@@ -106,6 +106,7 @@ public class CarriedMob extends PathfinderMob {
     private mcforall.runtime.behavior.Crowd crowd;
     private mcforall.runtime.behavior.Peace peace;
     private mcforall.runtime.behavior.Toughen tough;
+    private mcforall.runtime.behavior.Might might;
     private mcforall.runtime.behavior.Memory memory;       // made when it is asked for
     private BodyPart[] parts;
     private boolean hitPart;
@@ -667,6 +668,16 @@ public class CarriedMob extends PathfinderMob {
         tough = t;
     }
 
+    /** Has the behavior might. Only on the server. */
+    public void might(mcforall.runtime.behavior.Might m) {
+        might = m;
+    }
+
+    /** How hard all that comes from it lands, or null for as hard as anything. */
+    public mcforall.runtime.behavior.Might might() {
+        return might;
+    }
+
     // ---- holding somebody ----
 
     private static final int HOLDS = 20 * 15;            // ticks after which it lets go by itself
@@ -1203,6 +1214,19 @@ public class CarriedMob extends PathfinderMob {
         super.die(source);
         EntityDefinition d = definition();
         if (d.deaths().isEmpty()) return;
+        if (flight != null && flight.plunge()) {           // first it comes down
+            letsAllGo();
+            stopAction();
+            base = -1;
+            return;
+        }
+        liesDown();
+    }
+
+    /** It is where it dies: the clip for that. */
+    public void liesDown() {
+        EntityDefinition d = definition();
+        if (d.deaths().isEmpty() || isRemoved()) return;
         List<EntityDefinition.Take> fit = EntityDefinition.fitting(d.deaths(), d.deaths().size() > 1 ? sides() : new double[4]);
         dies = d.clips().get(fit.get(getRandom().nextInt(fit.size())).clip());
         play(dies.name());
@@ -1219,6 +1243,13 @@ public class CarriedMob extends PathfinderMob {
         return out;
     }
 
+    private void letsAllGo() {
+        LivingEntity who = held();
+        if (who instanceof Player) who.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOW_FALLING, 100, 0, false, false));       // it won, and does not fall to their death with it
+        letGo(null, 0);
+        ejectPassengers();
+    }
+
     /** With a death clip it lies there until the clip ends, then plays its on_death effect. A thing without one is gone at once. */
     @Override
     protected void tickDeath() {
@@ -1229,14 +1260,11 @@ public class CarriedMob extends PathfinderMob {
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
-        if (++deathTime == 1) {
-            LivingEntity who = held();
-            if (who instanceof Player) who.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SLOW_FALLING, 100, 0, false, false));       // it won, and does not fall to their death with it
-            letGo(null, 0);
-            ejectPassengers();
-        }
-        float ends = d.deaths().isEmpty() ? 0 : (dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies).length() * 20 + 6;
-        if (fight != null && level() instanceof ServerLevel level && !isRemoved()) fight.dying(this, level, Mth.ceil(ends) - deathTime);
+        if (flight != null && flight.comesDown()) return;
+        if (++deathTime == 1) letsAllGo();
+        Rig.Clip last = d.deaths().isEmpty() ? null : dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies;
+        float ends = last == null ? 0 : last.length() * 20 + 6;
+        if (fight != null && level() instanceof ServerLevel level && !isRemoved()) fight.dying(this, level, Mth.ceil(last == null || !last.marks().containsKey(EndFight.PORTAL) ? ends : last.marks().get(EndFight.PORTAL) * 20) - deathTime);
         if (deathTime >= ends && level() instanceof ServerLevel level && !isRemoved()) {
             if (d.onDeath() != null) Effects.play(level, d.onDeath(), getBoundingBox().getCenter().subtract(0, getBbHeight() * 0.3, 0), new Vec3(0, 1, 0), 1f, this);
             else level.broadcastEntityEvent(this, (byte) 60);
@@ -1254,6 +1282,7 @@ public class CarriedMob extends PathfinderMob {
         if (owner != null) out.putString("mcforall_owner", owner.toString());
         if (wild) out.putBoolean("mcforall_wild", true);
         if (fight != null && fight.ours()) out.putBoolean("mcforall_fight", true);
+        if (fight != null && fight.over()) out.putBoolean("mcforall_fight_over", true);
         String known = memory().write();
         if (!known.isEmpty()) out.putString("mcforall_memory", known);
         if (definition().sized()) out.putFloat("mcforall_size", size);
@@ -1270,7 +1299,10 @@ public class CarriedMob extends PathfinderMob {
         if (behaviors != null) behaviors.forEach(b -> b.load(in));
         if (still()) (scenery = new Scenery()).load(in);
         wild = in.getBooleanOr("mcforall_wild", false);
-        if (fight != null) fight.ours(in.getBooleanOr("mcforall_fight", false));
+        if (fight != null) {
+            fight.ours(in.getBooleanOr("mcforall_fight", false));
+            fight.over(in.getBooleanOr("mcforall_fight_over", false));
+        }
         memory().read(in.getStringOr("mcforall_memory", ""));
         if (definition().sized()) size(in.getFloatOr("mcforall_size", size));
         owner = in.getString("mcforall_owner").map(raw -> {
@@ -1600,6 +1632,8 @@ public class CarriedMob extends PathfinderMob {
         for (int i = 0; i < d.fogs().size(); i++) {
             EntityDefinition.Fog f = d.fogs().get(i);
             if (EntityDefinition.holds(f.when(), flags)) {
+                mcforall.runtime.fx.FogDefinition look = mcforall.runtime.fx.FogZones.get(f.fog());
+                if (fight != null && look != null && fight.clears(look.blend())) continue;
                 mcforall.runtime.fx.FogZones.around(level, getId() * 64L + i, f.fog(), getBoundingBox().getCenter(), f.radius());
             }
         }
@@ -1665,9 +1699,10 @@ public class CarriedMob extends PathfinderMob {
         set(s.withBase(base >= 0 ? base : definition().move(movement())));
     }
 
-    /** How it moves now: idle, walk, run, fly, glide, hover, narrow, swim or float. */
+    /** How it moves now: idle, walk, run, fly, glide, hover, narrow, plunge, swim or float. */
     protected String movement() {
         if (body != null) return onGround() ? "walk" : "fly"; // the roll stands still when it does
+        if (flight != null && flight.plunges()) return "plunge";
         if (flight != null && flight.tucks()) return "narrow";
         if (flight != null && flight.glides()) return "glide";
         if (flight != null && flight.airborne()) return getDeltaMovement().horizontalDistance() > 0.16 ? "fly" : "hover";

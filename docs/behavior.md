@@ -40,12 +40,13 @@ Most of them take `when="angry"` or `when="!angry"`: they only choose something 
 - `b.breath(clip, damage, range, angle, at, burn, cooldown)` hurts in a cone from `at` every 4 ticks between the marks `fire` and `stop`;
   `burn` sets victims alight. Put the effect on the same clip (`clip.effect(...)`), so fire and damage match.
 - `b.swim(speed, turn, surface, sink, land, liquid)`: swimming, under water, on top of it, or in lava: see [in the water](world.md#in-the-water).
-- `b.fly(takeoff, land, speed, turn, low, high)`: flying, see [riding.md](riding.md). The takeoff clip marks `lift`, the land clip `touch`. It feels for walls beside its wings, as wide as they are in the clips `fly` and `hover`: it goes to the side with room, over what is too narrow, and lands where it has the most room. A looping clip `narrow` with its wings drawn in is for where there is no other way.
+- `b.fly(takeoff, land, speed, turn, low, high)`: flying, see [riding.md](riding.md). The takeoff clip marks `lift`, the land clip `touch`. It feels for walls beside its wings, as wide as they are in the clips `fly` and `hover`: it goes to the side with room, over what is too narrow, and lands where it has the most room. A looping clip `narrow` with its wings drawn in is for where there is no other way. With a looping clip `plunge` it comes down first when it dies in the air, on flat ground nearby, and its clip `death` begins when it lies there.
 - `b.ride(...)`: a saddle and keys, see [riding.md](riding.md).
 - `b.throw(clip, what, at, speed, range, cooldown, spread)` throws another entity at the mark `throw`, and `b.body(...)` gives such a thing
   physics instead of a will: see [physics](physics.md).
 - `b.crowd(more=0.75)`: a boss that is a match for one player and for ten: the more of them take part, the less a blow takes off. The bar does not jump when somebody comes, and everybody's blows count.
 - `b.toughen(after=4, within=1.5, to=0.25)`: who hits it many times in a row gets less out of that: see [below](#it-takes-hold-and-does-not-let-itself-be-beaten).
+- `b.might(pierce=0.5, most=0.85)`: how hard all that comes from it lands: partly through armor, and never enough to kill who is unhurt: see [below](#harder-to-get-away-from).
 - `b.peace("enderman")`: those never fight it and it never hurts them, also not by accident. For a boss that shares its home with monsters of the game.
 - `b.feed("end_crystal", heal=2)`: it draws strength from something near until somebody breaks that, a crystal, a totem or a priest: see [below](#what-gives-it-strength).
 - `b.collide(damage, above, most, push, who, hitbox, cooldown)` hurts whoever it runs into, more when it goes faster: [below](#running-into-somebody).
@@ -211,7 +212,7 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 
 - **For whom**: `to="target"` is its enemy, when there is no wall in between; `"self"` is itself; `"spot"` is where its enemy stood when the clip began, so who keeps
   moving gets away. With `radius` it is for everyone around that place, all with the same damage.
-- **Somewhere else**: `ahead=4, aside=-2` is four blocks further on than its feet, and two to its left; with `to="spot"` than that place. `line=True` is for everyone between it and that place, within `radius` of the line and up to the first
+- **Somewhere else**: `ahead=4, aside=-2` is four blocks further on than its feet, and two to its left; with `to="spot"` than that place. A leap to the spot with `ahead=-3` ends three blocks short of it, so that the claws or the mouth of something long arrive there and not its middle. `line=True` is for everyone between it and that place, within `radius` of the line and up to the first
   wall. `cover=True` spares who stands behind a block.
 - **How long**: `until="off"` goes on up to that mark. With `every=0.2` all of it happens again and again; without it, whoever comes within `radius` in the meantime is touched once.
 - **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; in the air and in the water both go straight through it, so a leap from above is a dive, after which it sweeps on past its enemy and up again; `teleport=True` appears behind
@@ -244,6 +245,60 @@ Ideas:
 | blink and stab | `at("gone", teleport=True, effect=...)`, `at("stab", radius=2, damage=6)` |
 
 What the clip shows, such as smoke from a mouth, stays in the clip: `clip.effect(...)`.
+
+### Harder to get away from
+
+Who keeps running leaves most blows behind. Four things change that, and each of them still has an answer that a player can find:
+
+- **It leads**: `at("aim", to="spot", again=True, lead=0.8)` takes the place where they will be 0.8 seconds later when they go on like that. Running straight on does not help, and turning does.
+- **It chases**: `at("fire", to="spot", chase=4.8, until="out", ...)` lets the spot go after them at 4.8 blocks per second, for a ray that follows over the ground. A player walks 4.3 and sprints 5.6, so they have to run, or get behind something.
+- **It seeks**: `b.body(seeks=60)` lets what is thrown bend towards its target, 60 degrees per second. Once it is past them it goes straight on: stepping aside late works, and early does not.
+- **It is felt**: in good armor a blow of 10 is a scratch, and a blow that is felt there kills who wears nothing. `b.might(pierce=0.6, most=0.85)` lets 60% of what armor and enchantments would stop through, and takes no more than 85% of somebody's full health at once, and with `within=2.5` no more than that in 2.5 seconds. It counts for its blows,
+  what it throws, its blasts and its breath.
+
+A leap in the air goes through its target and sweeps up again. `above=3` lets it end three blocks over them, and it stays there: something with wings that does not touch the ground.
+What a [mind](mind.md) sends to a place right over the ground, `me.go((x, me.ground(place).y + 2, z))`, hangs there as well, whatever `low` says.
+
+```python
+import math
+from mcforall import Model, behavior as b, fx, life, mat, mod, physics, shape
+
+bolt = Model("bolt")
+shape.round(bolt.bone("ball", (0, 4, 0)), (6, 6, 6), mat.glow("#8affd0"), center=(0, 4, 0))
+mod.entity("bolt", bolt, width=0.5, height=0.5, behavior=[
+    b.body(shape="ball", gravity=3, drag=0, life=6, seeks=70, returns=True, hit_speed=2, on_hit=fx.explosion(1.6, "soul", strength=0) + fx.Effect(blast=fx.Blast(damage=8, radius=2)))])
+
+STONE = mat.stone("#3b4a52")
+m = Model("warden_eye")
+body = m.bone("body", (0, 12, 0))
+shape.round(body, (14, 14, 14), STONE, center=(0, 12, 0))
+eye = body.bone("eye", (0, 12, -5), light="eye").locator("pupil", (0, 12, -9))
+shape.round(eye, (8, 8, 5), mat.glow("#8affd0"), center=(0, 12, -6))
+plates = []
+for k in range(4):                                                       # beside the eye, not before it
+    a = math.radians(45 + 90 * k)
+    x, z = 13 * math.cos(a), 13 * math.sin(a)
+    plates.append(body.bone(f"plate{k}", (x, 12, z)).box((5, 12, 5), STONE, center=(x, 12, z), rotation=(0, -45 - 90 * k, 0)))
+
+for name, seconds in (("idle", 4), ("fly", 3), ("hover", 3)):
+    life.breathe(m.clip(name, seconds, loop=True), body, amount=1.5)
+m.clip("plunge", 1.2, loop=True).rotate(body, {0: (0, 0, 0), 1.2: (0, 360, 0)}).on_purpose("ground")          # it comes down like this when it dies up there
+death = m.clip("death", 5, loop="hold").light("eye", {0: 1, 1: 0.2, 5: 0}).effect(fx.explosion(1.5, "soul", strength=0), "pupil", 1.0).fade({0: 1, 4: 1, 5: 0})
+death.on_purpose("ground")
+physics.collapse(death, [eye, *plates], start=1.0, burst=5, spin=300)
+
+spits = m.clip("spits", 1.2).rotate(eye, {0: (0, 0, 0), 0.4: (12, 0, 0), 0.5: (-14, 0, 0), 1.2: (0, 0, 0)}).mark("shot", 0.5)
+ray = m.clip("ray", 3.2).mark("aim", 0.1).mark("fire", 1.0).mark("out", 2.8).effect(fx.gather("glow", "#8affd0", radius=1.5, seconds=0.9), "pupil", 0.1)
+stoop = m.clip("stoop", 2.0).mark("aim", 0.05).mark("dive", 0.8).mark("hit", 1.4)
+
+mod.entity("warden_eye", m, width=1, height=1.4, health=30, look=eye, behavior=[
+    b.wander(fly=1), b.hunt("always"), b.fly(speed=9, low=4, high=8), b.might(pierce=0.6, most=0.85, within=2.5),
+    b.attack("spits", b.at("shot", throw="bolt", speed=16), at="pupil", range=(5, 24), cooldown=4, where="air"),
+    b.attack("ray", b.at("aim", to="spot", again=True, lead=0.5, effect=fx.warn(1.4, 0.9)),
+             b.at("fire", to="spot", chase=4.8, until="out", every=0.2, at="pupil", line=True, radius=0.9, damage=5, ray=fx.ray("#8affd0", seconds=0.25)), at="pupil", range=(4, 20), cooldown=8, where="air"),
+    b.attack("stoop", b.at("aim", to="spot", again=True, lead=0.8, effect=fx.warn(3, 1.35)), b.at("dive", leap=True, to="spot", above=1.5, until="hit"),
+             b.at("hit", to="self", radius=3.5, damage=9, push=12, lift=5, effect=fx.wave(3.5)), range=(3, 20), cooldown=7, where="air")])
+```
 
 ## Running into somebody
 

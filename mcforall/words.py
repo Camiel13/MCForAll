@@ -140,6 +140,7 @@ WORDS = {
     "behavior.body(carries=)": "platform elevator lift moving_platform raft stand_on",
     "behavior.crowd": "scale scaling multiplayer group_size party_size per_player difficulty co_op raid_boss",
     "behavior.peace": "neutral ally allies ignore friendly_fire truce never_attack enderman faction",
+    "behavior.might": "armor_penetration ignore_armor bypasses_armor true_damage one_shot damage_type max_damage pierce",
     "behavior.toughen": "invulnerable_frames damage_cap anti_spam diminishing resist spam_click combo_limit shield_up armor_up crit",
     "behavior.feed": "end_crystal heal_from pylon totem_heal link tether siphon drain life_link",
     "behavior.collide": "ram crash trample impact run_over charge contact_damage touch_damage",

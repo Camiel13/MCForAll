@@ -114,7 +114,7 @@ mod.entity("crate", crate, width=0.75, height=0.75, behavior=[
 ## Something to hit back
 
 `b.body(returns=True)` is what a ghast throws: who hits it in its flight sends it where they look, as fast as it came. It is theirs from then on, so what `on_hit` does hurts whoever threw it.
-An arrow does the same. What lies still or rolls slowly gets the usual blow.
+An arrow does the same. What lies still or rolls slowly gets the usual blow. With `seeks=60` it bends towards whom it was thrown at, 60 degrees per second, and towards who threw it when it was sent back.
 
 ```python
 from mcforall import Model, behavior as b, fx, mat, mod
@@ -168,7 +168,7 @@ mod.effect("wall", fx.explosion(4, rubble=fx.Rubble(12, size=(0.3, 1.0), spin=30
 
 Call these last: they go on from what the clip already does.
 
-- `physics.collapse(clip, bones, start, push, burst, spin, ...)`: every bone in the list comes loose and falls. Bones that are not in it stay with their parent.
+- `physics.collapse(clip, bones, start, push, burst, spin, ...)`: every bone in the list comes loose and falls. Bones that are not in it stay with their parent. Leave `bones` out to let all of it fall apart; `keep=["*_eye"]` names what still stays on its parent then.
 - `physics.ragdoll(clip, bones, start, bend, ...)`: the same, but joints hold. `bend` is how far one can turn.
 - `physics.hang(clip, chain, stiffness, damping, wind, gusts, floor)`: a chain, a tail or a strip of cloth that follows its first bone. In a loop it ends as it
   starts. For a flag or a cape, hang a few chains next to each other with `stiffness=0.2`.

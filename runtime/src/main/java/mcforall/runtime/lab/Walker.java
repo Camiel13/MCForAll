@@ -58,6 +58,12 @@ final class Walker extends FakePlayer {
         to = new Vec3(Math.cos(a) * r, getY() + (dice.nextDouble() - 0.5) * 6, Math.sin(a) * r);
     }
 
+    /** Of a player the game knows only what their own game says, and nobody plays this one: without this it would seem to stand still for whoever aims ahead of it. */
+    @Override
+    public Vec3 getKnownMovement() {
+        return getDeltaMovement();
+    }
+
     @Override
     public void tick() {
         if (home == null && onGround()) home = position();

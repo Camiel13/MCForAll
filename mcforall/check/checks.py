@@ -346,7 +346,7 @@ def _steps(mod: Mod, where: str, b, clip: "ir.Clip | None", flies: bool = False,
             yield Issue("error", what, f"it goes on until {until!r} at {clip.marks[until]:g}s, but {late[0]!r} is at {clip.marks[late[0]]:g}s", "let the mark where it ends come later")
         elif s.params["leap"] and not 0.25 <= (air := min(clip.marks[until] - clip.marks[m] for m in marks)) <= 3:
             yield Issue("warn", what, f"a leap of {air:.2g} seconds {'is hardly off the ground' if air < 1 else 'goes higher than a house'}", f"leave 0.4 to 1.2 seconds between the marks {marks[0]!r} and {until!r}")
-        elif flies and s.params["leap"] and s.params["to"] == "spot" and (after := clip.length - clip.marks[until]) > AFTER and not any(o.params["fly"] == "down" for o in b.params["steps"]) and not clip.means("swoop"):
+        elif flies and s.params["leap"] and s.params["to"] == "spot" and not s.params.get("above") and (after := clip.length - clip.marks[until]) > AFTER and not any(o.params["fly"] == "down" for o in b.params["steps"]) and not clip.means("swoop"):
             yield Issue("warn", what, f"it dives on the ground, and flies up again at {until!r} while clip {clip.name!r} goes on for {after:.2g} seconds",
                         f"let it stay down with at({until!r}, fly=\"down\"), or let the clip end sooner; when it is meant to be so: clip.on_purpose('swoop')")
         if s.params.get("climb") and not (flies or swims):
@@ -865,7 +865,7 @@ def _found(e: ir.Entity):
     wet = {e.moves.get("swim"), e.moves.get("float")} - {v for k, v in e.moves.items() if k not in ("swim", "float")}      # there is no ground below these
     blows = [b for b in e.behavior if isinstance(b, Behavior) and b.type in ATTACKS]
     wet |= {b.params["clip"] for b in blows if _place(b) == "air"} - {b.params["clip"] for b in blows if _place(b) != "air"}
-    air = {e.moves.get(k) for k in ("fly", "hover", "glide", "narrow")} - {v for k, v in e.moves.items() if k not in ("fly", "hover", "glide", "narrow")} | wet - {e.moves.get("swim"), e.moves.get("float")}
+    air = {e.moves.get(k) for k in ("fly", "hover", "glide", "narrow", "plunge")} - {v for k, v in e.moves.items() if k not in ("fly", "hover", "glide", "narrow", "plunge")} | wet - {e.moves.get("swim"), e.moves.get("float")}
     does = {b.params[k]: k for b in e.behavior if isinstance(b, Behavior) and b.type == "mcforall:fly" for k in ("takeoff", "land") if b.params.get(k)}
     jobs = [((here, where, _numbers(c), base and _numbers(base), c.name in wet, c.name in air, does.get(c.name)),
              lambda c=c: list(_one_clip(where, m, c, base, c.name in wet, c.name in air, does.get(c.name), surface))) for c in m.clips.values()]

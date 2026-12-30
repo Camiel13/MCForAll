@@ -151,6 +151,16 @@ public final class Steps extends MoveControl<CarriedMob> {
         return Mth.wrapDegrees(self.steer(from, to, Math.min(most, self.turning())));
     }
 
+    /** A way that turns towards another one, no more than so many degrees. Both are 1 long. */
+    static Vec3 bend(Vec3 way, Vec3 to, double degrees) {
+        double off = Math.acos(Math.clamp(way.dot(to), -1, 1)), most = Math.toRadians(degrees);
+        if (off <= most) return to;
+        if (Math.PI - off < 1e-3) to = to.add(0, 0.01, 0).normalize();        // right behind it, so any side is as good
+        off = Math.acos(Math.clamp(way.dot(to), -1, 1));
+        double sin = Math.sin(off);
+        return sin < 1e-6 ? way : way.scale(Math.sin(off - most) / sin).add(to.scale(Math.sin(most) / sin)).normalize();
+    }
+
     /**
      * The next speed of something that flies or swims. It goes where its nose points: when it has to go another way it turns, slower while it still looks elsewhere, and does not slide there sideways or backwards.
      * quick: how much of the way to that speed it gets in one tick. slide: how much it loses in one tick of what goes another way than its nose. most: blocks per tick that it may go sideways or
