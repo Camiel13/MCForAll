@@ -9,6 +9,7 @@
     "FeetMixin",
     "HeadMixin",
     "InSightMixin",
+    "EndCrystalRendererMixin",
     "BossHealthOverlayAccessor",
     //? if <1.21.6
     //~ "GuiMixin",

@@ -39,6 +39,8 @@ public final class Sounds {
     private static final double SPEED = 17;
     /** From this part of its range, the other half begins to be heard. */
     private static final float BEGIN = 0.4f;
+    /** Blocks that a sound of the game carries. */
+    private static final float USUAL = 16;
     private static final Map<Identifier, Known> KNOWN = new HashMap<>();
 
     private Sounds() {}
@@ -96,6 +98,26 @@ public final class Sounds {
         if (distance < known.range) out.add(new Heard(id, known.range, volume, delay));
         if (distance > begin) out.add(new Heard(id.withSuffix("_far"), known.far, volume * (float) Math.min(1, (distance - begin) / (known.range - begin)), delay));
         return out;
+    }
+
+    /** How many blocks a sound carries: {@code distance} is that of its file, and above 1 the volume makes it more instead of louder. */
+    public static float reach(float volume, float distance) {
+        return Math.max(1, volume) * distance;
+    }
+
+    /** What is left of a sound at so many blocks: less and less, and nothing at the end of its reach. */
+    public static float fades(double distance, float reach) {
+        return reach <= 0 ? 0 : (float) Math.clamp(1 - distance / reach, 0.0, 1.0);
+    }
+
+    /** How far away something of these sounds can be heard. */
+    static double carries(List<EffectDefinition.Cue> cues) {
+        double most = 0;
+        for (EffectDefinition.Cue c : cues) {
+            Known known = KNOWN.get(c.sound());
+            most = Math.max(most, Math.max(reach(c.volume(), c.range() > 0 ? c.range() : USUAL), known == null ? 0 : known.far));
+        }
+        return most;
     }
 
     /** How high it is this time. */

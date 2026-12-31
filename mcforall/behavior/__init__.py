@@ -303,17 +303,18 @@ def crowd(more: float = 0.75, within: float = 48, stays: float = 120) -> Behavio
 
 
 def feed(on, heal: float = 1, every: float = 1, within: float = 32, ray=None, loses: float = 0, clip: "str | None" = None, effect=None, sound=None, when: "str | None" = None,
-         breaks: bool = True) -> Behavior:
+         breaks: bool = True, at: "str | None" = None) -> Behavior:
     """It draws strength from something near, until somebody breaks that: a crystal, a totem, an egg, a priest who prays for it.
 
     on: what feeds it: a name or a list, of this mod or of the game, such as "end_crystal". The nearest one within `within` blocks gives it `heal` health every so many seconds, and only one at a time.
     ray: an effect from there to it, such as `fx.ray("#c79bff")`; a crystal of the End also shows the beam that it has in the game. loses: health that it loses when the one that feeds it is broken, though never the last.
+    at: the locator where the ray or the beam comes in, such as "heart"; by itself the middle of its body. On Bedrock the beam of a crystal goes to the block there.
     clip, effect, sound: what it does then. The clip breaks off the attack that it was busy with; breaks=False leaves the clip out when it is busy, so that it finishes what it announced. when: only then."""
     if not on:
         raise McfaError("behavior.feed", "there is nothing that feeds it", 'name it: feed("end_crystal")')
     return Behavior("mcforall:feed", {"on": _names("behavior.feed", on, own=True), "heal": _within("behavior.feed", "heal", heal, 0, 1000), "every": _within("behavior.feed", "every", every, 0.05, 600),
                                       "within": _within("behavior.feed", "within", within, 1, 128), "ray": ray, "loses": _within("behavior.feed", "loses", loses, 0, 1000), "clip": clip, "effect": effect, "sound": sound,
-                                      "when": _when("behavior.feed", when), **({} if breaks else {"breaks": False})}, clips=(clip,) if clip else (), effects=("ray", "effect"), sounds=("sound",), kinds=("on",))
+                                      "when": _when("behavior.feed", when), **({} if breaks else {"breaks": False}), **({"at": at} if at else {})}, locators=(at,) if at else (), clips=(clip,) if clip else (), effects=("ray", "effect"), sounds=("sound",), kinds=("on",))
 
 
 def peace(*who) -> Behavior:

@@ -119,6 +119,7 @@ public class CarriedMob extends PathfinderMob {
     private UUID owner;
     private boolean wild;                                  // it appeared by itself
     private UUID served;                                   // the player whose main hand just did something here
+    private boolean grips;                                 // that clip is for as long as it holds somebody
     private String resting;                                // a looping clip while it stands still
     private int rests;                                     // a thing: the tick from which it feels a blow again, how hard the last one was, and what it still has to lose
     private float hardest, worn;
@@ -592,7 +593,11 @@ public class CarriedMob extends PathfinderMob {
 
     /** From its own space to the world, with the way that it lies. */
     private Vec3 toWorld(Vec3 local) {
-        Vec3 p = Pose.toWorld(sway() == null ? local : sway.place(local), yBodyRot);
+        return toWorld(local, yBodyRot);
+    }
+
+    private Vec3 toWorld(Vec3 local, float yaw) {
+        Vec3 p = Pose.toWorld(sway() == null ? local : sway.place(local), yaw);
         Quaternionf t = definition().turnsFreely() ? turn(1f) : null;
         float half = definition().height() / 2, scale = getScale();
         if (t == null) return scale == 1 ? p : p.scale(scale);
@@ -1389,6 +1394,7 @@ public class CarriedMob extends PathfinderMob {
         ClipState s = clipState();
         if (definition().clips().get(i).loops()) {
             base = i == definition().defaultClip() ? -1 : i;
+            grips = base >= 0 && held() != null;
             set((s.posed() ? s.act(-1, -1f) : s).withBase(i));
         } else {
             actionTicks = 0;
@@ -1694,6 +1700,10 @@ public class CarriedMob extends PathfinderMob {
 
     private void chooseClips() {
         ClipState s = clipState();
+        if (grips && held() == null) {                     // however it lost them: its claws do not stay closed around nobody
+            grips = false;
+            base = -1;
+        }
         if (s.posed()) return;
         if (s.action() >= 0) {
             Rig.Clip clip = definition().clips().get(s.action());
@@ -1832,6 +1842,12 @@ public class CarriedMob extends PathfinderMob {
     public Vec3 locator(String name) {
         Vec3 p = pose().locator(name);
         return p == null ? null : toWorld(p).add(position());
+    }
+
+    /** The same as somebody sees it now, between two ticks. {@code name}: null is the middle of its body. */
+    public Vec3 shown(String name, float partial) {
+        Vec3 p = name == null ? null : pose().locator(name);
+        return getPosition(partial).add(p == null ? new Vec3(0, getBbHeight() / 2, 0) : toWorld(p, Mth.rotLerp(partial, yBodyRotO, yBodyRot)));
     }
 
     /** The way that a locator looks in the world, or null when the model does not have it. */

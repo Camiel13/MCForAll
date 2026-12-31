@@ -48,6 +48,10 @@ public final class McForAll implements ModInitializer {
     public static final AttachmentType<Held> HELD = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "held"), b -> b.syncWith(Held.STREAM_CODEC, AttachmentSyncPredicate.all()));
 
+    /** Whom a crystal of the End feeds, for Java clients that have this mod: the game itself only knows a block where its beam ends. */
+    public static final AttachmentType<Held> FEEDS = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath("mcforall", "feeds"), b -> b.syncWith(Held.STREAM_CODEC, AttachmentSyncPredicate.all()));
+
     /** How something with free physics lies: saved with the world. While it moves, Java clients hear it together with its place, see {@link mcforall.runtime.fx.PlacesPayload}. */
     public static final AttachmentType<Quaternionfc> TURN = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath("mcforall", "turn"),

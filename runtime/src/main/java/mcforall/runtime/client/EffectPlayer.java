@@ -16,7 +16,6 @@ import mcforall.runtime.rig.Lively;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
@@ -332,9 +331,7 @@ final class EffectPlayer {
         float pitch = Sounds.pitch(s.sound(), s.pitch(), world.getRandom().nextFloat());
         for (Sounds.Heard h : Sounds.heard(s.sound(), s.range(), s.volume(), Math.sqrt(mc.getSoundManager().getListenerTransform().position().distanceToSqr(at)))) {
             SoundEvent event = SoundEvent.createVariableRangeEvent(h.id());
-            mc.getSoundManager().playDelayed(entity != null
-                    ? new Voice(event, SoundSource.NEUTRAL, h.volume(), pitch, entity, world.getRandom().nextLong())
-                    : new SimpleSoundInstance(event, SoundSource.NEUTRAL, h.volume(), pitch, RandomSource.create(), at.x, at.y, at.z), h.delay());
+            mc.getSoundManager().playDelayed(new Voice(event, SoundSource.NEUTRAL, h.volume(), pitch, at, entity, world.getRandom().nextLong()), h.delay());
         }
     }
 

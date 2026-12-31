@@ -438,7 +438,7 @@ def _attacks(t, mod: Mod, kind: str, e):
                 del high[:-3]
             return (v := trial.find_entity(kind)) and v["action"] == index
 
-        if trial.until(begins, 15, 0.05) is None:
+        if trial.until(begins, 40, 0.05) is None:                           # it chooses for itself, and may well do all its others first
             t.check(f"attack {clip} begins", False, f"{away:.1f} blocks away")
             continue
         start = start or trial.place(ME)
@@ -2339,6 +2339,8 @@ def _rules(t, mod: Mod):
         if p["heal"]:
             trial.cmd(f"damage {lab.VIEWER} 8 minecraft:generic")
             time.sleep(0.6)
+        if event == "every":
+            trial.cmd("tick freeze")                                                 # it could go on, and be over, before this has seen how it was
         if event != "when":
             _allow(mod, p)
         if p["best"]:
@@ -2346,6 +2348,8 @@ def _rules(t, mod: Mod):
         if p["to"] not in ("self", "team", "all"):
             trial.cmd(*trial.meet(None, condition(mod, p["to"])))
         said = _outcomes(mod, p, lab.VIEWER)
+        if event == "every":
+            trial.cmd("tick unfreeze")
         if p["go"] and p["go"] != "back":
             said[f"go to {p['go'][1:]}"] = lambda p=p: math.dist(trial.place(lab.VIEWER)[::2], p["go"][1::2]) < 3
         if p["team"] and p["team"] != ["none"]:

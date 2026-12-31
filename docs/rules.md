@@ -69,6 +69,8 @@ def a_thunderstorm_is_no_night(t):
 - **Where**: `dimension`, `biome`, `structure` and `area` work with every event: `rule.on("kill", of="blaze", structure="fortress")`. With `enter` and `leave` they are the place itself. A structure counts where the game built it in new land, not where
   `/place template` or a player put it.
 - **For whom**: who did it, `to="team"`, or `to="all"`. Numbers with `score.` and `team.` are always those of who did it; when nobody did, everyone's.
+- **An effect at a player goes along with them**, for `day`, `night`, `every`, `when` and all that happens where they are. So a sound that is a little longer than `every` and flows into the next
+  one is the air of a place: `rule.on("every", every=8, dimension="the_end", effect=fx.hum(sound.noise(10, 140, 700, loud=1), blend=2, volume=0.3))`.
 - **Only once**: `first=True` is per player and stays. It is the number `score.first_...`; `/scoreboard players reset <player> my_mod.first_join` makes it new again. `cooldown` is per player too, until the server stops.
 - `run` is one command, as who did it or as the server, however many players it is for: use `@a` in it.
 - **What it can do more** than an item or a block: `say` a line, `take` an item away, bring somebody somewhere with `go=(x, y, z)` and `go="back"`, put them in a `team`, and choose only who has the most of something: `best`.

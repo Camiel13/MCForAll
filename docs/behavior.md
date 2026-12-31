@@ -370,7 +370,7 @@ mod.entity("ram", ram, width=0.9, height=1.1, health=20, behavior=[
 ## It takes hold, and does not let itself be beaten
 
 `b.at(mark, hold="claw", radius=2)` takes whom it reaches around that locator, its enemy before others: they hang there, go along with every move of it, and cannot get off. They can still hit it. With `until=` it lets go at that mark. Without
-it, that is up to a [mind](mind.md): `me.holds` is who it has, and `me.let_go(place, high=4)` throws them there in an arc. After 15 seconds, or when it dies, it lets go anyway; when it dies high up, a player comes down slowly.
+it, that is up to a [mind](mind.md): `me.holds` is who it has, and `me.let_go(place, high=4)` throws them there in an arc. A looping clip that it is given meanwhile, such as flying with closed claws, ends by itself when it has nobody any more. After 15 seconds, or when it dies, it lets go anyway; when it dies high up, a player comes down slowly.
 
 A strong player can win from many bosses by standing before them and hitting. `b.toughen(after=4)` lets only so many blows in a row count in full, until they leave it alone for `within` seconds. Show it with `effect` or `flag`, or they think that
 something is broken; and let it do something about it, with `me.blows(3)`: how many times it was hit in the last 3 seconds.
@@ -471,7 +471,7 @@ mod.entity("shaman", m, width=0.7, height=1.8, health=120, look=head, behavior=[
     b.on("when", when="totems==0", effect=fx.title(bar="Nothing feeds it any more", radius=24))])
 ```
 
-- The nearest one feeds it, one at a time, and `ray` shows from where. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with; `breaks=False` leaves the clip out then, so that it does what it announced.
+- The nearest one feeds it, one at a time, and `ray` shows from where. A crystal of the End shows its own beam. Both end in the middle of the creature, or with `at="heart"` at that locator, wherever it is. When that one is broken it loses `loses` health, though never the last, and its clip breaks off the attack that it was busy with; `breaks=False` leaves the clip out then, so that it does what it announced.
 - Tell players what is left. `b.count(on, number, within)` keeps a number at how many there are around the place where it came into the world, or its `b.home`, wherever it is itself. `b.bar(text, value, most)` shows a number of a
   creature at the top of the screen, below the bar of `b.boss` when it stands after it in the list. The numbers in its text are its own, `{totems}`, or of who reads it, `{score.tasks}`. `when="totems>=1"` takes it away after the last one.
 - `b.crowd(more, within, stays)`: who is in creative or only watches does not count, and who left or died counts for two minutes more. Its own damage stays the same: give it attacks with `each=` for more to do.

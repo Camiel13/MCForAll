@@ -209,6 +209,11 @@ public final class Rules {
         return !level.dimensionType().hasFixedTime() && (time < 12542 || time >= 23460);
     }
 
+    /** Whether what it asks for holds when nobody did anything: of the server, or of at least one player. */
+    private static boolean may(Rule r, MinecraftServer server, List<ServerPlayer> players) {
+        return r.somebody ? players.stream().anyMatch(p -> r.numbers.may(server, p)) : r.numbers.may(server, null);
+    }
+
     private static void tick(MinecraftServer server) {
         if (!server.tickRateManager().runsNormally()) return;          // after /tick freeze the clock stands still, and it would be the same moment all the time
         long now = server.overworld().getGameTime();
@@ -217,10 +222,10 @@ public final class Rules {
         for (Rule r : Rules.all) {
             switch (r.event) {
                 case "every" -> {
-                    if (now % r.every == 0) all.add(plan(r, server, null, null));
+                    if (now % r.every == 0 && may(r, server, players)) all.add(plan(r, server, null, null));
                 }
                 case "day", "night" -> {
-                    if (now % NUMBERS == 0 && turns(r.key, day(server.overworld()) == r.event.equals("day"))) all.add(plan(r, server, null, null));
+                    if (now % NUMBERS == 0 && turns(r.key, day(server.overworld()) == r.event.equals("day")) && may(r, server, players)) all.add(plan(r, server, null, null));
                 }
                 case "when" -> {
                     if (now % NUMBERS != 0) break;

@@ -80,7 +80,8 @@ mod.scenery("mill", mill, width=0.8, height=1.3, effects=[fx.loop(fx.hum(turning
 - `vary=0.08` is up to 8% higher or lower each time. With two or three variants no two shots are the same.
 - `fx.hum(sound)` goes on without a seam for as long as something is there: with `fx.loop` on a creature or a thing, or with `/mcfa ambient place`. Add it to what you see:
   `fx.loop(fx.fire(0.5) + fx.hum(sound.fire(4, 0.4)), "wick")`.
-- `effect.sound(name, at, volume, pitch)` adds a sound to any effect.
+- `effect.sound(name, at, volume, pitch)` adds a sound to any effect. Up to 1 the volume is how loud it is; above that it carries further: a sound of the game 16 blocks for every point, so 6 is 96 blocks. It
+  gets softer all the way there, also the few of the game that sound equally loud everywhere by themselves, such as the death of the dragon.
 
 ## Where they go
 

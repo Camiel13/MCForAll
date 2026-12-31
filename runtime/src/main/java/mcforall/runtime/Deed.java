@@ -178,7 +178,13 @@ public record Deed(Identifier effect, String at, Identifier ray, SoundEvent soun
         if (effect != null) {
             switch (this.at) {
                 case "feet" -> Effects.play(level, effect, who == null ? at : who.position().add(0, 0.05, 0), UP, 1f, doer);
-                case "spot" -> Effects.play(level, effect, at, aim.way(), 1f, doer);
+                case "spot" -> {
+                    // A rule does it at a player, and nobody else is it about: it goes along with them
+                    LivingEntity on = doer == null && hand.who() != null && at.equals(hand.who().getBoundingBox().getCenter()) ? hand.who() : null;
+                    EffectDefinition d = on == null ? null : Effects.get(effect);
+                    if (d == null) Effects.play(level, effect, at, aim.way(), 1f, doer);
+                    else Effects.play(level, d, at, aim.way(), 0, 1f, null, null, on, d.length());
+                }
                 default -> {
                     EffectDefinition d = hand.place() == null ? null : Effects.get(effect);
                     if (d != null) Effects.out(level, d, hand.at(), look, null, doer, hand.place());

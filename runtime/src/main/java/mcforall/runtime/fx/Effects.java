@@ -218,7 +218,8 @@ public final class Effects {
         int seed = level.getRandom().nextInt(1 << 20);
         Vec3 ahead = Spots.ahead(way, on != null ? on : source);
         float yaw = d.spotted() && way.horizontalDistance() < 0.3 ? (float) Math.toDegrees(Math.atan2(-ahead.x, ahead.z)) : Float.NaN;
-        for (ServerPlayer player : around(level, at, to)) {
+        double heard = Math.max(SEEN, Sounds.carries(d.sounds()));               // what is loud is heard from further than it is seen, and has to fade away and not stop
+        for (ServerPlayer player : around(level, at, heard, to)) {
             if (plays(player)) {
                 EffectPayload shown = new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1, yaw);
                 if (place != null && source != null && ServerPlayNetworking.canSend(player, EffectFromPayload.TYPE)) ServerPlayNetworking.send(player, new EffectFromPayload(source.getId(), place, shown));
@@ -306,7 +307,11 @@ public final class Effects {
     }
 
     private static List<ServerPlayer> around(ServerLevel level, Vec3 at, Predicate<ServerPlayer> to) {
-        return level.players().stream().filter(p -> Scenes.away(p, at) < SEEN && to.test(p)).toList();
+        return around(level, at, SEEN, to);
+    }
+
+    private static List<ServerPlayer> around(ServerLevel level, Vec3 at, double within, Predicate<ServerPlayer> to) {
+        return level.players().stream().filter(p -> Scenes.away(p, at) < within && to.test(p)).toList();
     }
 
     /** To a player without this mod: by the bridge to Bedrock, or with the particles of the game. */
