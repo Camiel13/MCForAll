@@ -18,13 +18,16 @@ gem = item.draw(".RR.", "RRRR", ".RR.", R="#d03018")
 mod.item("ember", gem, recipe=item.recipe("CCC", C="copper_ingot" if mod.minecraft.startswith("1.21") else "copper_nugget"))
 ```
 
+A few versions run the files of the one after them, when Fabric API is a mod of its own there (`mcfa build --no-bundle`): 1.21 those of 1.21.1, 1.21.2 those of 1.21.3, 1.21.6 and 1.21.7 those of 1.21.8, and 1.21.9 those of 1.21.10. So 14 files are
+for all 19 versions from 1.21 on. To try one: `mcfa lab start --minecraft 1.21`.
+
 Each version needs its own runtime, a Java mod that travels inside yours. In a copy of the repository the first `mcfa build` for that version builds it, with Java 25; a release has them all inside.
 
 ## What players get
 
 | Minecraft | Differs |
 |---|---|
-| 26.4.1 and 26.3 | Java and Bedrock players |
+| 26.4.1 and 26.3 | Java players, and Bedrock players with version 26.40 to 26.71 |
 | 26.2 | Java players, and Bedrock players with version 26.30 to 26.52: its Geyser lets no newer one in |
 | 26.4, 26.1 and before | Java players only: there is no Geyser for that version that shows entities of mods |
 | 1.21.1 | sprint does nothing while riding, and all items with a wait show that wait at once |

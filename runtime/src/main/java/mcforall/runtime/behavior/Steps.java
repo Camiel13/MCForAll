@@ -151,6 +151,35 @@ public final class Steps extends MoveControl<CarriedMob> {
         return Mth.wrapDegrees(self.steer(from, to, Math.min(most, self.turning())));
     }
 
+    /** What is left of its speed a tick later, for what came out of a dive faster than it flies: that runs out in half a second, for it does not brake in one tick. */
+    static double runsOut(double fast, double most) {
+        return fast <= most ? fast : most + (fast - most) * 0.82;
+    }
+
+    /** The highest ground under a body that is there. */
+    interface Floor {
+        double under(double x, double z);
+    }
+
+    private static final int OVER = 7;                     // ticks before an edge in which what flies begins to go over it
+
+    /**
+     * What flies has no step to take: an edge on its way would stop it dead, or lift it in one tick. So it is that high in time. What is higher than {@code most} is a wall, for something else
+     * to go around. {@code far}: blocks that it still goes that way.
+     */
+    static Vec3 over(Vec3 at, Vec3 v, double far, double most, Floor floor) {
+        double fast = v.horizontalDistance(), up = v.y;
+        if (fast < 1e-3) return v;
+        double last = floor.under(at.x, at.z);
+        for (int i = 1; i <= OVER && fast * (i - 1) <= far; i++) {
+            double top = floor.under(at.x + v.x * i, at.z + v.z * i), need = Math.min((top + 0.05 - at.y) / i, 0.4 + fast * 0.5);        // no jump of its own
+            if (top > at.y + most) break;
+            if (top > last && need > v.y) up = Math.max(up, v.y + (need - v.y) * Math.min(1, 2.5 / i));          // the closer, the more of it
+            last = top;
+        }
+        return up == v.y ? v : new Vec3(v.x, up, v.z);
+    }
+
     /** A way that turns towards another one, no more than so many degrees. Both are 1 long. */
     static Vec3 bend(Vec3 way, Vec3 to, double degrees) {
         double off = Math.acos(Math.clamp(way.dot(to), -1, 1)), most = Math.toRadians(degrees);

@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -117,19 +118,23 @@ final class McfaCommand {
                     return 1;
                 })))))
                 .then(literal("begin").then(argument("targets", EntityArgument.entities()).then(argument("radius", FloatArgumentType.floatArg(8, 60)).then(argument("seed", FloatArgumentType.floatArg(0))
-                        .then(argument("kind", StringArgumentType.word()).executes(c -> {
-                            List<CarriedMob> all = EntityArgument.getEntities(c, "targets").stream().filter(CarriedMob.class::isInstance).map(CarriedMob.class::cast).toList();
-                            if (all.isEmpty()) return 0;
-                            try {
-                                Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), (int) FloatArgumentType.getFloat(c, "radius"), (int) FloatArgumentType.getFloat(c, "seed"),
-                                        !StringArgumentType.getString(c, "kind").equals("calm"), StringArgumentType.getString(c, "kind").equals("armed"));
-                            } catch (java.io.IOException e) {
-                                c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
-                                return 0;
-                            }
-                            c.getSource().sendSuccess(() -> Component.literal("Watching " + all.size()), false);
-                            return all.size();
-                        }))))));
+                        .then(argument("kind", StringArgumentType.word()).executes(c -> watch(c, 1))
+                                .then(argument("players", IntegerArgumentType.integer(1, 16)).executes(c -> watch(c, IntegerArgumentType.getInteger(c, "players")))))))));
+    }
+
+    private static int watch(CommandContext<CommandSourceStack> c, int players) throws CommandSyntaxException {
+        List<CarriedMob> all = EntityArgument.getEntities(c, "targets").stream().filter(CarriedMob.class::isInstance).map(CarriedMob.class::cast).toList();
+        if (all.isEmpty()) return 0;
+        String kind = StringArgumentType.getString(c, "kind");
+        try {
+            Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), (int) FloatArgumentType.getFloat(c, "radius"), (int) FloatArgumentType.getFloat(c, "seed"),
+                    !kind.equals("calm"), kind.equals("armed"), players);
+        } catch (java.io.IOException e) {
+            c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Watching " + all.size()), false);
+        return all.size();
     }
 
     private static SuggestionProvider<CommandSourceStack> names(Function<CommandSourceStack, Stream<String>> known) {

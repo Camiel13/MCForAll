@@ -68,7 +68,8 @@ further it goes around, jumps, or flies.
 
 A blow begins out of its walk, and it steps in until that lands. A shot goes on while it walks around its enemy, when the clip leaves its legs alone; give the clip legs, with `gait.stand` for example, and it
 stands still for it. An attack that shows something at its own feet (`to="self"`, `at="feet"`), such as a cone or a ring that warns, stays there and
-no longer turns along from that mark on: who steps out of what is drawn, is safe. It looks straight at its enemy before it begins.
+no longer turns along from that mark on: who steps out of what is drawn, is safe. It looks straight at its enemy before it begins. `stays=True` on `b.attack` does the same without a drawing, for a blow
+that its clip announces.
 
 `b.fight(...)` changes that. Everything that you leave out stays as fits its body.
 
@@ -218,13 +219,13 @@ mod.entity("idol", m, width=1.1, height=2.1, health=60, speed=0.17, takes={"proj
 - **How long**: `until="off"` goes on up to that mark. With `every=0.2` all of it happens again and again; without it, whoever comes within `radius` in the meantime is touched once.
 - **How it moves**: `leap=True` comes down at its enemy exactly at the mark `until`; `dash=12` runs at 12 blocks per second to where its enemy was; in the air and in the water both go straight through it, so a leap from above is a dive, after which it sweeps on past its enemy and up again; `teleport=True` appears behind
   its enemy.
-- **For everybody in the fight**: `each=48` does the step for every player within so many blocks, each on a spot of their own, and `again=True` looks once more where they stand, for an attack that takes aim twice.
+- **For everybody in the fight**: `each=48` does the step for every player within so many blocks, each on a spot of their own, and `again=True` looks once more where they stand, for an attack that takes aim twice. With `apart=3` who stands closer than that to another shares their spot, so a group does not get everything on top of each other.
 - **A wave**: `wave=14` lets the blow run out over the ground at 14 blocks per second, up to `radius`, and who jumps over it feels nothing. `cone=70` hits only who is within that many degrees in front of it.
 - **Where it stays**: after a warning at its own feet, and after a dive with `fly="down"`, it stands still and does not turn along any more, so that who saw it coming can get away, or hit back.
 
 ### Warnings, and attacks that work
 
-A blow that nobody can see coming is not fair. `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow
+A blow that nobody can see coming is not fair. Often the clip shows it: something large that draws itself up needs no drawing. For what comes out of nowhere, such as something that falls from the sky, `fx.warn(radius, seconds)` draws a dark shape with a bright edge on the ground that fills up, and is full when the blow
 lands: put it on a mark that is `seconds` before that one. `lane=(8, 2)` is a strip ahead for a charge or a beam, `cone=(6, 60)` for a breath or a sweep; those go where the creature
 looks, so use them with `to="self"`.
 
@@ -371,6 +372,8 @@ mod.entity("ram", ram, width=0.9, height=1.1, health=20, behavior=[
 
 `b.at(mark, hold="claw", radius=2)` takes whom it reaches around that locator, its enemy before others: they hang there, go along with every move of it, and cannot get off. They can still hit it. With `until=` it lets go at that mark. Without
 it, that is up to a [mind](mind.md): `me.holds` is who it has, and `me.let_go(place, high=4)` throws them there in an arc. A looping clip that it is given meanwhile, such as flying with closed claws, ends by itself when it has nobody any more. After 15 seconds, or when it dies, it lets go anyway; when it dies high up, a player comes down slowly.
+In the meantime a player sees both of them from behind, and can look around with the mouse: between its claws they would see the inside of its body. `sight=12` is from how many blocks, by itself what fits its size, and `sight=0` leaves
+them their own eyes.
 
 A strong player can win from many bosses by standing before them and hitting. `b.toughen(after=4)` lets only so many blows in a row count in full, until they leave it alone for `within` seconds. Show it with `effect` or `flag`, or they think that
 something is broken; and let it do something about it, with `me.blows(3)`: how many times it was hit in the last 3 seconds.

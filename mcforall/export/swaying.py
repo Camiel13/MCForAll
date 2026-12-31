@@ -22,7 +22,7 @@ def swaying(e: ir.Entity) -> list[str]:
         f"t.pitch = t.air && {n['climb']} > 0 ? math.clamp(math.atan2(t.up, t.fast + 4) * {n['climb']} * math.min(1, t.fast / 4), -35, 25)"
         f" : math.clamp((t.fast - v.s_slow) * 1.6, -{n['nod']}, {n['nod']});",
         *(("t.keen = v.aims && t.air ? 1 : 0; v.s_keen = v.s_keen + (t.keen - v.s_keen) * math.min(1, t.dt * 4);",
-           "t.pitch = v.aims && t.air && t.fast * t.fast + t.up * t.up > 9 ? math.clamp(math.atan2(t.up, math.max(t.fast, 0.1)), -88, 70) : t.pitch;") if n["aims"] else ()),
+           "t.pitch = v.s_keen > 0.01 && t.air ? t.pitch + (math.clamp(math.atan2(t.up, math.max(t.fast, 0.1)), -88, 50) - t.pitch) * v.s_keen * math.clamp((math.sqrt(t.fast * t.fast + t.up * t.up) - 1) / 9, 0, 1) : t.pitch;") if n["aims"] else ()),
         *(f"t.q = {n['soft']} * {quick}; t.e = math.exp(-t.q * t.dt); t.o = v.s_{k} - t.{k}; t.m = (v.s_{k}v + t.q * t.o) * t.dt; v.s_{k}v = (v.s_{k}v - t.q * t.m) * t.e; v.s_{k} = t.{k} + (t.o + t.m) * t.e;"
           for k, quick in (("roll", "2"), ("pitch", "(2 + 1.4 * v.s_keen)" if n["aims"] else "2"))),
         f"v.s_pv = !t.air && v.s_fell < -1 ? v.s_pv + math.min(-v.s_fell, 14) * {n['kick']} : v.s_pv; v.s_fell = t.air ? t.up : 0;",

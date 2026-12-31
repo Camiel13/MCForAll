@@ -35,12 +35,17 @@ final class Walker extends FakePlayer {
     int hits;
     float damage;
 
-    Walker(ServerLevel level, LivingEntity other, int radius, int seed, boolean armed) {
-        super(level, new GameProfile(UUID.nameUUIDFromBytes(NAME.getBytes()), NAME));
+    /** {@code number}: which of them it is, from 0. */
+    Walker(ServerLevel level, LivingEntity other, int radius, int seed, boolean armed, int number) {
+        super(level, profile(number == 0 ? NAME : NAME + (number + 1)));
         this.other = other;
         this.radius = radius;
         this.armed = armed;
-        dice = RandomSource.create(seed);
+        dice = RandomSource.create(seed + 7919L * number);
+    }
+
+    private static GameProfile profile(String name) {
+        return new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name);
     }
 
     private void choose() {

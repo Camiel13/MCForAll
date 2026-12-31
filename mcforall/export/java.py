@@ -108,7 +108,7 @@ def titles(mod: Mod) -> dict[str, dict[str, str]]:
 def mod_json(mod: Mod, side: str, nested) -> dict:
     """fabric.mod.json for the client or the server file, which only load on their own side, or with side "*" for a jar of both. When several mods bring the
     runtime, Fabric Loader loads the newest one once."""
-    depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": fits(VERSIONS["minecraft"]), "fabricloader": f">={VERSIONS['fabric_loader']}",
+    depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": fits(VERSIONS["minecraft"], alone=side != "*"), "fabricloader": f">={VERSIONS['fabric_loader']}",
                "fabric-api": "*"}
     a = mod.about
     contact = {name: link for name, link in (("homepage", a.homepage), ("sources", a.source), ("issues", a.issues)) if link}

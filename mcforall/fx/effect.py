@@ -92,6 +92,7 @@ class Emitter:
     spots: list = field(default_factory=list)          # for a mark: one at each of these places, as (ahead, right) in blocks
     hollow: float = 0.0                                # of a glow that is carried: how much of it, from the middle, is before the thing that gives the light. Only Bedrock needs it
     vary: float = 0.0                                  # how much smaller than the largest one of them can be, as a share of it
+    runs: bool = False                                 # of a mark: a stain, that goes on over the edge of a block
     rises: bool = False                                # lighter than air, and nobody said which way: it goes up when what carries it does not say either
 
     def aspect(self, size: float, speed: float) -> float:
@@ -137,7 +138,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
               size=0.5, color="#ffffff", light: "bool | None" = None, spin: float = 0.0, facing: str = "camera", collide: "bool | str" = False,
               inherit: float = 0.0, height: "float | None" = None, attach: bool = False, paths=(), soft: "float | None" = None,
               orbit: "Orbit | None" = None, angle: "float | None" = None, film: "float | str" = 0.0, bounce: float = 0.0, sway=None, stretch: float = 0.0, tall: float = 1.0,
-              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: "bool | None" = None, spots=(), vary: float = 0.0) -> Emitter:
+              trail: "Emitter | None" = None, end: "Emitter | None" = None, along: bool = False, there: bool = False, up: "bool | None" = None, spots=(), vary: float = 0.0,
+              runs: "bool | None" = None) -> Emitter:
     """One kind of particle in an effect.
 
     sprite: glow, flame, fire, smoke, puff, cloud, spark, ember, ring, flash, chunk, beam, shaft, star, dot, drop, leaf, flake, bubble, slash, circle, shard, spiral, scorch, heart
@@ -165,7 +167,8 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
     the way of the effect (forward is z) and reach to where it is aimed: see fx.arc. there: it begins at that far end. up: True goes up, whatever way the effect is played, and False never by itself (default:
     smoke, puffs, clouds and flames that do not fall go up when a creature or a thing always carries them, from a locator that does not say which way it looks).
     spots: for a mark on the ground (facing="ground", burst=1): one at each of these places, `[(ahead, right), ...]` in blocks over the ground, up and down with it: the shape of
-    a blow that comes, see fx.warn.
+    a blow that comes, see fx.warn. runs: a mark goes on over the edge of a block as something wet would, and on Bedrock ends there; False: a side shows what is at its edge, all the way down, so
+    that a ring stays a ring (default: True for scorch and for a sprite of your own).
     """
     where = f"particles {sprite!r}"
     check_name(where, sprite)
@@ -234,7 +237,7 @@ def particles(sprite, rate: float = 0, burst: int = 0, start: float = 0.0, lengt
                    [[tuple(round(float(v), 3) for v in p) for p in line] for line in paths], float(soft), orbit,
                    None if angle is None else float(angle), float(film), float(bounce), collide == "end", (float(sway[0]), float(sway[1])) if sway else None, float(stretch), float(tall),
                    max(z + wz * long / 2 for line in paths for _, _, z, _, _, wz, long in line) if along else 0.0, bool(there), trail, end, bool(up), spots,
-                   vary=round(float(vary), 3), rises=up is None and str(sprite) in LIGHTER and gravity <= 0 and not (flat or orbit or paths or facing in (*MARKS, "forward")))
+                   vary=round(float(vary), 3), runs=facing in MARKS and (isinstance(sprite, Sprite) or sprite == "scorch" if runs is None else bool(runs)), rises=up is None and str(sprite) in LIGHTER and gravity <= 0 and not (flat or orbit or paths or facing in (*MARKS, "forward")))
 
 
 @dataclass(init=False, repr=False)

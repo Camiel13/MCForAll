@@ -25,18 +25,30 @@ def cache_dir() -> Path:
 
 
 def use(minecraft: str | None = None) -> str:
-    """Choose the version of Minecraft that everything after this is for. Without one: the default."""
-    minecraft = minecraft or PINNED["default"]
+    """Choose the version of Minecraft that everything after this is for, and return the one that it is made as. Without one: the default.
+
+    A version of `also` has no files of its own: it runs those of `runs`, a version right after it. Only the lab, which starts the game, sees the difference: "game"."""
+    game = minecraft or PINNED["default"]
+    other = PINNED["also"].get(game, {})
+    minecraft = other.get("runs", game)
     if minecraft not in PINNED["minecraft"]:
         raise McfaError("minecraft", f"version {minecraft} is not supported", f"use one of: {', '.join(PINNED['minecraft'])}")
     VERSIONS.clear()
-    VERSIONS.update(PINNED["tools"] | PINNED["minecraft"][minecraft], minecraft=minecraft)
+    VERSIONS.update(PINNED["tools"] | PINNED["minecraft"][minecraft] | other, minecraft=minecraft, game=game)
     return minecraft
 
 
-def fits(minecraft: str) -> str:
-    """What a mod for this version asks of the game: 26.2 also runs on 26.2.1, but 1.21.4 is another game than 1.21.5."""
-    return f"~{minecraft}" if minecraft.count(".") == 1 else minecraft
+def also(minecraft: str) -> list[str]:
+    """The versions that run the files made for this one as well, the newest first."""
+    return [v for v, x in PINNED["also"].items() if x["runs"] == minecraft]
+
+
+def fits(minecraft: str, alone: bool = False) -> str:
+    """What a mod for this version asks of the game: 26.2 also runs on 26.2.1, but 1.21.4 is another game than 1.21.5, and what has files of its own needs those. alone: not on those of `also`,
+    for files with a Fabric API inside, which is for one version."""
+    if others := [] if alone else also(minecraft):
+        return f">={others[-1]} <={minecraft}"
+    return f"~{minecraft}" if minecraft.count(".") == 1 and not any(v.startswith(f"{minecraft}.") for v in PINNED["minecraft"]) else minecraft
 
 
 def runtime_jar() -> Path:

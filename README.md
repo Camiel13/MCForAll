@@ -4,7 +4,7 @@
 
 **Write a Minecraft mod in Python. One project, for Java and Bedrock players.**
 
-![Minecraft 1.21.1 to 26.4.1](https://img.shields.io/badge/Minecraft-1.21.1_–_26.4.1-6fae3c)
+![Minecraft 1.21 to 26.4.1](https://img.shields.io/badge/Minecraft-1.21_–_26.4.1-6fae3c)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-3776ab?logo=python&logoColor=white)
 ![Fabric](https://img.shields.io/badge/loader-Fabric-dbd0b4)
 [![MIT license](https://img.shields.io/badge/license-MIT-8a6142)](LICENSE)
@@ -131,6 +131,8 @@ A mod is made for 26.2 unless its `mcfa.toml` says otherwise. One project can be
 | 1.21.4 | 21 | ✅ | ❌ |
 | 1.21.3 | 21 | ✅ | ❌ |
 | 1.21.1 | 21 | ✅ | ❌ |
+
+The files for 1.21.10, 1.21.8, 1.21.3 and 1.21.1 also run on 1.21.9, 1.21.7, 1.21.6, 1.21.2 and 1.21, with Fabric API next to them: see [versions](docs/versions.md).
 
 ✅ works. ⭕ only for players with Bedrock 26.30 to 26.52, which is what the Geyser for that version lets in. ❌ there is no Geyser for that version that shows creatures of mods.
 

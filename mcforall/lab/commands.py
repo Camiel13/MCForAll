@@ -102,6 +102,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--calm", action="store_true", help="without an enemy: how it wanders")
     s.add_argument("--armed", action="store_true", help="the player hits back when it is near, a twentieth of its health at a time, and never kills it")
     s.add_argument("--count", type=int, default=1, help="so many at the same time; the numbers are of the first")
+    s.add_argument("--players", type=int, default=1, help="so many players to fight, from 1 to 16: what each of them gets is in the numbers")
     s.add_argument("--speed", type=float, default=8, help="how many times as fast the game runs meanwhile (default: 8)")
     s.add_argument("--film", action="store_true", help="also film it from behind, at the usual speed; needs the client")
     s = add("train", _train, "let the numbers of a mind get better by trying: it fights again and again and keeps what works")
@@ -377,6 +378,8 @@ def _start(args, made=None):
     if args.accept_eula:
         lab.accept_eula()
     lines = []
+    if args.minecraft:                                 # a version that runs the files of another: from here on that game
+        paths.use(args.minecraft)
     for name, run in (("server", lambda: lab.start_server([*[b["server"] for b in built], *others["server"]], args.fresh, args.phone_host, args.raknet, args.bedrock, args.shipped, args.world)),
                       ("client", lambda: lab.start_client([*[b["client"] for b in built], *others["client"]], audio=args.audio, shipped=args.shipped, shaders=others["shaders"]))):
         if args.only in (None, name):
@@ -386,7 +389,7 @@ def _start(args, made=None):
     bedrock = f"Bedrock: UDP {lab.BEDROCK_PORT}" if (args.shipped and "geyser" in paths.VERSIONS) or args.bedrock or args.raknet or args.phone_host else "no Bedrock (--bedrock)"
     if lab.world() == lab.HALL:
         lines.append("the hall: put things on a platform with `mcfa lab stand <name>`, and see them with `mcfa lab shot <file> --stand <name>`")
-    lines.append(f"Minecraft {paths.VERSIONS['minecraft']}, Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
+    lines.append(f"Minecraft {paths.VERSIONS['game']}, Java: localhost:{lab.JAVA_PORT}, {bedrock}, {lab.free_memory()} MB free")
     return lab.status(), "\n".join(lines), True
 
 
@@ -566,8 +569,8 @@ def _behave(args):
     from ..cli import open_project, pick_entity
     mod = open_project(args)
     e = pick_entity(mod, args.entity)
-    if not 5 <= args.seconds <= 600 or not 1 <= args.count <= 60 or not 1 <= args.speed <= 20:
-        raise McfaError("lab behave", "that is not possible", "use --seconds from 5 to 600, --count from 1 to 60 and --speed from 1 to 20")
+    if not 5 <= args.seconds <= 600 or not 1 <= args.count <= 60 or not 1 <= args.speed <= 20 or not 1 <= args.players <= 16:
+        raise McfaError("lab behave", "that is not possible", "use --seconds from 5 to 600, --count from 1 to 60, --speed from 1 to 20 and --players from 1 to 16")
     has = [b for b in e.behavior if hasattr(b, "params")]
     clips = list(dict.fromkeys(b.params["clip"] for b in has if b.type in ATTACKS))
     fight = bool(clips) and not args.calm
@@ -579,7 +582,7 @@ def _behave(args):
             name = f"{e.name}_{land}" + ("" if fight else "_calm")
             film = folder / f"{name}.mp4" if args.film else None
             folder.mkdir(parents=True, exist_ok=True)
-            ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, armed=args.armed, film=film)
+            ticks = behave.watch(f"{mod.id}:{e.name}", land, args.seconds, args.seed, fight, args.speed, args.count, armed=args.armed, film=film, players=args.players)
             m = behave.measure(ticks, clips if fight else (), fight, behave.drifts(e))
             all_[land], good = m, good and not behave.wrong(m) and not m.get("never") and not m.get("mistakes")
             lines += [*behave.tell(f"{e.name}, {land}" + ("" if fight else ", calm"), m), f"  {behave.chart(ticks, m, folder / f'{name}.png', name)}", *([f"  {film}"] if film else [])]

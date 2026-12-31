@@ -347,6 +347,19 @@ def tuck(clip, legs, amount=1.0, back: "float | None" = None, up: "float | None"
 DEEP = 0.3          # pixels that a foot may go into the ground
 
 
+FOLDS = 7.0         # how many of the layers of _tucked a leg goes through in a second
+
+
+def _eased(times, more):
+    """A leg is folded further from one moment to the next when it would go through the ground. It begins a bit before and lets go a bit after, or it snaps from one way of lying to another."""
+    if not more.any():
+        return more
+    apart = np.abs(times[:, None] - times[None])
+    slope = (more[None] - FOLDS * apart).max(1).clip(0)
+    near = (0.1 - apart).clip(0)
+    return (near @ slope) / near.sum(1)
+
+
 def _tucked(leg, amount, back, up, toes):
     def solver(scene):
         front = leg.joints[-1][2] < 0
@@ -366,21 +379,21 @@ def _tucked(leg, amount, back, up, toes):
             layers += [plant(leg, lambda t: (shift[0], share * most, back * 0.4, 0.0))(body) for share in (0.7, 0.95)]
         ground = plant(leg, lambda t: (0.0, 0.0, 0.0, 0.0))(scene)
         scene.missed[foot] = [h * amount(t) if amount(t) > 0.5 else g * (1 - amount(t)) for t, h, g in zip(scene.times, up_there, scene.missed[foot])]
-        out = {k: [] for k in high}
         mix = lambda a, b, u: {k: tuple(x + (y - x) * u for x, y in zip(a[k], b[k])) for k in a}
-        for i, t in enumerate(scene.times):
-            much = min(1.0, max(0.0, amount(t)))
-            steps = [at(i, ground), *(at(i, x) for x in layers)]
-            part = mix(steps[0], steps[1], much)
-            if much > 0 and low(i, part) < -DEEP:      # it folds further where it would go through the ground, as one that stands up from lying does
-                way = much
-                while way < len(steps) - 1 and low(i, part) < -DEEP:
+        steps = [ground, *layers]
+
+        def part(i, way):
+            k = min(int(way), len(steps) - 2)
+            return mix(at(i, steps[k]), at(i, steps[k + 1]), way - k)
+        much = np.array([min(1.0, max(0.0, amount(t))) for t in scene.times])
+        more = np.zeros(len(much))
+        for i, way in enumerate(much):
+            if way > 0 and low(i, part(i, way)) < -DEEP:      # it folds further where it would go through the ground, as one that stands up from lying does
+                while way < len(steps) - 1 and low(i, part(i, way)) < -DEEP:
                     way = min(way + 0.08, len(steps) - 1)
-                    k = min(int(way), len(steps) - 2)
-                    part = mix(steps[k], steps[k + 1], way - k)
-            for k in high:
-                out[k].append(part[k])
-        return out
+                more[i] = way - much[i]
+        parts = [part(i, way) for i, way in enumerate(np.minimum(much + _eased(np.array(scene.times), more), len(steps) - 1))]
+        return {k: [p[k] for p in parts] for k in high}
     return takes_over(leg, solver)
 
 

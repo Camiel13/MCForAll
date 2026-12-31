@@ -99,7 +99,9 @@ tasks.named('compileJava') { dependsOn prepare }
 
 processResources {
 	dependsOn prepare
-	def values = [version: project.version, minecraft: mc.count('.') == 1 ? "~$mc" : mc, loader: versions.fabric_loader, java: versions.java]
+	def others = all.also.findAll { it.value.runs == mc }.keySet() as List                      // as `fits` in mcforall/paths.py
+	def fits = others ? ">=${others.last()} <=$mc" : mc.count('.') == 1 && !all.minecraft.keySet().any { it.startsWith("$mc.") } ? "~$mc" : mc
+	def values = [version: project.version, minecraft: fits.toString(), loader: versions.fabric_loader, java: versions.java]
 	inputs.properties values
 	filesMatching(['fabric.mod.json', '*.mixins.json']) { expand values }
 }

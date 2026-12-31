@@ -602,8 +602,10 @@ def _plunges(t, kind: str, e):
     trial.cmd(f"mcfa mind {ME} false", f"mcfa fly {ME} up")
     _rest(1.5)                                                                     # until it flies: before that it falls
     trial.cmd(f"tp {ME} 0.5 {G + 16} 0.5")
-    _rest(0.4)
     clips, seen = list(e.model.clips), []
+    arrives = lambda: (v := trial.find_entity(kind)) and abs(v["y"] - trial.place(ME)[1]) < 1          # noqa: E731: a client that is behind would see the end only
+    _rest(0.4)
+    trial.until(arrives, 5)
     high = trial.place(ME)[1]
     trial.cmd(f"kill {ME}")
 
@@ -626,6 +628,7 @@ def _plunges(t, kind: str, e):
     _rest(1.5)
     trial.cmd(f"tp {ME} 0.5 {G + 16} 0.5")
     _rest(0.4)
+    trial.until(arrives, 5)
     seen.clear()
     trial.cmd(f"kill {ME}")
     began = trial.until(look, 14, 0.05)

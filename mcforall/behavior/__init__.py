@@ -674,12 +674,15 @@ def breath(clip: str, damage: float = 3, range: float = 9, angle: float = 18, at
                                         "when": _place("behavior.breath", where, when)}, (clip,), (at,) if at else ())
 
 
-def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" = None, weight: float = 1, when: "str | None" = None, where: "str | None" = None) -> Behavior:
+def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" = None, weight: float = 1, when: "str | None" = None, where: "str | None" = None,
+           stays: bool = False) -> Behavior:
     """An attack that you put together yourself: at the marks of its clip it does what the steps say, each made with `behavior.at(mark, ...)`.
 
     range: how far away its enemy may be when it begins, in blocks from the locator `at`: the most, or (least, most). Default: what the steps can reach.
     cooldown: seconds after the clip before it does this again. While the clip plays it looks at its enemy and its body turns along, unless all of it happens around itself; what flies glides on. weight: how often it comes against its other attacks, 2 is twice as often. at: the locator that things leave from, and the middle of what happens around it (default: its own middle).
     where: "air" or "ground" for an attack that it only does there: it then takes off or comes down when it has nothing to do where it is. Without it, both.
+    stays: it first looks at its enemy, and then stays where it is and does not turn along: for a breath from one side to the other or a tail that goes around, where the place of the blow is seen from how it stands. A warning at
+    its own feet does that by itself.
     A jump that shakes the ground: `attack("slam", at("up", leap=True, until="down"), at("down", radius=4, damage=8, push=12, lift=8, effect=fx.wave(4)))`.
     A strike that can be seen coming: `attack("call", at("aim", to="spot", effect=fx.circle(2)), at("hit", to="spot", radius=2, damage=9, effect=fx.lightning()))`.
     """
@@ -694,7 +697,7 @@ def attack(clip: str, *steps, range=None, cooldown: float = 3, at: "str | None" 
     near, far = range if isinstance(range, (list, tuple)) and len(range) == 2 else (0, range)
     if not all(isinstance(v, (int, float)) for v in (near, far)) or not 0 <= near < far <= 128:
         raise McfaError(name, f"range={range!r} is not possible", "use the most, or (least, most), in blocks up to 128")
-    return Behavior("mcforall:attack", {"weight": _within(name, "weight", weight, 0.01, 100), "clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _place(name, where, when), "steps": list(steps)}, (clip,),
+    return Behavior("mcforall:attack", {"weight": _within(name, "weight", weight, 0.01, 100), "clip": clip, "at": at, "range": [near, far], "cooldown": cooldown, "when": _place(name, where, when), **({"stays": True} if stays else {}), "steps": list(steps)}, (clip,),
                     tuple(n for n in (at, *(s.params["from"] for s in steps), *(s.params.get("hold") for s in steps)) if n), sets=tuple(n for s in steps for n in s.sets))
 
 
@@ -702,7 +705,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
        lift: float = 0, radius: float = 0, throw: "str | None" = None, speed: float = 24, spread: float = 0, summon: "str | None" = None, count: int = 1, most: int = 8, teleport: bool = False,
        leap: bool = False, dash: float = 0, until: "str | None" = None, every: float = 0, flag: "str | None" = None, run: "str | None" = None, fly: "str | None" = None,
        climb: float = 0, ahead: float = 0, aside: float = 0, line: bool = False, cover: bool = False, cone: float = 0, wave: float = 0, each: float = 0, again: bool = False, hold: "str | None" = None,
-       lead: float = 0, chase: float = 0, above: float = 0) -> Behavior:
+       lead: float = 0, chase: float = 0, above: float = 0, sight: "float | None" = None,
+       apart: float = 0) -> Behavior:
     """One step of behavior.attack: what happens at a mark of its clip, a name or a list of names.
 
     to: who or what it is for: "target", its enemy, as long as no wall is in between; "self"; "spot", the ground where its enemy stood when the clip began, so
@@ -713,7 +717,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     damage=8, effect=fx.wave(2))`. line: everyone between it and that place, within `radius` of the line, up to the first wall: a beam, a crack in the ground: `at("fire", ahead=16, line=True, radius=0.8, damage=6, ray=fx.burst())`.
     cover: who stands behind a block does not feel it. cone: only who is in front of it, within so many degrees: a gust of wind, a shout. wave: the radius does not come all at once but runs out over the ground, so many
     blocks per second, and who jumps over it feels nothing: `at("slam", radius=12, wave=14, damage=8, lift=10, effect=fx.wave(12, seconds=12 / 14))`.
-    each: not for its enemy alone but for every player within so many blocks, each with a spot of their own: `at("aim", to="spot", each=48, effect=fx.warn(2, 1.2))`. again: the spot is where its enemy stands at this mark, for this step and those
+    each: not for its enemy alone but for every player within so many blocks, each with a spot of their own: `at("aim", to="spot", each=48, effect=fx.warn(2, 1.2))`. apart: with `each`, who stands closer than this to another shares the spot of that one, so that a group in one place
+    does not get all of it on top of each other. again: the spot is where its enemy stands at this mark, for this step and those
     after it: a long attack that takes aim twice. lead: with `again`, the spot is where they will be so many seconds later when they go on like that, so running straight on does not help and turning does: `at("aim", to="spot", again=True, lead=0.8, effect=fx.warn(3, 1.2))`.
     chase: with `until`, the spot goes after its enemy at so many blocks per second meanwhile, for all steps: a ray that follows them over the ground. A player walks 4.3 and sprints 5.6.
 
@@ -732,7 +737,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     so many blocks up by that mark, below 0 down, such as before a dive. With a radius everyone who comes that near in the meantime is touched once; with `every`, all of it happens again and again,
     so many seconds apart: a beam, a rain of arrows. The game itself counts at most two blows per second on one creature.
     hold: whom it reaches within `radius` of this locator, its enemy before others, hangs there from that mark on: a claw, a mouth, a tentacle. With `until` it lets go at that mark, without it that is up to its mind: `me.holds` and
-    `me.let_go(place)`, which throws them there. After 15 seconds it lets go anyway. They cannot get off, but they can hit it: `at("snatch", hold="claw", radius=3)`. Bedrock players hang at the middle of it and not at the locator.
+    `me.let_go(place)`, which throws them there. After 15 seconds it lets go anyway. They cannot get off, but they can hit it: `at("snatch", hold="claw", radius=3)`.
+    sight: from how many blocks away a player whom it holds sees both of them meanwhile, all around with the mouse; from between its claws they would see the inside of it. Default: what fits its size. 0: through their own eyes.
     It does nothing to its rider, to friends, or to creatures of its own mod that it does not fight. Players on Bedrock see and feel the same.
     """
     where = "behavior.at"
@@ -778,6 +784,10 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
         raise McfaError(where, f"fly={fly!r} is not known", 'use "up" or "down"')
     if hold and (not radius or to != "self" or wave or line or moved):
         raise McfaError(where, f"hold={hold!r} takes whom it reaches around that locator", "say how far it reaches, such as radius=3, and leave out to=, ahead=, line= and wave=")
+    if apart and (not each or to != "spot"):
+        raise McfaError(where, "apart is for a group that each have a spot of their own", 'use it with each=48 and to="spot"')
+    if sight is not None and not hold:
+        raise McfaError(where, "sight is for a player whom it holds", 'give the locator where they hang with it: hold="claw"')
     if not (leap or dash or flag or fly or climb or again or hold or chase):
         _something(where, f"at {marks[0]!r}", effect, ray, sound, damage, heal, burn, inflict, push, lift, throw, summon, teleport, run)
     if not moved and to == "self" and (ray is not None or teleport):
@@ -787,7 +797,8 @@ def at(mark, to: "str | None" = None, effect=None, at: "str | None" = None, ray=
     params = {"marks": marks, "until": until, "every": _within(where, "every", every, 0, 60), "to": to, "from": at if at not in (None, "spot", "feet") else None, "leap": bool(leap),
               "dash": _within(where, "dash", dash, -100, 100), "flag": flag, "fly": fly, **({"climb": _within(where, "climb", climb, -40, 40)} if climb else {}),
               **({"ahead": _within(where, "ahead", ahead, -64, 64), "aside": _within(where, "aside", aside, -64, 64)} if moved else {}), **({"line": True} if line else {}), **({"cover": True} if cover else {}),
-              **{k: _within(where, k, v, 0, most) for k, v, most in (("cone", cone, 360), ("wave", wave, 100), ("each", each, 128), ("lead", lead, 5), ("chase", chase, 40), ("above", above, 32)) if v}, **({"again": True} if again else {}), **({"hold": hold} if hold else {})}
+              **{k: _within(where, k, v, 0, most) for k, v, most in (("cone", cone, 360), ("wave", wave, 100), ("each", each, 128), ("apart", apart, 32), ("lead", lead, 5), ("chase", chase, 40), ("above", above, 32)) if v}, **({"again": True} if again else {}), **({"hold": hold} if hold else {}),
+              **({"sight": _within(where, "sight", sight, 0, 64)} if sight is not None else {})}
     return _deed(where, "mcforall:step", params, effect, place if place in ("spot", "feet") else "hand", ray, sound, damage, heal, burn, inflict, push, lift, throw, speed, spread, summon, count, most,
                 teleport, run, radius, sets=(flag.lstrip("!"),) if flag else ())
 

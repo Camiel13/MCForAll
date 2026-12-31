@@ -6,6 +6,7 @@ import mcforall.runtime.behavior.Words;
 import mcforall.runtime.fx.CameraPath;
 import mcforall.runtime.fx.EffectDefinition;
 import mcforall.runtime.fx.Effects;
+import mcforall.runtime.fx.Grip;
 import mcforall.runtime.fx.Part;
 import mcforall.runtime.fx.PartPayload;
 import mcforall.runtime.fx.Scenes;
@@ -52,6 +53,7 @@ public final class Director {
     private static CameraPath.Pose shown;
     private static ClientLevel world;
     private static Film film;
+    private static Grip grip;                             // a creature holds the player, or did so just now
     private static CameraType view, before;
     private static float viewed, noLook, noWalk;
 
@@ -121,13 +123,17 @@ public final class Director {
         HIDDEN.values().removeIf(until -> until < now());
         if (view != null && viewed < now()) view = null;
         if (film != null && now() - film.since > film.camera.scene() + film.camera.back()) film = null;
+        boolean held = player != null && Grip.of(player) != null;
+        if (held && (grip == null || grip.gone())) grip = new Grip(now());
+        if (grip != null && !held) grip.loose(now());
+        if (grip != null && grip.over(now())) grip = null;
         direct();
     }
 
     /** The way of looking that the player chose comes back when nothing asks for another. A camera of ours counts as one from behind: that shows the player and no hand. */
     private static void direct() {
         var options = Minecraft.getInstance().options;
-        CameraType wanted = film != null ? CameraType.THIRD_PERSON_BACK : view;
+        CameraType wanted = film != null || grip != null ? CameraType.THIRD_PERSON_BACK : view;
         if (wanted == null) {
             if (before != null) options.setCameraType(before);
             before = null;
@@ -139,6 +145,7 @@ public final class Director {
 
     static void clear() {
         film = null;
+        grip = null;
         view = null;
         shown = null;
         told = false;
@@ -152,12 +159,20 @@ public final class Director {
     /** Where the camera has to be instead, or null. Given is where the game puts it. */
     public static CameraPath.Pose camera(Vec3 at, float yaw, float pitch, float partial) {
         LocalPlayer player = Minecraft.getInstance().player;
-        if (film == null || player == null) return null;
+        if (player == null || film == null && grip == null) return null;
+        if (film == null) return hanging(player, partial);
         CameraPath.Pose eyes = (view != null ? view : before).isFirstPerson() ? new CameraPath.Pose(player.getEyePosition(partial), player.getViewYRot(partial), player.getViewXRot(partial))
                 : new CameraPath.Pose(at, yaw, pitch);
         if (film.from == null) film.from = eyes;
         Vec3 origin = film.camera.follow() && film.on != null && !film.on.isRemoved() ? film.on.getPosition(partial).add(film.off) : film.at;
         return shown = CameraPath.at(film.camera, now() - film.since, origin, film.yaw, film.scale, film.from, eyes, player.level(), player);
+    }
+
+    private static CameraPath.Pose hanging(LocalPlayer player, float partial) {
+        var mob = Grip.of(player);
+        Vec3 middle = mob == null ? null : mob.getPosition(partial).add(0, mob.getBbHeight() / 2, 0);
+        if (mob == null) grip.loose(now());
+        return grip.at(now(), player.getEyePosition(partial), player.getViewYRot(partial), player.getViewXRot(partial), middle, mob == null ? 0 : mob.sight(), Grip.room(player));
     }
 
     public static boolean holdsHead() {

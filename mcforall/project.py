@@ -1268,7 +1268,7 @@ def _opened(root: Path, detail: str | None, minecraft: str | None) -> tuple[Mod,
         m = Mod(data["id"], data.get("name", data["id"]), data.get("version", "0.1.0"),
                 parse_detail(detail or data.get("detail", "standard")), root)
         m.minecraft = paths.use(minecraft or versions(root)[0])
-        m.versions = [minecraft] if minecraft else versions(root)
+        m.versions = [m.minecraft] if minecraft else versions(root)
         kept.use(m.cache("kept"))
         m.bundle = data.get("bundle", True)
         writers = data.get("authors", [])

@@ -445,7 +445,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
                 s.bind(("0.0.0.0", port))
             except OSError:
                 raise McfaError("lab server", f"port {port} is in use by another program", "stop that program") from None
-    (java, version), folder, game = _java(), home() / "server", paths.VERSIONS["minecraft"]
+    (java, version), folder, game = _java(), home() / "server", paths.VERSIONS["game"]
     launcher = download.server_launcher()
     mods = [*jars] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"]), *jars]
     if bedrock and not shipped:
@@ -648,7 +648,7 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
     p = _spawn(CLIENT, [java, "-Xmx1000M", *_flags(version), f"-Dmcforall.lab={report()}", f"-Dmcforall.live={live.folder()}", f"-Dorg.lwjgl.system.SharedLibraryExtractPath={folder / 'natives'}",
                         f"-Dio.netty.native.workdir={folder}", f"-Djna.tmpdir={folder}", "-DFabricMcEmu= net.minecraft.client.main.Main ",
                         "-cp", ":".join(game["classpath"]), game["main"],
-                        "--username", VIEWER, "--uuid", offline_id(VIEWER), "--accessToken", "0", "--version", paths.VERSIONS["minecraft"],
+                        "--username", VIEWER, "--uuid", offline_id(VIEWER), "--accessToken", "0", "--version", paths.VERSIONS["game"],
                         "--versionType", "release", "--gameDir", str(folder), "--assetsDir", str(game["assets"]), "--assetIndex", game["index"],
                         "--width", str(SIZE[0]), "--height", str(SIZE[1]), "--quickPlayMultiplayer", f"127.0.0.1:{JAVA_PORT}"],
                folder, home() / LOGS[CLIENT], env)

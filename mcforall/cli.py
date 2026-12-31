@@ -356,8 +356,8 @@ def _texture(args):
 
 
 def _versions(args):
-    items = {v: {"java": x["java"], "bedrock": "geyser" in x, "default": v == paths.PINNED["default"]} for v, x in paths.PINNED["minecraft"].items()}
-    lines = [f"{v:8} Java {x['java']}, " + ("Java and Bedrock players" if x["bedrock"] else "Java players only") + (" (default)" if x["default"] else "")
+    items = {v: {"java": x["java"], "bedrock": "geyser" in x, "default": v == paths.PINNED["default"], "also": paths.also(v)} for v, x in paths.PINNED["minecraft"].items()}
+    lines = [f"{v:8} Java {x['java']}, " + ("Java and Bedrock players" if x["bedrock"] else "Java players only") + (" (default)" if x["default"] else "") + (f", also runs on {' and '.join(x['also'])}" if x["also"] else "")
              for v, x in items.items()]
     return {"versions": items}, "\n".join([*lines, 'choose with minecraft = "..." in mcfa.toml, or for one command with --minecraft']), True
 

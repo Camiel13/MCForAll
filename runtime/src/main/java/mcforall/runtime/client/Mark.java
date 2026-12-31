@@ -14,12 +14,14 @@ final class Mark {
     private static final int AGAIN = 10, FEW = 6;         // ticks, and the blocks around it up to where it looks again that often
 
     private final boolean any;                           // on whatever is nearest, not only the ground
+    private final boolean runs;                          // a stain: it goes on over an edge, and does not show what is at the edge all the way down
     private Surface ground;
     private Vec3 looked;
     private int age;
 
-    Mark(boolean any) {
+    Mark(boolean any, boolean runs) {
         this.any = any;
+        this.runs = runs;
     }
 
     interface Out {
@@ -67,7 +69,7 @@ final class Mark {
                 boolean first = i == 0 || i == 3, low = i < 2;
                 double px = f.axis() == 0 || first ? b.minX : b.maxX, py = f.axis() == 1 || low ? b.minY : b.maxY,
                         pz = f.axis() == 0 ? first ? b.minZ : b.maxZ : f.axis() == 2 || low ? b.minZ : b.maxZ;
-                double dx = px - x, dy = z - pz, right = (dx * cos + dy * sin) / half, up = (dy * cos - dx * sin) / half;
+                double dx = (runs && f.axis() == 0 ? f.runs(py, x) : px) - x, dy = z - (runs && f.axis() == 2 ? f.runs(py, z) : pz), right = (dx * cos + dy * sin) / half, up = (dy * cos - dx * sin) / half;
                 put(shape, i, px - eye.x, py - eye.y, pz - eye.z,
                         (right + 1) / 2, (1 - up) / 2, ground.share(py, half));
             }

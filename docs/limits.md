@@ -51,7 +51,7 @@
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
   checked.
 - `b.collide` works on the server, so a Bedrock player loses health and is pushed as a Java player is: a program that joins as one got both. How that push feels in that game was not checked.
-- Whom a creature holds (`b.at(hold=...)`) hangs in its middle for Bedrock players, not from the locator: not checked how that looks.
+- Whom a creature holds (`b.at(hold=...)`) hangs from the locator for Bedrock players too, seen from behind. Not checked there.
 - Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
 - Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
@@ -61,6 +61,7 @@
 
 ## Known: effects, light and fog
 
+- A stain on the ground (`runs`) ends at the edge of a block for Bedrock players, instead of running down its side.
 - `clip.fade` lets a whole model become see-through, not one part of it; hide a part with a flag, or let it shrink. On Bedrock its boxes inside may show halfway, and how it looks there was not checked.
 
 - `fx.lively` on Bedrock swings after clips and the body, not after a head that looks at somebody, and an effect with `stirs` stays the same. `on="ground"` comes from the server there, in steps. How they look was not checked.

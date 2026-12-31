@@ -77,7 +77,10 @@ public final class Sway {
         float tips = air && shape.climb() > 0 ? Math.clamp((float) Math.toDegrees(Math.atan2(w, v + 4)) * shape.climb() * Math.min(1, v / 4), -35f, 25f)
                 : Math.clamp((v - slow) * 1.6f, -shape.nod(), shape.nod());
         keen += ((aims && air ? 1 : 0) - keen) * Math.min(1, dt * 4);
-        if (aims && air && v * v + w * w > 9) tips = Math.clamp((float) Math.toDegrees(Math.atan2(w, Math.max(v, 0.1f))), -88f, 70f);
+        if (keen > 0.01f && air) {                         // the faster the more, or it falls over in one tick where it hangs still between going up and down; and it fades when its clip is over
+            float goes = (float) Math.toDegrees(Math.atan2(w, Math.max(v, 0.1f)));
+            tips += (Math.clamp(goes, -88f, 50f) - tips) * keen * Math.clamp(((float) Math.sqrt(v * v + w * w) - 1) / 9, 0f, 1f);
+        }
         // Without a jerk: slowly at first, and it does not go past it
         float quick = shape.soft() * 2, less = (float) Math.exp(-quick * dt), off = roll - leans, more = (rolling + quick * off) * dt;
         rolling = (rolling - quick * more) * less;

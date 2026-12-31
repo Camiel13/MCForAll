@@ -85,7 +85,7 @@ final class Feed implements Behavior {
             c.setBeamTarget(null);
             c.removeAttached(McForAll.FEEDS);
         }
-        if (to instanceof EndCrystal c) c.setAttached(McForAll.FEEDS, new Held(mob.getId(), at == null ? "" : at));
+        if (to instanceof EndCrystal c) c.setAttached(McForAll.FEEDS, new Held(mob.getId(), at == null ? "" : at, 0));
         left = 0;
         from = to;
     }

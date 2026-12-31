@@ -76,12 +76,22 @@ public final class Effects {
         /** A new scene takes over: lets go of what the old one held, but its picture stays. */
         default void take(ServerPlayer player) {}
 
+        /** Where somebody hangs whom a creature holds, from its own place and turned as it is. Null: that is over. */
+        default void hangs(ServerPlayer player, Entity who, Vec3 there) {}
+
         /** Go from one fog to another; null is clear air. */
         default void fog(ServerPlayer player, FogDefinition from, FogDefinition to) {}
     }
 
     public static Other other() {
         return other;
+    }
+
+    /** Tells who sees it without this mod where this one hangs in its claws: there somebody on a creature sits in its middle. */
+    public static void hangs(mcforall.runtime.CarriedMob mob, Entity who, boolean on) {
+        if (other == Other.NONE || !(mob.level() instanceof ServerLevel level)) return;
+        Vec3 off = who.position().subtract(mob.position()).yRot((float) Math.toRadians(mob.yBodyRot));
+        for (ServerPlayer p : level.players()) if (other.knows(p) && (p == who || p.distanceToSqr(mob) < SEEN * SEEN)) other.hangs(p, who, on ? off : null);
     }
 
     private static volatile Other other = Other.NONE;
@@ -333,6 +343,7 @@ public final class Effects {
             return;
         }
         for (Surface.Face f : ground.closed(LIES, MOST_FACES)) {
+            if (f.axis() != 1 && e.more().runs()) continue;             // Bedrock cannot let a picture go on around an edge: there a stain ends at it
             Vec3 middle = f.box().getCenter();
             float part = (float) ground.share(middle.y, half);
             if (part < 0.03f) continue;

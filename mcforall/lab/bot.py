@@ -39,7 +39,8 @@ def spec(mods: list, packs: list[Path]) -> dict:
         # lines such as a bolt go out as many small pieces, all the same as other particles
         "effects": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and x.emitters],
         "rubble": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(isinstance(p, Rubble) for p in x.parts)][:2],
-        "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() and not e.spots for e in x.emitters)],
+        "marks": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.lies() and not e.spots and not e.runs for e in x.emitters)],
+        "stains": [f"{m.id}:{n}" for m in mods for n, x in m.effects.items() if n not in m.inner and (lie := [e for e in x.emitters if e.lies() and not e.spots]) and all(e.runs for e in lie)],
         "ahead": [{"id": f"{m.id}:{n}", "far": max(a for e in x.emitters for a, _ in e.spots)} for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.spots for e in x.emitters)],
         "collides": [{"id": f"{m.id}:{n}", "speed": b.params["above"] + 10, "away": 1.2 + e.width / 2} for m in mods for n, e in m.entities.items() for b in e.behavior
                      if b.type == "mcforall:collide" and b.params["who"] != "creatures" and b.params["per"] and not b.params["when"] and not b.params["hitboxes"]],

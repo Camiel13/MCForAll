@@ -713,11 +713,19 @@ public class CarriedMob extends PathfinderMob {
         return hasPassenger(e) && e != held();
     }
 
-    /** Take somebody along at this locator. One at a time, and nobody who rides something of their own accord comes off that way. */
-    public boolean hold(LivingEntity who, String locator) {
+    private static final double SIGHT = 0.75;            // of how far it reaches: so far away all of it is in view
+
+    /** From how far a player whom it holds sees it, or 0 through their own eyes. */
+    public float sight() {
+        Held h = getAttached(McForAll.HELD);
+        return h == null ? 0 : h.sight();
+    }
+
+    /** Take somebody along at this locator. One at a time, and nobody who rides something of their own accord comes off that way. {@code sight}: see {@link Held}; below 0 is what fits its size. */
+    public boolean hold(LivingEntity who, String locator, double sight) {
         if (level().isClientSide() || isVehicle() || who == this || !who.isAlive() || who.isSpectator() || who.isVehicle() || hasIndirectPassenger(who)) return false;
         who.stopRiding();
-        setAttached(McForAll.HELD, new Held(who.getId(), locator));
+        setAttached(McForAll.HELD, new Held(who.getId(), locator, (float) (sight < 0 ? Math.clamp(definition().reach() * getScale() * SIGHT, 4, 32) : sight)));
         //? if >=1.21.9
         boolean on = who.startRiding(this, true, true);
         //? else
@@ -754,7 +762,10 @@ public class CarriedMob extends PathfinderMob {
         LivingEntity who = held();
         if (who == null) removeAttached(McForAll.HELD);
         else if (tickCount - holds > HOLDS) letGo(null, 0);
-        else who.resetFallDistance();
+        else {
+            who.resetFallDistance();
+            if (tickCount % 2 == 0) mcforall.runtime.fx.Effects.hangs(this, who, true);
+        }
     }
 
     /** The game takes what a player rides out of the world together with them. Not what holds them. */
@@ -1067,7 +1078,10 @@ public class CarriedMob extends PathfinderMob {
         super.removePassenger(passenger);
         if (level().isClientSide()) return;
         letsGo = held ? passenger : null;
-        if (held) removeAttached(McForAll.HELD);
+        if (held) {
+            removeAttached(McForAll.HELD);
+            mcforall.runtime.fx.Effects.hangs(this, passenger, false);
+        }
         else if (ride != null && passenger instanceof LivingEntity l) ride.gotOff(this, l);
     }
 

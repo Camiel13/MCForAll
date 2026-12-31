@@ -26,5 +26,12 @@
     "1.21.4": {"java": 21, "fabric_api": "0.119.4+1.21.4", "fabric_api_modrinth": "p96k10UR"},
     "1.21.3": {"java": 21, "fabric_api": "0.114.1+1.21.3", "fabric_api_modrinth": "wLq4rGsB"},
     "1.21.1": {"java": 21, "fabric_api": "0.116.19+1.21.1", "fabric_api_modrinth": "xAFIszFy"}
+  },
+  "also": {
+    "1.21.9": {"runs": "1.21.10", "fabric_api": "0.134.1+1.21.9", "fabric_api_modrinth": "vczmWJBj"},
+    "1.21.7": {"runs": "1.21.8", "fabric_api": "0.129.0+1.21.7", "fabric_api_modrinth": "JntuF9Ul"},
+    "1.21.6": {"runs": "1.21.8", "fabric_api": "0.128.2+1.21.6", "fabric_api_modrinth": "F5TVHWcE"},
+    "1.21.2": {"runs": "1.21.3", "fabric_api": "0.106.1+1.21.2", "fabric_api_modrinth": "UEjZZNue"},
+    "1.21": {"runs": "1.21.1", "fabric_api": "0.102.0+1.21", "fabric_api_modrinth": "oGwyXeEI"}
   }
 }

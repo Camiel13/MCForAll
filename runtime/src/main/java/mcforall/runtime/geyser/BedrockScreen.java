@@ -3,6 +3,7 @@ package mcforall.runtime.geyser;
 import mcforall.runtime.behavior.Words;
 import mcforall.runtime.McForAll;
 import mcforall.runtime.fx.CameraPath;
+import mcforall.runtime.fx.Grip;
 import mcforall.runtime.fx.Part;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,6 +54,7 @@ final class BedrockScreen {
         Color cover;
         long viewed, covered, noLook, noWalk;
         Film film;
+        Grip grip;                                       // a creature holds them, or did so just now
 
         Held(ServerPlayer player) {
             this.player = player;
@@ -60,7 +62,7 @@ final class BedrockScreen {
         }
 
         boolean empty() {
-            return hidden.isEmpty() && blows.isEmpty() && view == null && covered == 0 && noLook == 0 && noWalk == 0 && film == null;
+            return hidden.isEmpty() && blows.isEmpty() && view == null && covered == 0 && noLook == 0 && noWalk == 0 && film == null && grip == null;
         }
     }
 
@@ -113,6 +115,7 @@ final class BedrockScreen {
 
     BedrockScreen() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            for (ServerPlayer p : server.getPlayerList().getPlayers()) if (p.isPassenger() && Grip.of(p) != null && BedrockEffects.connection(p) != null) of(p);
             held.values().removeIf(h -> {
                 GeyserConnection c = BedrockEffects.connection(h.player);
                 if (c == null || h.player.hasDisconnected()) return true;
@@ -145,11 +148,16 @@ final class BedrockScreen {
         h.hidden.replaceAll((element, until) -> Math.min(until, now));
     }
 
+    private Held of(ServerPlayer player) {
+        Held h = held.computeIfAbsent(player.getUUID(), id -> new Held(player));
+        if (h.player != player || h.level != player.level()) held.put(player.getUUID(), h = new Held(player));
+        return h;
+    }
+
     void show(ServerPlayer player, GeyserConnection c, Part.Screen part, Vec3 at, float yaw, float scale, float strength, Entity on, float late) {
         long now = now(player), began = now - Math.round(late * 20);
         CameraData camera = c.camera();
-        Held h = held.computeIfAbsent(player.getUUID(), id -> new Held(player));
-        if (h.player != player || h.level != player.level()) held.put(player.getUUID(), h = new Held(player));
+        Held h = of(player);
         switch (part) {
             case Part.Shake s -> {
                 Blow blow = new Blow(s, strength, now);
@@ -257,8 +265,9 @@ final class BedrockScreen {
         h.blows.clear();
         if (h.covered > now(h.player) && h.player.isAlive()) c.camera().sendCameraFade(CameraFade.builder().color(h.cover).fadeInSeconds(0f).fadeHoldSeconds(0f).fadeOutSeconds(SHORTEST_FADE).build());
         h.covered = 0;
-        if (h.film != null) {
+        if (h.film != null || h.grip != null) {
             h.film = null;
+            h.grip = null;
             // Bedrock forgets to give a camera back that is on its way (MCPE-181364). So that one first goes home, in a moment
             send(c, eyes(h.player), STEP / 20f, "linear");
             backs.add(new Back(h.player.getUUID(), now(h.player) + ARRIVED));
@@ -290,8 +299,30 @@ final class BedrockScreen {
         h.blows.removeIf(b -> b.send(camera, now));
         boolean looked = h.view != null && h.viewed <= now;
         if (looked) h.view = null;
-        if (h.film != null) roll(h, c, now);
+        if (h.film != null) {
+            roll(h, c, now);
+            h.grip = null;
+        } else if (hang(h, c, now)) return;
         else if (looked) camera.clearCameraInstructions();
+    }
+
+    /** The camera of somebody whom a creature holds gets a new place every few ticks. Returns whether it has one. */
+    private boolean hang(Held h, GeyserConnection c, long now) {
+        if (now == Long.MAX_VALUE) return false;           // all of it is given back
+        var mob = Grip.of(h.player);
+        double t = now / 20.0;
+        if (mob != null && (h.grip == null || h.grip.gone())) h.grip = new Grip(t);
+        if (h.grip == null) return false;
+        if (mob == null) h.grip.loose(t);
+        if (h.grip.over(t)) {
+            h.grip = null;
+            back(h, c);
+            backs.add(new Back(h.player.getUUID(), now + AGAIN));
+        } else if (now % STEP == 0) {
+            send(c, h.grip.at(t + STEP / 20.0, h.player.getEyePosition(), h.player.getYRot(), h.player.getXRot(), mob == null ? null : mob.getBoundingBox().getCenter(), mob == null ? 0 : mob.sight(),
+                    Grip.room(h.player)), STEP / 20f, "linear");
+        }
+        return true;
     }
 
     /** The next place of the camera, when it is time. Bedrock itself moves between two shots; a camera that goes along gets a new place every few ticks. */

@@ -20,11 +20,12 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * For the test lab: writes down what creatures do, every tick, while a {@link Walker} goes around them. The lab reads that and says how they behave ({@code mcfa lab behave}).
+ * For the test lab: writes down what creatures do, every tick, while one {@link Walker} or more go around them. The lab reads that and says how they behave ({@code mcfa lab behave}).
  */
 public final class Watch {
     /** Tag of what the viewer looks from: it goes along with what is watched. */
@@ -32,7 +33,8 @@ public final class Watch {
     private static final int LIMBS = 4;                    // ticks between two looks at its limbs
 
     private static List<CarriedMob> watched = List.of();
-    private static Walker walker;
+    private static List<Walker> walkers = List.of();
+    private static Walker walker;                          // the first of them, or null
     private static BufferedWriter out;
     private static int tick, seen;
     private static double limbs;
@@ -49,34 +51,42 @@ public final class Watch {
         Land.make(level, kind, floor, radius, seed);
     }
 
-    /** Begins to write to this file. {@code fight}: with somebody to fight, who is there at once and whom they are angry at. {@code armed}: who hits back. */
-    public static void begin(ServerLevel level, List<CarriedMob> mobs, Path file, int radius, int seed, boolean fight, boolean armed) throws IOException {
+    /** Begins to write to this file. {@code fight}: with somebody to fight, who is there at once and whom they are angry at. {@code armed}: who hits back. {@code players}: how many of those there are. */
+    public static void begin(ServerLevel level, List<CarriedMob> mobs, Path file, int radius, int seed, boolean fight, boolean armed, int players) throws IOException {
         end(level.getServer());
         Files.createDirectories(file.toAbsolutePath().getParent());
         out = Files.newBufferedWriter(file);
         watched = List.copyOf(mobs);
         tick = 0;
         if (!fight) return;
-        walker = new Walker(level, watched.getFirst(), radius, seed, armed);
-        double z = Math.min(12, radius * 0.6), y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, 0, (int) z);
-        walker.snapTo(0.5, y, z + 0.5, 180, 0);
-        level.getServer().getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(walker)));
-        level.addNewPlayer(walker);
+        List<Walker> all = new ArrayList<>();
+        for (int k = 0; k < Math.clamp(players, 1, 16); k++) {
+            Walker w = new Walker(level, watched.getFirst(), radius, seed, armed, k);
+            // All around, the first one straight ahead
+            double turn = 2 * Math.PI * k / players, far = Math.min(12, radius * 0.6), x = 0.5 + Math.sin(turn) * far, z = 0.5 + (int) (Math.cos(turn) * far);
+            w.snapTo(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z)), z, 180, 0);
+            level.getServer().getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(w)));
+            level.addNewPlayer(w);
+            all.add(w);
+        }
+        walkers = List.copyOf(all);
+        walker = all.getFirst();
     }
 
-    /** Stops. Returns how often the walker was hit, and for how much. */
+    /** Stops. Returns how often each of the walkers was hit, and for how much. */
     public static String end(MinecraftServer server) {
-        String said = walker == null ? "" : walker.hits + " hits, " + String.format(Locale.ROOT, "%.0f", walker.damage) + " damage";
+        String said = String.join("; ", walkers.stream().map(w -> w.hits + " hits, " + String.format(Locale.ROOT, "%.0f", w.damage) + " damage").toList());
         try {
             if (out != null) out.close();
         } catch (IOException e) {
             McForAll.LOGGER.error("[MCForAll] what was watched cannot be written", e);
         }
-        if (walker != null) {
-            ((ServerLevel) walker.level()).removePlayerImmediately(walker, Entity.RemovalReason.DISCARDED);
-            server.getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(walker.getUUID())));
+        for (Walker w : walkers) {
+            ((ServerLevel) w.level()).removePlayerImmediately(w, Entity.RemovalReason.DISCARDED);
+            server.getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(w.getUUID())));
         }
         out = null;
+        walkers = List.of();
         walker = null;
         watched = List.of();
         return said;
@@ -105,7 +115,8 @@ public final class Watch {
 
     /**
      * tick, which one, x, y, z, yaw of the body, on the ground, in the air by itself, swimming, its body in a block, share of its limbs in a block, an attack that goes on, whether one fits now,
-     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far, what its mind says that it does; and for the first of them its {@link #pose}
+     * whether it has an enemy, x, y, z of the walker, whether it sees them, whether it is on its way, height above the ground, its clip, hits so far, what its mind says that it does, which of the walkers is its enemy or -1, and
+     * the hits and the damage of each of them; and for the first of them its {@link #pose}
      */
     private static String line(CarriedMob m, int i) {
         LivingEntity t = m.getTarget();
@@ -120,7 +131,8 @@ public final class Watch {
         String said = String.format(Locale.ROOT, "[%d,%d,%.3f,%.3f,%.3f,%.2f,%d,%d,%d,%d,%.3f,%s,%d,%d,%.3f,%.3f,%.3f,%d,%d,%.2f,%s,%d,%s", tick, i, m.getX(), m.getY(), m.getZ(), m.yBodyRot,
                 bit(m.onGround()), bit(m.flight() != null && m.flight().airborne()), bit(m.swimming()), bit(!m.level().noCollision(m, body)), limbs, text(on == null ? null : on.clip()), bit(fits),
                 bit(t != null), w.x, w.y, w.z, bit(walker == null || m.hasLineOfSight(walker)), bit(goes), m.getY() - below, text(m.action()), walker == null ? 0 : walker.hits, new com.google.gson.Gson().toJson(mcforall.runtime.behavior.Mind.note(m)));
-        return said + (i == 0 ? "," + pose(m) : "") + "]";
+        String each = String.join(",", walkers.stream().map(o -> "[" + o.hits + "," + String.format(Locale.ROOT, "%.1f", o.damage) + "]").toList());
+        return said + "," + (t instanceof Walker o ? walkers.indexOf(o) : -1) + ",[" + each + "]" + (i == 0 ? "," + pose(m) : "") + "]";
     }
 
     /** The looping clip under what it does, how far it leans to its right and how far its nose is up, and of every bone the degrees that it is turned and the pixels that it is moved. */

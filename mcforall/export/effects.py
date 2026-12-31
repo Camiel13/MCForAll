@@ -85,7 +85,7 @@ def _emitter(e: Emitter, art) -> dict:
         "plain": PLAIN.get(e.sprite, "dust") if isinstance(e.sprite, str) else "dust",
         # What most do not have is only there when they do
         **{k: number(v) for k, v in (("film", e.film), ("vary", e.vary), ("bounce", e.bounce), ("stretch", e.stretch), ("tall", e.tall - 1), ("along", e.along)) if v},
-        **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"rises": True} if e.rises else {}), **({"spots": [number(v) for p in e.spots for v in p]} if e.spots else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
+        **({"gone": True} if e.gone else {}), **({"there": True} if e.there else {}), **({"up": True} if e.up else {}), **({"rises": True} if e.rises else {}), **({"runs": True} if e.runs else {}), **({"spots": [number(v) for p in e.spots for v in p]} if e.spots else {}), **({"sway": numbers(e.sway)} if e.sway else {}),
         **{k: _emitter(child, art) for k, child in (("trail", e.trail), ("end", e.end)) if child}}
 
 
@@ -137,7 +137,7 @@ def bedrock_effects(mod: Mod) -> dict[str, bytes]:
             for key, one in e.family():
                 files[f"particles/{name}_{i}{key}.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}{key}", one, effect, art, texture, left=key[-1:]))
             if e.lies():
-                for side in SIDES[e.facing]:
+                for side in (s for s in SIDES[e.facing] if not e.runs or s not in ("x", "z")):    # a stain ends at an edge there: a side cannot show a picture that is turned over
                     files[f"particles/{name}_{i}_{side}.particle.json"] = json_bytes(_cut(f"{mod.id}:{name}_{i}_{side}", e, art, texture, side))
             if name in looping:
                 files[f"particles/{name}_{i}_loop.particle.json"] = json_bytes(_particle(f"{mod.id}:{name}_{i}_loop", e, effect, art, texture, loop="_loop"))

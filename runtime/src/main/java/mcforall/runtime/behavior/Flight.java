@@ -157,8 +157,9 @@ public final class Flight implements Behavior {
         Vec3 flat = by.multiply(1, 0, 1);
         double fast = flat.length();
         if (state != State.AIR || !Behaviors.finite(by) || fast < 1e-3) return;
-        mob.setDeltaMovement(flat.scale(Math.clamp(fast, speed * 0.8, speed * 1.6) / fast).add(0, Math.max(by.y, 0.12 * Math.min(1, mob.nimble() * 1.5)), 0));
-        goTo(mob.position().add(flat.scale(24 * speed / fast)), 1, (low + high) / 2);
+        double on = Math.max(speed * 0.8, Steps.runsOut(fast, speed * 1.6));
+        mob.setDeltaMovement(flat.scale(on / fast).add(0, Math.max(by.y, 0.12 * Math.min(1, mob.nimble() * 1.5)), 0));
+        goTo(mob.position().add(flat.scale((24 * speed + Math.max(0, on - speed * 1.6) * 6) / fast)), 1, (low + high) / 2);
         sweeps = SWEEP;
     }
 
@@ -509,11 +510,13 @@ public final class Flight implements Behavior {
         if (driven != null) {
             Vec3 by = skirt(at, driven);
             driven = null;
-            move(by);
+            move(by, drivenFar);
             if (by.horizontalDistance() > 0.05) face(Math.toDegrees(Math.atan2(-by.x, by.z)), turn * 2);
             return;
         }
         if (sweeps > 0 && (--sweeps == 0 || mob.horizontalCollision || state != State.AIR)) sweeps = 0;
+        double fast = v.horizontalDistance();
+        if (sweeps > 0 && fast > speed * 1.6) v = v.multiply(Steps.runsOut(fast, speed * 1.6) / fast, 1, Steps.runsOut(fast, speed * 1.6) / fast);
         double floor = ground(at.x, at.z);
         Vec3 want;
         if (state == State.LANDING) {
@@ -785,6 +788,13 @@ public final class Flight implements Behavior {
         return least / wide;
     }
 
+    /** The highest ground under its body there, up to its corners. */
+    private double box(double x, double z) {
+        double half = mob.getBbWidth() * 0.5, most = ground(x, z);
+        for (int i = 0; i < 4; i++) most = Math.max(most, ground(x + (i % 2 == 0 ? half : -half), z + (i < 2 ? half : -half)));
+        return most;
+    }
+
     /** The highest ground under its body and under both wings. */
     private double below(Vec3 at, Vec3 way) {
         double wide = wide(), flat = way.horizontalDistance();
@@ -839,10 +849,16 @@ public final class Flight implements Behavior {
     }
 
     private void move(Vec3 v) {
+        move(v, Double.MAX_VALUE);
+    }
+
+    /** {@code far}: blocks that it still goes that way. */
+    private void move(Vec3 v, double far) {
         if (!Behaviors.finite(v)) {
             mob.setDeltaMovement(Vec3.ZERO);
             return;
         }
+        if (airborne() && plunges == 0) v = Steps.over(safePosition(), v, far, Math.max(1.2, mob.getBbHeight() * 0.5), this::box);
         mob.setDeltaMovement(v);
         mob.move(MoverType.SELF, v);
         mob.resetFallDistance();

@@ -35,8 +35,17 @@ public final class Surface {
         void blocks(int x, int y, int z, List<AABB> into);
     }
 
-    /** One rectangle. {@code axis}: 1 is a top, and 0 and 2 are sides that look along x or z. {@code way}: 1 or -1, to which side of that axis it looks. */
-    public record Face(int axis, int way, AABB box) {
+    /**
+     * One rectangle. {@code axis}: 1 is a top, and 0 and 2 are sides that look along x or z. {@code way}: 1 or -1, to which side of that axis it looks. {@code edge}: how high the ground is from which
+     * the picture comes to a side: above it when it goes down there, and else below it.
+     */
+    public record Face(int axis, int way, AABB box, double edge) {
+        /** Where on its own axis a stain has what is on this side at {@code y}: it runs on over the edge, as far as it would have gone on the ground. {@code middle}: where the middle of the stain is on that axis. */
+        public double runs(double y, double middle) {
+            double at = axis == 0 ? box.minX : box.minZ;
+            return at + (at >= middle ? 1 : -1) * Math.abs(y - edge);
+        }
+
         /** How far it is from this place, over the ground. */
         double far(double x, double z) {
             return Math.hypot(Math.max(0, Math.max(box.minX - x, x - box.maxX)), Math.max(0, Math.max(box.minZ - z, z - box.maxZ)));
@@ -188,7 +197,7 @@ public final class Surface {
                 if (Math.abs(at - edge) < EDGE) more[(x ? 0 : 2) + (side.way > 0 ? 1 : 0)] = lift;
             }
             else b = new AABB(b.minX, b.minY, b.minZ, b.maxX, b.maxY + lift, b.maxZ);
-            out.add(new Face(f.axis, f.way, new AABB(b.minX - more[0], b.minY, b.minZ - more[2], b.maxX + more[1], b.maxY, b.maxZ + more[3])));
+            out.add(new Face(f.axis, f.way, new AABB(b.minX - more[0], b.minY, b.minZ - more[2], b.maxX + more[1], b.maxY, b.maxZ + more[3]), f.edge));
         }
         return out;
     }
@@ -271,21 +280,23 @@ public final class Surface {
                 boolean wall = n.top > c.top;
                 Cell higher = wall ? n : c;
                 double from = Math.max(floor - deep, wall ? c.top : n.top), to = Math.min(floor + deep, higher.top);
-                double at = axis == 0 ? way > 0 ? c.x1 : c.x0 : way > 0 ? c.z1 : c.z0;
+                double at = axis == 0 ? way > 0 ? c.x1 : c.x0 : way > 0 ? c.z1 : c.z0, center = axis == 0 ? middle.x : middle.z;
+                boolean down = (at >= center) == ((wall ? -way : way) > 0);         // it looks away from the middle: the picture comes over its top
+                double edge = wall || !down ? Math.min(c.top, n.top) : c.top;
                 for (double[] s : higher.solid) {
                     for (boolean above : new boolean[]{false, true}) {           // in two when the middle is halfway: it fades from there, up and down
                         double y0 = Math.max(Math.max(s[0], from), above ? floor : -1e9), y1 = Math.min(Math.min(s[1], to), above ? 1e9 : floor);
                         if (y1 - y0 < EDGE) continue;
-                        sides.computeIfAbsent(List.of(axis, wall ? -way : way, at, y0, y1), k -> new ArrayList<>())
+                        sides.computeIfAbsent(List.of(axis, wall ? -way : way, at, y0, y1, edge), k -> new ArrayList<>())
                                 .add(axis == 0 ? new AABB(at, y0, low, at, y1, high) : new AABB(low, y0, at, high, y1, at));
                     }
                 }
             });
         }
-        for (AABB b : joined(joined(tops, 0), 2)) faces.add(new Face(1, 1, b));
+        for (AABB b : joined(joined(tops, 0), 2)) faces.add(new Face(1, 1, b, b.maxY));
         sides.forEach((key, all) -> {
             int axis = (Integer) key.get(0);
-            for (AABB b : joined(all, 2 - axis)) faces.add(new Face(axis, (Integer) key.get(1), b));
+            for (AABB b : joined(all, 2 - axis)) faces.add(new Face(axis, (Integer) key.get(1), b, (Double) key.get(5)));
         });
         faces.sort(Comparator.comparingDouble((Face f) -> f.far(middle.x, middle.z)).thenComparingInt(Face::axis).thenComparingInt(Face::way)
                 .thenComparingDouble(f -> f.box.minX).thenComparingDouble(f -> f.box.minZ).thenComparingDouble(f -> f.box.minY));

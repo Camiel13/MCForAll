@@ -360,17 +360,20 @@ async function main () {
     const most = Math.max(0, ...places.values())             // by itself the game tells the place of a falling block once per second
     show('  and move without jumps', most >= 8, `${most} places in 0.7 seconds`)
   }
-  // A picture on the ground is cut to the blocks there: a piece for each top and side
-  if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:stone`)
-  for (const id of spec.marks) {
+  // A picture on the ground is cut to the blocks there: a piece for each top and side. A stain ends at the edge
+  const lying = [...spec.marks, ...spec.stains]
+  if (lying.length) cmd(`setblock 1 ${G} 0 minecraft:stone`)
+  for (const id of lying) {
+    const stain = spec.stains.includes(id)
     const seen = {}, on = p => { const [, part] = p.particle_name.match(/_(top|x|z)$/) || []; if (part && p.particle_name.startsWith(id + '_')) seen[part] = (seen[part] || 0) + 1 }
     client.on('spawn_particle_effect', on)
     cmd(`mcfa effect ${id} 0.5 ${G + 0.1} 0.5`)
-    for (let i = 0; i < 40 && !(seen.top > 1 && seen.x && seen.z); i++) await wait(100)
+    for (let i = 0; i < 40 && !(seen.top > 1 && (stain || seen.x && seen.z)); i++) await wait(100)
     client.off('spawn_particle_effect', on)
-    show(`  ${id} lies over a block`, seen.top > 1 && seen.x > 0 && seen.z > 0, plain(seen))
+    if (stain) await wait(200)
+    show(`  ${id} lies over a block`, seen.top > 1 && (stain ? !seen.x && !seen.z : seen.x > 0 && seen.z > 0), plain(seen))
   }
-  if (spec.marks.length) cmd(`setblock 1 ${G} 0 minecraft:air`)
+  if (lying.length) cmd(`setblock 1 ${G} 0 minecraft:air`)
   // A row of marks, ahead: south, because nobody does it
   for (const { id, far } of spec.ahead) {
     let last = 0

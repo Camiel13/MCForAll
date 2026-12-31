@@ -13,11 +13,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.cloudburstmc.math.vector.Vector3f;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.bedrock.camera.CameraFade;
 import org.geysermc.geyser.api.connection.GeyserConnection;
+import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
+import org.geysermc.geyser.api.entity.type.GeyserEntity;
 
 import java.awt.Color;
 import java.lang.reflect.Constructor;
@@ -48,6 +52,7 @@ final class BedrockEffects implements Effects.Other {
     private static final int MAX_FAILURES = 5;
     /** Blocks before the eyes: nearer than any wall can be. */
     private static final double FLASH_AWAY = 0.35;
+    private static final double EYES = 1.62;
 
     private boolean packetReady;
     private int failures;                                // in a row; effects are only shown from the server thread
@@ -62,7 +67,10 @@ final class BedrockEffects implements Effects.Other {
     private Method vectorFrom, sendUpstream, dimensionToBedrock;
 
     BedrockEffects() {
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> fogTurn.remove(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            fogTurn.remove(handler.getPlayer().getUUID());
+            hang.keySet().removeIf(t -> t.player.equals(handler.getPlayer().getUUID()));
+        });
         GeyserApi api = GeyserApi.api();
         if (api == null) {
             warnFallback("GeyserApi.api() returned null during initialization");
@@ -172,6 +180,23 @@ final class BedrockEffects implements Effects.Other {
         double along = axis == 0 ? box.getZsize() : box.getXsize(), across = axis == 1 ? box.getZsize() : box.getYsize();
         send(connection, player, effect.id() + "_" + emitter + "_" + (axis == 1 ? "top" : axis == 0 ? "wall_x" : "wall_z"), at, -1, variable("scale", Math.clamp(scale, 0.05f, 20f)),
                 variable("x", axis == 0 ? way.z : way.x), variable("z", axis == 1 ? way.z : way.y), variable("a", along / 2), variable("b", across / 2), variable("part", part));
+    }
+
+    private record Told(UUID player, int who) {}
+
+    private final Map<Told, Vec3> hang = new HashMap<>();                       // where they were told last that somebody hangs
+
+    @Override
+    public void hangs(ServerPlayer player, Entity who, Vec3 there) {
+        Told key = new Told(player.getUUID(), who.getId());
+        Vec3 last = hang.get(key);
+        if (there == null ? last == null : !finite(there) || last != null && last.distanceToSqr(there) < 0.01) return;
+        GeyserConnection connection = connection(player);
+        GeyserEntity e = connection == null ? null : connection.entities().byJavaId(who.getId());
+        if (there == null || e == null) hang.remove(key);
+        else hang.put(key, there);
+        // It counts from the eyes of a player there, and from the feet of anything else
+        if (e != null) e.override(GeyserEntityDataTypes.SEAT_OFFSET, there == null ? null : Vector3f.from(there.x, there.y + (who instanceof Player ? EYES : 0), there.z));
     }
 
     /** Starts a particle of a pack. {@code on}: the id that Bedrock knows an entity by, from which {@code at} is then measured, or -1. Returns whether it went out. */

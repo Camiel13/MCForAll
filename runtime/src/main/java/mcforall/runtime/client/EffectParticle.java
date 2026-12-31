@@ -205,7 +205,7 @@ public final class EffectParticle extends SingleQuadParticle {
         this.line = piece == null ? 0 : piece.length();
         this.source = source;
         this.anchor = source == null ? null : source.at();
-        this.mark = e.marks() ? new Mark(e.facing().equals("surface")) : null;
+        this.mark = e.marks() ? new Mark(e.facing().equals("surface"), e.more().runs()) : null;
         if (mark != null) mark.look(level, at, e.widest() * scale / 2, e.swims());
     }
 

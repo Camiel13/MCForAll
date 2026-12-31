@@ -73,8 +73,8 @@ def geyser() -> Path:
 
 def server_launcher() -> Path:
     v = VERSIONS
-    name = f"fabric-server-{v['minecraft']}-{v['fabric_loader']}.jar"
-    return fetch(f"{FABRIC}/{v['minecraft']}/{v['fabric_loader']}/{v['fabric_installer']}/server/jar", cache_dir() / "game" / name)
+    name = f"fabric-server-{v['game']}-{v['fabric_loader']}.jar"
+    return fetch(f"{FABRIC}/{v['game']}/{v['fabric_loader']}/{v['fabric_installer']}/server/jar", cache_dir() / "game" / name)
 
 
 def _about(mc: str) -> dict:
@@ -89,14 +89,14 @@ def _about(mc: str) -> dict:
 
 
 def client_jar(mc: "str | None" = None) -> Path:
-    mc = mc or VERSIONS["minecraft"]
+    mc = mc or VERSIONS["game"]
     jar, path = _about(mc)["downloads"]["client"], f"net/minecraft/client/{mc}/client-{mc}.jar"
     return fetch(jar["url"], cache_dir() / "game" / "libraries" / path, jar["sha1"], None, f"libraries/{path}")
 
 
 def client() -> dict:
     """Everything to start the game: class path, main class, assets folder and index."""
-    game, mc = cache_dir() / "game", VERSIONS["minecraft"]
+    game, mc = cache_dir() / "game", VERSIONS["game"]
     meta = _about(mc)
     loader = _json(f"{FABRIC}/{mc}/{VERSIONS['fabric_loader']}/profile/json", game / f"fabric-{mc}-{VERSIONS['fabric_loader']}.json")
     jobs, newer = [], {lib["name"].rpartition(":")[0] for lib in loader["libraries"]}      # the loader refuses to start with two of one

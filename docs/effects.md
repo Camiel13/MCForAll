@@ -120,6 +120,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
   hole and up a wall, weaker the further it is from the height of its middle. It looks for the ground up to 1.5 blocks under the effect. Higher in the air there is less of it, and then nothing. Soot does not
   stay on water. `facing="level"` floats flat in the air instead, `ahead` blocks high. On Bedrock a mark on uneven ground does not turn, and what a creature always carries, or
   comes in a stream, lies level.
+  A stain, `scorch` or a sprite of your own, runs on over the edge of a block, as something wet would. For a ring or a line of your own, `runs=False` shows down the side what is at the edge, so it stays whole.
 - **Which way**: from a clip or a locator it goes where that looks: forward, unless `bone.locator("exhaust", (0, 6, 8), looks="back")` says `"back"`, `"up"`, `"down"`, `"left"`, `"right"` or `(x, y, z)`. It turns
   along with the bone. What the server plays in a place (`b.on`, `on_death`, `/mcfa ambient`) goes up; `/mcfa effect` goes where you look, or up from the console. What burns, explodes or splashes goes up in any
   case: `up=True` on `fx.particles`. Smoke, puffs, clouds and flames that something always carries (`fx.loop`) go up by themselves when neither the locator nor its bone says which way; `up=False` stops that.
