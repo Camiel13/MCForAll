@@ -124,7 +124,7 @@ def definition(mod: Mod, e: ir.Entity, shared: "dict[str, str] | None" = None) -
     """What the runtime needs to know about one entity. shared: of a variant that looks the same as another, the name of the files with the pictures of both."""
     look = e.look or ir.Look([])
     return {
-        "format": 16,
+        "format": 17,
         "id": f"{mod.id}:{e.name}",
         "width": number(e.width), "height": number(e.height),
         "alive": e.alive, "breaks": e.health is not None, "health": number(e.health or 20), "speed": number(e.speed),
@@ -379,6 +379,7 @@ def rig(mod: Mod, e: ir.Entity) -> dict:
             "lights": {n: flat([(t, (v,)) for t, v in keys]) for n, keys in c.lights.items()},
             "marks": {n: number(t) for n, t in c.marks.items()}, "sounds": cues(mod, c.sounds),
             "effects": [[number(a), number(b), f"{mod.id}:{name}", locator] for a, b, name, locator in c.effects],
+            **({"gate": [number(c.gate[0]), number(c.gate[1]), c.gate[2], c.gate[3]]} if c.gate else {}),
         } for c in m.clips.values()],
     }
 

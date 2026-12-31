@@ -36,7 +36,7 @@ mod.entity("bird", bird, width=0.5, height=0.6, default_clip="fly")
 
 ## Two layers
 
-A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `plunge`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. `narrow` is flying where the wings have no room, between two walls: draw them in. `plunge` is coming down after it died in the air. Without a clip of that name it plays `fly`.
+A looping clip is a **base**: standing, walking, flying. The game picks it from how the creature moves (`idle`, `walk`, `run`, `fly`, `glide`, `hover`, `narrow`, `plunge`, `swim`, `float`). `glide` is flying with the wings still: on its way down, and in turns with beats when it flies level. Not while it gets going or climbs: then it beats its wings, at once and faster. `narrow` is flying where the wings have no room, between two walls: draw them in. `plunge` is coming down after it died in the air. Without a clip of that name it plays `fly`.
 Every other clip is an **action** on top of the base, and only takes over the bones that it moves. So a bite without leg tracks also
 works while walking. Every change between clips blends per bone, in a quarter of a second and longer for something large. What moves goes on the way that it was going while the next clip takes over, so nothing
 freezes in between, and wings go on with the beat that they were in (on Bedrock every clip begins at its own beginning). `model.clip(..., blend=0.6)` says how long it takes to leave that clip: long for something heavy that comes to rest, `0` for a machine that snaps back.
@@ -406,6 +406,36 @@ mod.entity("wisp", m, width=0.8, height=1.9, health=12, on_death=False, voice=b.
 
 After a clip that fades it is solid again, unless the clip that follows fades too: that is why `idle` and `death` both begin at 0.8. The hitbox and the name stay, so it can still be hit. For somebody who
 cannot be seen at all, give it the effect of invisibility.
+
+## Through a gate
+
+`clip.gate` cuts a creature off at a plane: what is past it is not there. So it goes into a rift, a mirror or a painting nose first and is gone when its tail is in, and with `out=True` it comes out of the next one the
+same way. The gate is a locator ahead of its nose, and stands still in the world from the moment that you give. An effect that comes out of that locator from then on stays there as well: that is the picture of the
+gate. Put the locator on a bone that no clip moves, and let the creature really fly or run through: a dash, a leap, or `me.go` from its mind.
+
+```python
+from mcforall import Model, behavior as b, fx, mat, mod, shape
+
+SKIN = mat.scales("#4a3d7a")
+m = Model("slipper")
+body = m.bone("body", pivot=(0, 8, 0))
+shape.round(body, (8, 8, 26), SKIN, center=(0, 8, 0))
+eyes = body.bone("eyes", pivot=(0, 9, -13), light="eyes")
+for x in (-3, 3):
+    eyes.box((1.4, 1.4, 1), mat.glow("#ffe08a"), center=(x, 10, -13.2))
+m.bone("ahead", pivot=(0, 8, 0)).locator("gate", (0, 8, -40))                    # 2.5 blocks ahead of its middle
+
+m.clip("idle", 2, loop=True).move(body, {0: (0, 0, 0), 1: (0, 0.6, 0), 2: (0, 0, 0)}, ease="flow")
+m.clip("walk", 0.8, loop=True, speed=3).move(body, {0: (0, 0, 0), 0.4: (0, 1, 0), 0.8: (0, 0, 0)}, ease="flow")
+slip = m.clip("slip", 1.4).mark("go", 0.3).mark("in", 1.0)
+slip.gate("gate", 0.2).effect("rift", "gate", 0.2).fade({0: 1, 1.0: 1, 1.05: 0, 1.3: 0, 1.4: 1})
+mod.effect("rift", fx.Effect([fx.particles("ring", burst=1, life=0.9, facing="forward", size={0: 0, 0.2: 2.4, 0.8: 2.4, 1: 0}, color="#b63cff")]))
+mod.entity("slipper", m, width=0.8, height=0.9, behavior=[
+    b.wander(), b.hunt("always"),
+    b.attack("slip", b.at("go", dash=9, until="in"), b.at("in", to="spot", teleport=True, ahead=-2), range=(3, 12), cooldown=5)])
+```
+
+On Bedrock nothing can be cut off: there it fades while it goes through.
 
 ## Poses
 

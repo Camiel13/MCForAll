@@ -12,6 +12,12 @@ public final class Beams {
 
     private Beams() {}
 
+    /** Whether what it feeds is gone through a gate: then there is nothing for its beam to end in. */
+    public static boolean lost(EndCrystal crystal, float partial) {
+        Held to = crystal.getBeamTarget() == null ? null : crystal.getAttached(McForAll.FEEDS);
+        return to != null && crystal.level().getEntity(to.who()) instanceof CarriedMob mob && mob.gone(mob.shown(to.at().isEmpty() ? null : to.at(), partial));
+    }
+
     /** From the crystal to where its beam has to end, as the game wants to hear it, or null to leave it to the game. */
     public static Vec3 way(EndCrystal crystal, float partial) {
         Held to = crystal.getBeamTarget() == null ? null : crystal.getAttached(McForAll.FEEDS);

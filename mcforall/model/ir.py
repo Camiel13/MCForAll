@@ -122,6 +122,20 @@ class Clip:
     aims: bool = False                                 # in the air the whole of it points where it goes: a dive
     ground: "tuple[float, float, float, float] | None" = None                    # what it falls on: how high the ground is in front, behind, left and right, in pixels
     meant: dict[str, list[str]] = field(default_factory=dict)                    # what is so on purpose, one of MEANT -> names of bones, with * for any text
+    gate: "tuple[float, float, str, bool] | None" = None                         # start, end, locator, and whether it comes out of it: where the model is cut off, see ClipBuilder.gate
+
+    def faded(self) -> "list[tuple[float, float]] | None":
+        """How much there is to see of it for who cannot cut a model off at a gate: Bedrock. It fades as it goes through."""
+        own = self.lights.get(FADE)
+        if self.gate is None:
+            return own
+        from .pose import sample
+        start, end, _, out = self.gate
+        near, far = start + (end - start) * 0.4, start + (end - start) * 0.75
+        through = [(near, 0.0), (far, 1.0)] if out else [(near, 1.0), (far, 0.0)]
+        times = sorted({0.0, near, far, end, self.length, *(t for t, _ in own or ())})
+        value = lambda keys, t: sample([(at, (v,)) for at, v in keys], t)[0]
+        return [(t, round(value(through, t) * (value(own, t) if own else 1.0), 4)) for t in times]
 
     def means(self, what: str, bones=()) -> bool:
         """Whether this is so on purpose, for one of these bones."""

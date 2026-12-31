@@ -13,8 +13,10 @@ import java.util.Arrays;
  */
 public final class Animator {
     public static final float BLEND = 0.25f;
+    private static final double JOINS = 0.25;          // seconds
     private static final double UNSEEN = 0.5;          // seconds that who is gone from sight waits for what comes next
     private static final float CARRIES = 1 / 3f;       // of a fade
+    private static final double RAISES = 0.35;         // seconds that wings which were held still go up before their first beat
     private static final int POSED = -2;
     private static final int ACTION = 100000;          // runs of actions are numbered from here, runs of bases from 0
 
@@ -51,11 +53,13 @@ public final class Animator {
     private double actionTime;
     private int cueRun = -1;
     private double cueBase;
+    private double joins;                              // the same for the first moment, see joins()
+    private double joined;                             // seconds that its action had gone on for when this began to follow it: 0 for one that it saw begin
     private int cueSequence = -1;
     private int cueAction = -1;
     private double cueTime;
     private double baseFrom;                           // where the base began, when that was not at its start
-    private boolean flew;                              // its base was a clip of flying
+    private boolean flew, held;                        // its base was a clip of flying; one with its wings held still
     private final Spring yaw = new Spring(0), pitch = new Spring(0), follow = new Spring(1);
 
     /** {@code bones} share a turn of the head by {@code weights}; {@code yaw} and {@code pitch} are the furthest it goes. {@code quick}: how quickly, per second. */
@@ -157,7 +161,8 @@ public final class Animator {
         if (cueSequence != sequence) {
             cueSequence = sequence;
             cueAction = action;
-            cueTime = -1e-4;
+            cueTime = joined > 0 ? joined : -1e-4;
+            if (joined > 0) goingOn(clip(cueAction), out);
         }
         Rig.Clip over = clip(cueAction);
         if (over == null) return;
@@ -165,6 +170,15 @@ public final class Animator {
         pass(over, cueTime, to, ACTION + sequence, out);
         cueTime = to;
         if (action != cueAction) cueAction = -1;
+    }
+
+    /** What still comes out of a clip for who comes to see it halfway. Its gate stands somewhere else, and what is over is not made up for. */
+    private void goingOn(Rig.Clip clip, Cues out) {
+        if (clip == null || clip.loops()) return;
+        for (Rig.EffectCue e : clip.effects()) {
+            if (e.start() > joined || e.end() <= joined || clip.gate() != null && clip.gate().locator().equals(e.locator())) continue;
+            out.effect(new Rig.EffectCue((float) joined, e.end(), e.effect(), e.locator()), ACTION + sequence);
+        }
     }
 
     private static void pass(Rig.Clip clip, double from, double to, int run, Cues out) {
@@ -194,6 +208,21 @@ public final class Animator {
         return clip(action);
     }
 
+    /** Its action goes on for so many seconds already, before the first {@link #go}: somebody comes near, or it came near them. A moment is only the way of the message. */
+    public void joins(double seconds) {
+        joins = seconds < JOINS ? 0 : seconds;
+    }
+
+    /** How far its action was when this began to follow it, or 0 when it saw that begin. */
+    public double joined() {
+        return joined;
+    }
+
+    /** Which start of which clip its action is, as {@link Cues} counts them. */
+    public int run() {
+        return ACTION + sequence;
+    }
+
     /** Seconds since the current action started, or -1 when there is none. */
     public double actionTime() {
         return action < 0 ? -1 : actionTime;
@@ -214,12 +243,12 @@ public final class Animator {
 
     /** {@code sway}: how the body answers to its real movement, already brought to this moment, or null. {@code flying}: its base is a clip of flying. */
     public Pose update(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
-        go(s, now, speed, lookYaw, lookPitch, sway, flying);
+        go(s, now, speed, lookYaw, lookPitch, sway, flying, false);
         return pose();
     }
 
-    /** The same without the pose: that is worked out when somebody asks for {@link #pose}. The poses that come later are the same whether anybody did or not. */
-    public void go(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying) {
+    /** The same without the pose: that is worked out when somebody asks for {@link #pose}. The poses that come later are the same whether anybody did or not. {@code still}: its wings are held still in that base. */
+    public void go(ClipState s, double now, double speed, float lookYaw, float lookPitch, Sway sway, boolean flying, boolean still) {
         double passed = Double.isNaN(last) ? 0 : Math.clamp(now - last, 0.0, 0.5);
         Rig.Clip acting = clip(action);
         boolean ends = acting != null && over(acting, s, actionTime + passed);
@@ -258,6 +287,8 @@ public final class Animator {
             Rig.Clip old = clip(base);
             boolean same = old != null && ground != null && old.loops() && ground.loops() && (flying && flew || old.speed() > 0 && ground.speed() > 0);
             baseFrom = same ? old.time(baseTime) / old.length() * ground.length() : 0;
+            // After a glide a beat has to come at once: from shortly before the wings are up, which is where a beat begins
+            if (same && flying && held && !still) baseFrom = Math.max(0, ground.length() - RAISES);
             base = s.base();
             baseRun++;
             baseTime = baseFrom;
@@ -265,10 +296,11 @@ public final class Animator {
             baseTime += ground.speed() > 0 ? step * Math.clamp(speed / ground.speed(), 0.0, 3.0) : sway != null && flying ? step * sway.beat() : step;
         }
         flew = flying;
+        held = still;
         if (s.sequence() != sequence) {
             sequence = s.sequence();
             action = s.action();
-            actionTime = 0;
+            actionTime = joined = first ? joins : 0;
         } else {
             actionTime += step;
         }

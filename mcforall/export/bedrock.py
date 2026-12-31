@@ -262,7 +262,7 @@ def _brightest(m: ir.Model, lights: dict) -> tuple[dict, list]:
 
 
 def _fades(clips: dict) -> bool:
-    return any(ir.FADE in c.lights for c in clips.values())
+    return any(c.faded() for c in clips.values())
 
 
 def _lit(texture: np.ndarray, glow: np.ndarray) -> np.ndarray:
@@ -322,7 +322,7 @@ def _clip_fields(mod: Mod, e: ir.Entity, lights):
             out["override_previous_animation"] = True
         timeline = {}
         for light in lights:
-            keys = clip.lights.get(light)
+            keys = clip.faded() if light == ir.FADE else clip.lights.get(light)
             if keys is None and clip.loop != "loop":
                 continue
             for t, v in _steps(keys or [(0.0, 1.0)]):

@@ -8,11 +8,14 @@ import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import mcforall.runtime.CarriedMob;
 import mcforall.runtime.EntityDefinition;
 import mcforall.runtime.Live;
 import mcforall.runtime.rig.Pose;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -46,6 +49,7 @@ final class Faces extends ModelPart.Cube {
     private final boolean light;
     Pose pose;
     boolean[] hidden;
+    CarriedMob.Cut cut;
 
     private Faces(int[] bone, int[] kind, float[] numbers, boolean light) {
         super(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, 64, 64, Set.of());
@@ -110,7 +114,8 @@ final class Faces extends ModelPart.Cube {
         // Vanilla models hang upside down from 1.5 blocks above the feet, files stand on the ground
         Matrix4f model = new Matrix4f(at.pose()).translate(0, 1.5f, 0).scale(1 / 16f, -1 / 16f, 1 / 16f);
         Matrix4f[] bones = pose.still();
-        boolean closed = seen >= SOLID && color >>> 24 == 255 && fromAnEye();
+        float[] plane = cut == null ? null : plane(cut);
+        boolean closed = plane == null && seen >= SOLID && color >>> 24 == 255 && fromAnEye();
         Matrix4f m = new Matrix4f(), back = new Matrix4f();
         Matrix3f turn = new Matrix3f();
         Vector3f p = new Vector3f(), normal = new Vector3f(), eye = new Vector3f();
@@ -142,11 +147,46 @@ final class Faces extends ModelPart.Cube {
                 if (outside && before(i, eye) < -clear) continue;
             }
             turn.transform(normal.set(numbers[n + 12], numbers[n + 13], numbers[n + 14])).normalize();
+            if (plane != null) {
+                before(n, m, plane, out, tint, overlay, lightCoords, normal);
+                continue;
+            }
             for (int corner = 0; corner < 4; corner++) {
                 int c = n + corner * 3;
                 m.transformPosition(p.set(numbers[c], numbers[c + 1], numbers[c + 2]));
                 out.addVertex(p.x, p.y, p.z, tint, numbers[n + (corner < 2 ? 15 : 17)], numbers[n + (corner == 0 || corner == 3 ? 16 : 18)],
                         overlay, lightCoords, normal.x, normal.y, normal.z);
+            }
+        }
+    }
+
+    /** A gate as this part is drawn: from the eye, along the axes of the world. */
+    private static float[] plane(CarriedMob.Cut cut) {
+        Vec3 eye = Minecraft.getInstance().gameRenderer.mainCamera().position(), at = cut.at().subtract(eye);
+        return new float[]{(float) cut.way().x, (float) cut.way().y, (float) cut.way().z, (float) at.dot(cut.way())};
+    }
+
+    /** One face, or what is left of it before a gate: a corner past it makes way for the two places where its sides cross the gate. */
+    private void before(int n, Matrix4f m, float[] plane, VertexConsumer out, int tint, int overlay, int lightCoords, Vector3f normal) {
+        float[][] corners = new float[4][];
+        Vector3f p = new Vector3f();
+        for (int i = 0; i < 4; i++) {
+            m.transformPosition(p.set(numbers[n + i * 3], numbers[n + i * 3 + 1], numbers[n + i * 3 + 2]));
+            corners[i] = new float[]{p.x, p.y, p.z, numbers[n + (i < 2 ? 15 : 17)], numbers[n + (i == 0 || i == 3 ? 16 : 18)], p.x * plane[0] + p.y * plane[1] + p.z * plane[2] - plane[3]};
+        }
+        float[][] left = new float[6][];
+        int many = 0;
+        for (int i = 0; i < 4; i++) {
+            float[] a = corners[i], b = corners[(i + 1) % 4];
+            if (a[5] <= 0) left[many++] = a;
+            if (a[5] <= 0 == b[5] <= 0) continue;
+            float u = a[5] / (a[5] - b[5]);
+            float[] c = left[many++] = new float[6];
+            for (int k = 0; k < 5; k++) c[k] = a[k] + (b[k] - a[k]) * u;
+        }
+        for (int first = 1; first + 1 < many; first += 2) {                // in fours, the last of them twice when there are three
+            for (float[] c : new float[][]{left[0], left[first], left[first + 1], left[Math.min(first + 2, many - 1)]}) {
+                out.addVertex(c[0], c[1], c[2], tint, c[3], c[4], overlay, lightCoords, normal.x, normal.y, normal.z);
             }
         }
     }

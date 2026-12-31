@@ -53,14 +53,24 @@ class Creature:
         here = self.at
         return math.dist(here, trial.place(lab.VIEWER)) if here else math.inf
 
+    def _drawn(self) -> "dict | None":
+        """This one as the client draws it, also while it dies."""
+        here = self.at or self._last or trial.place(lab.VIEWER)
+        seen = [e for e in lab.client_view()["entities"] if e["type"] == self.kind and "base" in e]
+        return min(seen, key=lambda e: math.dist((e["x"], e["y"], e["z"]), here)) if here and seen else None
+
+    @property
+    def shown(self) -> list[float]:
+        """Where a player sees its feet, [x, y, z], also while it dies; an empty list when it is gone: `t.expect("it lies on the ground", lambda: boss.shown[1] < floor + 1)`."""
+        e = self._drawn()
+        return [e["x"], e["y"], e["z"]] if e else []
+
     @property
     def clip(self) -> "str | None":
         """The clip that plays on top of the others now, or else the one that goes round; None when it stands still. Also while it dies, when the game no longer finds it: `t.expect("it falls", lambda: boss.clip == "death")`."""
-        here = self.at or self._last or trial.place(lab.VIEWER)
-        seen = [e for e in lab.client_view()["entities"] if e["type"] == self.kind and "base" in e]
-        if not here or not seen:
+        e = self._drawn()
+        if not e:
             return None
-        e = min(seen, key=lambda e: math.dist((e["x"], e["y"], e["z"]), here))
         clips = list(self._play._entity(self.kind).model.clips)
         n = e["action"] if e["action"] >= 0 else e["base"]
         return clips[n] if 0 <= n < len(clips) else None

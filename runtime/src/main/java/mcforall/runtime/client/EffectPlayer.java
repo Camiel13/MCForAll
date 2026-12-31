@@ -190,7 +190,7 @@ final class EffectPlayer {
 
     private static boolean shows(CarriedMob m, EntityDefinition.Attached a) {
         var player = Minecraft.getInstance().player;
-        return !m.isRemoved() && !m.isInvisible() && EntityDefinition.holds(a.when(), m.flags()) && (player == null || player.distanceToSqr(m) < CARRIED_SEEN * CARRIED_SEEN);
+        return !m.isRemoved() && !m.isInvisible() && !m.gone(m.locator(a.at())) && EntityDefinition.holds(a.when(), m.flags()) && (player == null || player.distanceToSqr(m) < CARRIED_SEEN * CARRIED_SEEN);
     }
 
     private static boolean step(ClientLevel level, Running r) {
@@ -346,15 +346,20 @@ final class EffectPlayer {
         public void effect(Rig.EffectCue cue, int run) {
             EffectDefinition d = Effects.get(cue.effect());
             if (d == null) return;
+            Rig.Gate gate = mob.gate();
+            boolean stays = gate != null && gate.locator().equals(cue.locator()) && cue.start() >= gate.start();
+            CarriedMob.Cut at = stays ? mob.cut() : null;                  // a gate stands still, whoever goes through it
+            Vec3 way = at == null ? null : gate.out() ? at.way().scale(-1) : at.way();
             Source mouth = new Source() {
                 @Override
                 public Vec3 at() {
+                    if (at != null) return mob.isRemoved() ? null : at.at();
                     return mob.isRemoved() || !mob.plays(run) ? null : mob.locator(cue.locator());
                 }
 
                 @Override
                 public Vec3 forward() {
-                    return mob.locatorDirection(cue.locator());
+                    return at != null ? way : mob.locatorDirection(cue.locator());
                 }
             };
             started++;

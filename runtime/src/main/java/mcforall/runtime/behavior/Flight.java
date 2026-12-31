@@ -38,6 +38,8 @@ public final class Flight implements Behavior {
 
     private static final int TUCKED = 14;                  // ticks that its wings stay in after a narrow place, or they would go in and out
     private static final int BEATS = 30, GLIDES = 30;      // ticks that it beats its wings at least before it glides again, and that it glides at least, up to twice as long, when it flies level
+    private static final double WEIGHT = 9.8 / 400;        // blocks per tick that falling gives, every tick
+    private static final int EASY = 8;                     // ticks without a push before it holds its wings still
     private static final int LOOKS = 4;                    // ticks between two times that it looks for a way around
     private static final int FEELS = 2;                    // ticks between two times that it feels for walls
     private static final int[] AHEAD = {0, 6, 14};         // at how many ticks further on
@@ -48,6 +50,8 @@ public final class Flight implements Behavior {
     private static final double FALLS = -0.5, DEEP = 6;    // blocks per tick, and blocks above the ground: from there it catches itself
     private static final double FRONT = 5;                 // blocks that it looks ahead at least while it flies on
     private static final int PLUNGES = 240;                // ticks in which something that died in the air is down, wherever it is by then
+    private static final int SLIDES = 100;                 // ticks of those that it slides at most
+    private static final double LIES = 0.5;                // of the ground around it, that has to be as high as what it lies on
     private static final double DROPS = 1.3;               // blocks per tick that it comes down at most
     private static final double EDGES = 0.02;              // blocks per tick, every tick again, that it moves aside without turning
 
@@ -81,6 +85,9 @@ public final class Flight implements Behavior {
     private int plunges;                                   // ticks since it died in the air, while it comes down
     private Vec3 grave;                                    // where it comes down then, or null
     private int glides;                                    // ticks that it still glides, or below 0: that it still beats its wings
+    private double before;                                 // blocks per tick that it went last time
+    private int easy;                                      // ticks since it last had to push itself on
+    private int slides;                                    // ticks that it slid off something after it died
 
     Flight(CarriedMob mob, Behaviors.Params p) {
         this.mob = mob;
@@ -467,18 +474,26 @@ public final class Flight implements Behavior {
         }
     }
 
-    /** Whether it holds its wings still now: on its way down, and in turns with beats when it flies level. Not when it climbs or has no speed yet. For who has a clip "glide". */
+    /** Whether it holds its wings still now: on its way down, and in turns with beats when it flies level. Not when it climbs, gets going or has no speed yet: only its wings can do that. For who has a clip "glide". */
     public boolean glides() {
         return glides > 0 && airborne() && state != State.LANDING;
     }
 
     private void glide(Vec3 v) {
         if (!mob.definition().moves("glide")) return;
-        boolean able = state == State.AIR && Behaviors.finite(v) && v.horizontalDistance() > speed * 0.45 && v.y < speed * 0.1, down = v.y < -speed * 0.1;
+        boolean able = state == State.AIR && Behaviors.finite(v) && v.horizontalDistance() > speed * 0.45 && v.y < speed * 0.1 && easy > 0, down = v.y < -speed * 0.1;
         if (glides < 0) glides++;
         else if (!able) glides = glides > 0 ? -BEATS : 0;
-        else if (glides == 0) glides = GLIDES + mob.getRandom().nextInt(GLIDES);
+        else if (glides == 0) glides = easy < EASY ? 0 : GLIDES + mob.getRandom().nextInt(GLIDES);
         else if (--glides == 0) glides = down ? 1 : -BEATS - mob.getRandom().nextInt(BEATS);
+    }
+
+    /** What it wants, against what it has: more speed or height than it gets from falling is work for its wings. */
+    private void works(Vec3 v, Vec3 want) {
+        boolean falls = v.y < -speed * 0.2;
+        double gains = (v.lengthSqr() - before * before) / 2 + WEIGHT * v.y;              // more than falling gives it
+        before = v.length();
+        easy = gains > WEIGHT * speed * 0.2 || !falls && want.horizontalDistance() > v.horizontalDistance() + speed * 0.07 || want.y > Math.max(v.y, 0) + speed * 0.07 ? 0 : Math.min(easy + 1, EASY);
     }
 
     /** Move one tick through the air. Called by the creature instead of walking. */
@@ -545,6 +560,7 @@ public final class Flight implements Behavior {
         double flat = want.horizontalDistance();
         goesOn = flat > (goesOn ? 0.04 : 0.1);
         if (watched != null && (watched.isRemoved() || !watched.isAlive())) watched = null;
+        works(v, want);
         boolean aims = sweeps == 0 && (watched != null || watchedAt != null);
         move(drifts ? v.add(want.subtract(v).scale(0.12)) : Steps.along(mob.getYRot(), v, want, 0.12, slide(0.12), aims ? asideAtMost() : goesOn ? 0 : Math.max(flat, 1e-3), mob.gains(speed)).add(aside.scale(EDGES)));
         if (slips > 0) slips--;
@@ -557,12 +573,13 @@ public final class Flight implements Behavior {
 
     // ---- its last way down ----
 
-    /** It died up there, and has a clip for coming down. False when it lets itself fall. */
+    /** It died up there, and has a clip for coming down: in the air, or on something that is too small to lie on, such as a pillar. False when it lets itself fall. */
     public boolean plunge() {
-        if (!airborne() || !mob.definition().moves("plunge") || mob.isNoAi() || mob.isPassenger()) return false;       // what does not move cannot come down either
+        if (!airborne() && lies(mob.position()) || !mob.definition().moves("plunge") || mob.isNoAi() || mob.isPassenger()) return false;       // what does not move cannot come down either
         reset();
         state = State.AIR;
-        sweeps = narrows = glides = 0;
+        sweeps = narrows = glides = slides = 0;
+        mob.setNoGravity(true);
         driven = null;
         plunges = 1;
         grave = grave(safePosition());
@@ -586,6 +603,16 @@ public final class Flight implements Behavior {
     private void fall() {
         Vec3 at = safePosition(), v = Behaviors.finite(mob.getDeltaMovement()) ? mob.getDeltaMovement() : Vec3.ZERO;
         double floor = ground(at.x, at.z);
+        boolean down = mob.onGround() || floor > mob.level().getMinY() && at.y - floor < 0.1;
+        if (down && plunges < PLUNGES && slides < SLIDES && !lies(at)) {                  // half of it hangs over the edge: it goes over
+            slides++;
+            plunges++;
+            if (slides % 20 == 1) grave = grave(at);
+            Vec3 off = grave == null ? Vec3.directionFromRotation(0, mob.getYRot()) : grave.subtract(at).multiply(1, 0, 1);
+            if (off.lengthSqr() < 1) off = Vec3.directionFromRotation(0, mob.getYRot());
+            move(v.multiply(0.8, 0, 0.8).add(off.normalize().scale(0.07)).add(0, mob.horizontalCollision ? 0.4 : -0.05, 0));
+            return;
+        }
         if (++plunges > PLUNGES || mob.onGround() || floor > mob.level().getMinY() && at.y - floor < 0.1 || at.y < mob.level().getMinY()) {
             plunges = 0;
             touchDown();
@@ -593,7 +620,8 @@ public final class Flight implements Behavior {
             mob.liesDown();
             return;
         }
-        Vec3 to = grave == null || mob.horizontalCollision ? new Vec3(v.x, -8, v.z) : grave.subtract(at).add(0, -0.5, 0);
+        // Against a wall, or over the edge of what it slid off: straight down along it
+        Vec3 to = grave == null || mob.horizontalCollision || slides > 0 && at.y - grave.y > grave.subtract(at).horizontalDistance() * 1.5 ? new Vec3(v.x, -8, v.z) : grave.subtract(at).add(0, -0.5, 0);
         double fast = Math.min(DROPS, Math.max(v.length(), 0.2) + 0.03), quick = Math.min(0.25, 0.04 + plunges * 0.004);
         Vec3 way = to.lengthSqr() < 1e-4 ? new Vec3(0, -1, 0) : to.normalize();
         move(v.add(way.scale(fast).subtract(v).scale(quick)));
@@ -602,23 +630,46 @@ public final class Flight implements Behavior {
 
     /** Flat ground with room for its wings, rather ahead of it and about as far on as it is high. Null when there is only sea or void. */
     private Vec3 grave(Vec3 at) {
-        double high = Math.clamp(at.y - ground(at.x, at.z), 0, 40), best = 0.35;
-        Vec3 found = null;
+        double high = Math.clamp(at.y - ground(at.x, at.z), 0, 40), best = 0.35, second = 0.35;
+        Vec3 found = null, other = null;
         for (Vec3 from : lastDry == null ? new Vec3[]{at} : new Vec3[]{at, lastDry}) {
             for (int turn = 0; turn < 360; turn += 30) {
-                for (double far : new double[]{0, high * 0.5, high * 0.9, high * 1.4 + 6}) {
+                for (double far : new double[]{0, high * 0.5, high * 0.9, high * 1.4 + 6, high + wide()}) {
                     if (far == 0 && turn > 0) continue;
                     Vec3 there = from.add(Vec3.directionFromRotation(0, mob.getYRot() + turn).scale(far));
                     if (!dry(there.x, there.z)) continue;
                     double y = ground(there.x, there.z), good = flat(there.x, there.z, y) - Math.min(turn, 360 - turn) / 500.0 - Math.abs(far - high * 0.9) / 120;
                     if (good <= best || y > at.y + 1) continue;
-                    best = good;
-                    found = new Vec3(there.x, y, there.z);
+                    Vec3 down = new Vec3(there.x, y, there.z);
+                    if (passes(at, down)) {
+                        best = good;
+                        found = down;
+                    } else if (good > second) {            // something is in the way: only when there is nothing else
+                        second = good;
+                        other = down;
+                    }
                 }
             }
-            if (found != null) return found;
+            if (found != null || other != null) return found != null ? found : other;
         }
-        return lastDry;
+        return lastDry == null ? null : new Vec3(lastDry.x, ground(lastDry.x, lastDry.z), lastDry.z);
+    }
+
+    /** Whether nothing that sticks up, such as a pillar, is in its way when it comes down there. */
+    private boolean passes(Vec3 at, Vec3 there) {
+        double half = mob.getBbWidth() / 2 + 1;
+        Vec3 way = there.subtract(at), side = new Vec3(-way.z, 0, way.x);
+        side = side.lengthSqr() < 1e-4 ? new Vec3(half, 0, 0) : side.normalize().scale(half);
+        for (int i = 1; i < 10; i++) {
+            Vec3 p = at.add(way.scale(i / 10.0));
+            for (int s = -1; s <= 1; s++) if (ground(p.x + side.x * s, p.z + side.z * s, p.y) > p.y + 1) return false;
+        }
+        return true;
+    }
+
+    /** Whether there is enough ground around it to lie on, as high as what it rests on: its middle can hang beside that. */
+    private boolean lies(Vec3 at) {
+        return flat(at.x, at.z, at.y) >= LIES;
     }
 
     /** How much of the ground around a place is as high as that place itself, 0 to 1. */
@@ -779,6 +830,7 @@ public final class Flight implements Behavior {
         if (mob.horizontalCollision) want = want.add(0, fast * 0.5, 0);
         if (at.y > mob.level().getMaxY() - 4) want = new Vec3(want.x, Math.min(want.y, 0), want.z);
         if (at.y < mob.level().getMinY() + 2) want = new Vec3(want.x, Math.max(want.y, speed * 0.6), want.z);
+        works(v, want);
         move(drifts ? v.add(want.subtract(v).scale(0.15)) : Steps.along(mob.getYRot(), v, want, 0.15, slide(0.15), input.forward() ? 0 : 1, mob.gains(speed)));
         if (slips > 0) slips--;
         face(yaw);

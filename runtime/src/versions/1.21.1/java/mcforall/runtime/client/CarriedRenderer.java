@@ -42,6 +42,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedModel> {
         Faces faces = model.faces = model.variants[entity.variant()];
         faces.pose = entity.drawn(partialTick).copy();
         faces.hidden = null;
+        faces.cut = entity.cut();
         seen = faces.pose.rig.seen(faces.pose);
         if (!definition.visibleWhen().isEmpty()) {
             Set<String> flags = entity.flags();

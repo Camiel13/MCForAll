@@ -63,6 +63,7 @@ final class Feed implements Behavior {
             if (broken && !mob.isDeadOrDying()) breaks(mob, level);
         }
         if ((mob.tickCount + mob.getId()) % LOOKS == 0) turn(mob, mob.isDeadOrDying() || !mob.holds(when) ? null : nearest(mob));
+        if (from != null && !mob.holds(when)) turn(mob, null);           // that is over at once, the beam too
         if (from == null) return;
         if (from instanceof EndCrystal c) c.setBeamTarget(BlockPos.containing(middle(mob).subtract(0, LOW, 0)));
         if (--left > 0) return;

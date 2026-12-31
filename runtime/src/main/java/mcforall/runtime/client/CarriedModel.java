@@ -17,6 +17,7 @@ final class CarriedModel extends EntityModel<CarriedState> {
             if (variants[i] == null) continue;
             variants[i].pose = i == state.variant ? state.pose : null;
             variants[i].hidden = state.hidden;
+            variants[i].cut = state.cut;
         }
     }
 }

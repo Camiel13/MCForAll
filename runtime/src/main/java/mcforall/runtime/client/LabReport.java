@@ -205,6 +205,12 @@ final class LabReport {
                 o.addProperty("roll", m.sway().roll());
                 o.addProperty("nose", m.sway().pitch());
             }
+            CarriedMob.Cut cut = m.pose() == null ? null : m.cut();
+            if (cut != null) {
+                JsonArray gate = new JsonArray();             // where it is cut off now
+                for (double v : new double[]{cut.at().x, cut.at().y, cut.at().z, cut.way().x, cut.way().y, cut.way().z}) gate.add(v);
+                o.add("gate", gate);
+            }
         }
         return o;
     }

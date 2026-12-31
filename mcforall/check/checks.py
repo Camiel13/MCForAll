@@ -150,6 +150,8 @@ def _cues(mod: Mod, e: ir.Entity):
                 yield Issue("error", where, f"there is no effect {name!r}", f"add it with mod.effect; there are: {', '.join(mod.effects) or 'none'}")
             if locator not in locators:
                 yield Issue("error", where, f"effect {name!r} comes out of {locator!r}, which is not a locator", "add it with bone.locator(name, (x, y, z))")
+        if c.gate and c.gate[2] not in locators:
+            yield Issue("error", where, f"its gate is at {c.gate[2]!r}, which is not a locator", "add it with bone.locator(name, (x, y, z)), as far ahead of its nose as the gate opens")
 
 
 def _structures(mod: Mod):
@@ -699,7 +701,8 @@ def _attached(mod: Mod, e: ir.Entity):
     lamps, most, level = sum(1 for a in e.attached if a.level or a.effect in mod.effects and mod.effects[a.effect].of(Glow)), e.model.detail.pick(1, 3, 6), e.model.detail.name.lower()
     if lamps > most:
         yield Issue("warn", where, f"it carries {lamps} lights; {level} does well with up to {most}", "leave some out on this level, or use level=0 for only the glow")
-    burns = any(not a.level and a.effect in mod.effects and any(x.light for x in mod.effects[a.effect].emitters) for a in e.attached)          # a fire is bright by itself
+    shown = {a.effect for a in e.attached if not a.level} | {effect for w in e.ways() for c in w.model.clips.values() for _, _, effect, _ in c.effects}
+    burns = any(x.light for name in shown if name in mod.effects for x in mod.effects[name].emitters)                                    # a fire is bright by itself
     if any(a.level for a in e.attached) and not burns and not any(w.model.glows(c) for w in e.ways() for b in w.model.bones for c in b.cubes):
         yield Issue("warn", where, "it lights up what is around it, but nothing of the model itself gives light: at night the lamp is dark",
                     "paint the part that shines with mat.glow(...), such as mat.glow(\"#ffcf7a\")")

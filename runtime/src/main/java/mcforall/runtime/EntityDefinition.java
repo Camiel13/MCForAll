@@ -35,7 +35,7 @@ public record EntityDefinition(Identifier id, float width, float height, boolean
                                List<Take> hurts, List<Take> deaths, List<Attached> attached, int lightEvery, List<Fog> fogs,
                                boolean scenery, int[] solid, Life life, List<Variant> variants, float smallest, float largest, float flinch, float span, float tucked,
                                float heavy, Set<String> roams, Sway.Shape sway, float brisk, List<Lively.Shape> lively, Identifier replaces, Traits traits) {
-    public static final int FORMAT = 16;
+    public static final int FORMAT = 17;
 
     /** What is asked about its behavior in every tick and for every picture, worked out once. {@code types}: of its behaviors. */
     private record Traits(Set<String> types, boolean leans, boolean turnsFreely, boolean hangs, boolean clickable, boolean floats, boolean carries, boolean returns, boolean sized) {

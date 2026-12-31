@@ -44,6 +44,7 @@ final class CarriedRenderer extends MobRenderer<CarriedMob, CarriedState, Carrie
         super.extractRenderState(entity, state, partialTick);
         state.pose = entity.drawn(partialTick).copy();
         state.variant = entity.variant();
+        state.cut = entity.cut();
         state.turn = definition.turnsFreely() ? entity.turn(partialTick) : null;
         state.flinch = definition.flinch() * Jolt.at(entity.hurtTime - partialTick);
         Sway sway = entity.sway();

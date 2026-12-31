@@ -7,7 +7,7 @@ from ..model.ir import FADE, MEANT, REST, Clip
 from ..model.pose import sample
 from .motion import flow
 
-LATER = ("model", "_lights", "_marks", "_sounds", "_effects", "_meant")            # what solvers do not look at
+LATER = ("model", "_lights", "_marks", "_sounds", "_effects", "_meant", "_gate")            # what solvers do not look at
 RATE = 20  # samples per second for eased keys and functions
 TOLERANCE = {"rotation": 0.06, "position": 0.012, "scale": 0.002, "light": 0.01}  # keys this close to a straight line go
 EASE = {
@@ -48,6 +48,7 @@ class ClipBuilder:
         self._loose: list[str] = []                    # bones that physics lets fall
         self.aims = False                              # see wings.dive
         self._ground = None                            # what they fall on, when that is not flat
+        self._gate = None                              # what it goes through
         self._meant: dict[str, list[str]] = {}         # what is so on purpose
 
     def _so_far(self) -> tuple:
@@ -114,6 +115,22 @@ class ClipBuilder:
         self.light(FADE, keys, ease)
         if any(v > 1 for _, v in self._lights[FADE]):
             raise McfaError(f"clip {self.name!r}, fade", "more than 1 is not possible: that is solid", "use 0 to 1")
+        return self
+
+    def gate(self, locator: str, start: float = 0.0, end: "float | None" = None, out: bool = False) -> "ClipBuilder":
+        """Let it go through a gate, such as a rift or a mirror: what is past that plane is not drawn, so it goes in with its nose first and is gone when its tail is in.
+
+        locator: where the gate is and which way it looks: a place ahead of its nose, on a bone that stays level. The gate stands still in the world from `start` on, and lets go at `end` (default: the
+        end of the clip). An effect that comes out of the same locator from that moment on stays there too: `clip.effect("rift", "gate", 0.2)`. out: it comes out of the gate: only what is past it
+        is drawn, so all of it has to be behind the locator at `start`. The clip moves nothing by itself: let the creature fly through with a dash or a leap, and end in time with fade to 0
+        when it goes somewhere else after that. On Bedrock nothing can be cut off: there it fades while it goes through."""
+        where = f"clip {self.name!r}, gate"
+        if self._gate is not None:
+            raise McfaError(where, "it has a gate already", "one for each clip: go in with one, and come out with the next")
+        start, end = self._moment("gate", start), self._moment("gate", self.length if end is None else end)
+        if end - start < 0.1:
+            raise McfaError(where, f"it lets go at {end:g}s and begins at {start:g}s", "give it the time to go through: end after start")
+        self._gate = (start, end, getattr(locator, "name", locator), bool(out))
         return self
 
     def mark(self, name: str, at: float) -> "ClipBuilder":
@@ -200,7 +217,7 @@ class ClipBuilder:
     def build(self) -> Clip:
         tracks, short, fits = self._solved() if not self._solvers or self.model is None else kept("clip", (self.model._skeleton(), {k: v for k, v in vars(self).items() if k not in LATER}), self._solved, self.model._known())
         return Clip(self.name, self.length, self.loop, tracks, self._lights, self.speed, self.look, self._marks,
-                    sorted(self._sounds, key=lambda x: x[0]), sorted(self._effects, key=lambda x: x[:2]), list(self._loose), short, fits, self.blend, self.aims, self._ground, self._meant)
+                    sorted(self._sounds, key=lambda x: x[0]), sorted(self._effects, key=lambda x: x[:2]), list(self._loose), short, fits, self.blend, self.aims, self._ground, self._meant, self._gate)
 
     def _solved(self) -> tuple:
         """The keys of every bone when all solvers have had their turn, and which feet and hands do not reach their place."""

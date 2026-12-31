@@ -27,6 +27,7 @@ abstract class EndCrystalRendererMixin {
     @WrapOperation(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EnderDragonRenderer;renderCrystalBeams(FFFFILcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"))
     private void mcforall$ends(float x, float y, float z, float shown, int time, PoseStack stack, MultiBufferSource out, int light, Operation<Void> usual, @Local(argsOnly = true) EndCrystal crystal) {
         Vec3 way = Beams.way(crystal, shown);
+        if (Beams.lost(crystal, shown)) return;
         if (way == null) usual.call(x, y, z, shown, time, stack, out, light);
         else usual.call((float) -way.x, (float) -way.y + EndCrystalRenderer.getY(crystal, shown), (float) -way.z, shown, time, stack, out, light);
     }

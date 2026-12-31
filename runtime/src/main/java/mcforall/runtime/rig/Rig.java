@@ -54,14 +54,21 @@ public final class Rig {
         }
     }
 
+    /** A gate that it goes through between two moments of a clip. {@code out}: it comes out of it, and only what is past it is drawn; else only what is not. */
+    public record Gate(float start, float end, String locator, boolean out) {
+        static Gate parse(JsonArray a) {
+            return new Gate(a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsString(), a.get(3).getAsBoolean());
+        }
+    }
+
     /**
      * {@code loop}: "loop", "once" or "hold". {@code speed}: blocks per second at which its feet do not slide, 0 when it
      * does not depend on movement. {@code look}: how much the head still follows a target. {@code moves}: per bone,
      * whether this clip moves it. {@code marks}: named moments, such as "hit". {@code blend}: seconds
-     * in which it goes over into what comes after it. {@code enter}: seconds in which it comes over what goes on under it, for an action.
+     * in which it goes over into what comes after it. {@code enter}: seconds in which it comes over what goes on under it, for an action. {@code gate}: or null.
      */
     public record Clip(String name, float length, String loop, float speed, float look, float blend, float enter, Track[] tracks, Track[] lights, boolean[] moves,
-                       Map<String, Float> marks, List<EffectDefinition.Cue> sounds, List<EffectCue> effects) {
+                       Map<String, Float> marks, List<EffectDefinition.Cue> sounds, List<EffectCue> effects, Gate gate) {
         public boolean loops() {
             return loop.equals("loop");
         }
@@ -156,7 +163,8 @@ public final class Rig {
             }
             clips.add(new Clip(c.get("name").getAsString(), c.get("length").getAsFloat(), c.get("loop").getAsString(),
                     c.get("speed").getAsFloat(), c.get("look").getAsFloat(), c.has("blend") ? c.get("blend").getAsFloat() : Animator.BLEND, c.has("enter") ? c.get("enter").getAsFloat() : Animator.BLEND, tracks.toArray(Track[]::new), glow.toArray(Track[]::new), moves,
-                    marks(c.getAsJsonObject("marks")), EffectDefinition.cues(c.getAsJsonArray("sounds")), effects(c.getAsJsonArray("effects"))));
+                    marks(c.getAsJsonObject("marks")), EffectDefinition.cues(c.getAsJsonArray("sounds")), effects(c.getAsJsonArray("effects")),
+                    c.has("gate") ? Gate.parse(c.getAsJsonArray("gate")) : null));
         }
         return new Rig(bones, lights, locators, clips);
     }

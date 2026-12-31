@@ -618,6 +618,21 @@ def _plunges(t, kind: str, e):
     lies = trial.until(lambda: look() and seen[-1][1] < 1.2, 2)                  # what a player sees comes some ticks after where it is, and it falls more than a block in a tick
     t.check("and its last clip begins on the ground", began and high < 4 and lies, [round(high, 1), seen[-1:]])
     trial.clear()
+    half = max(1, round(e.width / 2))                                             # over a pillar that is too small to lie on
+    pillar = f"fill {-half} {G} {-half} {half} {G + 9} {half} minecraft:"
+    trial.cmd(pillar + "obsidian", f"summon {kind} 0.5 {G + 20} 0.5 {{Tags:[\"mcfa_test\"]}}")
+    trial.until(_there, 3)
+    trial.cmd(f"mcfa mind {ME} false", f"mcfa fly {ME} up")
+    _rest(1.5)
+    trial.cmd(f"tp {ME} 0.5 {G + 16} 0.5")
+    _rest(0.4)
+    seen.clear()
+    trial.cmd(f"kill {ME}")
+    began = trial.until(look, 14, 0.05)
+    lies = trial.until(lambda: look() and seen[-1][1] < 1.2, 2)
+    t.check("and does not stay lying on a pillar", began and lies, [seen[-1:]])
+    trial.cmd(pillar + "air")
+    trial.clear()
     _rest(1)
     trial.cmd(f"summon {kind} 0.5 {G + 12} 0.5 {{Tags:[\"mcfa_test\"],NoAI:1b}}")
     trial.until(_there, 3)

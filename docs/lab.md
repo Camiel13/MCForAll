@@ -139,7 +139,7 @@ def it_flees_when_hurt(t):
 - The game runs twice as fast meanwhile; `--speed 1` is as usual. `t.wait` and `within=` know that, `time.time()` does not: measure how long something takes with `t.run("time query gametime")`, 20 for each second.
 - **The world**: `t.spawn(name)`, `t.place(block)`, `t.time("night")`, `t.wait(seconds)`, and `t.run("any command")` for all else. Names are those of your mod or of the game; a wrong one is told.
 - **The player**, with a real mouse: `t.use(who, item)` is a click with the right button, `t.hit(who)` with the left, `t.press(seconds, item, at=who)` holds the right one down. `t.give`, `t.has`, `t.hold`, `t.stand`, `t.health`, `t.suffers("poison")`, and `t.choose("Yes")` for a button of a conversation or shop.
-- **A creature**: `beetle.health`, `.at`, `.distance`, `.clip` (also while it dies), `.there`, `.flag("tame")`, `.number("player.fed")`. With a second value it is set: `boss.flag("angry", True)`. `t.hurt(boss, to=0.4)` leaves 40% of its health.
+- **A creature**: `beetle.health`, `.at`, `.distance`, `.clip` and `.shown`, where a player sees it (both also while it dies), `.there`, `.flag("tame")`, `.number("player.fed")`. With a second value it is set: `boss.flag("angry", True)`. `t.hurt(boss, to=0.4)` leaves 40% of its health.
 - **What has to be**: `t.expect("what", lambda: ...)` waits until it is true, at most `within` seconds. `t.never("what", lambda: ...)` watches for `during` seconds. `t.count(name)` and `t.dropped(item)` help. An `assert` works too.
 
 When something fails you read the last things that the test did and how everybody is: `FAIL a lamp for the third: after use 'ember' on beetle; beetle: health 8, 1.5 blocks away, player.fed=2; ...`.

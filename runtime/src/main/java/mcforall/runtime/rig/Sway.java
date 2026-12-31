@@ -21,7 +21,7 @@ public final class Sway {
     /**
      * What {@code mcfa build} wrote about it. {@code lean, bank}: the furthest that it leans on the ground and in the air, in degrees. {@code climb}: share of the way up or down that it follows. {@code
      * nod}: degrees that it tips when it gets going or halts. {@code soft}: how quickly, per second. {@code spring, damp, late}: how what hangs on it swings, and its end after that. {@code kick,
-     * press, pressDamp}: how much it gives way when it lands. {@code beat}: how much faster its wings go when it climbs. {@code middle}: around what it leans, in blocks above its feet. {@code
+     * press, pressDamp}: how much it gives way when it lands. {@code beat}: how much faster its wings go when it climbs or gets going. {@code middle}: around what it leans, in blocks above its feet. {@code
      * calm}: actions that move what hangs on it themselves. {@code aims}: actions in which the whole of it points where it flies, such as a dive.
      */
     public record Shape(float lean, float bank, float climb, float nod, float soft, float spring, float damp, float late, float kick, float press, float pressDamp, float beat, float middle,
@@ -54,7 +54,7 @@ public final class Sway {
     private final int[] bones;
     private final float[] at = new float[3], speed = new float[3], after = new float[3];
     private double last = Double.NaN;
-    private float turn, slow, fell, roll, rolling, pitch, pitching, press, pressing, calm = 1, keen;
+    private float turn, slow, gains, fell, roll, rolling, pitch, pitching, press, pressing, calm = 1, keen;
 
     public Sway(Shape shape, Rig rig) {
         this.shape = shape;
@@ -72,6 +72,7 @@ public final class Sway {
         float v = (float) fast, w = (float) Math.clamp(up, -30.0, 30.0);
         turn += (Math.clamp(turning, -400f, 400f) - turn) * Math.min(1, dt * 10);
         slow += (v - slow) * Math.min(1, dt * 4);
+        gains += ((air ? Math.clamp((v - slow) * 1.5f, 0f, 12f) : 0) - gains) * Math.min(1, dt * 8);
         float most = air ? shape.bank() : shape.lean(), leans = Math.clamp(turn * v * 0.038f, -most, most);
         float tips = air && shape.climb() > 0 ? Math.clamp((float) Math.toDegrees(Math.atan2(w, v + 4)) * shape.climb() * Math.min(1, v / 4), -35f, 25f)
                 : Math.clamp((v - slow) * 1.6f, -shape.nod(), shape.nod());
@@ -128,9 +129,9 @@ public final class Sway {
         return clip != null && shape.aims().contains(clip.name());
     }
 
-    /** How much faster than usual its wings go now. */
+    /** How much faster than usual its wings go now: they work for height, and for speed. */
     public double beat() {
-        return shape.beat() <= 0 ? 1 : Math.clamp(1 + fell * shape.beat(), 0.7, 1.6);
+        return shape.beat() <= 0 ? 1 : Math.clamp(1 + (fell + gains) * shape.beat(), 0.7, 1.6);
     }
 
     /** Degrees that the whole of it leans to its right. */

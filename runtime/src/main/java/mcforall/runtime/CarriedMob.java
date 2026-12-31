@@ -130,6 +130,8 @@ public class CarriedMob extends PathfinderMob {
     private float steering;                                // degrees that it turned in the last tick, to the right
     private int steered;                                   // the tick in which that was
     private Sway sway;
+    private Cut cut;                                       // where it goes through a gate now, or null
+    private int cutRun;
     private Lively[] lively;
     private Vec3 push = Vec3.ZERO;                         // what its feet add to its speed in this tick
     private float lean, leanO;                             // degrees that it leans up now, and a tick ago
@@ -1398,7 +1400,7 @@ public class CarriedMob extends PathfinderMob {
             set((s.posed() ? s.act(-1, -1f) : s).withBase(i));
         } else {
             actionTicks = 0;
-            set(s.act(i, -1f));
+            set(s.act(i, -1f).from(level().getGameTime()));
             striking = behaviors == null ? null : Attack.of(this, behaviors, clip);
             if (stays != null) stay(null);
         }
@@ -1721,7 +1723,7 @@ public class CarriedMob extends PathfinderMob {
         if (flight != null && flight.airborne()) {
             slow = getDeltaMovement().horizontalDistance() < (slow ? 0.2 : 0.13);                // two borders, or it would go to and fro between the two
             String now = flight.glides() ? "glide" : slow ? "hover" : "fly";
-            if (++aloftTicks >= ALOFT_TICKS || aloft == null) {
+            if (++aloftTicks >= ALOFT_TICKS || aloft == null || aloft.equals("glide") && !now.equals("glide")) {          // a beat never comes too late
                 if (!now.equals(aloft)) aloftTicks = 0;
                 aloft = now;
             }
@@ -1755,20 +1757,23 @@ public class CarriedMob extends PathfinderMob {
     /** Bring what it plays to this moment, once per tick. The skeleton follows when somebody asks for it. */
     private void go(float partialTick) {
         EntityDefinition d = definition();
-        if (animator == null) animator = new Animator(d.rig(), d.look());
+        boolean fresh = animator == null;
+        if (fresh) animator = new Animator(d.rig(), d.look());
         float body = Mth.rotLerp(partialTick, yBodyRotO, yBodyRot);
         float head = Mth.wrapDegrees(Mth.rotLerp(partialTick, yHeadRotO, yHeadRot) - body);
         double now = (tickCount - 1 + partialTick) / 20.0, speed = walkingSpeed() / getScale();
         ClipState s = clipState();
+        if (fresh && s.action() >= 0 && s.began() >= 0) animator.joins((level().getGameTime() - s.began()) / 20.0);
         if (d.sway() == null || s.posed()) {
-            animator.go(s, now, speed, head, getXRot(partialTick), null, false);
+            animator.go(s, now, speed, head, getXRot(partialTick), null, false, false);
             enliven(now, partialTick, body, s.posed());
             return;
         }
         if (sway == null) sway = new Sway(d.sway(), d.rig());
         boolean dead = isDeadOrDying();
         sway.update(now, dead ? 0 : Mth.wrapDegrees(yBodyRot - yBodyRotO) * 20, dead ? 0 : speed, (getY() - yo) * 20 / getScale(), !onGround(), sway.calms(animator.acts()), sway.aims(animator.acts()));
-        animator.go(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("glide") || s.base() == d.move("narrow")));
+        animator.go(s, now, speed, head, getXRot(partialTick), sway, s.base() >= 0 && (s.base() == d.move("fly") || s.base() == d.move("hover") || s.base() == d.move("glide") || s.base() == d.move("narrow")),
+                s.base() == d.move("glide") && d.moves("glide"));
         enliven(now, partialTick, body, false);
     }
 
@@ -1790,6 +1795,40 @@ public class CarriedMob extends PathfinderMob {
         Pose pose = animate(partialTick);
         mcforall.runtime.lab.Frames.drawn(this, partialTick, pose);
         return pose;
+    }
+
+    /** A plane in the world: what is past it, the way that it looks, is not there. */
+    public record Cut(Vec3 at, Vec3 way) {
+        public boolean hides(Vec3 p) {
+            return p.subtract(at).dot(way) > 0;
+        }
+    }
+
+    /** The gate of the clip that it plays, or null. */
+    public Rig.Gate gate() {
+        Rig.Clip c = animator == null ? null : animator.acts();
+        return c == null ? null : c.gate();
+    }
+
+    /** The gate that it goes through at the moment of the last pose, or null. It stands where its locator was when it opened: who comes to see it after that does not know where, and sees all of it. Only clients ask for it. */
+    public Cut cut() {
+        Rig.Gate g = gate();
+        if (g == null || animator.joined() > g.start() || animator.actionTime() < g.start() || animator.actionTime() > g.end()) return cut = null;
+        if (cut != null && cutRun == animator.run()) return cut;
+        Vec3 at = pose().locator(g.locator()), way = pose().direction(g.locator());
+        if (at == null || way == null || way.lengthSqr() < 1e-6) return cut = null;
+        // The way that it goes, not as it leans into its bend now or as its body still comes after that: far ahead a few degrees are many blocks
+        at = Pose.toWorld(at, getYRot()).scale(getScale()).add(position());
+        way = Pose.toWorld(way, getYRot());
+        cutRun = animator.run();
+        return cut = new Cut(at, way.normalize().scale(g.out() ? -1 : 1));
+    }
+
+    /** Whether a place on it is past its gate, or it cannot be seen at all while it goes through one: then nothing comes out of there. */
+    public boolean gone(Vec3 place) {
+        if (gate() == null) return false;
+        Cut now = cut();
+        return now != null && place != null && now.hides(place) || animator.pose().rig.seen(animator.pose()) < 0.02f;
     }
 
     /** How its body answers to its real movement at the moment of the last pose, or null. */
