@@ -385,7 +385,8 @@ async function main () {
     show(`  ${id} lies ahead`, last >= far - 1, `up to ${last.toFixed(1)} of ${far} blocks`)
   }
   // Bedrock draws nothing beyond 64 blocks: what is large comes nearer, and as much smaller
-  for (const id of spec.large) {
+  for (const { id, size } of spec.large) {
+    const near = scale => seen.scale !== null && Math.abs(seen.scale - scale * size) < 0.005 * size
     const seen = { z: null, scale: null }
     let who = null
     const add = p => { if (p.entity_type === id) who = p.runtime_id }
@@ -398,15 +399,15 @@ async function main () {
     // New land that far away takes a while, and who stands still there is only told about to a player who has that land already
     for (let i = 0; i < 25 && who === null; i++) { await wait(400); cmd(`tp @e[tag=bot] 0.5 ${G} ${i % 2 ? 73.5 : 72.5}`) }
     cmd(`tp @e[tag=bot] 0.5 ${G} 72.5`)
-    for (let i = 0; i < 40 && !(Math.abs(seen.scale - 0.777) < 0.005 && Math.abs(seen.z - 56.5) < 0.3); i++) await wait(100)
-    show(`${id} at 72 blocks comes to 56`, Math.abs(seen.scale - 0.777) < 0.005 && Math.abs(seen.z - 56.5) < 0.3, plain(seen))
+    for (let i = 0; i < 40 && !(near(0.777) && Math.abs(seen.z - 56.5) < 0.3); i++) await wait(100)
+    show(`${id} at 72 blocks comes to 56`, near(0.777) && Math.abs(seen.z - 56.5) < 0.3, plain(seen))
     cmd(`tp @e[tag=bot] 0.5 ${G} 69.5`)               // a short way, that the game tells as a step from where it was
     await wait(800)
     show('  also when it walks', Math.abs(seen.z - 56.5) < 0.3, plain(seen))
     cmd(`tp @e[tag=bot] 0.5 ${G} 30.5`)
-    for (let i = 0; i < 60 && !(seen.scale === 1 && Math.abs(seen.z - 30.5) < 0.1); i++) await wait(100)
+    for (let i = 0; i < 60 && !(near(1) && Math.abs(seen.z - 30.5) < 0.1); i++) await wait(100)
     await wait(300)
-    show('  and at 30 blocks it is itself again', seen.scale === 1 && Math.abs(seen.z - 30.5) < 0.1, plain(seen))
+    show('  and at 30 blocks it is itself again', near(1) && Math.abs(seen.z - 30.5) < 0.1, plain(seen))
     client.off('add_entity', add).off('move_entity', move).off('move_entity_delta', move).off('set_entity_data', data)
     cmd('mcfa remove @e[tag=bot]', `tp ${ME} 0.5 ${G + 4} -8`)
   }

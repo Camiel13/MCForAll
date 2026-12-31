@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import paths
 from ..errors import McfaError
 from ..export.java import span
-from ..fx.parts import Part, Rubble
+from ..fx.parts import Haze, Part, Rubble
 from . import lab, trial
 
 
@@ -26,6 +26,12 @@ def _library() -> Path:
         if done.returncode:
             raise McfaError("lab bot", f"npm failed: {done.stderr.strip()[-300:]}", "check the internet connection")
     return folder / "node_modules"
+
+
+def _lasts(m, x) -> int:
+    """Seconds until nothing of this effect is on a screen any more: a fog goes in the time in which it came."""
+    fogs = [m.fogs[name].blend for p in x.of(Haze) if (name := p.fog.split(":")[-1]) in m.fogs]
+    return math.ceil(x.over() + max(fogs, default=0))
 
 
 def spec(mods: list, packs: list[Path]) -> dict:
@@ -44,10 +50,10 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "ahead": [{"id": f"{m.id}:{n}", "far": max(a for e in x.emitters for a, _ in e.spots)} for m in mods for n, x in m.effects.items() if n not in m.inner and any(e.spots for e in x.emitters)],
         "collides": [{"id": f"{m.id}:{n}", "speed": b.params["above"] + 10, "away": 1.2 + e.width / 2} for m in mods for n, e in m.entities.items() for b in e.behavior
                      if b.type == "mcforall:collide" and b.params["who"] != "creatures" and b.params["per"] and not b.params["when"] and not b.params["hitboxes"]],
-        "large": [f"{m.id}:{n}" for m in mods for n, e in m.entities.items() if max(e.width + 2 * span(e), e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
+        "large": [{"id": f"{m.id}:{n}", "size": e.sizes[0]} for m in mods for n, e in m.entities.items() if e.sizes[0] == e.sizes[1] and max(e.width + 2 * span(e), e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
         "rides": [{"id": f"{m.id}:{n}", "clips": list(e.model.clips), "flies": [c for k in ("fly", "glide", "hover", "narrow") if (c := e.moves.get(k))]}
                   for m in mods for n, e in m.entities.items() if e.seats and "fly" in e.moves and any(b.type == "mcforall:ride" for b in e.behavior)][:2],
-        "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": math.ceil(x.over())}
+        "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": _lasts(m, x)}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
         "music": [{"id": f"{m.id}:{n}", "sound": f"{m.id}:music.{n}.0", "returns": x.by_itself,

@@ -473,10 +473,14 @@ def burst(sprite="star", color="#ffe9a0", count: int = 16, size: float = 0.25, s
 
 
 @_any_order
-def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, life: float = 0.7, drift: float = 0.2, gravity: float = 0.0, spin: float = 0.0, **more) -> Effect:
+def trail(sprite="glow", color="#8fd8ff", rate: float = 45, size: float = 0.35, life: float = 0.7, drift: float = 0.2, gravity: float = 0.0, spin: float = 0.0, long: float = 0.0, **more) -> Effect:
     """What something that moves leaves behind: a comet, a spell, a wing tip, dust under wheels. Put it on a locator with `clip.effect(...)` or
-    `effects=[fx.loop(fx.trail(...), "tail")]`. drift: how fast it wanders off, in blocks per second. life: seconds, so also how long the trail is. more: anything of fx.particles."""
-    return Effect([particles(sprite, **{"rate": _many(rate), "spread": 180, "area": size * 0.2, "speed": (0, drift), "gravity": gravity, "life": (life * 0.7, life),
+    `effects=[fx.loop(fx.trail(...), "tail")]`. drift: how fast it wanders off, in blocks per second. life: seconds, so also how long the trail is.
+    long: for what goes fast, such as a claw in a dive, a sword or the tip of a wing: every piece lies along the way and is so many times as long as it is wide, 1 to 8, so that they flow into one line where dots
+    would fall apart: `fx.trail(size=0.6, long=6)`. more: anything of fx.particles."""
+    if long:                                                  # a touch of the speed of what draws it says which way it lies, and it stops at once
+        more = {"facing": "speed", "tall": long, "inherit": 0.05, "drag": 18, "speed": 0, "area": 0, "spin": 0, **more}
+    return Effect([particles(sprite, **{"rate": _many(rate * (2 if long else 1)), "spread": 180, "area": size * 0.2, "speed": (0, drift), "gravity": gravity, "life": (life * 0.7, life),
                                         "size": {0: size, 0.4: size * 0.85, 1: size * 0.3}, "color": _fading("fx.trail", color, 0.8), "spin": spin, **more})], length=2.0)
 
 

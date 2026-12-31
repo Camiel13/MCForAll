@@ -84,9 +84,10 @@ class Swarm:
                         self._spawn(e, 0.0)
             elif e.start <= self.time + 1e-6 < e.start + (self.effect.length if e.length is None else e.length):
                 self.left[i] += e.rate * TICK
-                while self.left[i] >= 1:
-                    self.left[i] -= 1
-                    self._spawn(e, self.random.random() * TICK)
+                many = int(self.left[i])
+                self.left[i] -= many
+                for k in range(many):                          # spread over the tick, as in the game, so that a fast stream has no gaps
+                    self._spawn(e, (k + self.random.random()) / many * TICK)
         self.time += TICK
         self.place = self.place + self.moving * TICK
 

@@ -32,6 +32,7 @@ import java.util.WeakHashMap;
 /** Plays effects on a Java client: those that the server sends, and those that belong to the clips of creatures. */
 final class EffectPlayer {
     private static final double TICK = 0.05;
+    private static final double FASTEST = 12;          // blocks in one tick; what goes further did not fly there
     private static final List<Running> RUNNING = new ArrayList<>();
     private static int started;
     private static final double CARRIED_SEEN = 72;
@@ -59,7 +60,7 @@ final class EffectPlayer {
         final int seed;
         float ahead = Float.NaN;                       // see EffectPayload
         boolean loops, rises;                          // rises: what is lighter than air goes up
-        Vec3 last;
+        Vec3 last, stood;
         double age, total;                             // seconds since it began, or since it last began again; and since it was made
 
         Running(EffectDefinition effect, Source source, Entity entity, float scale, float length, int seed, float reach) {
@@ -71,6 +72,14 @@ final class EffectPlayer {
             this.length = length;
             this.reach = reach;
             this.owed = new float[effect.emitters().size()];
+        }
+
+        /** Whether what it comes out of teleported since the last tick. The tip of a wing goes much faster than the creature itself, and that is none. */
+        boolean jumped() {
+            if (entity == null) return false;
+            Vec3 before = stood;
+            stood = entity.position();
+            return before != null && before.distanceToSqr(stood) > 16;
         }
     }
 
@@ -197,7 +206,7 @@ final class EffectPlayer {
         Vec3 at = r.source.at(), forward = r.source.forward();
         if (at == null || forward == null) return false;
         Vec3 moved = r.last == null ? Vec3.ZERO : at.subtract(r.last);
-        if (moved.lengthSqr() > 16) moved = Vec3.ZERO; // a teleport
+        if (moved.lengthSqr() > (r.jumped() ? 0 : FASTEST * FASTEST)) moved = Vec3.ZERO;
         r.last = at;
         for (EffectDefinition.Cue s : r.effect.sounds()) {
             if (s.at() >= r.age - 1e-6 && s.at() < r.age + TICK - 1e-6) sound(s, at, r.entity);

@@ -86,7 +86,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 | Effect | Is |
 |---|---|
 | `fx.burst(sprite, color, count, size, speed, spread, gravity)` | some that fly apart: a hit, coins, hearts, feathers |
-| `fx.trail(sprite, color, rate, size, life)` | what something that moves leaves behind |
+| `fx.trail(sprite, color, rate, size, life)` | what something that moves leaves behind; with `long=6` a line without gaps behind something fast, such as a claw in a dive |
 | `fx.aura(sprite, color, radius, height, turn, arms, around)` | around a creature or a thing; with `arms` a spiral, with `height=0` a halo; `around="forward"` stands up behind it |
 | `fx.gather(sprite, color, radius, seconds)` | drawn in from all sides, before something big |
 | `fx.fall(sprite, color, area, height, speed)` | snow, leaves, rain, ash over a place |
