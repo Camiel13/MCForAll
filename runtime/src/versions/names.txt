@@ -5,9 +5,9 @@
 >=26.3 | \bcom\.mojang\.blaze3d\.systems\.RenderPass\b | com.mojang.renderpearl.api.commands.RenderPass
 >=26.4 | \bcom\.mojang\.renderpearl\.api\.pipeline\.RenderPipeline\b | com.mojang.blaze3d.pipeline.RenderPipeline
 >=26.4 | \bCommands\.LEVEL_GAMEMASTERS\b | net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS
->=26.4 | \bcom\.mojang\.brigadier\.arguments\.(String|Float)ArgumentType\b | net.minecraft.commands.arguments.$1Argument
+>=26.4 | \bcom\.mojang\.brigadier\.arguments\.(String|Float|Integer|Double|Long)ArgumentType\b | net.minecraft.commands.arguments.$1Argument
 >=26.4 | \bcom\.mojang\.brigadier\.arguments\.BoolArgumentType\b | net.minecraft.commands.arguments.BooleanArgument
->=26.4 | \b(String|Float)ArgumentType\b | $1Argument
+>=26.4 | \b(String|Float|Integer|Double|Long)ArgumentType\b | $1Argument
 >=26.4 | \bBoolArgumentType\b | BooleanArgument
 >=26.4 | \bgetFluidInCamera\(\) | getFogType()
 >=26.4 | (\bgetStructureWithPieceAt\(.*\))\.isValid\(\) | $1 != null

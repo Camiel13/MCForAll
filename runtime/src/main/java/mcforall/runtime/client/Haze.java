@@ -68,14 +68,19 @@ public final class Haze {
         fog.red = Mth.lerp(a, fog.red, red * day);
         fog.green = Mth.lerp(a, fog.green, green * day);
         fog.blue = Mth.lerp(a, fog.blue, blue * day);
-        float clear = Math.min(fog.end, fog.edge);
-        // Even steps to the eye. A zone that reaches further than the fog of the game clears the air, but not for who is blind
-        float most = clear > end ? end : blind() ? clear : Math.max(clear, Math.min(end, fog.edge));
-        float far = clear * (float) Math.pow(most / Math.max(clear, 0.01f), a);
-        fog.start = Mth.lerp(a, Math.min(fog.start, far), start);
-        fog.end = far;
+        reach(fog, start, end, a, blind());
         fog.sky = nearer(fog.sky, a);
         fog.clouds = nearer(fog.clouds, a);
+    }
+
+    /** Where it begins and ends when this much of a zone is there. It never begins behind its end: a world of few chunks ends before the fog of a wide zone begins. */
+    static void reach(Air fog, float start, float end, float amount, boolean blind) {
+        float clear = Math.min(fog.end, fog.edge);
+        // Even steps to the eye. A zone that reaches further than the fog of the game clears the air, but not for who is blind
+        float most = clear > end ? end : blind ? clear : Math.max(clear, Math.min(end, fog.edge));
+        float far = clear * (float) Math.pow(most / Math.max(clear, 0.01f), amount);
+        fog.start = Math.min(Mth.lerp(amount, Math.min(fog.start, far), start), far * 0.9f);
+        fog.end = far;
     }
 
     private static boolean blind() {

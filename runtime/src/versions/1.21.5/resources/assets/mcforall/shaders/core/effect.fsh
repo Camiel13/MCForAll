@@ -34,6 +34,6 @@ void main() {
     if (max(result.a, max(result.r, max(result.g, result.b))) < 0.004) {
         discard;
     }
-    float fog = smoothstep(FogStart, FogEnd, vertexDistance) * FogColor.a;
+    float fog = vertexDistance <= FogStart ? 0.0 : smoothstep(FogStart, max(FogEnd, FogStart + 0.01), vertexDistance) * FogColor.a;     // without fog the game lets it begin after its end
     fragColor = vec4(mix(result.rgb, FogColor.rgb * result.a, fog), result.a);
 }

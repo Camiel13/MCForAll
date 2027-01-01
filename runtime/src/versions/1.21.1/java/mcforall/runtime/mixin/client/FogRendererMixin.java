@@ -36,7 +36,8 @@ abstract class FogRendererMixin {
     private static void mcforall$zone(Camera camera, FogRenderer.FogMode mode, float far, boolean thick, float partialTick, CallbackInfo info) {
         Haze.Air air = new Haze.Air();
         air.start = RenderSystem.getShaderFogStart();
-        air.end = air.edge = RenderSystem.getShaderFogEnd();
+        air.end = RenderSystem.getShaderFogEnd();
+        air.edge = Math.max(air.end, far);               // a fight with a boss has fog of half as far
         Haze.apply(air, camera);
         RenderSystem.setShaderFogStart(air.start);
         RenderSystem.setShaderFogEnd(air.end);

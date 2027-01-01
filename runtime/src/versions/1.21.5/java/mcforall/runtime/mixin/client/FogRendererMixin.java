@@ -33,7 +33,8 @@ abstract class FogRendererMixin {
         if (fog == FogParameters.NO_FOG) return;
         Haze.Air air = new Haze.Air();
         air.start = fog.start();
-        air.end = air.edge = fog.end();
+        air.end = fog.end();
+        air.edge = Math.max(air.end, far);               // a fight with a boss has fog of half as far
         Haze.apply(air, camera);
         info.setReturnValue(new FogParameters(air.start, air.end, fog.shape(), fog.red(), fog.green(), fog.blue(), fog.alpha()));
     }
