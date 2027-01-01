@@ -20,7 +20,7 @@ MCForAll and the Bedrock pack, and no mods of others. Use it where people instal
 
 | Mod | Who needs it |
 |---|---|
-| Fabric API | everybody: a required dependency |
+| Fabric API | everybody: a required dependency. The file asks for the version that it was tried with, or a newer one |
 | Geyser | a server with Bedrock players: an optional dependency |
 | Floodgate | the same server, so that they need no Java account: optional |
 

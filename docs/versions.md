@@ -19,7 +19,7 @@ mod.item("ember", gem, recipe=item.recipe("CCC", C="copper_ingot" if mod.minecra
 ```
 
 A few versions run the files of the one after them, when Fabric API is a mod of its own there (`mcfa build --no-bundle`): 1.21 those of 1.21.1, 1.21.2 those of 1.21.3, 1.21.6 and 1.21.7 those of 1.21.8, and 1.21.9 those of 1.21.10. So 14 files are
-for all 19 versions from 1.21 on. To try one: `mcfa lab start --minecraft 1.21`.
+for all 19 versions from 1.21 on. On 1.21 and 1.21.2 that takes the Fabric API of 1.21.1 and 1.21.3, which runs there too: the last ones of their own lack what the runtime needs, and the game says so when it starts. Launchers that install Fabric API by themselves pick those last ones, so tell players of 1.21 and 1.21.2 which one to take. To try one: `mcfa lab start --minecraft 1.21`.
 
 Each version needs its own runtime, a Java mod that travels inside yours. In a copy of the repository the first `mcfa build` for that version builds it, with Java 25; a release has them all inside.
 

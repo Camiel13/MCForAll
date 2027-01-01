@@ -51,6 +51,11 @@ def fits(minecraft: str, alone: bool = False) -> str:
     return f"~{minecraft}" if minecraft.count(".") == 1 and not any(v.startswith(f"{minecraft}.") for v in PINNED["minecraft"]) else minecraft
 
 
+def fabric_api(minecraft: str) -> str:
+    """The oldest Fabric API that a file for this version is tried with. An older one may lack what the runtime calls, and then the game stops with a message about Java instead of one that says what to install."""
+    return min((x["fabric_api"].partition("+")[0] for x in (PINNED["minecraft"][minecraft], *(PINNED["also"][v] for v in also(minecraft)))), key=lambda v: [int(n) for n in v.split(".")])
+
+
 def runtime_jar() -> Path:
     """The Java mod that travels inside every jar, for the chosen version of the game."""
     built = RUNTIME / "build" / VERSIONS["minecraft"] / "libs" if CHECKOUT else RUNTIME / VERSIONS["minecraft"]

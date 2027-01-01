@@ -10,7 +10,7 @@ from ..model.hull import body
 from ..model.lively import brisk, glows, shapes
 from ..model.pose import Surface
 from ..model.solid import blocks
-from ..paths import TOOL_VERSION, VERSIONS, fits
+from ..paths import TOOL_VERSION, VERSIONS, fabric_api, fits
 from ..project import Mod
 from .effects import cues, java_effects, sound_id
 from .enchantments import enchantment_files
@@ -109,7 +109,7 @@ def mod_json(mod: Mod, side: str, nested) -> dict:
     """fabric.mod.json for the client or the server file, which only load on their own side, or with side "*" for a jar of both. When several mods bring the
     runtime, Fabric Loader loads the newest one once."""
     depends = {"mcforall": f">={TOOL_VERSION}", "minecraft": fits(VERSIONS["minecraft"], alone=side != "*"), "fabricloader": f">={VERSIONS['fabric_loader']}",
-               "fabric-api": "*"}
+               "fabric-api": f">={fabric_api(VERSIONS['minecraft'])}"}
     a = mod.about
     contact = {name: link for name, link in (("homepage", a.homepage), ("sources", a.source), ("issues", a.issues)) if link}
     more = {"description": a.description, "authors": list(a.authors), "contact": contact, "license": a.license, "icon": f"assets/{mod.id}/icon.png" if mod_icon(mod) else None}
