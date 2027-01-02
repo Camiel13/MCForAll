@@ -53,6 +53,8 @@ public sealed interface Part {
 
     record Shake(float start, float strength, float seconds, float radius, String way) implements Timed {
         private static final int PIECES = 20;
+        private static final float MOVES = 0.2f, TURNS = 0.12f, ALONE = 1.6f;       // for Bedrock, for a strength of 1
+        private static final float MOST = 0.7f;                                      // there, of all that shakes somebody at once
 
         /** How much is left of it after so many seconds, from 1 to 0. */
         public float left(float t) {
@@ -63,6 +65,16 @@ public sealed interface Part {
         /** Bedrock only knows shakes that stay as strong and then stop. So there it comes in pieces, each weaker than the last. In ticks: how long one is. */
         public int piece() {
             return Math.max(2, (int) Math.ceil(seconds * 20 / PIECES));
+        }
+
+        /**
+         * How strong that is for Bedrock, for the turns or the steps aside of its camera: there a strength of 1 throws the view about, and blows add up without an end. {@code busy}: what shakes this
+         * player in that way already.
+         */
+        public float there(boolean turns, float hard, float busy) {
+            if (way.equals(turns ? "move" : "turn")) return 0;
+            float one = turns ? TURNS : MOVES, much = hard * one * (way.equals("both") ? 1 : ALONE);
+            return Math.clamp(much, 0, Math.max(0, MOST * one / MOVES - busy));
         }
 
         /** How strong the piece is that begins after so many ticks: as {@link #left} is on average there. */

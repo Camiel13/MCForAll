@@ -107,6 +107,7 @@ A color, a sprite, a palette, a block and numbers may come in any order: `fx.wav
 - **Sprites**: `glow`, `flame`, `fire`, `smoke`, `puff`, `cloud`, `spark`, `ember`, `ring`, `flash`, `chunk`, `beam`, `shaft`, `star`, `dot`, `drop`, `leaf`, `flake`, `bubble`, `slash`, `circle`, `shard`, `spiral`,
   `scorch`, `heart`, `note`, or your own with `fx.sprite`: rows of characters, a function, or a .png.
 - **No two the same**: `size=(0.1, 0.3)` gives each a size of its own between those, and `vary=0.6` with a size that changes makes some of them up to 60% smaller.
+- **Fewer on Bedrock**: `bedrock=0.4` shows Bedrock players four of ten. For what fills the air around everybody: a phone has to draw it too, on a small screen.
 - **Around something**: `orbit=fx.Orbit(radius, turn, rise, arms, sweep, around)` on `fx.particles`. A tornado is `Orbit(radius={0: 0.3, 1: 2}, rise={0: 0, 1: 4}, turn=400)`.
 - **Like a film**: `film="life"` goes through the pictures of a sprite once in the life of each particle, `film=12` goes round 12 a second. `puff` is smoke that swells and
   dissolves, `fire` a tongue of fire that licks; a sprite of your own takes as many pictures as you give it.
@@ -258,6 +259,7 @@ volume, pitch). How to make one: [sounds.md](sounds.md).
 | | Java with the mod | Bedrock through Geyser |
 |---|---|---|
 | Particles | played by the client itself, smooth at any speed of the server | particles of the pack, from Bedrock's own animation or one packet |
+| Faint light | as its opacity says | thinner in the pack: that game mixes light itself and not the numbers of colors, so a glow of 0.1 would look like one of 0.35 at night |
 | Light | the server shows a light block for a moment; the world does not change | the same |
 | Sound | from the client jar | from the pack |
 

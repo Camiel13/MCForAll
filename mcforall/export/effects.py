@@ -5,7 +5,7 @@ import numpy as np
 
 from ..fx.effect import MARKS, TALLEST, Effect, Emitter, _rgba, at
 from ..fx.parts import Flash
-from ..fx.sprites import Sheet, cover
+from ..fx.sprites import THIN, Sheet, cover
 from ..project import Mod
 from .files import covering, json_bytes, png_bytes
 from .geometry import number, numbers
@@ -17,6 +17,7 @@ TRAIL = 60           # the most that one particle leaves on its way on Bedrock: 
 HAZE = 8            # thin pictures for one glow, see _haze
 LIES = 0.03         # blocks above the ground, or a picture on it would flicker through the block. The same as in Effects.java
 SIDES = {"ground": ("top", "x", "z"), "surface": ("top", "x", "z", "wall_x", "wall_z")}   # what a cut picture lies on, see _cut
+SKY = (121, 25.5)   # the picture of the sky of the End on Bedrock: how bright, and how much that differs from dot to dot. The game multiplies it with the color of the air
 CLEAR = (60.0, 160.0)  # blocks: about where the fog of a clear day begins and ends
 
 
@@ -123,6 +124,9 @@ def bedrock_fogs(mod: Mod) -> dict[str, bytes]:
                    "fog_color": "#" + "".join(f"{round(v * 255):02X}" for v in _rgba("fog", f.color)[:3]), "render_distance_type": "fixed"}
             files[f"fogs/{name}_{k}.json"] = json_bytes({"format_version": "1.16.100", "minecraft:fog_settings": {
                 "description": {"identifier": f"{mod.id}:{name}_{k}"}, "distance": {"air": air, "weather": air}}})
+    if mod.sky_grain is not None:
+        grey = np.clip(np.random.default_rng(1).normal(SKY[0], SKY[1] * mod.sky_grain, (128, 128, 1)).round(), 0, 255).astype(np.uint8)
+        files["textures/environment/end_sky.png"] = png_bytes(np.concatenate([grey, grey, grey, np.full_like(grey, 255)], 2))
     return files
 
 
@@ -169,7 +173,7 @@ def _screen_flash(mod_id: str, texture: str) -> dict:
             "minecraft:particle_initial_speed": 0,
             "minecraft:particle_lifetime_expression": {"max_lifetime": "v.time"},
             "minecraft:particle_appearance_billboard": {"size": [8, 8], "facing_camera_mode": "rotate_xyz", "uv": {"texture_width": 4, "texture_height": 4, "uv": [1, 1], "uv_size": [2, 2]}},
-            "minecraft:particle_appearance_tinting": {"color": ["v.r", "v.g", "v.b", "v.strength * math.pow(1 - v.particle_age / v.particle_lifetime, 2)"]},
+            "minecraft:particle_appearance_tinting": {"color": ["v.r", "v.g", "v.b", f"math.pow(v.strength, {THIN}) * math.pow(1 - v.particle_age / v.particle_lifetime, {number(2 * THIN)})"]},
         }}}
 
 
@@ -184,6 +188,7 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
     along = e.facing == "speed"
     x, y, side, step, frames = art.own[e.sprite, e.light, how] if (how := art.how(e)) else art.place[e.sprite, e.light]
     height, width = art.bedrock.shape[:2]
+    e = _there(e)
     spread, haze = number(e.spread), _haze(e)
     if haze:
         e = haze[0]
@@ -264,7 +269,8 @@ def _particle(identifier: str, e: Emitter, effect: Effect, art: Sheet, texture: 
         components["minecraft:particle_motion_collision"] = {"collision_radius": 0.05, "collision_drag": 0 if e.gone else 3, "coefficient_of_restitution": number(e.bounce)} | ({"expire_on_contact": True} if e.gone else {})
     events = {}
     if e.trail:
-        times = [i / e.trail.rate for i in range(min(TRAIL, int(e.life[1] * e.trail.rate) + 1))]
+        rate = e.trail.rate * e.trail.bedrock
+        times = [i / rate for i in range(min(TRAIL, int(e.life[1] * rate) + 1))]
         events["minecraft:particle_lifetime_events"] = {"timeline": {f"{t:.3f}": "trail" for t in times}}
     if e.end:
         events.setdefault("minecraft:particle_lifetime_events", {})["expiration_event"] = "end"
@@ -283,6 +289,7 @@ def _cut(identifier: str, e: Emitter, art: Sheet, texture: str, side: str) -> di
     """The part of a picture on the ground that lies on one rectangle: a top, or a side that looks along x or z. The server finds those, see Surface.java, and starts one for each. It says how far the middle
     of the picture is from that of the rectangle (v.x, v.z), how large that is to each side (v.a along x or z, v.b along the other), and how much is left there (v.part). Bedrock can only show a straight
     part of a picture, so here it does not turn."""
+    e = _there(e)
     x, y, wide, step, frames = art.place[e.sprite, e.light]
     height, width = art.bedrock.shape[:2]
     half = "math.max(v.size * v.scale, 0.001)"
@@ -325,9 +332,27 @@ def _cut(identifier: str, e: Emitter, art: Sheet, texture: str, side: str) -> di
             **({"minecraft:particle_initial_spin": {"rotation": turn}} if turn else {}),
             "minecraft:particle_appearance_billboard": {"size": size, "facing_camera_mode": camera, "uv": {
                 "texture_width": width, "texture_height": height, "uv": [f"{left} + {wide} * {u}", f"{y} + {wide} * {v}"], "uv_size": [f"{wide} * {w}", f"{wide} * {h}"]}},
-            "minecraft:particle_appearance_tinting": {"color": ["v.red", "v.green", "v.blue", "v.alpha * v.part"]},
+            "minecraft:particle_appearance_tinting": {"color": ["v.red", "v.green", "v.blue", f"v.alpha * math.pow(v.part, {THIN})" if e.light else "v.alpha * v.part"]},
             **({} if e.light else {"minecraft:particle_appearance_lighting": {}}),
         }}}
+
+
+def _there(e: Emitter) -> Emitter:
+    """As Bedrock needs it: what gives light is thinner there (see THIN), and there may be fewer of them."""
+    e = replace(e, color=_thinner(e.color)) if e.light else e
+    return e if e.bedrock == 1 else replace(e, rate=e.rate * e.bedrock, burst=max(1, round(e.burst * e.bedrock)) if e.burst else 0)
+
+
+def _thinner(keys: list) -> list:
+    """The colors, each opacity to that power. Between two moments it goes in a straight line there too, so there is one more halfway where that makes a difference."""
+    out = []
+    for i, (t, c) in enumerate(keys):
+        if i and abs(c[3] - keys[i - 1][1][3]) > 0.2 and t - keys[i - 1][0] > 0.02:
+            before, old = keys[i - 1]
+            half = [(a + b) / 2 for a, b in zip(old, c)]
+            out.append(((before + t) / 2, (*half[:3], half[3] ** THIN)))
+        out.append((t, (*c[:3], c[3] ** THIN)))
+    return out
 
 
 def _haze(e: Emitter) -> "tuple[Emitter, float] | None":

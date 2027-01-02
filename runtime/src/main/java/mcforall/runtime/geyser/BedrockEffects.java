@@ -67,6 +67,7 @@ final class BedrockEffects implements Effects.Other {
     private Method vectorFrom, sendUpstream, dimensionToBedrock;
 
     BedrockEffects() {
+        new BedrockBars();
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             fogTurn.remove(handler.getPlayer().getUUID());
             hang.keySet().removeIf(t -> t.player.equals(handler.getPlayer().getUUID()));
@@ -293,6 +294,27 @@ final class BedrockEffects implements Effects.Other {
         int end = fog.lastIndexOf('_');
         Identifier id = end < 0 ? null : Identifier.tryParse(fog.substring(0, end));
         return id != null && FogZones.get(id) != null;
+    }
+
+    private static Method loop;                          // of Geyser itself, or null when it has none
+    private static boolean searched;
+
+    /** Does this on the thread of Geyser on which it sends its own packets, so that what we ask comes in the order in which we ask it. Only from the thread of the server. */
+    static void inItsLoop(GeyserConnection c, Runnable what) {
+        try {
+            if (!searched) {
+                searched = true;
+                loop = c.getClass().getMethod("executeInEventLoop", Runnable.class);
+            }
+            if (loop != null) {
+                loop.invoke(c, what);
+                return;
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            loop = null;
+            McForAll.LOGGER.warn("[MCForAll] this Geyser does not let us on its own thread ({}): the locks of fx.lock may come in another order", e.toString());
+        }
+        what.run();
     }
 
     static GeyserConnection connection(ServerPlayer player) {

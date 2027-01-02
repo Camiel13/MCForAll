@@ -113,6 +113,7 @@ async function main () {
       cmd(`mcfa pose @e[tag=bot] ${e.clip} 0.1`)
       await comes(`  and takes a pose of ${e.clip}`, change)
     }
+    if (!e.swings) cmd('execute as @e[tag=bot] at @s run tp @s ~ ~ ~ 90 0')      // that it did not turn by itself is only for Java: Geyser does not know that message
     if (e.hurt) {
       const cry = until('play_sound', 'sound', p => p.name === e.hurt, 6000)
       cmd('damage @e[tag=bot,limit=1] 1 minecraft:generic')
@@ -184,9 +185,54 @@ async function main () {
       await wait(300)
     }
     if (e.talk || e.shop) cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
+    if (e.dies) {
+      // That game lets a creature fall over, and takes it away within a second, when it hears that it died or has no health left. Then nobody sees the clip for it
+      let ends = 0
+      const died = p => { if (p.runtime_entity_id === here.runtime_id && (p.event_id === 'death_animation' || p.attributes?.some(a => a.name === 'minecraft:health' && a.current <= 0))) ends++ }
+      const away = until('remove_entity', 'end', p => p.entity_id_self === here.unique_id, e.dies * 1000 + 8000), began = Date.now()
+      client.on('entity_event', died).on('update_attributes', died)
+      cmd('kill @e[tag=bot]')
+      const lay = await comes('  and dies', away)
+      client.off('entity_event', died).off('update_attributes', died)
+      show('  in its own time', ends === 0 && Date.now() - began > e.dies * 1000 - 300, `${((Date.now() - began) / 1000).toFixed(1)} s, for a clip of ${e.dies}` + (ends ? '; the game is told that it is dead' : ''))
+      if (lay) continue
+    }
     const gone = until('remove_entity', 'removal', () => true, 8000)
     cmd('mcfa remove @e[tag=bot]')
     await comes('  and goes away', gone)
+  }
+  // A bar belongs to a creature there, and that game forgets all creatures on its way to another world: a bar of one that it does not know is an empty place
+  const barred = spec.entities.find(e => e.bar && !(e.when || []).length)
+  if (barred) {
+    const known = new Set(), bars = new Map()
+    client.on('add_entity', p => known.add(p.unique_id)).on('remove_entity', p => known.delete(p.entity_id_self))
+    client.on('boss_event', p => { if (p.type === 'show_bar') bars.set(p.target_entity_id, p.title); else if (p.type === 'hide_bar') bars.delete(p.target_entity_id) })
+    client.on('change_dimension', async () => {
+      await wait(3000)                                // as long as a real game takes
+      known.clear()
+      client.queue('player_action', { runtime_entity_id: world.runtime_entity_id, action: 'dimension_change_ack', position: { x: 0, y: 0, z: 0 }, result_position: { x: 0, y: 0, z: 0 }, face: 0 })
+    })
+    cmd(`execute in minecraft:the_end run tp ${ME} 0.5 200 0.5`, 'execute in minecraft:the_end run forceload add 0 0')
+    await wait(4000)
+    cmd(`execute in minecraft:the_end run summon ${barred.id} 0.5 198 0.5 {NoAI:1b,NoGravity:1b,Tags:["bot"]}`, `execute in minecraft:overworld run tp ${ME} 0.5 ${G + 4} -8`)
+    await wait(4000)
+    bars.clear()
+    cmd(`execute in minecraft:the_end run tp ${ME} 0.5 200 0.5`)
+    await wait(8000)
+    const shown = [...bars].filter(([id]) => known.has(id)).map(([, title]) => title)
+    show('a bar of who waits in another world is there', shown.some(t => t.includes(barred.title)), `${plain(shown)} of ${plain([...bars.values()])}`)
+    cmd('execute in minecraft:the_end run mcfa remove @e[tag=bot]', 'execute in minecraft:the_end run forceload remove 0 0', `execute in minecraft:overworld run tp ${ME} 0.5 ${G + 4} -8`)
+    await wait(4000)
+  }
+  {                                                  // A cloud on the ground: Geyser can only give it blue curls, so they get its particles and not the cloud
+    const clouds = new Set()
+    let puffs = 0
+    const came = p => { if (/area_effect_cloud/.test(p.entity_type)) clouds.add(p.unique_id) }, went = p => clouds.delete(p.entity_id_self), puff = p => { if (/particle|dragon_breath/.test(p.particle_name || String(p.event)) && Math.hypot(p.position.x - 0.5, p.position.y - G, p.position.z - 0.5) < 5) puffs++ }      // an older Geyser sends them as events, with a number that the library reads as another
+    client.on('add_entity', came).on('remove_entity', went).on('spawn_particle_effect', puff).on('level_event', puff)
+    cmd(`summon area_effect_cloud 0.5 ${G} 0.5 {Radius:3f,Duration:60,custom_particle:{type:"minecraft:dragon_breath",power:1.0f}}`)
+    await wait(1500)
+    client.off('add_entity', came).off('remove_entity', went).off('spawn_particle_effect', puff).off('level_event', puff)
+    show("a cloud of dragon's breath has its own particles", clouds.size === 0 && puffs > 10, `${puffs} of them` + (clouds.size ? ', and a cloud with curls' : ''))
   }
   // What runs into a Bedrock player: they lose health, and are told to move
   for (const { id, speed, away } of spec.collides) {
@@ -431,11 +477,27 @@ async function main () {
     client.off('add_entity', add).off('set_entity_data', data)
     cmd(`ride ${ONE} dismount`, 'mcfa remove @e[tag=bot]', `gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
   }
+  for (const { id, clip, length } of spec.holds) {     // it takes them: they hang there, and do not look at its hearts
+    cmd(`effect give ${ME} minecraft:resistance 60 4 true`, `gamemode survival ${ME}`, `tp ${ME} 0.5 ${G} -1.5`, `summon ${id} 0.5 ${G} 0.5 {Rotation:[180f,0f],Tags:["bot"]}`, 'mcfa mind @e[tag=bot] false')
+    await wait(1000)
+    const taken = until('set_entity_link', 'link', p => Number(p.link.rider_entity_id) === Number(world.runtime_entity_id) && p.link.type !== 0, length * 1000 + 4000)
+    const hides = until('set_hud', 'hearts', p => p.visibility === 'hide' && /vehicle|20/i.test(plain(p.elements)), length * 1000 + 4000)
+    hides.catch(() => {})
+    cmd(`execute as ${ME} at @s run mcfa attack @e[tag=bot] ${clip}`)
+    const got = await comes(`${id} takes a Bedrock player`, taken)
+    if (got) await comes('  and its hearts are not in their view', hides)
+    const back = until('set_hud', 'hearts back', p => p.visibility !== 'hide', 22000)
+    back.catch(() => {})
+    await wait(length * 1000)
+    cmd('mcfa remove @e[tag=bot]')
+    if (got) await comes('  until it lets go', back)
+    cmd(`gamemode spectator ${ME}`, `tp ${ME} 0.5 ${G + 4} -8`)
+  }
   // What belongs to the screen: the packet with which it begins, and the one with which it is over
   // The library reads the numbers of set_hud twice as large, so what is not "hide" (0) is "reset"
   const cold = p => p.metadata.find(m => m.key === 'freezing_effect_strength')?.value          // frost is no effect like the others, but a number of the player
   const said = p => plain(p), SCREEN = {
-    shake: ['camera_shake', p => p.action === 'add'],
+    shake: ['camera_shake', p => p.action === 'add' && p.intensity > 0 && p.intensity <= 0.7],     // at 4 nobody sees what they do any more
     flash: ['spawn_particle_effect', p => p.particle_name.endsWith(':screen_flash')],
     fade: ['camera_instruction', p => p.fade],
     camera: ['camera_instruction', p => p.instruction_set?.position, 'camera_instruction', p => p.clear],

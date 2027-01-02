@@ -373,6 +373,9 @@ def check_name(where: str, name):
     return name
 
 
+THIN = 1.5          # Bedrock mixes light and Java the numbers of colors, so what is faint and gives light is far too strong there: 0.1 over black looks like 0.35. This power of its opacity comes closest, from night to day
+
+
 class Sheet:
     """All sprites of a mod in one texture. `java` adds and mixes in one go: its color is multiplied by its opacity, and a
     sprite that gives light has little opacity. `bedrock` has ordinary transparency, and below the same pictures those of `own`: a quarter turned
@@ -405,7 +408,7 @@ class Sheet:
             for k in range(frames):
                 picture = art(name)[0](size, k)
                 at = slice(y, y + size), slice(x + k * step, x + k * step + size)
-                self.bedrock[at] = np.round(np.clip(picture, 0, 1) * 255)
+                self.bedrock[at] = np.round(self._there(picture, light) * 255)
                 flat = picture[..., :3] * picture[..., 3:]
                 self.java[at] = np.round(np.clip(np.dstack([flat, picture[..., 3] * (cover(name) if light else 1)]), 0, 1) * 255)
         self.own: dict[tuple, tuple[int, int, int, int, int]] = {}                    # by sprite, light and how
@@ -420,15 +423,21 @@ class Sheet:
             while height < y + row:
                 height *= 2
             self.bedrock = np.vstack([self.bedrock, np.zeros((height - len(self.bedrock), width, 4), np.uint8)])
-        for (name, _, how), (x, y, size, step, frames) in self.own.items():
+        for (name, light, how), (x, y, size, step, frames) in self.own.items():
             for k in range(frames):
-                picture = np.round(np.clip(art(name)[0](size, k), 0, 1) * 255)
+                picture = np.round(self._there(art(name)[0](size, k), light) * 255)
                 if how == "along":
                     picture = np.rot90(picture, -1)                                   # its top to the right
                 else:
                     far = np.hypot(*(np.mgrid[:size, :size] + 0.5 - size / 2)) / (size / 2)
                     picture[..., 3] *= np.clip((far / how - 0.7) / 0.7, 0, 1)         # nothing in the middle, and all of it from a little outside the edge
                 self.bedrock[y:y + size, x + k * step:x + k * step + size] = np.round(picture)
+
+    @staticmethod
+    def _there(picture, light: bool):
+        """A picture as Bedrock needs it, from 0 to 1."""
+        picture = np.clip(picture, 0, 1)
+        return np.dstack([picture[..., :3], picture[..., 3] ** THIN]) if light else picture
 
     @staticmethod
     def how(e) -> "str | float | None":

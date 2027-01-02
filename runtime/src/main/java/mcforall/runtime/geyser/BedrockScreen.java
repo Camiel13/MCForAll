@@ -1,7 +1,6 @@
 package mcforall.runtime.geyser;
 
 import mcforall.runtime.behavior.Words;
-import mcforall.runtime.McForAll;
 import mcforall.runtime.fx.CameraPath;
 import mcforall.runtime.fx.Grip;
 import mcforall.runtime.fx.Part;
@@ -21,7 +20,6 @@ import org.geysermc.geyser.api.bedrock.camera.GuiElement;
 import org.geysermc.geyser.api.connection.GeyserConnection;
 
 import java.awt.Color;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +36,8 @@ final class BedrockScreen {
     private static final int ARRIVED = 3, AGAIN = 10;    // ticks after which a camera is given back that was on its way, and is given back once more
     /** In seconds. Geyser refuses a fade that is shorter. */
     static final float SHORTEST_FADE = 0.5f;
+    private static final float LEAST = 0.005f;           // a shake that nobody sees
+    private static final int HEARTS = 10;                // ticks that the health of who held them stays away after it let go
     private static final int STEP = 2;                   // ticks between two places of a camera that goes along with something, or in a bend
     private static final Map<String, GuiElement> HUD = Map.ofEntries(Map.entry("hotbar", GuiElement.HOTBAR), Map.entry("health", GuiElement.HEALTH), Map.entry("food", GuiElement.FOOD_BAR),
             Map.entry("armor", GuiElement.ARMOR), Map.entry("air", GuiElement.AIR_BUBBLES_BAR), Map.entry("experience", GuiElement.PROGRESS_BAR), Map.entry("crosshair", GuiElement.CROSSHAIR),
@@ -72,6 +72,7 @@ final class BedrockScreen {
         final float strength;
         final long since;
         int next;                                        // the age at which the next piece begins
+        float moves, turns;                              // how strong it is now, as Bedrock counts
 
         Blow(Part.Shake shake, float strength, long since) {
             this.shake = shake;
@@ -79,15 +80,22 @@ final class BedrockScreen {
             this.since = since;
         }
 
-        /** Sends the piece that begins now, if any. Returns whether it is over. */
-        boolean send(CameraData camera, long now) {
+        /** Sends the piece that begins now, if any. {@code others}: what shakes this player, also this one. Returns whether it is over. */
+        boolean send(CameraData camera, long now, List<Blow> others) {
             int age = (int) (now - since), piece = shake.piece(), all = Math.max(1, Math.round(shake.seconds() * 20));
             if (age >= all) return true;
             if (age < next) return false;
             next = age + piece;
-            float hard = strength * shake.part(age), lasts = Math.min(piece, all - age) / 20f;
-            if (!shake.way().equals("turn")) camera.shakeCamera(Math.min(hard * (shake.way().equals("move") ? 1f : 0.6f), 4f), lasts, CameraShake.POSITIONAL);
-            if (!shake.way().equals("move")) camera.shakeCamera(Math.min(hard * (shake.way().equals("turn") ? 1f : 0.4f), 4f), lasts, CameraShake.ROTATIONAL);
+            float hard = strength * shake.part(age), lasts = Math.min(piece, all - age) / 20f, moving = 0, turning = 0;
+            for (Blow b : others) {
+                if (b == this) continue;
+                moving += b.moves;
+                turning += b.turns;
+            }
+            moves = shake.there(false, hard, moving);
+            turns = shake.there(true, hard, turning);
+            if (moves > LEAST) camera.shakeCamera(moves, lasts, CameraShake.POSITIONAL);
+            if (turns > LEAST) camera.shakeCamera(turns, lasts, CameraShake.ROTATIONAL);
             return false;
         }
     }
@@ -110,8 +118,6 @@ final class BedrockScreen {
 
     private final Map<UUID, Held> held = new HashMap<>();
     private final List<Back> backs = new ArrayList<>();
-    private Method loop;                                 // of Geyser itself, or null when it has none
-    private boolean searched;
 
     BedrockScreen() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -161,7 +167,7 @@ final class BedrockScreen {
         switch (part) {
             case Part.Shake s -> {
                 Blow blow = new Blow(s, strength, now);
-                blow.send(camera, now);
+                blow.send(camera, now, h.blows);
                 h.blows.add(blow);
             }
             case Part.Fade f -> {
@@ -234,25 +240,12 @@ final class BedrockScreen {
      * Holds or lets go of the controls. Geyser sends the lock on looking at once and that on walking later from its own thread, each with what it knows of the other at that moment: from here the
      * last one could be the older, and then somebody stays locked. On that thread they come in the order in which they are asked.
      */
-    private void lock(GeyserConnection c, boolean on, boolean look, boolean walk) {
+    private static void lock(GeyserConnection c, boolean on, boolean look, boolean walk) {
         Runnable both = () -> {
             if (look) c.camera().lockCamera(on, OWNER);
             if (walk) c.entities().lockMovement(on, OWNER);
         };
-        try {
-            if (!searched) {
-                searched = true;
-                loop = c.getClass().getMethod("executeInEventLoop", Runnable.class);
-            }
-            if (loop != null) {
-                loop.invoke(c, both);
-                return;
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            loop = null;
-            McForAll.LOGGER.warn("[MCForAll] this Geyser does not let us on its own thread ({}): the locks of fx.lock may come in another order", e.toString());
-        }
-        both.run();
+        BedrockEffects.inItsLoop(c, both);
     }
 
     /** Everything back at once. */
@@ -296,7 +289,7 @@ final class BedrockScreen {
         if (walks) h.noWalk = 0;
         if (looks || walks) lock(c, false, looks, walks);
         if (h.covered <= now) h.covered = 0;
-        h.blows.removeIf(b -> b.send(camera, now));
+        h.blows.removeIf(b -> b.send(camera, now, h.blows));
         boolean looked = h.view != null && h.viewed <= now;
         if (looked) h.view = null;
         if (h.film != null) {
@@ -313,6 +306,10 @@ final class BedrockScreen {
         double t = now / 20.0;
         if (mob != null && (h.grip == null || h.grip.gone())) h.grip = new Grip(t);
         if (h.grip == null) return false;
+        if (mob != null) {                                 // or the hearts of something large would cover half of the view
+            if (!h.hidden.containsKey(GuiElement.VEHICLE_HEALTH)) c.camera().hideElement(GuiElement.VEHICLE_HEALTH);
+            h.hidden.merge(GuiElement.VEHICLE_HEALTH, now + HEARTS, Math::max);
+        }
         if (mob == null) h.grip.loose(t);
         if (h.grip.over(t)) {
             h.grip = null;

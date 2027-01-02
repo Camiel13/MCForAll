@@ -84,6 +84,7 @@ WORDS = {
     "Mod.effect": "particle particles vfx visual register",
     "Mod.sound": "audio noise ogg sfx register subtitle",
     "Mod.fog": "fog atmosphere zone area region haze mood",
+    "Mod.end_sky": "end_sky grain grainy smooth",
     "Mod.cache": "cache slow precompute",
     "Mod.heard": "all_sounds",
     # what a creature does

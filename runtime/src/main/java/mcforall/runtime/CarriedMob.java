@@ -1239,6 +1239,7 @@ public class CarriedMob extends PathfinderMob {
         super.die(source);
         EntityDefinition d = definition();
         if (d.deaths().isEmpty()) return;
+        lingers();
         if (flight != null && flight.plunge()) {           // first it comes down
             letsAllGo();
             stopAction();
@@ -1246,6 +1247,26 @@ public class CarriedMob extends PathfinderMob {
             return;
         }
         liesDown();
+    }
+
+    /**
+     * Bedrock lets a creature without health fall over and takes it away within a second, whatever it still has to do. So who dies in a clip of its own keeps a little in what is told to players, and
+     * {@link #getHealth} says that there is none. The message that it dies goes only to Java, see {@code ServerLevelMixin}.
+     */
+    private void lingers() {
+        if (level().isClientSide()) return;
+        setPose(net.minecraft.world.entity.Pose.DYING);
+        setHealth(1);
+    }
+
+    /** Whether it dies in a clip of its own. */
+    public boolean diesSlowly() {
+        return !definition().deaths().isEmpty();
+    }
+
+    @Override
+    public float getHealth() {
+        return getPose() == net.minecraft.world.entity.Pose.DYING ? 0 : super.getHealth();
     }
 
     /** It is where it dies: the clip for that. */
@@ -1285,6 +1306,7 @@ public class CarriedMob extends PathfinderMob {
             if (isRemoved() && level() instanceof ServerLevel level && d.onDeath() != null) Effects.play(level, d.onDeath(), position(), new Vec3(0, 1, 0), 1f, this);
             return;
         }
+        if (!d.deaths().isEmpty() && getPose() != net.minecraft.world.entity.Pose.DYING) lingers();       // it was dying when the world was saved
         if (flight != null && flight.comesDown()) return;
         if (++deathTime == 1) letsAllGo();
         Rig.Clip last = d.deaths().isEmpty() ? null : dies == null ? d.clips().get(d.deaths().getFirst().clip()) : dies;
@@ -1507,7 +1529,7 @@ public class CarriedMob extends PathfinderMob {
         setAttached(McForAll.FLAGS, List.copyOf(next));
     }
 
-    private static final byte TURNED = 101;
+    public static final byte TURNED = 101;                 // a message of our own, only for Java
     private float bodyTurns, bodyOwes;                     // degrees that its body turned in the last tick, and those that it still has to go
     private float looked = Float.NaN;                      // the way it looked when it was last asked, NaN before its first tick
     private int turns;                                     // client: ticks in which its body goes along with it

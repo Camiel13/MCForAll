@@ -84,6 +84,7 @@ class Mod:
         self.sounds: dict[str, SoundEntry] = {}
         self._given: dict[int, tuple] = {}             # an effect or sound that was given as it is -> (its name, itself), so it is there once
         self.fogs: dict[str, Fog] = {}
+        self.sky_grain: "float | None" = None
         self.all_rules: list = []                      # what rules() was given, in that order
         self.advancements: dict = {}
         self.statuses: dict = {}
@@ -162,6 +163,14 @@ class Mod:
             mist = self._inner_effect(f"{name}_mist", mist)
         self.fogs[name] = Fog(color, float(start), float(end), float(blend), mist)
         return name
+
+    def end_sky(self, grain: float = 0.0) -> None:
+        """How much is left of the grain in the sky of the End on Bedrock, from 0, a smooth sky, to 1, as it is. A fog gives that sky its color there, but the picture of the game stays on it; on Java a fog covers
+        it, and during the fight with the dragon there is no sky at all. Bedrock cannot change this while somebody plays: it is so in all of the End, also after a fight or outside of a fog.
+        """
+        if isinstance(grain, bool) or not isinstance(grain, (int, float)) or not 0 <= grain <= 1:
+            raise McfaError("end_sky", f"grain={grain!r} is not possible", "use 0, for a smooth sky, to 1")
+        self.sky_grain = float(grain)
 
     def music(self, name: str, *tracks, title=None, when: "str | None" = None, time: "str | None" = None, dimension=(), biome=(), structure=(), area=None, always: bool = False, volume: float = 0.5,
               fade: float = 2, pause: float = 0) -> str:

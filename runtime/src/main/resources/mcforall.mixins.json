@@ -10,6 +10,7 @@
     //~ "LivingEntityAccessor",
     //~ "WornMixin",
     //? end
+    "AreaEffectCloudMixin",
     "BottleItemMixin",
     "EnchantmentMixin",
     "EnderDragonFightMixin",

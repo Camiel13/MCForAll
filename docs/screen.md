@@ -102,4 +102,4 @@ Everything is given back by itself: at the end, when the player dies, and in ano
 - `fx.hide("tips", "paper_doll", "touch")` are things that only Bedrock has. Nobody can walk on a touch screen without `touch`, so it only goes when you name it.
 - The words of a title have one color; Bedrock takes the nearest of its sixteen.
 - `fx.sense("frost")` also makes slow, as in powder snow, and `blindness` stops sprinting.
-- Shake becomes weaker with the player's own setting "damage tilt" on Java, and "camera shake" on Bedrock.
+- Shake becomes weaker with the player's own setting "damage tilt" on Java, and "camera shake" on Bedrock. Bedrock adds up all that shakes somebody, so there many blows at once shake no harder than one of strength 3.5.

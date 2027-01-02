@@ -2,12 +2,16 @@
 
 ## Never checked
 
-- **Most of what is drawn on Bedrock.** `mcfa lab bot` proves what arrives there, not how it looks. Somebody looked with a real game, version 1.26.70 for computers, at separate things on 2026-12-23, and played a whole mod on 2026-12-27:
+- **Most of what is drawn on Bedrock.** `mcfa lab bot` proves what arrives there, not how it looks. Somebody looked with a real game, version 1.26.70 for computers, at separate things on 2026-12-23, and played a whole mod on 2026-12-27 and the fight of a
+  large dragon on 2027-01-01:
   - seen, and as it should be: models, textures, poses, things in a hand and in flight, a boss bar, dust, rings, lightning, rain, glow, rubble and physics; and that whole mod, a garden with creatures, blocks, items, a boss and land that changes, but it
     was hard to judge there what glows;
-  - changed after that and not seen since: things that swing, a light that changes its strength, and the hole in the glow around a lamp;
+  - changed after that and not seen since: things that swing, and the hole in the glow around a lamp;
   - changed after that whole mod, and not seen since: the wings of what flies, which stood still there, and the text that says how to get off a creature;
-  - nobody said how these look: `fx.warn`, `fx.scene`, a shake that fades out, flames that go along with who burns, items that are worn, and fog. A phone was never tried.
+  - wrong in that fight, changed since, and not seen since: what glows was too bright and jumped between two strengths, so the model changed color; actions began with a jerk; faint particles were far too bright; a shake was too heavy; a death clip was not
+    there; the bar of a boss that waits in another world was an empty place; a cloud of dragon's breath had blue curls; what fades away left a solid block;
+  - seen in that fight, and good: the color of a fog, and a bar that counts;
+  - nobody said how these look: `fx.warn`, `fx.scene`, flames that go along with who burns, and items that are worn. A phone was never tried.
 - **Lanes and cones of `fx.warn` on Bedrock** over uneven ground: every round mark is flat on its own spot.
 - **`mcfa lab bedrock`**, for a Bedrock client on Linux, was never tried with a real game.
 - **Using something on a touch screen** (`b.on("used")`, `b.tame`): the Bedrock bot does not touch anything.
@@ -51,7 +55,7 @@
 - Who stands on a body (`b.body(carries=True)`) stands on its hitbox, which stays level when it tilts. For Bedrock players it is made solid as a boat is; whether that game takes them along was not
   checked.
 - `b.collide` works on the server, so a Bedrock player loses health and is pushed as a Java player is: a program that joins as one got both. How that push feels in that game was not checked.
-- Whom a creature holds (`b.at(hold=...)`) hangs from the locator for Bedrock players too, seen from behind. Not checked there.
+- Whom a creature holds (`b.at(hold=...)`) hangs from the locator for Bedrock players too, seen from behind. How that looks was not checked.
 - Bedrock players hit the main box; the server works out which part they aimed at. Of what swings (`b.body(hang=...)`) that box stays where it hangs at rest there.
 - Pixels of a block that glow (`mat.glow`) shine at night on Java from 1.21.2. On Bedrock a block shines only as a whole, by its `light`, and what is worn there gives no light of its own.
 - Bedrock players do not see the creatures of other mods, and cannot join when another mod adds blocks or items that Geyser does not know: see [install](install.md).
@@ -67,6 +71,7 @@
 - `fx.lively` on Bedrock swings after clips and the body, not after a head that looks at somebody, and an effect with `stirs` stays the same. `on="ground"` comes from the server there, in steps. How they look was not checked.
 - Particles go from far to near within one mod; those of two mods, or of the game, come one after the other. Bedrock has an order of its own.
 - Fog on Bedrock changes in twelve steps: that game cannot let one fog go over into another.
+- Bedrock mixes light, and Java the numbers of colors. What glows on a model is worked out to look the same on a place that is half dark, and differs a little elsewhere. Faint particles that give light are a little strong at night and weak by day.
 - With a shader pack (Iris) the game draws effects and what glows with the shaders of that pack. So particles have no soft edges, light in an effect covers a little of what is behind it, and
   a glow is not stronger than 1. Tried on 26.2 with MakeUp Ultra Fast; other packs have their own look.
 

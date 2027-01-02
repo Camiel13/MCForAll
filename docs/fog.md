@@ -36,6 +36,9 @@ mod.entity("kettle", kettle, width=0.7, height=0.55, effects=[fx.loop("vapor", "
 | Zone | color, distance and sky change smoothly | fog definitions of the pack, in twelve steps from thin to full |
 | Mist | particles | the same particles, from the pack |
 
-Java players without the mod see neither. Nobody has looked at fog in a real Bedrock game yet.
+Java players without the mod see neither.
+
+The sky of the End has a grain. On Java a fog covers it, and during the fight with the dragon that game draws no sky at all. On Bedrock a fog only gives it another color. `mod.end_sky()` makes it smooth there, and `mod.end_sky(0.3)` leaves
+a little of the grain. That is for all of the End and always, also when there is no fog: a pack cannot change while somebody plays.
 
 Fog depends on distance only: there are no shafts of light, and no zone that hangs lower than your eyes. For fog over the ground, use mist.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import paths
 from ..errors import McfaError
-from ..export.java import span
+from ..export.java import _takes, span
 from ..fx.parts import Haze, Part, Rubble
 from . import lab, trial
 
@@ -53,6 +53,8 @@ def spec(mods: list, packs: list[Path]) -> dict:
         "large": [{"id": f"{m.id}:{n}", "size": e.sizes[0]} for m in mods for n, e in m.entities.items() if e.sizes[0] == e.sizes[1] and max(e.width + 2 * span(e), e.height) >= 2 and not any(b.type == "mcforall:body" for b in e.behavior)][:1],
         "rides": [{"id": f"{m.id}:{n}", "clips": list(e.model.clips), "flies": [c for k in ("fly", "glide", "hover", "narrow") if (c := e.moves.get(k))]}
                   for m in mods for n, e in m.entities.items() if e.seats and "fly" in e.moves and any(b.type == "mcforall:ride" for b in e.behavior)][:2],
+        "holds": [{"id": f"{m.id}:{n}", "clip": b.params["clip"], "length": e.model.clips[b.params["clip"]].length} for m in mods for n, e in m.entities.items() for b in e.behavior
+                  if b.type == "mcforall:attack" and any(s.params.get("hold") and s.params.get("sight") != 0 for s in b.params["steps"]) and not any(s.params["damage"] >= 20 for s in b.params["steps"])][:1],
         "screens": [{"id": f"{m.id}:{n}", "kinds": list(dict.fromkeys("frost" if getattr(p, "what", "") == "frost" else p.kind for p in x.of(Part) if p.SCREEN)), "lasts": _lasts(m, x)}
                     for m in mods for n, x in m.effects.items() if n not in m.inner and any(p.SCREEN for p in x.parts)],
         "fogs": [f"{m.id}:{n}" for m in mods for n in m.fogs],
@@ -157,6 +159,7 @@ def _entity(m, e) -> dict:
     bar = next((b for b in e.behavior if b.type == "mcforall:boss"), None)
     return {"id": f"{m.id}:{e.name}", "title": e.title["en_us"], "width": aim and e.width + more, "height": aim and e.height, "clip": next(iter(e.model.clips), None),
             "hurt": f"{m.id}:{e.voice.hurt}" if e.voice and e.voice.hurt in m.sounds else None, "thing": not e.alive and not e.scenery, "bar": bar is not None, "when": trial.meet("@e[tag=bot]", bar and bar.params["when"]),
+            "dies": 0 if "plunge" in e.moves else min((e.model.clips[x["clip"]].length for x in _takes(e, e.death_clip)), default=0),
             "talk": _talk(e), "shop": any(b.type == "mcforall:trade" for b in e.behavior),
             "swings": any(b.type == "mcforall:body" and b.params["hang"] and b.params["axis"] is None and b.params["shape"] for b in e.behavior)}
 
@@ -195,5 +198,6 @@ def run(mods: list, packs: list[Path]) -> tuple[bool, str]:
 
 
 def missing(log: list[str]) -> list[str]:
-    """What the runtime could not send to Bedrock players. It says so once per start of the server, and goes on."""
-    return [x.split("[MCForAll] ", 1)[1] for x in log if "[MCForAll] Geyser" in x and ("go without it" in x or "falling back" in x)]
+    """What the runtime could not send to Bedrock players, which it says once per start of the server before it goes on, and what Geyser could not read."""
+    return [x.split("[MCForAll] ", 1)[1] for x in log if "[MCForAll]" in x and "Geyser" in x and ("go without it" in x or "falling back" in x or "does not let us" in x)] + \
+        [x[x.index("Downstream packet error"):] for x in log if "Downstream packet error" in x]
