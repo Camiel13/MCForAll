@@ -92,13 +92,13 @@ def _runtime() -> Path:
 
 def _build_runtime(jar: Path) -> None:
     """A checkout has only the source of it. That is built once for each version of the game."""
-    from ..lab import lab
+    from ..lab import quick
     game = paths.VERSIONS["minecraft"]
     if not paths.CHECKOUT:
         raise McfaError("runtime", f"{jar} is missing", "install MCForAll again: the file was not complete")
     if shutil.which("java") is None and not os.environ.get("JAVA_HOME"):
         raise McfaError("runtime", f"the runtime for Minecraft {game} has to be built once, and there is no Java", "install Java 25, or use a release of MCForAll, which has it inside")
-    if lab.alive(lab.SERVER) or lab.alive(lab.CLIENT):
+    if not quick.make_room():
         raise McfaError("runtime", f"the runtime for Minecraft {game} has to be built once, and with the lab that fills the memory", "`mcfa lab stop`, and again")
     print(f"building the runtime for Minecraft {game}, once: this downloads the game and takes a few minutes", file=sys.stderr, flush=True)
     wrapper = "gradlew.bat" if os.name == "nt" else "gradlew"

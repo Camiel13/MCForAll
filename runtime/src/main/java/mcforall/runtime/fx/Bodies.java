@@ -1,5 +1,6 @@
 package mcforall.runtime.fx;
 
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
@@ -95,7 +96,7 @@ public final class Bodies {
             for (ServerPlayer p : PlayerLookup.tracking(e)) out.computeIfAbsent(p, k -> new ArrayList<>()).add(place);
         }
         out.forEach((p, places) -> {
-            if (ServerPlayNetworking.canSend(p, PlacesPayload.TYPE)) ServerPlayNetworking.send(p, new PlacesPayload(places));
+            if (Guest.hears(p, PlacesPayload.TYPE)) ServerPlayNetworking.send(p, new PlacesPayload(places));
         });
     }
 

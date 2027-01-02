@@ -8,6 +8,7 @@ import com.mojang.serialization.Codec;
 import mcforall.runtime.behavior.Names;
 import mcforall.runtime.behavior.Words;
 import mcforall.runtime.fx.Effects;
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -282,7 +283,7 @@ public final class Statuses {
     /** {@code now}: something changed. Our own client counts down by itself. */
     private static void tell(ServerPlayer p, boolean now) {
         Map<Identifier, Has> all = held(p);
-        if (ServerPlayNetworking.canSend(p, StatusPayload.TYPE)) {
+        if (Guest.hears(p, StatusPayload.TYPE)) {
             if (now) ServerPlayNetworking.send(p, new StatusPayload(all.entrySet().stream().map(x -> new StatusPayload.One(x.getKey(), x.getValue().left, x.getValue().level)).toList()));
             return;
         }

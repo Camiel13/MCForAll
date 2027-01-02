@@ -120,6 +120,14 @@ public final class EndFight {
         f.setDragonKilled(shadow(mob));
     }
 
+    /** For the test lab: when this is the dragon of the fight, that is over as if it had died, and the game does not make another one. */
+    public static void finish(net.minecraft.world.entity.Entity dragon, ServerLevel level) {
+        EnderDragonFight f = level.getDragonFight();
+        if (f == null || !dragon.getUUID().equals(f.dragonUUID())) return;
+        if (dragon instanceof EnderDragon d) f.setDragonKilled(d);
+        else if (dragon instanceof CarriedMob m && m.fight() != null) m.fight().dead(m, level);
+    }
+
     private void pay(CarriedMob mob, ServerLevel level, float share) {
         EnderDragonFight f = fight(mob, level);
         if (f == null || !level.getGameRules().get(GameRules.MOB_DROPS)) return;

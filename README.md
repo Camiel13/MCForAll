@@ -53,7 +53,7 @@ All of it is written in Python: how the land lies, the creatures, their light, t
 - **Rules for a whole mod**: tasks, small games, scores, teams and advancements.
 - **Sound and picture**: music written as notes, scenes with a moving camera, glowing light and fog.
 - **Models from [Blockbench](docs/blockbench.md)**, and [a way into your own Java mod](docs/integrate.md).
-- **Help while you work**: `mcfa look` explains mistakes and draws your work without starting the game, and [a test lab](docs/lab.md) plays it in the real one.
+- **Help while you work**: `mcfa look` explains mistakes and draws your work without starting the game, `mcfa test` plays [your own tests](docs/testing.md) in seconds, and [a test lab](docs/lab.md) shows it in the real one.
 
 ## Installing
 
@@ -106,7 +106,7 @@ Fabric API and Geyser are inside these files. For a website such as Modrinth, `m
 - **Start**: [projects](docs/projects.md), [from an idea to a whole mod](docs/whole_mod.md), [making a beautiful model](docs/modeling.md), [installing on a server](docs/install.md), [limits](docs/limits.md)
 - **Look and movement**: [models](docs/models.md), [Blockbench](docs/blockbench.md), [clips](docs/clips.md), [effects](docs/effects.md), [camera and screen](docs/screen.md), [light](docs/light.md), [fog](docs/fog.md), [sounds](docs/sounds.md), [music](docs/music.md), [physics](docs/physics.md)
 - **What it does**: [behavior](docs/behavior.md), [a mind of its own](docs/mind.md), [the world](docs/world.md), [riding](docs/riding.md), [items](docs/items.md), [blocks](docs/blocks.md), [textures of blocks](docs/textures.md), [structures](docs/structures.md), [rules](docs/rules.md), [status effects](docs/status.md), [enchantments](docs/enchantments.md), [screens](docs/menus.md), [advancements](docs/advancements.md)
-- **For developers**: [inside your own mod](docs/integrate.md), [the test lab](docs/lab.md), [commands](docs/commands.md), [files for viewers](docs/formats.md)
+- **For developers**: [inside your own mod](docs/integrate.md), [tests of your own](docs/testing.md), [the test lab](docs/lab.md), [commands](docs/commands.md), [files for viewers](docs/formats.md)
 
 ## Versions
 

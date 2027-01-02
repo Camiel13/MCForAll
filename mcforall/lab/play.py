@@ -2,7 +2,9 @@
 
 They stand in `tests/*.py` of the project. Every function there whose name does not begin with _ is one test, and gets a Play: `def third_gift_gives_a_lamp(t): ...`.
 """
+import functools
 import importlib.util
+import inspect
 import math
 import re
 import sys
@@ -10,12 +12,29 @@ import time
 import traceback
 from pathlib import Path
 
+from ..behavior import ATTACKS
 from ..errors import McfaError
-from . import lab, trial
+from ..names import near
+from . import alone, behave, lab, trial
+from . import record as recording
 
 G = lab.GROUND
 SPEED = 1.0                                            # how many times as fast as usual the game runs
 ALL = "container.*"
+enter = None                                           # how the world gets there when the first test needs it: `mcfa test` gives this
+
+
+class NoWorld(Exception):
+    """The game cannot come, so no test can go on."""
+
+
+def _world(f):
+    """For what needs the game. The first thing of a test that does brings its empty field."""
+    @functools.wraps(f)
+    def there(self, *a, **k):
+        self._begin()
+        return f(self, *a, **k)
+    return there
 
 
 class Creature:
@@ -102,10 +121,20 @@ class Creature:
 class Play:
     """What a test does with the world, and what it expects of it. The player stands at 0, 0 and looks to the south (+z); every test begins with an empty world, empty hands and full health at noon."""
 
-    def __init__(self, mod, checks: trial.Trial):
-        self.mod, self._checks = mod, checks
+    def __init__(self, mod, checks: trial.Trial, enter_=None):
+        self.mod, self._checks, self._enter = mod, checks, enter_ or enter
         self._creatures: list[Creature] = []
         self._did: list[str] = []
+        self._there = False                            # whether this test has used the world
+        self._last: "record.Recording | None" = None
+
+    def _begin(self) -> None:
+        if self._there:
+            return
+        self._there = True
+        if self._enter:
+            self._enter()
+        _empty(self)
 
     # ---- names ----
 
@@ -131,7 +160,6 @@ class Play:
     def _own(self, c: Creature, what: str, name: str) -> None:
         there = self._names(c)[what == "number"]
         if self._entity(c.kind) and name not in there:
-            from ..names import near
             close = near(name, there)
             raise McfaError(f"{what} {name!r}", f"{c!r} has no such {what}", f"did you mean {close[0]!r}?" if close else f"it has: {', '.join(there) or 'none'}")
 
@@ -141,6 +169,7 @@ class Play:
 
     # ---- the world ----
 
+    @_world
     def spawn(self, name: str, x: float = 0, z: float = 4, still: bool = False) -> Creature:
         """Put a creature or thing of the mod, or of the game, in the world and wait until it is there. x: blocks to the east, z: blocks before the player. still: it has no will of its own, so it stays."""
         from ..export.java import kind
@@ -151,9 +180,12 @@ class Play:
         if not trial.until(lambda: trial.passed(f"execute if entity {c.selector}"), 5):
             raise McfaError(f"spawn {name!r}", f"it did not come: {answer}", "look at `mcfa lab log server --errors`")
         trial.until(lambda: any(v["type"] == whole for v in lab.client_view()["entities"]), 5)
+        if lab.guest():
+            lab.sleep(0.4)                             # a client would hear of it only now: until then it has not begun with anything
         self._creatures.append(c)
         return c
 
+    @_world
     def count(self, name: str, within: float = 48) -> int:
         """How many of a creature live within so many blocks of the player."""
         from ..export.java import kind
@@ -161,35 +193,40 @@ class Play:
         found = re.search(r"(?i)count: (\d+)", answer)
         return int(found[1]) if found else 0
 
+    @_world
     def place(self, name: str, x: int = 0, y: int = 0, z: int = 3) -> tuple[int, int, int]:
         """Put a block of the mod or of the game, with its states if you like. x: to the east. y: height, 0 stands on the ground. z: before the player. Returns its place, for use() and block()."""
         from ..export.blocks import block_id
         name, bracket, states = self._known("block", name).partition("[")
         at = (x, G + y, z)
         self._do(f"place {name}", f"setblock {x} {G + y} {z} {block_id(self.mod, name)}{bracket}{states}")
-        time.sleep(0.2)
+        lab.sleep(0.2)
         return at
 
+    @_world
     def block(self, at: tuple, name: str) -> bool:
         """Whether this block is at a place that place() gave."""
         from ..export.blocks import block_id
         name, bracket, states = self._known("block", name).partition("[")
         return trial.passed(f"execute if block {at[0]} {at[1]} {at[2]} {block_id(self.mod, name)}{bracket}{states}")
 
+    @_world
     def time(self, when: str) -> None:
         """Make it "day", "noon", "night" or "midnight"."""
         if when not in ("day", "noon", "night", "midnight"):
             raise McfaError(f"time {when!r}", "there is no such time", 'use "day", "noon", "night" or "midnight"')
         self._do(f"time {when}", f"time set {when}")
 
+    @_world
     def run(self, *commands: str) -> list[str]:
         """commands: those of the game, without /, as the server gives them. Returns the answers."""
         return self._do(f"run {commands[0]}", *commands)
 
+    @_world
     def wait(self, seconds: float) -> None:
         """Let so many seconds go by in the game."""
         self._did.append(f"wait {seconds:g}")
-        time.sleep(seconds / SPEED)
+        lab.sleep(seconds / SPEED)
 
     # ---- the player ----
 
@@ -198,17 +235,20 @@ class Play:
         short = self._known("item", item).removeprefix(f"{self.mod.id}:")
         return f'*[custom_data~{{mcforall_item:"{self.mod.id}:{short}"}}]' if short in self.mod.items else item_id(self.mod, item)
 
+    @_world
     def give(self, item: str, count: int = 1) -> None:
         """The player gets items of the mod or of the game."""
         self._is(item)
         short = item.removeprefix(f"{self.mod.id}:")
         self._do(f"give {count} {item}", f"mcfa give {self.mod.id}:{short} {lab.VIEWER} {count}" if short in self.mod.items else f"give {lab.VIEWER} {item} {count}")
 
+    @_world
     def has(self, item: str) -> int:
         """How many of an item the player carries."""
         found = re.search(r"(?i)count: (\d+)", trial.cmd(f"execute if items entity {lab.VIEWER} {ALL} {self._is(item)}")[0])
         return int(found[1]) if found else 0
 
+    @_world
     def dropped(self, item: str) -> int:
         """How many of an item there are for the player: on the ground, or picked up already since the test began."""
         from ..export.items import item_id
@@ -217,13 +257,14 @@ class Play:
         found = re.search(r"(?i)count: (\d+)", trial.cmd(f"execute if entity @e[type=item,nbt={wanted}]")[0])
         return n + (int(found[1]) if found else 0)
 
+    @_world
     def hold(self, item: "str | None") -> None:
         """Take an item in the hand: one that the player has, or else a new one. None: an empty hand. What was in the hand is gone."""
         if item and trial.passed(f"execute if items entity {lab.VIEWER} weapon.mainhand {self._is(item)}"):
             return
         trial.cmd(f"item replace entity {lab.VIEWER} hotbar.0 with minecraft:air")
         if not item:
-            time.sleep(0.2)
+            lab.sleep(0.2)
             return
         if not self.has(item):
             self.give(item)
@@ -232,7 +273,7 @@ class Play:
                 if trial.passed(f"execute if items entity {lab.VIEWER} container.{i} {self._is(item)}"):
                     trial.cmd(f"item replace entity {lab.VIEWER} hotbar.0 from entity {lab.VIEWER} container.{i}", f"item replace entity {lab.VIEWER} container.{i} with minecraft:air")
                     break
-        time.sleep(0.2)                                # the client has to know what it holds
+        lab.sleep(0.2)                                # the client has to know what it holds
 
     def _aim(self, to) -> None:
         """Stand before it and look at it. A creature stands still meanwhile, or the click would miss."""
@@ -261,12 +302,14 @@ class Play:
             if speed:
                 trial.cmd(f"attribute {to.selector} minecraft:movement_speed base set {speed}")
 
+    @_world
     def use(self, to, item: "str | None" = None) -> None:
         """The player clicks with the right button on a creature or a block, with this item or with an empty hand: a gift, a key, a talk. to: what spawn() or place() gave."""
         self.hold(item)
         self._did.append(f"use {item or 'an empty hand'} on {to!r}")
         self._click(to, 3)
 
+    @_world
     def press(self, seconds: float, item: "str | None" = None, at=None, sneak: bool = False) -> None:
         """The player holds the right button for so long: draws a bow, charges a staff, holds a shield up. at: what spawn() or place() gave, to aim at. sneak: meanwhile."""
         self.hold(item)
@@ -275,12 +318,14 @@ class Play:
             self._aim(at)
         trial.press(seconds, key="shift" if sneak else None)
 
+    @_world
     def hit(self, to, item: "str | None" = None) -> None:
         """The player hits it with the left button, with what this item does as a weapon, or with a bare hand. to: what spawn() or place() gave."""
         self.hold(item)
         self._did.append(f"hit {to!r}")
         self._click(to, 1)
 
+    @_world
     def hurt(self, who: "Creature | None" = None, amount: float = 1, to: "float | None" = None) -> None:
         """Damage for a creature, as if the player did it, or without `who` for the player. amount: 2 is one heart. to: take away so much that this share of its health is left, such as 0.4."""
         selector = who.selector if who else lab.VIEWER
@@ -290,13 +335,15 @@ class Play:
             if who:
                 amount = _through(amount, trial.attribute(selector, "armor"), trial.attribute(selector, "armor_toughness")) + (to <= 0)      # dead is dead
         self._do(f"hurt {who or 'the player'} {amount:g}", f"damage {selector} {amount:g} " + (f"minecraft:player_attack by {lab.VIEWER}" if who else "minecraft:generic"))
-        time.sleep(0.6 / SPEED)                        # so long nothing else hurts it, as after every blow
+        lab.sleep(0.6 / SPEED)                        # so long nothing else hurts it, as after every blow
 
+    @_world
     def stand(self, x: float = 0, z: float = 0) -> None:
         """The player goes and stands at another place, and looks to the south again. x: to the east, z: to the south, in blocks from where every test begins."""
         self._did.append(f"stand at {x:g} {z:g}")
         trial.look(x + 0.5, G + 1.62, z + 0.5, (x + 0.5, G + 1.2, z + 8), floor=False, settle_ticks=3)
 
+    @_world
     def number(self, name: str, value: "int | None" = None) -> int:
         """A number of the player ("score.tasks"), of their team ("team.points") or of the server ("world.bosses"). value: first make it this. Of a creature: `beetle.number("fed")`."""
         from ..behavior import SHARED
@@ -311,47 +358,139 @@ class Play:
         return int(found[1]) if found else 0
 
     @property
+    @_world
     def health(self) -> float:
         """What is left of the health of the player."""
         return trial.number(lab.VIEWER, "Health")
 
+    @_world
     def choose(self, text: str) -> None:
         """Click on the button, or the thing in a chest or shop, with this text on it. It may take a moment to appear."""
         self._did.append(f"choose {text!r}")
         trial.until(lambda: trial.button(text), 4)
         trial.push(text)
 
+    @_world
     def earned(self, name: str) -> bool:
         """Whether the player has this advancement, of the mod or of the game."""
         from ..export.java import advancement_id
         return trial.passed(f"execute if entity @a[name={lab.VIEWER},advancements={{{advancement_id(self.mod, self._known('advancement', name))}=true}}]")
 
+    @_world
     def suffers(self, name: str, who: "Creature | None" = None) -> bool:
         """Whether somebody has a status effect, of `mod.status` or of the game. who: a creature; without it the player."""
         from .gametest import _suffers
         self._known("effect", name)
         return _suffers(self.mod, who.selector if who else lab.VIEWER, name if ":" in name else f"minecraft:{name}")
 
+    @_world
     def reads(self, text: str) -> bool:
         """Whether this text is somewhere on the screen: in a menu or conversation that is open, in a list at the side, above a bar, or among the last twenty lines of the chat."""
         seen = lab.client_view()
         s, words = seen.get("open") or {"title": "", "buttons": [], "slots": []}, seen["words"]
         return any(text in x for x in (s["title"], *(b[0] for b in (*s["buttons"], *s["slots"], *words["bars"])), *words["side"], *words["chat"]))
 
+    # ---- without the game ----
+
+    def model(self, name: str) -> alone.ModelOf:
+        """The model of a creature, item or block of the mod, to ask where its bones are. Needs no game: `t.model("dragon").clip("breath").at("fire").bone("jaw").turned`. name: of the creature, item or block."""
+        for there in (self.mod.entities, self.mod.items, self.mod.blocks):
+            if getattr(there.get(name), "model", None) is not None:
+                return alone.ModelOf(there[name].model)
+        alone._one_of("model", name, [n for a in (self.mod.entities, self.mod.items, self.mod.blocks) for n, x in a.items() if getattr(x, "model", None) is not None])
+
+    def effect(self, name: str) -> alone.EffectOf:
+        """An effect of the mod, to ask how long it goes on. Needs no game: `t.effect("storm").seconds`, `.particles` at most at once, and `.sounds` as (second, name). name: of the effect."""
+        alone._one_of("effect", name, self.mod.effects)
+        return alone.EffectOf(self.mod.effects[name])
+
+    def damage(self, name: str, attack: str, armor="none", difficulty: str = "normal") -> alone.Lost:
+        """Points of health that a player loses when every blow of an attack lands once; 2 is a heart, and 20 is all. Needs no game. attack: the name of its clip. armor: what the player wears, such as "iron", or armor points. difficulty: "easy",
+        "normal" or "hard". Enchantments do not count; `.blows` has each of them apart."""
+        alone._one_of("entity", name, self.mod.entities)
+        return alone.damage(self.mod.entities[name], attack, armor, difficulty)
+
+    def mind(self, name: str, enemy: "dict | None" = None, near=(), which: int = 0, answers: "dict | None" = None, seed: int = 1, flags=(), numbers: "dict | None" = None, **is_) -> alone.StandIn:
+        """A `behavior.mind` that runs here in Python, with a stand-in for the creature: `m = t.mind("dragon", enemy={"distance": 3}, health=0.2)`, then `m.run(5)` and `m.times("attack", "bite")`. It moves over flat ground and nobody does
+        anything back, so it finds mistakes in the order of things; for a fight there is `record`. enemy: what is true of whom it fights, by the names of `behavior.Someone`; without it there is nobody. near: others, in the same way. which: when it
+        has more minds. answers: what questions about the world give, such as {"find": (3, 0, 3)}, or a function. seed: of its dice. flags, numbers: that it has. is_: what is true of itself, by the names of `behavior.Me`."""
+        alone._one_of("entity", name, self.mod.entities)
+        return alone.StandIn(self.mod.entities[name], which, enemy, near, answers, seed, flags, numbers, **is_)
+
+    # ---- a recording ----
+
+    def record(self, name, at=(0, 0, 6), *, attack: "str | None" = None, seconds: float = 20, minutes: float = 0, players: int = 1, way: str = "mix", stand=None, armor="none", armed: bool = False, health: "float | None" = None, calm: bool = False,
+               land: "str | None" = None, where: str = "overworld", flags=(), numbers: "dict | None" = None, then: "dict | None" = None, count: int = 1, nbt: str = "", seed: int = 1, times: int = 1):
+        """Let a creature fight or live for a while, much faster than in the game, and get everything that happened to ask about: `r = t.record("dragon", attack="storm", seconds=8)`, then `r.player.lost`, `r.attacks.broken` or `r.jerks()`. What did not
+        change since the last time is not played again. `mcfa docs testing` shows what it can tell.
+
+        name: of the creature, or what spawn() gave, for what is in the world already. at: where it begins, (x, height, z) in blocks from the middle. attack: it begins with this one. seconds, minutes: how long. players: how many it fights, who are not
+        real: they walk, have health and armor, and get up again when they die. way: what these do: "stand", "circle", "run", "mix" of all three, or "me", the player of the test as you dressed them. stand: where the first of them begins, (x, z).
+        armor: what they wear, such as "iron", or armor points. armed: they hit back. health: the share that it begins with, 0 to 1. calm: nobody is there. land: "flat", "rough", "narrow", "water" or "lava", and "island" for the real ground of the End.
+        where: "overworld", "the_nether" or "the_end". flags, numbers: that it begins with. then: commands on the way, {2.5: "say hi"}, done by the creature after so many seconds. count: how many of them; the first one is watched. nbt: more of what it is
+        summoned with. seed: of the dice. times: play it so often with other dice, and get a list."""
+        from ..export.java import kind
+        if isinstance(name, Creature):
+            return self._watched(name, minutes * 60 or seconds)
+        if way not in recording.WAYS or where not in recording.WORLDS:
+            raise McfaError("record", f"there is no {'way' if way not in recording.WAYS else 'where'}={way if way not in recording.WAYS else where!r}", f"use one of: {', '.join(recording.WAYS if way not in recording.WAYS else recording.WORLDS)}")
+        whole = kind(self.mod, self._known("entity", name))
+        land = land or ("island" if where == "the_end" else behave.lands(self._entity(whole))[0] if self._entity(whole) else "flat")
+        if land not in (*behave.LANDS, "island") or land == "island" and where != "the_end":
+            raise McfaError("record", f"there is no land {land!r}" + (" but in the End" if land == "island" else ""), f"use one of: {', '.join(behave.LANDS)}")
+        e = self._entity(whole)
+        if attack and e:
+            alone._one_of("attack", attack, [b.params["clip"] for b in e.behavior if b.type in ATTACKS])
+        if len(at) == 2:
+            at = (at[0], 0, at[1])
+        if land in ("water", "lava") and not at[1]:
+            at = (at[0], 5, at[2])
+        out = recording.Recordings()
+        for i in range(max(1, times)):
+            scene = recording.Scene(whole, float(minutes * 60 or seconds), tuple(at), attack, players, way, tuple(stand) if stand else None, recording.wears(armor), armed, health, not calm, land, where, tuple(flags), dict(numbers or {}),
+                                 {float(k): v for k, v in (then or {}).items()}, seed + i, nbt, count)
+            had = None if way == "me" else recording.kept(self.mod, scene)      # of what the player has on nobody knows afterwards
+            if had is None:
+                if way == "me":
+                    self._begin()
+                elif self._enter:
+                    self._enter()
+                    self._there = False                # it leaves another field behind than a test begins with
+                had = recording.make(self.mod, scene, keep=way != "me")
+            out.append(had)
+        self._last = out[-1]
+        self._did.append(f"record {name}{f' with {attack}' if attack else ''}")
+        return out if times > 1 else out[0]
+
+    def _watched(self, c: Creature, seconds: float) -> recording.Recording:
+        """One that is in the world already, with the player of the test."""
+        self._last = recording.along(self.mod, c.kind, c.selector, seconds)
+        self._did.append(f"record {c!r}")
+        return self._last
+
     # ---- what has to be ----
 
-    def expect(self, what: str, test, within: float = 5) -> bool:
-        """This has to be true now, or become true within so many seconds. what: in words, for who reads that it failed. test: a function, such as `lambda: t.count("helper") == 2`, or something that you worked out already."""
+    def expect(self, what: str, test, within: "float | recording.Recording" = 5) -> bool:
+        """This has to be true now, or become true within so many seconds. what: in words, for who reads that it failed. test: a function, such as `lambda: t.count("helper") == 2`, or something that you worked out already. within: seconds, or a
+        recording: then the function gets each moment of it, `t.expect("it lands", lambda now: now.ground, within=r)`."""
+        if isinstance(within, recording.Recording):
+            ok = within.first(test) is not None
+            return self._checks.check(what, ok, "" if ok else f"at no moment; {within.story()}")
         ok = bool(trial.until(test, within / min(1.0, SPEED), 0.1)) if callable(test) else bool(test)
         return self._checks.check(what, ok, "" if ok else self._story())
 
-    def never(self, what: str, test, during: float = 3) -> bool:
-        """This may not become true: `t.never("it bites a friend", lambda: t.health < 20)`. what: in words. test: a function. during: for how many seconds it watches."""
+    def never(self, what: str, test, during: "float | recording.Recording" = 3) -> bool:
+        """This may not become true: `t.never("it bites a friend", lambda: t.health < 20)`. what: in words. test: a function. during: for how many seconds it watches, or a recording: then the function gets each moment of it."""
+        if isinstance(during, recording.Recording):
+            came = during.first(test)
+            return self._checks.check(f"never: {what}", came is None, "" if came is None else during.story(came.at))
         came = trial.until(test, during / SPEED, 0.1)
         return self._checks.check(f"never: {what}", not came, "" if not came else self._story())
 
     def _story(self) -> str:
         """What led to this, and how everybody is doing, for who has to find out why."""
+        if not self._there:
+            return "; ".join([*([f"after {', '.join(self._did[-4:])}"] if self._did else []), *([self._last.story()] if self._last else [])])
         return "; ".join([f"after {', '.join(self._did[-4:]) or 'nothing'}", *(c._about() for c in self._creatures), f"the player: health {self.health:g}"])
 
 
@@ -381,6 +520,20 @@ def _line(e: BaseException, path: Path) -> str:
     return f":{lines[-1]}" if lines else ""
 
 
+def _instead(e: Exception) -> str:
+    """After a name or a parameter that is not there: what is."""
+    if isinstance(e, AttributeError) and e.obj is not None and type(e.obj).__module__.startswith(__package__):
+        there = [n for n in dir(e.obj) if not n.startswith("_")]
+        close = near(str(e.name), there, 3)
+        return f". Did you mean {' or '.join(close)}?" if close else f". It has: {', '.join(there)}"
+    asked = isinstance(e, TypeError) and re.match(r"(\w+)\.(\w+)\(\) (?:got|missing|takes)", str(e))
+    thing = asked and next((getattr(c, asked[2], None) for m in (sys.modules[__name__], alone, recording) for c in [getattr(m, asked[1], None)] if c), None)
+    if not thing:
+        return ""
+    takes = [str(p.replace(annotation=p.empty)) for p in inspect.signature(thing).parameters.values()][1:]
+    return f". It is {asked[2]}({', '.join(takes)}): `mcfa describe {asked[1]}.{asked[2]}`"
+
+
 def chosen(mod, words: list[str]) -> dict:
     """The tests with one of these names: of the function, of the file, or both. Without words all of them."""
     return {k: v for k, v in tests(mod).items() if not words or any(w in (k, *k.split(".")) for w in words)}
@@ -399,37 +552,59 @@ def _through(left: float, armor: float, toughness: float) -> float:
 def run(mods: list, words: "list[str] | None" = None, speed: float = 1.0, checks: "trial.Trial | None" = None) -> trial.Trial:
     """Play the tests of these mods, each in an empty world."""
     global SPEED
-    checks, SPEED = checks or trial.Trial("the tests of the mod"), speed
-    trial.setup_viewer(attack_damage=1.0, attack_speed=4.0)
-    trial.cmd(f"tick rate {20 * speed:g}")
+    checks, SPEED, there = checks or trial.Trial("the tests of the mod"), speed, []
+
+    def begin():
+        """The world, when the first test needs it."""
+        if there:
+            return
+        if enter:
+            try:
+                enter()
+            except McfaError as e:
+                raise NoWorld from e
+        there.append(True)
+        trial.setup_viewer(attack_damage=1.0, attack_speed=4.0)
+        lab.RATE = speed
+        if not lab.guest():
+            trial.cmd(f"tick rate {20 * speed:g}")
     try:
         for mod in mods:
             for key, (title, test) in chosen(mod, words or []).items():
                 checks.section(f"{mod.id}: {title}")
-                before, play = len(checks.results), Play(mod, checks)
-                _empty(play)
+                before, play = len(checks.results), Play(mod, checks, begin)
                 file, _, name = key.partition(".")
                 path = mod.root / "tests" / f"{file}.py"
                 try:
                     test(play)
+                except NoWorld as e:
+                    raise e.__cause__ from None
                 except McfaError as e:
                     checks.check(title, False, f"tests/{path.name}{_line(e, path)}: {e.where}: {e.cause}; {e.fix}")
                 except Exception as e:
-                    checks.check(title, False, f"tests/{path.name}{_line(e, path)}: {type(e).__name__} {e}; {play._story()}")
+                    checks.check(title, False, f"tests/{path.name}{_line(e, path)}: {type(e).__name__} {e}{_instead(e)}; {play._story()}")
                 else:
                     if len(checks.results) == before:
                         checks.check(title, False, f"tests/{path.name}: {name} expects nothing; end it with t.expect(...)")
     finally:
-        trial.close()
-        trial.cmd(f"tp {lab.VIEWER} 0.5 {G} 0.5 0 0")        # the last test may have ended in another dimension
-        trial.clear()
-        trial.setup_viewer()
-        trial.cmd("tick rate 20", f"gamemode spectator {lab.VIEWER}", f"clear {lab.VIEWER}")
+        if there:
+            _leave()
     return checks
+
+
+def _leave() -> None:
+    """The world as it was before the first test."""
+    trial.close()
+    trial.cmd(f"tp {lab.VIEWER} 0.5 {G} 0.5 0 0")        # the last test may have ended in another dimension
+    trial.clear()
+    trial.setup_viewer()
+    lab.RATE = 1.0
+    trial.cmd(*([] if lab.guest() else ["tick rate 20"]), f"gamemode spectator {lab.VIEWER}", f"clear {lab.VIEWER}")
 
 
 def _empty(play: Play) -> None:
     """An empty field at noon, and a player who has nothing."""
+    recording.level()
     trial.close()
     v = lab.VIEWER
     trial.cmd(f"gamemode creative {v}", f"tp {v} 0.5 {G} 0.5 0 0", f"clear {v}", f"effect clear {v}", f"team leave {v}", f"advancement revoke {v} everything",

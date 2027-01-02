@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import mcforall.runtime.Live;
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -173,7 +174,7 @@ public final class FogZones {
             if (java.util.Objects.equals(fog, old)) continue;
             if (fog == null) INSIDE.remove(player.getUUID());
             else INSIDE.put(player.getUUID(), fog);
-            if (ServerPlayNetworking.canSend(player, FogPayload.TYPE)) ServerPlayNetworking.send(player, new FogPayload(Optional.ofNullable(fog)));
+            if (Guest.hears(player, FogPayload.TYPE)) ServerPlayNetworking.send(player, new FogPayload(Optional.ofNullable(fog)));
             else Effects.other().fog(player, old == null ? null : ALL.get(old), fog == null ? null : ALL.get(fog));
         }
         if (now % MIST_EVERY == 0) mist(level, zones, balls.values());

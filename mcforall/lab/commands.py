@@ -2,6 +2,8 @@
 import contextlib
 import json
 import math
+import multiprocessing
+import os
 import time
 from pathlib import Path
 
@@ -57,6 +59,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to put with it")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
     s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, `rules`, or these tests from tests/*.py of the project")
+    s.add_argument("--eyes", action="store_true", help="only what takes a client: the screen, fog, light, music, and the real mouse and keys. Without a client the rest is tried, and faster")
     s.add_argument("--own", action="store_true", help="only the tests that the project brings itself, in tests/*.py")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
     s.add_argument("--speed", type=float, default=2, help="how many times as fast as usual the game runs meanwhile (2); 1 on a slow computer, or when a check only fails now and then")
@@ -155,11 +158,40 @@ def _checked(args) -> list:
     from ..cli import open_project
     from ..project import find_root, load
     mods = [open_project(args), *(load(find_root(p.resolve()), args.detail, paths.VERSIONS["minecraft"]) for p in args.also)]
-    for mod in mods:
-        errors = [McfaError(i.where, i.cause, i.fix) for i in check(mod) if i.level == "error"]
+    for errors in side_by_side(lambda mod: [(i.where, i.cause, i.fix) for i in check(mod) if i.level == "error"], mods):
         if errors:
-            raise Mistakes(errors)
+            raise Mistakes([McfaError(*e) for e in errors])
     return mods
+
+
+def side_by_side(do, things: list, each: int = 250) -> list:
+    """What do gives for each of these, worked out by several processes when there are many. each: MB that one of them may need."""
+    from . import lab
+    many = min(4, (os.cpu_count() or 2) // 2, len(things) // 2, lab.free_memory() // each)
+    if many < 2 or "fork" not in multiprocessing.get_all_start_methods():
+        return [do(x) for x in things]
+    global _doing
+    _doing = do, things                                # the others are copies of this process, and have them too
+    try:
+        with multiprocessing.get_context("fork").Pool(many) as pool:
+            out = pool.map(_one, range(len(things)), chunksize=1)
+    finally:
+        _doing = None
+    for wrong, _ in out:
+        if wrong:
+            raise McfaError(*wrong)
+    return [x for _, x in out]
+
+
+_doing = None
+
+
+def _one(i: int) -> tuple:
+    do, things = _doing
+    try:
+        return None, do(things[i])
+    except McfaError as e:                                 # which cannot travel between processes itself
+        return (e.where, e.cause, e.fix), None
 
 
 def _build(args) -> tuple[list, list]:
@@ -167,7 +199,7 @@ def _build(args) -> tuple[list, list]:
     from ..export.build import DIST, LAB, build
     args.began = time.time()
     mods, shipped = _checked(args), getattr(args, "shipped", False)
-    return mods, [build(mod, DIST if shipped else LAB, whole=shipped) for mod in mods]
+    return mods, side_by_side(lambda mod: build(mod, DIST if shipped else LAB, whole=shipped), mods)
 
 
 def _to_give(mods) -> list[Path]:
@@ -323,19 +355,24 @@ def _loaded(args) -> list:
 
 
 def _test(args):
-    from . import gametest, play
+    from . import gametest, lab, play
     mods = _loaded(args)
     names = [n for m in mods for n in (*m.entities, *m.items, *m.blocks, *m.structures, *m.statuses, *m.enchantments, *m.menus, *m.pieces, *(["rules"] if m.all_rules or m.boards or m.advancements or m.found or m.stalls or m.recipes else []))]
     own = [k for m in mods for k in play.tests(m)]
     if args.own and not own:
-        raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs lab own`")
+        raise McfaError("lab test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs testing`")
     things, tests = [n for n in args.entities if n in names], [n for n in args.entities if any(n in (k, *k.split(".")) for k in own)]
     if unknown := [n for n in args.entities if n not in things and n not in tests]:
         raise McfaError("lab test", f"there is no entity, item, block, structure, status effect, enchantment, screen, music or test {unknown[0]!r}", f"use one of: {', '.join([*names, *(k.partition('.')[2] for k in own)])}")
 
+    if args.eyes and not lab.alive(lab.CLIENT):
+        raise McfaError("lab test", "--eyes is for what somebody sees, and there is no client", "run `mcfa lab start --only client`")
+    if not lab.alive(lab.CLIENT) and not lab.guest():
+        lab.invite()
+
     def run():
-        t = gametest.run(mods, things, args.speed) if not args.own and (things or not tests) else None
-        return play.run(mods, tests, min(args.speed, 2), t) if own and (tests or not things) else t
+        t = gametest.run(mods, things, args.speed, args.eyes) if not args.own and (things or not tests) else None
+        return play.run(mods, tests, min(args.speed, 2), t) if own and (tests or not things) and not args.eyes else t
     return _report(args, "test", run)
 
 
@@ -354,8 +391,9 @@ def _stress(args):
 
 
 def _bot(args):
-    from . import bot, live
+    from . import bot, lab, live
     mods = _loaded(args)
+    lab.part()                                         # a player whose game waits would let this one wait too
     ok, text = bot.run(mods, [live.bedrock_pack(m) or _files(m)["mcpack"] for m in mods])
     events.emit(args.root, "bot", "ok" if ok else "error")
     checks = [{"what": what.strip(), "ok": mark == "ok", "detail": detail} for x in text.splitlines() if (mark := x[:4].strip()) in ("ok", "FAIL") for what, _, detail in [x[5:].partition(": ")]]
@@ -363,8 +401,11 @@ def _bot(args):
 
 
 def _start(args, made=None):
-    from . import lab, showcase
+    from . import lab, quick, showcase
     others = lab.other_mods(args.others)
+    if quick.warm():                                   # left by `mcfa test`, without pictures and for nobody else
+        quick.make_room()
+        args.only = None if args.only == "client" else args.only
     mods, built = made or _build(args)
     if lab.alive(lab.SERVER):
         args.world = lab.world()                       # only the client is new

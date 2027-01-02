@@ -5,11 +5,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import mcforall.runtime.behavior.Names;
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
 import net.fabricmc.fabric.api.event.registry.RegistryAttribute;
 import net.fabricmc.fabric.api.event.registry.RegistryAttributeHolder;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -221,7 +221,7 @@ public final class OwnBlocks {
         //? if >=26.1
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             // Fabric lets everybody in, for Geyser; a Java player without the mod would lose the connection at the first block of ours, without a word
-            if (!ServerPlayNetworking.canSend(handler.player, mcforall.runtime.fx.PlacesPayload.TYPE) && !bedrock(handler.player.getUUID()))
+            if (!Guest.hears(handler.player, mcforall.runtime.fx.PlacesPayload.TYPE) && !bedrock(handler.player.getUUID()))
                 handler.disconnect(Component.literal("This server has blocks of its own. Install its mods to join: " + String.join(", ", kinds.stream().map(k -> k.id().getNamespace()).distinct().toList())));
         });
         //? end

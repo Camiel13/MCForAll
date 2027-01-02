@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import mcforall.runtime.fx.MusicPayload;
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -208,7 +209,7 @@ public final class Music {
     }
 
     private static boolean fades(ServerPlayer p) {
-        return ServerPlayNetworking.canSend(p, MusicPayload.TYPE);
+        return Guest.hears(p, MusicPayload.TYPE);
     }
 
     private static void begin(ServerPlayer p, Heard h, long now, float fade) {

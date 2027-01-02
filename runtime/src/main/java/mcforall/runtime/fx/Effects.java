@@ -3,6 +3,7 @@ package mcforall.runtime.fx;
 import com.google.gson.JsonParser;
 import mcforall.runtime.Live;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.lab.Guest;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -185,7 +186,7 @@ public final class Effects {
 
     /** Whether this player's own client plays effects, clips and their sounds. */
     public static boolean plays(ServerPlayer player) {
-        return ServerPlayNetworking.canSend(player, EffectPayload.TYPE);
+        return Guest.hears(player, EffectPayload.TYPE);
     }
 
     /** Play an effect. {@code forward}: the way it goes, up for a blast. {@code source}: who caused it, or null. */
@@ -224,6 +225,7 @@ public final class Effects {
     private static boolean play(ServerLevel level, EffectDefinition d, Vec3 at, Vec3 forward, float reach, float scale, Entity source, Predicate<ServerPlayer> only, Entity on, float length, String place) {
         Predicate<ServerPlayer> to = only == null ? p -> true : only;
         Identifier id = d.id();
+        mcforall.runtime.lab.Watch.effect(id, at);
         Vec3 way = forward.lengthSqr() < 1e-6 ? new Vec3(0, 1, 0) : forward.normalize();
         int seed = level.getRandom().nextInt(1 << 20);
         Vec3 ahead = Spots.ahead(way, on != null ? on : source);
@@ -232,7 +234,7 @@ public final class Effects {
         for (ServerPlayer player : around(level, at, heard, to)) {
             if (plays(player)) {
                 EffectPayload shown = new EffectPayload(id, at, way, reach, scale, length, seed, on == null ? 0 : on.getId() + 1, yaw);
-                if (place != null && source != null && ServerPlayNetworking.canSend(player, EffectFromPayload.TYPE)) ServerPlayNetworking.send(player, new EffectFromPayload(source.getId(), place, shown));
+                if (place != null && source != null && Guest.hears(player, EffectFromPayload.TYPE)) ServerPlayNetworking.send(player, new EffectFromPayload(source.getId(), place, shown));
                 else ServerPlayNetworking.send(player, shown);
             }
         }

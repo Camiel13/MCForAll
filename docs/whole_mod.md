@@ -45,7 +45,7 @@ What nobody can reach is easy to make by mistake. `mcfa look` tells of an item t
 4. **Items and blocks** in the same colors.
 5. **Effects and sounds** at the moments that matter. Most of what makes a blow feel heavy is here.
 6. **The world**: where it lives, how rare it is, the structures. Last, because the numbers can only be judged when the rest is there.
-7. **`mcfa lab test`**, with [tests of your own](lab.md#tests-of-your-own) for the thread, and then a look at everything together: `mcfa lab showcase`.
+7. **`mcfa test`**, with [tests of your own](testing.md) for the thread, `mcfa lab test` for everything else, and then a look at everything together: `mcfa lab showcase`.
 
 After every step `mcfa look`. Work at one part at a time and leave the others as they are: they keep working, also when they are still boxes.
 

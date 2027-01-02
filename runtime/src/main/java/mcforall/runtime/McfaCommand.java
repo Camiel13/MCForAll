@@ -25,6 +25,8 @@ import mcforall.runtime.fx.LightSpots;
 import mcforall.runtime.fx.Scenes;
 import mcforall.runtime.fx.Sounds;
 import mcforall.runtime.fx.StandingEffects;
+import mcforall.runtime.lab.Clock;
+import mcforall.runtime.lab.Guest;
 import mcforall.runtime.lab.Watch;
 import mcforall.runtime.rig.Rig;
 import net.minecraft.commands.CommandSourceStack;
@@ -103,6 +105,37 @@ final class McfaCommand {
                 }));
     }
 
+    /** A player without a game of their own, and time that waits, see {@link Guest} and {@link Clock}. */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> guest() {
+        return literal("guest").then(argument("what", StringArgumentType.greedyString()).executes(c -> {
+            String wrong;
+            try {
+                wrong = Guest.act(c.getSource().getServer(), StringArgumentType.getString(c, "what"), Live.stamp().resolveSibling("guest.json"));
+            } catch (java.io.IOException | RuntimeException e) {
+                McForAll.LOGGER.error("[MCForAll] the guest", e);
+                wrong = String.valueOf(e);
+            }
+            String said = wrong;
+            if (said != null) c.getSource().sendFailure(Component.literal(said));
+            else c.getSource().sendSuccess(() -> Component.literal("Done"), false);
+            return said == null ? 1 : 0;
+        }));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> clock() {
+        return literal("clock")
+                .then(literal("hold").executes(c -> clock(c, () -> Clock.hold(c.getSource().getServer()))))
+                .then(literal("go").executes(c -> clock(c, () -> Clock.go(c.getSource().getServer()))))
+                .then(literal("left").executes(c -> clock(c, () -> {})))
+                .then(literal("run").then(argument("ticks", IntegerArgumentType.integer(1)).executes(c -> clock(c, () -> Clock.run(IntegerArgumentType.getInteger(c, "ticks"))))));
+    }
+
+    private static int clock(CommandContext<CommandSourceStack> c, Runnable what) {
+        what.run();
+        c.getSource().sendSuccess(() -> Component.literal("Left: " + Clock.left()), false);
+        return 1;
+    }
+
     /** What the lab uses to see how creatures behave, see {@link Watch}. */
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> watch() {
         return literal("watch")
@@ -111,24 +144,38 @@ final class McfaCommand {
                     c.getSource().sendSuccess(() -> Component.literal("Watched: " + said), false);
                     return 1;
                 }))
+                .then(literal("clear").then(argument("radius", FloatArgumentType.floatArg(1)).executes(c -> {
+                    int gone = Watch.clear(c.getSource().getLevel(), c.getSource().getPosition(), FloatArgumentType.getFloat(c, "radius"));
+                    c.getSource().sendSuccess(() -> Component.literal("Gone: " + gone), false);
+                    return gone;
+                })))
+                .then(literal("tick").executes(c -> {
+                    int tick = Watch.tick();
+                    c.getSource().sendSuccess(() -> Component.literal("Tick: " + tick), false);
+                    return 1;
+                }))
                 .then(literal("land").then(argument("kind", StringArgumentType.word()).then(argument("radius", FloatArgumentType.floatArg(8, 60)).then(argument("seed", FloatArgumentType.floatArg(0)).executes(c -> {
                     Watch.land(c.getSource().getLevel(), StringArgumentType.getString(c, "kind"), (int) Math.floor(c.getSource().getPosition().y), (int) FloatArgumentType.getFloat(c, "radius"),
                             (int) FloatArgumentType.getFloat(c, "seed"));
                     c.getSource().sendSuccess(() -> Component.literal("Made the land"), false);
                     return 1;
                 })))))
-                .then(literal("begin").then(argument("targets", EntityArgument.entities()).then(argument("radius", FloatArgumentType.floatArg(8, 60)).then(argument("seed", FloatArgumentType.floatArg(0))
-                        .then(argument("kind", StringArgumentType.word()).executes(c -> watch(c, 1))
-                                .then(argument("players", IntegerArgumentType.integer(1, 16)).executes(c -> watch(c, IntegerArgumentType.getInteger(c, "players")))))))));
+                .then(literal("begin").then(argument("targets", EntityArgument.entities()).then(argument("how", StringArgumentType.greedyString()).executes(McfaCommand::begin))));
     }
 
-    private static int watch(CommandContext<CommandSourceStack> c, int players) throws CommandSyntaxException {
+    /** {@code how}: words such as {@code radius=30 seed=1 kind=fight players=2 way=circle armor=15 tough=0 at=0,-60,24}. */
+    private static int begin(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         List<CarriedMob> all = EntityArgument.getEntities(c, "targets").stream().filter(CarriedMob.class::isInstance).map(CarriedMob.class::cast).toList();
         if (all.isEmpty()) return 0;
-        String kind = StringArgumentType.getString(c, "kind");
+        java.util.Map<String, String> how = new java.util.HashMap<>();
+        for (String word : StringArgumentType.getString(c, "how").split(" ")) how.put(word.substring(0, word.indexOf('=')), word.substring(word.indexOf('=') + 1));
+        Function<String, Float> number = n -> Float.parseFloat(how.getOrDefault(n, "0"));
+        String kind = how.getOrDefault("kind", "fight");
+        double[] at = how.containsKey("at") ? Stream.of(how.get("at").split(",")).mapToDouble(Double::parseDouble).toArray() : null;
         try {
-            Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), (int) FloatArgumentType.getFloat(c, "radius"), (int) FloatArgumentType.getFloat(c, "seed"),
-                    !kind.equals("calm"), kind.equals("armed"), players);
+            Watch.begin(c.getSource().getLevel(), all, Live.stamp().resolveSibling("watch.jsonl"), new Watch.Scene(number.apply("radius").intValue(), number.apply("seed").intValue(), !kind.equals("calm"),
+                    kind.equals("armed"), how.containsKey("guest"), Integer.parseInt(how.getOrDefault("players", "1")), how.getOrDefault("way", "mix"), number.apply("armor"), number.apply("tough"),
+                    at == null ? null : new Vec3(at[0], at[1], at[2])));
         } catch (java.io.IOException e) {
             c.getSource().sendFailure(Component.literal(String.valueOf(e.getMessage())));
             return 0;
@@ -154,7 +201,7 @@ final class McfaCommand {
     }
 
     static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        if (Live.on()) dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(live()).then(watch()));
+        if (Live.on()) dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).then(live()).then(watch()).then(guest()).then(clock()));
         dispatcher.register(literal("mcfa").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(literal("list").executes(McfaCommand::list))
                 .then(literal("play").then(argument("targets", EntityArgument.entities())

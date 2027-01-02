@@ -51,6 +51,7 @@ class Behavior:
     kinds: tuple = ()                                  # params that name any creature: of this mod, of the game, or a tag
     items: tuple = ()                                  # the same for items
     sets: tuple = ()                                   # flags that it changes
+    think: object = field(default=None, repr=False, compare=False)          # the function of a mind itself, for tests without the game: lab/alone.py
 
     def __post_init__(self):
         def named(v):                                  # a bone goes by its name
@@ -652,7 +653,7 @@ def mind(think, every: float = 0, when: "str | None" = None, **remembers) -> Beh
             raise McfaError(where, f"{name}={v!r} cannot be remembered", "begin with a number, a text, True, False, None or a list of those")
     p, waits = _mind.program(think, remembers)
     return Behavior("mcforall:mind", {"every": _within(where, "every", every, 0, 60), "when": _when(where, when), "remembers": remembers, "waits": waits, "functions": p.functions, "attacks": p.attacks, "perhaps": sorted(p.texts) if p.loose else [], "kinds": p.kinds,
-                                      "blocks": p.blocks, "flags": p.flags, "numbers": p.numbers, "does": sorted(p.does), "steps": p.acts}, kinds=("kinds",))
+                                      "blocks": p.blocks, "flags": p.flags, "numbers": p.numbers, "does": sorted(p.does), "steps": p.acts}, kinds=("kinds",), think=think)
 
 
 def melee(clip: str, damage: float = 6, reach: float = 2.0, at: "str | None" = None, cooldown: float = 1.5, knockback: float = 0.5, inflict=(),

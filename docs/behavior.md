@@ -154,7 +154,7 @@ Read it as a script: is this the order in which a player should find it? The mis
 - a page where nobody can come, an answer that is never there, a page that can be left without any answer, and a conversation without an end;
 - two offers of shops in this mod that make something out of nothing together.
 
-It knows what *can* happen, and not whether it will. Seconds, chance, distance, who wins a fight, and whether a player understands it only show in the game: [tests of your own](lab.md#tests-of-your-own) are for that. What Java of another mod or
+It knows what *can* happen, and not whether it will. Seconds, chance, distance, who wins a fight, and whether a player understands it only show in the game: [tests of your own](testing.md) are for that. What Java of another mod or
 somebody with `/mcfa flag` does it cannot know either: `mod.outside("storm", "player.phase")` says that something else changes those. And about a creature with thousands of states, such as one that counts to a thousand, it says that it is too much.
 
 ## An attack of your own

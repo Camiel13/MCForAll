@@ -5,6 +5,7 @@ time. This page turns that into numbers, says which are bad, and draws the way t
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import time
@@ -16,7 +17,7 @@ from . import lab
 
 LANDS = ("flat", "rough", "narrow", "water", "lava")
 RADIUS = 30                                            # blocks from the middle to the edge of the land
-FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note", "whom", "each", "base", "roll", "nose", "pose")
+FIELDS = ("tick", "one", "x", "y", "z", "yaw", "ground", "air", "swims", "stuck_in", "limbs", "attack", "fits", "enemy", "px", "py", "pz", "sees", "goes", "high", "clip", "hits", "note", "whom", "each", "health", "base", "roll", "nose", "pose")
 TICKS = 20
 STILL = 0.03                                           # blocks per tick: slower than this it stands still
 ASKEW = 75                                             # degrees between where its nose points and where it goes, in the air or the water
@@ -61,9 +62,21 @@ def read(file: Path) -> list[dict]:
     out = []
     for line in file.read_text().splitlines():
         try:
-            out.append(dict(zip(FIELDS, json.loads(line))))
+            row = json.loads(line)
         except ValueError:
             continue
+        if isinstance(row, list):
+            out.append(dict(zip(FIELDS, row)))
+    return out
+
+
+def happened(file: Path) -> list[dict]:
+    """What the server wrote between the ticks: who was hurt, what came and went, and what it remembers from then on."""
+    out = []
+    for line in file.read_text().splitlines():
+        if line.startswith("{"):
+            with contextlib.suppress(ValueError):
+                out.append(json.loads(line))
     return out
 
 
@@ -138,7 +151,7 @@ def measure(ticks: list[dict], attacks: list[str] = (), fight: bool = True, drif
                 "attacks": {c: names.count(c) for c in dict.fromkeys([*attacks, *names])}, "per_minute": round(len(did) / minutes, 1),
                 "same": round(100 * sum(a == b for a, b in zip(names, names[1:])) / max(1, len(names) - 1)) if len(set(attacks)) > 1 else 0,
                 "gap": round(sorted(gaps)[len(gaps) // 2], 1) if gaps else None, "gap_longest": round(max(gaps), 1) if gaps else None, "hits": ticks[-1]["hits"],
-                "each": [(round(hits / minutes, 1), round(damage / minutes)) for hits, damage in ticks[-1].get("each") or ()]}
+                "each": [(round(hits / minutes, 1), round(damage / minutes)) for hits, damage, *_ in ticks[-1].get("each") or ()]}
         out["never"] = [c for c in attacks if c not in names]
     notes = [t.get("note") for t in ticks]
     if any(notes):
@@ -230,9 +243,11 @@ def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = Tru
         raise McfaError("lab behave", f"there is no land {land!r}", f"use {', '.join(LANDS)}")
     floor, file = lab.GROUND, _file()
     file.unlink(missing_ok=True)
+    if lab.guest():                                    # or it fights the one who watches
+        lab.command(f"gamemode spectator {lab.VIEWER}", f"tp {lab.VIEWER} 0 {floor + 30} 0")
     keep = [f"forceload add {-RADIUS - 8} {-RADIUS - 8} {RADIUS + 8} {RADIUS + 8}"]
     up = high or (5 if land in ("water", "lava") else 0)
-    lab.command(*keep, "mcfa watch end", f"execute positioned 0 {floor} 0 run kill @e[type=!minecraft:player,distance=..90]", f"execute positioned 0 {floor} 0 run mcfa watch land {land} {RADIUS} {seed}")
+    lab.command(*keep, "mcfa watch end", f"execute positioned 0 {floor} 0 run mcfa watch clear 200", f"execute positioned 0 {floor} 0 run mcfa watch land {land} {RADIUS} {seed}")
     if film:
         lab.command(f"gamemode spectator {lab.VIEWER}", f"summon minecraft:item_display 14 {floor + 8} -14 {{Tags:[\"mcfa_eye\"],teleport_duration:6}}", f"tp {lab.VIEWER} 14 {floor + 8} -14 45 25")
         time.sleep(2)
@@ -241,7 +256,7 @@ def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = Tru
     answers = lab.command(*summons)
     if not all("ummoned" in a for a in answers):
         raise McfaError("lab behave", f"{kind} cannot be summoned: {answers[0]}", "start the lab with this project")
-    began = lab.command(f"mcfa watch begin @e[tag=mcfa_watched] {RADIUS} {seed} {'calm' if not fight else 'armed' if armed else 'fight'} {players}")[0]
+    began = lab.command(f"mcfa watch begin @e[tag=mcfa_watched] radius={RADIUS} seed={seed} kind={'calm' if not fight else 'armed' if armed else 'fight'} players={players}")[0]
     if "Watching" not in began:
         raise McfaError("lab behave", f"the server does not watch: {began}", "only the lab can do this; start it again after an update")
     need = seconds * TICKS
@@ -249,13 +264,15 @@ def watch(kind: str, land: str, seconds: float, seed: int = 1, fight: bool = Tru
         if film:
             from .film import film as record
             record(film, seconds, [], pictures=20, columns=5, audio=False)
+        elif lab.guest():
+            lab.run_ticks(round(need))
         else:
             lab.command(f"tick rate {TICKS * speed:g}")
             end = time.monotonic() + seconds * 3 + 20
             while time.monotonic() < end and not _written(file, need):
                 time.sleep(0.5)
     finally:
-        lab.command("tick rate 20", "mcfa watch end", "kill @e[tag=mcfa_watched]", "kill @e[tag=mcfa_eye]", f"execute positioned 0 {floor} 0 run kill @e[type=!minecraft:player,distance=..90]")
+        lab.command(*([] if lab.guest() else ["tick rate 20"]), "mcfa watch end", f"execute positioned 0 {floor} 0 run mcfa watch clear 200")
     ticks = read(file)
     return [t for t in ticks if t["tick"] <= need and t["one"] == ticks[0]["one"]]
 
@@ -271,8 +288,8 @@ def _written(file: Path, ticks: float) -> bool:
         return False
     with file.open("rb") as f:
         f.seek(max(0, file.stat().st_size - 40000))
-        lines = f.read().decode(errors="replace").splitlines()
-    return len(lines) > 2 and lines[-2].startswith("[") and int(lines[-2][1:].split(",")[0]) >= ticks
+        lines = [x for x in f.read().decode(errors="replace").splitlines() if x.startswith("[")]
+    return len(lines) > 2 and int(lines[-2][1:].split(",")[0]) >= ticks
 
 
 def tidy() -> None:

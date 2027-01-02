@@ -2,8 +2,8 @@ package mcforall.runtime.client;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import mcforall.runtime.CarriedMob;
 import mcforall.runtime.McForAll;
+import mcforall.runtime.lab.Report;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -12,7 +12,6 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.MerchantScreen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.Slot;
@@ -76,7 +75,7 @@ final class LabReport {
     private static JsonObject report(Minecraft client) {
         JsonObject root = new JsonObject();
         root.addProperty("tick", client.level.getGameTime());
-        root.add("player", describe(client.player));
+        root.add("player", Report.describe(client.player));
         root.addProperty("fog", Haze.amount());
         root.addProperty("light", client.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, net.minecraft.core.BlockPos.containing(client.player.getEyePosition())));
         root.addProperty("effects", EffectPlayer.running());
@@ -92,7 +91,7 @@ final class LabReport {
                 ? client.level.getBlockState(hit.getBlockPos()).toString() : null);
         JsonArray entities = new JsonArray();
         for (Entity e : client.level.entitiesForRendering()) {
-            if (e != client.player) entities.add(describe(e));
+            if (e != client.player) entities.add(Report.describe(e));
         }
         root.add("entities", entities);
         return root;
@@ -101,13 +100,7 @@ final class LabReport {
     /** What stands on the screen without opening one: the list at the side, the bars at the top, and the last things in the chat. */
     private static JsonObject words(Minecraft client) {
         JsonObject o = new JsonObject();
-        JsonArray side = new JsonArray(), bars = new JsonArray(), chat = new JsonArray();
-        net.minecraft.world.scores.Scoreboard all = client.level.getScoreboard();
-        net.minecraft.world.scores.Objective shown = all.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
-        if (shown != null) {
-            side.add(shown.getDisplayName().getString());
-            all.listPlayerScores(shown).stream().filter(s -> !s.isHidden()).sorted(java.util.Comparator.comparingInt(s -> -s.value())).forEach(s -> side.add(s.ownerName().getString()));
-        }
+        JsonArray bars = new JsonArray(), chat = new JsonArray();
         ((mcforall.runtime.mixin.client.BossHealthOverlayAccessor) client.gui.hud.getBossOverlay()).mcforall$events().values().forEach(b -> {
             JsonArray bar = new JsonArray();
             bar.add(b.getName().getString());
@@ -115,7 +108,7 @@ final class LabReport {
             bars.add(bar);
         });
         CHAT.forEach(chat::add);
-        o.add("side", side);
+        o.add("side", Report.side(client.level.getScoreboard()));
         o.add("bars", bars);
         o.add("chat", chat);
         o.addProperty("said", said);
@@ -155,63 +148,5 @@ final class LabReport {
         out.add(x * scale);
         out.add(y * scale);
         return out;
-    }
-
-    private static JsonObject describe(Entity e) {
-        JsonObject o = new JsonObject();
-        o.addProperty("id", e.getId());
-        o.addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
-        o.addProperty("class", e.getClass().getSimpleName());
-        o.addProperty("x", e.getX());
-        o.addProperty("y", e.getY());
-        o.addProperty("z", e.getZ());
-        o.addProperty("yaw", e.getYRot());
-        o.addProperty("width", e.getBbWidth());
-        o.addProperty("height", e.getBbHeight());
-        o.addProperty("vehicle", e.getVehicle() == null ? null : e.getVehicle().getId());
-        if (e instanceof CarriedMob m) {
-            o.addProperty("base", m.clipState().base());
-            o.addProperty("action", m.clipState().action());
-            o.addProperty("sequence", m.clipState().sequence());
-            o.addProperty("variant", m.variant());
-            o.addProperty("pose", m.clipState().pose());
-            o.addProperty("hurt", m.hurtTime);
-            o.addProperty("health", m.getHealth());
-            JsonArray parts = new JsonArray();
-            for (mcforall.runtime.BodyPart p : m.parts()) {
-                JsonObject q = new JsonObject();
-                q.addProperty("id", p.getId());
-                q.addProperty("name", p.name);
-                q.addProperty("x", p.getX());
-                q.addProperty("y", p.getY() + p.getBbHeight() / 2);
-                q.addProperty("z", p.getZ());
-                q.addProperty("width", p.getBbWidth());
-                q.addProperty("height", p.getBbHeight());
-                parts.add(q);
-            }
-            o.add("parts", parts);
-            JsonObject locators = new JsonObject();        // where its effects come out as it is drawn here
-            for (String name : new java.util.TreeSet<>(m.definition().rig().locators.keySet())) {
-                net.minecraft.world.phys.Vec3 at = m.locator(name);
-                if (at == null) continue;
-                JsonArray place = new JsonArray();
-                place.add(at.x);
-                place.add(at.y);
-                place.add(at.z);
-                locators.add(name, place);
-            }
-            o.add("locators", locators);
-            if (m.sway() != null) {
-                o.addProperty("roll", m.sway().roll());
-                o.addProperty("nose", m.sway().pitch());
-            }
-            CarriedMob.Cut cut = m.pose() == null ? null : m.cut();
-            if (cut != null) {
-                JsonArray gate = new JsonArray();             // where it is cut off now
-                for (double v : new double[]{cut.at().x, cut.at().y, cut.at().z, cut.way().x, cut.way().y, cut.way().z}) gate.add(v);
-                o.add("gate", gate);
-            }
-        }
-        return o;
     }
 }

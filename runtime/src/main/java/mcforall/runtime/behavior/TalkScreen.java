@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
+import mcforall.runtime.lab.Guest;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -50,6 +51,10 @@ public final class TalkScreen {
             }
             dialog.add("actions", actions);
             dialog.addProperty("columns", 1);
+        }
+        if (p instanceof Guest g) {
+            g.titled(title.getString());
+            g.page(choices, token);
         }
         p.openDialog(Holder.direct(Dialog.DIRECT_CODEC.parse(ops, dialog).getOrThrow(e -> new IllegalStateException("[MCForAll] a page of a conversation: " + e))));
     }

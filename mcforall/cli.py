@@ -77,6 +77,20 @@ def _parser() -> argparse.ArgumentParser:
         "name", nargs="?", help="one entity, item, effect or sound")
     add("logic", _logic, "what a creature can come to, without the game: how each reaction, answer and phase is reached, and what never happens", project).add_argument(
         "name", nargs="?", help="one entity")
+    s = add("test", _test, "play your own tests in tests/*.py, as fast as they can go: in Python where that is enough, and else in a game without a screen that waits for the next time", project)
+    s.add_argument("names", nargs="*", metavar="name", help="only the tests with these names, or of these files")
+    s.add_argument("--times", type=int, default=1, metavar="N", help="all of it so many times, for what happens by chance")
+    s.add_argument("--show", metavar="TEST", help="play this one before a client, and film it")
+    s.add_argument("--fresh", action="store_true", help="play every recording again, also when nothing changed")
+    s.add_argument("--accept-eula", action="store_true", help="say once that you agree with https://aka.ms/MinecraftEULA")
+    s.add_argument("--measure", metavar="CREATURE", help="no tests, but numbers: how often it attacks, what it breaks off, what a player loses by each attack, and where it jerks")
+    s.add_argument("--minutes", type=float, default=3, help="with --measure: how long for each scene (default 3, which takes some seconds)")
+    s.add_argument("--players", type=int, help="with --measure: against so many (default: one at three moments of its life, and then four)")
+    s.add_argument("--armor", default="none", help="with --measure: what they wear, such as iron")
+    s.add_argument("--health", type=float, help="with --measure: the share of its health that it begins with, 0 to 1")
+    s.add_argument("--land", help="with --measure: flat, rough, narrow, water, lava, or island in the End")
+    s.add_argument("--where", default="overworld", help="with --measure: overworld, the_nether or the_end")
+    s.add_argument("--at", type=float, nargs=3, metavar=("X", "HEIGHT", "Z"), help="with --measure: where it begins, in blocks from the middle")
     add("build", _build, "write the jars and the Bedrock pack to dist/, for every version of the game in mcfa.toml", project).add_argument(
         "--no-bundle", action="store_true", help="one small jar for players and servers, without Fabric API, Geyser and other mods: for a website, or who installs those separately")
     add("link", _link, "put this project inside another mod, one with Java of its own that only wants some effects, creatures or items from here", project).add_argument(
@@ -315,6 +329,44 @@ def _build(args):
     result = {**out, "bundle": whole, "minecraft": {v: {"client": o["client"], "server": o["server"]} for v, o in games.items()}}
     events.emit(args.root, "build", "ok", **result)
     return {**result, "issues": [i.to_dict() for i in issues]}, "\n".join(lines), True
+
+
+def _test(args):
+    from .lab import lab, play, quick
+    from .lab import record as recording
+    from .project import load, versions
+    if args.accept_eula:
+        lab.accept_eula()
+    everywhere = args.minecraft == "all"
+    if everywhere:
+        args.minecraft = None
+    say = (lambda *a: print(*a, file=sys.stderr, flush=True)) if args.json else (lambda *a: print(*a, flush=True))
+    mod = open_project(args)
+    recording.KEEPS = not args.fresh
+    if args.show:
+        made = quick.show(mod, args.show, mod.root / ".mcfa" / "work" / f"{args.show}.mp4")
+        text = made.pop("text")
+        return made, f"{text}\n{made['film']}\n{made['sheet']}", made["ok"]
+    if args.measure:
+        r = quick.measure(mod, args.measure, args.minutes, args.players, args.armor, args.health, say, land=args.land, where=args.where, **({"at": args.at} if args.at else {}))
+        events.emit(args.root, "test", "ok", measure=args.measure)
+        return r, "what has a > deserves a look", True
+    if not play.tests(mod):
+        raise McfaError("test", "this project has no tests of its own", "write them in tests/*.py, see `mcfa docs testing`; `mcfa test --measure <creature>` needs none")
+    if missing := [n for n in args.names if not play.chosen(mod, [n])]:
+        raise McfaError("test", f"there is no test {missing[0]!r}", f"use one of: {', '.join(play.tests(mod))}")
+    ok, results = True, []
+    for v in versions(args.root) if everywhere else [mod.minecraft]:
+        if everywhere:
+            say(f"Minecraft {v}")
+        checks = quick.run(mod if v == mod.minecraft else load(args.root, args.detail, v), args.names, say, max(1, args.times))
+        ok, results = ok and checks.ok, [*results, *({**r, "minecraft": v} for r in checks.results)]
+        text = checks.summary()
+    if everywhere:
+        quick.make_room()                              # the last one is an old version, which nobody asks for next
+    events.emit(args.root, "test", "ok" if ok else "error", failed=[r["what"] for r in results if not r["ok"]])
+    bad = sum(not r["ok"] for r in results)
+    return {"checks": results}, text if not everywhere else f"FAILED: {bad} of {len(results)} checks" if bad else f"all passed ({len(results)} checks)", ok
 
 
 def _link(args):

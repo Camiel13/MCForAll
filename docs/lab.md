@@ -30,8 +30,10 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 ## What the commands do
 
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
-  Run it after every change, with `mcfa lab reload` before it. `mcfa lab test wolf` does one entity. The game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
-- `test` also plays the [tests of your own](#tests-of-your-own).
+  Run it after every change, with `mcfa lab reload` before it. `mcfa lab test wolf` does one entity. With a client the game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
+- `test` also plays the [tests of your own](testing.md), for which `mcfa test` is the quick way.
+- Without a client, after `mcfa lab start --only server`, `test` goes much faster: a player who exists only on the server does everything, and the game waits for nothing. It says what it could not check that way. `test --eyes`
+  tries just those things, and needs the client: the screen, fog, light, music, and the real mouse and keys.
 - `reload` changes the mod while the game goes on: see [below](#a-change-while-the-game-runs).
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog, screens, buildings, what villagers sell. It needs
@@ -47,6 +49,7 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 - `mcfa lab start --with sodium.jar iris.jar pack.zip` puts other mods beside yours, on the server, the client or both, as each of them says, and switches the shader pack on. So you see whether
   they go together before a player does.
 - Ports 25610 (Java, only this computer), 25611 (console), 19142 (Bedrock); display `:88`; player `Viewer`, offline.
+- `mcfa test` leaves a server without a client running for the next time. Any other command that needs the lab stops that one first.
 - It stops only processes it started, and refuses to start without enough free memory or while Gradle runs.
 - It is small: the server takes about 430 MB and the client 900 MB. Geyser only starts with `--bedrock`, which needs 1.8 GB in all.
 - The client draws 3 frames per second until a command needs a picture. For your own scripts: `lab.wake(seconds)` wakes it.
@@ -112,39 +115,6 @@ what items are, so a change in those needs a restart for them; the command says 
 **Who plays along with a game of their own**, as in a showcase, has the files that they installed: the behavior is new, the looks are not until they install the new client file and start their game again.
 
 Only the lab can do this. A finished mod reads its file once, and has no command for it.
-
-## Tests of your own
-
-`mcfa lab test` knows what any creature should do. What *your* mod is about, only you know: write it down in `tests/*.py` of the project. Every function there is one test, its name says what it is about, and it gets one thing, `t`:
-
-```text
-# tests/beetle.py
-def third_ember_gives_a_lamp(t):
-    beetle = t.spawn("beetle")
-    for _ in range(2):
-        t.use(beetle, "ember")
-    t.expect("two are not enough", t.dropped("ember_lamp") == 0)
-    t.use(beetle, "ember")
-    t.expect("a lamp for the third", lambda: t.dropped("ember_lamp") == 1)
-
-def it_flees_when_hurt(t):
-    beetle = t.spawn("beetle")
-    t.hit(beetle)
-    t.expect("it ran away", lambda: beetle.distance > 3, within=8)
-```
-
-`mcfa lab test` plays them after its own, `mcfa lab test --own` plays only these, and `mcfa lab test third_ember_gives_a_lamp` only that one (or `beetle` for the whole file). Change something, `mcfa lab reload`, and again.
-
-- **Every test begins the same**: an empty field at noon, and a player with full health and empty hands who looks to the south. What a test before it left there, or dug away, is gone. Below the grass are 64 blocks of stone, for what digs.
-- A function that is no test, but helps others, gets a name with `_` in front: `def _armed(t): ...`.
-- The game runs twice as fast meanwhile; `--speed 1` is as usual. `t.wait` and `within=` know that, `time.time()` does not: measure how long something takes with `t.run("time query gametime")`, 20 for each second.
-- **The world**: `t.spawn(name)`, `t.place(block)`, `t.time("night")`, `t.wait(seconds)`, and `t.run("any command")` for all else. Names are those of your mod or of the game; a wrong one is told.
-- **The player**, with a real mouse: `t.use(who, item)` is a click with the right button, `t.hit(who)` with the left, `t.press(seconds, item, at=who)` holds the right one down. `t.give`, `t.has`, `t.hold`, `t.stand`, `t.health`, `t.suffers("poison")`, and `t.choose("Yes")` for a button of a conversation or shop.
-- **A creature**: `beetle.health`, `.at`, `.distance`, `.clip` and `.shown`, where a player sees it (both also while it dies), `.there`, `.flag("tame")`, `.number("player.fed")`. With a second value it is set: `boss.flag("angry", True)`. `t.hurt(boss, to=0.4)` leaves 40% of its health.
-- **What has to be**: `t.expect("what", lambda: ...)` waits until it is true, at most `within` seconds. `t.never("what", lambda: ...)` watches for `during` seconds. `t.count(name)` and `t.dropped(item)` help. An `assert` works too.
-
-When something fails you read the last things that the test did and how everybody is: `FAIL a lamp for the third: after use 'ember' on beetle; beetle: health 8, 1.5 blocks away, player.fed=2; ...`.
-All of it: `mcfa describe Play`, `mcfa describe Creature`. What it looks like it cannot see: take a photo or a film for that.
 
 ## A trial of your own
 

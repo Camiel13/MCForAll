@@ -45,14 +45,14 @@ _barriers: set[tuple[int, int, int]] = set()          # blocks that look() put u
 def clear(radius: int = 48) -> None:
     """Remove every entity near the middle of the test world. Also in the corners of the square that lab.clear() looks at, where scenery can stand by itself."""
     x, z = lab.middle()
-    cmd(f"execute positioned {x} {lab.GROUND} {z} run kill @e[type=!minecraft:player,distance=..{math.ceil(radius * 1.5)}]")
+    cmd(f"execute positioned {x} {lab.GROUND} {z} run mcfa watch clear {math.ceil(radius * 1.5)}")
     lab.clear(radius)
 
 
 def whole() -> int:
     """Make the field as it was before the first test: whole ground, nobody there, noon, no rain, and no numbers of players or the world. Gives how many blocks were not as they should be."""
     v, low, square = lab.VIEWER, lab.GROUND, "fill -16 {} -16 16 {} 16 minecraft:{}"
-    cmd("kill @e[type=!minecraft:player]", "time set noon", "weather clear", f"scoreboard players reset {v}", "scoreboard players reset world")
+    cmd(*(f"execute in minecraft:{w} run mcfa watch clear 100000" for w in DIMENSIONS), "time set noon", "weather clear", f"scoreboard players reset {v}", "scoreboard players reset world")
     said = cmd(*(square.format(low + a, low + b, block) for a, b, block in ((-1, -1, "grass_block"), (-3, -2, "dirt"), (-24, -4, "stone"), (0, 20, "air"), (21, 40, "air"))))
     return sum(int(n) for x in said for n in re.findall(r"filled (\d+)", x))
 
@@ -212,19 +212,29 @@ def find_entity(entity_type: str, view: dict | None = None, *, alive_only: bool 
 
 
 def until(test: Callable[[], Any], seconds: float, step: float = 0.1) -> Any:
-    """Poll ``test()`` every ``step`` seconds until it returns a truthy value or ``seconds`` elapse."""
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        value = test()
-        if value:
-            return value
-        time.sleep(step)
-    return None
+    """Poll ``test()`` every ``step`` seconds until it returns a truthy value or ``seconds`` elapse. With a guest those are seconds of the game, which waits while ``test()`` asks."""
+    return lab._until(test, seconds, step, game=True)
+
+
+def sees(what: str) -> bool:
+    """Whether there is a client that draws, for what only somebody with eyes can tell. Without one it says that this was not checked."""
+    if not lab.guest():
+        return True
+    print(f"not checked without a client: {what}", flush=True)
+    return False
 
 
 def wait_for_view(test: Callable[[dict], Any], what: str, seconds: float = 15.0) -> dict:
     """Wait until the Java client's reported view satisfies ``test(view)``."""
     return lab.wait_for_view(test, what, seconds)
+
+
+def skip(ticks: int) -> None:
+    """Let this many ticks go by as fast as the game can. Without a client they are over when this returns; with one they still go on."""
+    if lab.guest():
+        lab.run_ticks(ticks)
+    else:
+        cmd(f"tick sprint {ticks}")
 
 
 def wait_ticks(ticks: int = 1, timeout: float = 10.0) -> dict:
@@ -337,7 +347,11 @@ def push(text: "str | None" = None, number: int = 0, slot: "int | None" = None, 
 
 
 def point(x: float, y: float, key: "str | None" = None) -> None:
-    """Click with the mouse on a place of the window, in pixels."""
+    """Click with the mouse on a place of the window, in pixels. For a guest the number of a button or slot, and which of the two it is."""
+    if lab.guest():
+        lab.command(f"mcfa guest choose {x}" if y == -1 else f"mcfa guest slot {x} {str(key == 'shift').lower()}")
+        wait_ticks(2, 5)
+        return
     lab.wake()
     held = lambda what: [what, key] if key else []                                  # noqa: E731
     subprocess.run(["xdotool", "mousemove", str(round(x)), str(round(y)), "sleep", "0.2", *held("keydown"), "click", "1", *held("keyup")], env={**os.environ, "DISPLAY": lab.DISPLAY}, check=True, capture_output=True)
@@ -353,6 +367,15 @@ def close() -> None:
 
 def press(seconds: float, button: int = 3, key: "str | None" = None, during: "Callable[[], Any] | None" = None) -> None:
     """Hold a button of the mouse, as for eating or for a bow. key: held down meanwhile, "shift" to sneak. during: what to do again and again meanwhile."""
+    if lab.guest():
+        lab.command(*([f"mcfa guest sneak {str(key == 'shift').lower()}"] if key else []), f"mcfa guest down {button}")
+        for _ in range(round(seconds * lab.RATE * 20)):
+            if during:
+                during()
+            lab.run_ticks(1)
+        lab.command(f"mcfa guest up {button}", *(["mcfa guest sneak false"] if key else []))
+        wait_ticks(1, 5)
+        return
     lab.wake()
     env = {**os.environ, "DISPLAY": lab.DISPLAY}
     steps = [(["mousedown", str(button)], seconds), (["mouseup", str(button)], 0)]

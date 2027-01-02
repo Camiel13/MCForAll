@@ -34,17 +34,21 @@ def _add_entry(out: dict[str, object], name: str, thing: object) -> None:
                     out |= {f"{name}.{part}.{k}": v for k, v in vars(value).items() if inspect.isfunction(v) and v.__doc__ and not k.startswith("_")}
 
 
+ANSWERS = ("Recording", "Recordings", "Now", "Attacks", "Opponent", "StandIn")
+
+
 @functools.cache
 def catalog() -> dict[str, object]:
     """Every public name, with the methods and functions below it."""
-    from .lab import bench, play, trial
+    from .lab import alone, bench, play, record, trial
 
     out: dict[str, object] = {}
     for name in mcforall.__all__:
         if name == "mod":
             continue  # the same methods as Mod
         _add_entry(out, name, getattr(mcforall, name))
-    for name, module in (("trial", trial), ("bench", bench), ("Play", play.Play), ("Creature", play.Creature)):
+    for name, module in (("trial", trial), ("bench", bench), ("Play", play.Play), ("Creature", play.Creature), ("Recording", record.Recording), ("Recordings", record.Recordings), ("Now", record.Now), ("Attacks", record.Attacks),
+                         ("Opponent", record.Opponent), ("StandIn", alone.StandIn)):                 # the last six: ANSWERS
         _add_entry(out, name, module)
     return out
 
@@ -68,12 +72,14 @@ def about(name: str, thing) -> str:
 
 def overview(items: dict) -> list[str]:
     """Every subject in one line, with the names of what is in it."""
-    inside = {}
+    inside, answers = {}, [n for n in ANSWERS if n in items]
     for name in items:
         top, _, rest = name.partition(".")
+        if top in answers:
+            continue
         inner = "." in rest and getattr(items.get(name.rpartition(".")[0]), "whole", False)
         inside.setdefault(top, []).extend([rest] if rest and not inner else [])
-    return [f"{top}: {', '.join(names) or summary(items[top])}" for top, names in inside.items()]
+    return [f"{top}: {', '.join(names) or summary(items[top])}" for top, names in inside.items()] + ([f"{', '.join(answers)}: what Play.record and Play.mind give"] if answers else [])
 
 
 def _stems(word: str) -> set[str]:
@@ -154,7 +160,7 @@ def describe(name: str) -> str:
     for key, thing in named(name).items():
         out.append(f"{key}{'' if getattr(thing, 'whole', False) else _signature(thing)}\n\n{inspect.getdoc(thing)}")
         if getattr(thing, "whole", False):             # everything in it with its explanation: who reads this needs all of it
-            out.append("\n".join(f"  {n}{_signature(v)}: {' '.join(inspect.getdoc(v).split())}" for n, v in vars(thing).items() if isinstance(v, property) or inspect.isfunction(v)))
+            out.append("\n".join(f"  {n}{_signature(v)}: {' '.join(inspect.getdoc(v).split())}" for n, v in vars(thing).items() if not n.startswith("_") and (isinstance(v, property) or inspect.isfunction(v))))
             continue
         out += ["\n".join(f"  {k} - {v}" for k, v in parts.items())] if (parts := _inside(key, thing)) else []
     return "\n\n".join(out)

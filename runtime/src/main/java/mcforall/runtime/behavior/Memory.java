@@ -26,6 +26,11 @@ public final class Memory {
     /** One part of a condition: a flag, or a number that is compared. {@code how}: "", or one of >= <= == != > <. */
     private record Part(String name, String how, int with, boolean not) {}
 
+    /** Those of itself, by name. */
+    public Map<String, Integer> own() {
+        return Map.copyOf(own);
+    }
+
     /** Whether a condition holds, such as "angry", "!angry", "fed>=3", or some of those with "&" in between. Null is always. */
     public boolean holds(String when, Predicate<String> flags, UUID player) {
         return holds(when, flags, name -> get(name, player));

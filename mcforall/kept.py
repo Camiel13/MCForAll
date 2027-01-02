@@ -47,11 +47,17 @@ class Unsure(Exception):
     """Something of which we cannot tell whether it stays the same."""
 
 
+# What no answer depends on, and what those of a model and its clips do not either: a change there keeps them. test_kept.py sees to it that nothing of it runs while they are worked out
+NEVER = ("lab", "cli.py", "events.py", "words.py", "describe.py")
+SHAPES = ("clip", "light", "texture", "apart", "planes")
+BESIDE = ("behavior", "check", "export", "preview")
+
+
 @functools.cache
-def _tool() -> bytes:
+def _tool(without: tuple) -> bytes:
     """Another version of the tool can have other answers."""
     out = hashlib.sha256(f"{sys.version} {np.__version__}".encode())
-    for p in sorted(paths.PACKAGE.rglob("*.py")):
+    for p in sorted(p for p in paths.PACKAGE.rglob("*.py") if p.relative_to(paths.PACKAGE).parts[0] not in without):
         out.update(p.relative_to(paths.PACKAGE).as_posix().encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest())
     return out.digest()
 
@@ -76,10 +82,10 @@ def _code(code: types.CodeType) -> list:
 UNKNOWN = object()                 # the mark of what we cannot be sure of; whatever holds it is unknown too
 
 
-def mark(*things, known: "dict[int, str] | None" = None):
-    """A name for exactly these things, or UNKNOWN. known: id -> what to call it, for what has a mark of its own elsewhere."""
+def mark(*things, known: "dict[int, str] | None" = None, without: tuple = NEVER + BESIDE):
+    """A name for exactly these things, or UNKNOWN. known: id -> what to call it, for what has a mark of its own elsewhere. without: parts of the tool that have nothing to do with it."""
     try:
-        return _read(things, known or {})
+        return _read(things, known or {}, without)
     except Unsure:
         return UNKNOWN
 
@@ -95,8 +101,8 @@ def _plain(x) -> bool:
         x = list(itertools.chain.from_iterable(y for y in x if type(y) in (tuple, list)))
 
 
-def _read(things, known) -> str:
-    out = hashlib.sha256(_tool() + str(paths.VERSIONS.get("minecraft")).encode())
+def _read(things, known, without) -> str:
+    out = hashlib.sha256(_tool(without) + str(paths.VERSIONS.get("minecraft")).encode())
     seen, alive = {}, []                               # alive: an id is only of one thing while that thing exists
     todo = [things]
 
@@ -230,12 +236,16 @@ def _thing(x, tell, todo) -> None:
     todo += [kind, dict(held or {}), [(s, getattr(x, s, None)) for s in slots]]
 
 
+def _without(kind: str) -> tuple:
+    return NEVER + BESIDE if kind in SHAPES else NEVER
+
+
 def kept(kind: str, things, make, known: "dict[int, str] | None" = None):
     """make(), or what it gave the last time that all these things were the same. It has to depend on nothing else, and change none of them: when it does, nothing is kept.
     kind: a word for the name of the file. The answer has to be something that pickle can write."""
     if _folder is None:
         return make()
-    name = mark(kind, *things, known=known)
+    name = mark(kind, *things, known=known, without=_without(kind))
     if name is UNKNOWN:
         return make()
     path = _folder / f"{kind}_{name[:32]}"
@@ -249,7 +259,7 @@ def kept(kind: str, things, make, known: "dict[int, str] | None" = None):
         path.unlink(missing_ok=True)
     start = time.perf_counter()
     out = make()
-    if time.perf_counter() - start >= QUICK and mark(kind, *things, known=known) == name:
+    if time.perf_counter() - start >= QUICK and mark(kind, *things, known=known, without=_without(kind)) == name:
         _put(path, zlib.compress(pickle.dumps(out), 1))
     return out
 
@@ -258,7 +268,7 @@ def kept_all(kind: str, jobs: list, first=None) -> list:
     """The answers of kept(kind, things, make) for every (things, make), in the same order. What has to be worked out is spread over the cores of the computer when that is worth it.
     first: called before that, for what all of them share."""
     global _jobs
-    new = [i for i, (things, _) in enumerate(jobs) if _folder is None or (name := mark(kind, *things)) is UNKNOWN or not (_folder / f"{kind}_{name[:32]}").exists()]
+    new = [i for i, (things, _) in enumerate(jobs) if _folder is None or (name := mark(kind, *things, without=_without(kind))) is UNKNOWN or not (_folder / f"{kind}_{name[:32]}").exists()]
     hands = min(_hands(), len(new))
     if len(new) < FEW or hands < 2:
         return [kept(kind, *job) for job in jobs]

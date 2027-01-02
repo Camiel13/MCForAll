@@ -46,6 +46,8 @@ JAVA = ["-Xmn48M", "-XX:+UseSerialGC", "-XX:+UseCompactObjectHeaders", "-XX:Tier
 NEWER = {"-XX:+UseCompactObjectHeaders": 25, "--sun-misc-unsafe-memory-access=allow": 23}   # the first Java that knows them
 NEED = {"server": 900, "client": 1100, "bedrock": 1800}  # MB that must be free before a start
 GROUND = -60                                           # feet height on the flat world
+TICKS = 20
+RATE = 1.0                                             # how many times as fast as usual the game runs, for who waits; with a guest time only goes on while somebody waits
 
 DEEP = 64                                              # layers of stone below it, so that a cellar, a mine or a hole fits
 FLAT = {"layers": [{"block": f"minecraft:{b}", "height": h} for b, h in (("bedrock", 1), ("stone", DEEP), ("dirt", 2), ("grass_block", 1))],
@@ -59,6 +61,7 @@ PROPERTIES = {
     "online-mode": "false", "white-list": "false", "enforce-whitelist": "false", "enforce-secure-profile": "false", "level-type": "minecraft\\:flat", "generate-structures": "false", "function-permission-level": 3,
     "gamemode": "creative", "difficulty": "normal", "spawn-protection": 0, "view-distance": 6, "simulation-distance": 5,
     "max-players": 8, "pause-when-empty-seconds": -1, "allow-flight": "false", "motd": "MCForAll lab",
+    "max-tick-time": -1,                                                         # a server whose clock waits does not hang
     "sync-chunk-writes": "false", "network-compression-threshold": -1,           # everything is on one computer, and the world is only for now
 }
 # Gamerules had other names before 1.21.11
@@ -328,7 +331,16 @@ def _cleanup_state_audio_sink() -> None:
         _save(state)
 
 
-def _until(test, seconds: float, step: float = 0.1):
+def _until(test, seconds: float, step: float = 0.1, game: bool = False):
+    """What test() gives as soon as that is something. game: it waits for the game, which goes on no further than that when there is a guest."""
+    if game and guest():
+        left, each = math.ceil(seconds * RATE * 20), max(1, round(step * RATE * 20))
+        while not (result := test()):
+            if left <= 0:
+                return None
+            run_ticks(min(each, left))
+            left -= each
+        return result
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         result = test()
@@ -348,7 +360,7 @@ def _gradle_runs() -> bool:
 
 
 def _room_for(what: str) -> None:
-    if _gradle_runs():
+    if not _until(lambda: not _gradle_runs(), 12, 0.5):  # what just finished needs some seconds to go
         raise McfaError(f"lab {what}", "Gradle is running, and both together can fill the memory", "wait until the build is done")
     if free_memory() < NEED[what]:
         raise McfaError(f"lab {what}", f"only {free_memory()} MB memory is free and it needs {NEED[what]} MB", "close other programs and try again")
@@ -420,7 +432,7 @@ def _ready(log: str, bedrock: bool) -> bool:
 
 
 def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None = None, raknet: bool = False, bedrock: bool = False,
-                 shipped: bool = False, world: str = FLAT_WORLD, land: str = "flat", seed: str = "", mode: str = "creative", prepare=None) -> float:
+                 shipped: bool = False, world: str = FLAT_WORLD, land: str = "flat", seed: str = "", mode: str = "creative", prepare=None, idle: int = 0) -> float:
     """Start the server with these server jars; returns the seconds it took.
 
     bedrock: with Geyser, which takes more memory. phone_host and raknet need it, so they switch it on.
@@ -428,6 +440,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     without a login check, for test programs. shipped: the jars hold every other mod they need, so nothing is added.
     world: "flat" or "hall". Each keeps what is in it while the other one runs; fresh begins this one again.
     For PLAY: land "flat" or "normal", its seed, how players begin, and what else to do with the folder of a new world.
+    idle: seconds without a question after which it stops by itself, and sooner when this computer runs out of memory.
     """
     if alive(SERVER):
         raise McfaError("lab server", "it is already running", "run `mcfa lab stop` first")
@@ -474,7 +487,7 @@ def start_server(jars: list[Path], fresh: bool = False, phone_host: str | None =
     (folder / about).write_text(marked)
     shutil.rmtree(folder / "tmp", ignore_errors=True)  # Geyser unpacks a library there at every start and leaves it; /tmp is often memory
     (folder / "tmp").mkdir()
-    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Dmcforall.live={live.folder()}", "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
+    p = _spawn(SERVER, [java, "-Xmx900M", *_flags(version), f"-Djava.io.tmpdir={folder / 'tmp'}", f"-Dmcforall.live={live.folder()}", *([f"-Dmcforall.idle={idle}"] if idle else []), "-jar", str(launcher), "nogui"], folder, home() / LOGS[SERVER], {**os.environ, **FEW_ARENAS})
     if not _until(lambda: _ready(_log(SERVER), bedrock) or p.poll() is not None, 240, 0.25) or p.poll() is not None:
         _end(SERVER, 5)
         raise _failed(SERVER, "the server did not start")
@@ -607,6 +620,7 @@ def start_client(jars: list[Path], *, audio: bool = False, shipped: bool = False
         )
     if not shutil.which("Xvfb"):
         raise McfaError("lab client", "Xvfb is not installed", "install it, on Debian with `sudo apt install xvfb`")
+    part()
     (java, version), folder = _java(), home() / "client"
     game = download.client()
     others = [] if shipped else [download.modrinth(paths.VERSIONS["fabric_api_modrinth"])]
@@ -728,12 +742,64 @@ def dialect(command: str, minecraft: str) -> str:
     return command
 
 
+# ---- a player without a game of their own, and time that waits ----
+
+_gone = 0                                              # ticks that went by for a guest
+
+
+def guest() -> bool:
+    """Whether the player of the lab is one without a client: see Guest.java. It can do what hands can do, and hears what the server tells it, but nobody sees anything."""
+    return bool(_state().get("guest")) and alive(SERVER) is not None
+
+
+def invite() -> None:
+    """Put that player in the world. From then on time in the game waits until somebody lets it go on, and goes as fast as this computer can."""
+    said = command(f"mcfa guest join {VIEWER}", "mcfa clock hold")
+    if said[0] != "Done":
+        raise McfaError("lab", f"no player without a client can join: {said[0]}", "start the lab again after an update of MCForAll")
+    _save({**_state(), "guest": True})
+    run_ticks(5)
+
+
+def part() -> None:
+    """Take it away again, and let time go on by itself."""
+    if guest():
+        command("mcfa guest leave", "mcfa clock go")
+    _save({k: v for k, v in _state().items() if k != "guest"})
+
+
+def run_ticks(n: int) -> None:
+    """Let the game of a guest go on for so many ticks."""
+    global _gone
+    if n <= 0:
+        return
+    _gone += n
+    left = command(f"mcfa clock run {n}", "mcfa clock left")[1]
+    while left != "Left: 0":
+        left = command("mcfa clock left")[0]
+
+
+def now() -> float:
+    """A clock in seconds that stands still while the game of a guest waits."""
+    return _gone / 20 / RATE if guest() else time.monotonic()
+
+
+def sleep(seconds: float) -> None:
+    """Let the game go on for so long."""
+    if guest():
+        run_ticks(round(seconds * RATE * 20))
+    else:
+        time.sleep(seconds)
+
+
 def report() -> Path:
     return home() / "client" / "report.json"
 
 
 def wake(seconds: float = WATCHED, fps: int = 15) -> None:
     """Let the client draw for so long; otherwise it nearly stands still. Everything here that looks or touches does it by itself."""
+    if guest():
+        return
     f, now = report().with_name("report.json.awake"), time.time()
     until = f.stat().st_mtime if f.is_file() else 0
     asleep = until < now
@@ -749,7 +815,12 @@ def wake(seconds: float = WATCHED, fps: int = 15) -> None:
 
 
 def client_view() -> dict:
-    """What the Java client itself knows: every entity near it, with its class, place, hitbox and vehicle."""
+    """What the Java client itself knows: every entity near it, with its class, place, hitbox and vehicle. Of a guest what the server tells it."""
+    if guest():
+        said = command("mcfa guest view")[0]
+        if said != "Done":
+            raise McfaError("lab", f"the guest does not answer: {said}", "see `mcfa lab log server`")
+        return json.loads((live.folder() / "guest.json").read_text())
     if not alive(CLIENT):
         raise McfaError("lab", "the client is not running", "run `mcfa lab start`")
     wake()
@@ -780,7 +851,7 @@ def frames(kind: str, seconds: float, rate: float = 5) -> list[list]:
 
 def wait_for_view(test, what: str, seconds: float = 15) -> dict:
     """Wait until the client's view passes a test."""
-    view = _until(lambda: (lambda v: v if test(v) else None)(client_view()), seconds, 0.05)
+    view = _until(lambda: (lambda v: v if test(v) else None)(client_view()), seconds, 0.05, game=True)
     if view is None:
         raise McfaError("lab client", f"it never saw this: {what}", "see `mcfa lab log client`")
     return view
@@ -801,18 +872,21 @@ def clear(radius: int = 48, seconds: float = 20) -> None:
     mx, mz = middle()
     if not any("minecraft:overworld" in line for line in command(f"data get entity {VIEWER} Dimension")):          # it was left in the End, say: it would see what lives there
         command(f"tp {VIEWER} {mx} {GROUND} {mz}")
-        time.sleep(1.5)
+        sleep(1.5)
 
     def empty():
-        command(f"kill @e[type=!minecraft:player,x={mx - radius - 1},dx={2 * radius + 2},y=-64,dy=384,z={mz - radius - 1},dz={2 * radius + 2}]")
+        command(f"execute positioned {mx} {GROUND} {mz} run mcfa watch clear {math.ceil(radius * 1.5) + 384}")
         return all(abs(e["x"] - mx) > radius or abs(e["z"] - mz) > radius for e in client_view()["entities"])
-    time.sleep(0.3)  # a client that just joined or moved gets its entities a moment later
-    if not _until(empty, seconds, 0.1):
+    sleep(0.3)  # a client that just joined or moved gets its entities a moment later
+    if not _until(empty, seconds, 0.1, game=True):
         raise McfaError("lab", f"the entities near {mx}, {mz} do not go away", "see `mcfa lab view`")
 
 
 def click(button: int = 1) -> None:
     """A real mouse click in the client: 1 hits, 3 uses."""
+    if guest():
+        command(f"mcfa guest click {button}")
+        return
     if not shutil.which("xdotool"):
         raise McfaError("lab click", "xdotool is not installed", "install it, on Debian with `sudo apt install xdotool`")
     wake()
@@ -820,7 +894,16 @@ def click(button: int = 1) -> None:
 
 
 def hold(key: str, seconds: float) -> None:
-    """Hold a key in the client, such as "w", "space" or "shift"."""
+    """Hold a key in the client, such as "w", "space" or "shift". A guest only knows "shift" and "Escape"."""
+    if guest():
+        if key == "Escape":
+            command("mcfa guest shut")
+        elif key != "shift":
+            raise McfaError("lab key", f"a player without a client has no key {key!r}", "start the lab with its client: `mcfa lab start`")
+        command(f"mcfa guest sneak {str(key == 'shift').lower()}")
+        sleep(seconds)
+        command("mcfa guest sneak false")
+        return
     if not shutil.which("xdotool"):
         raise McfaError("lab key", "xdotool is not installed", "install it, on Debian with `sudo apt install xdotool`")
     env = {**os.environ, "DISPLAY": DISPLAY}
