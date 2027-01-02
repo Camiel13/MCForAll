@@ -157,9 +157,9 @@ def show(mod, word: str, out: Path) -> dict:
     """Play one test before a client, at the usual speed, and film it."""
     from ..export.build import LAB, build
     from .film import film
-    if len(chosen := play.chosen(mod, [word])) != 1:
+    if len(chosen := play.chosen(mod, play.meant(mod, [word]))) != 1:
         raise McfaError(f"test --show {word}", "that is not one test", f"use one of: {', '.join(play.tests(mod))}" if play.tests(mod) else "write one in tests/*.py")
-    before = lab._gone
+    word, before = next(iter(chosen)), lab._gone
     run(mod, [word], lambda *_: None)                     # how long it takes
     seconds = min(90.0, max(3.0, (lab._gone - before) / lab.TICKS + 1.5))
     if not lab.alive(lab.CLIENT):

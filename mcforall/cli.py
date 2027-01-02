@@ -78,7 +78,7 @@ def _parser() -> argparse.ArgumentParser:
     add("logic", _logic, "what a creature can come to, without the game: how each reaction, answer and phase is reached, and what never happens", project).add_argument(
         "name", nargs="?", help="one entity")
     s = add("test", _test, "play your own tests in tests/*.py, as fast as they can go: in Python where that is enough, and else in a game without a screen that waits for the next time", project)
-    s.add_argument("names", nargs="*", metavar="name", help="only the tests with these names, or of these files")
+    s.add_argument("names", nargs="*", metavar="name", help="only the tests with these names, or a part of them, or all of these files")
     s.add_argument("--times", type=int, default=1, metavar="N", help="all of it so many times, for what happens by chance")
     s.add_argument("--show", metavar="TEST", help="play this one before a client, and film it")
     s.add_argument("--fresh", action="store_true", help="play every recording again, also when nothing changed")
@@ -343,6 +343,7 @@ def _test(args):
     say = (lambda *a: print(*a, file=sys.stderr, flush=True)) if args.json else (lambda *a: print(*a, flush=True))
     mod = open_project(args)
     recording.KEEPS = not args.fresh
+    args.names = play.meant(mod, args.names)
     if args.show:
         made = quick.show(mod, args.show, mod.root / ".mcfa" / "work" / f"{args.show}.mp4")
         text = made.pop("text")

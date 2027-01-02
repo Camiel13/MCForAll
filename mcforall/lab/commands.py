@@ -59,7 +59,7 @@ def add_parser(sub, project) -> None:
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects to put with it")
     s = add("test", _test, "try everything in the mod in the running lab: sizes, clips, flags, physics, flying, dying, effects, fog")
     s.add_argument("entities", nargs="*", help="only these entities, items, blocks and structures, `rules`, or these tests from tests/*.py of the project")
-    s.add_argument("--eyes", action="store_true", help="only what takes a client: the screen, fog, light, music, and the real mouse and keys. Without a client the rest is tried, and faster")
+    s.add_argument("--eyes", action="store_true", help="only what takes a client, one of every kind: the screen, fog, light, music, and the real mouse and keys. Without a client the rest is tried, and faster")
     s.add_argument("--own", action="store_true", help="only the tests that the project brings itself, in tests/*.py")
     s.add_argument("--also", type=Path, nargs="+", action="extend", default=[], metavar="PROJECT", help="other projects that the lab was started with")
     s.add_argument("--speed", type=float, default=2, help="how many times as fast as usual the game runs meanwhile (2); 1 on a slow computer, or when a check only fails now and then")

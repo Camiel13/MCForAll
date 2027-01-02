@@ -19,7 +19,8 @@ mcfa lab compare wolf --clip walk --times 0 0.3 0.6     # preview above, game be
 mcfa lab film fight --seconds 4 --slow 2 --do "0.5:mcfa play @e[type=my_mod:wolf] bite"     # .mp4 + contact sheet; sound after `start --audio`
 mcfa lab behave wolf                                   # lets it fight on flat and rough land, and says what a player would notice
 mcfa lab bench wolf --count 5 --seconds 10             # server mspt before/after spawning N entities
-mcfa lab test                  # tries everything in the mod and reports what is wrong
+mcfa lab test                  # tries everything in the mod and reports what is wrong; quickest after `mcfa lab start --only server`
+mcfa lab test --eyes           # what only a client can tell
 mcfa lab showcase --op NAME    # a world to walk through, with signs to click for everything in the mod
 mcfa lab world FOLDER          # the mod and a world to play in, in somebody's own game: see install.md
 mcfa lab view                  # what the client knows: class, place, hitbox, vehicle and clip of every entity
@@ -30,10 +31,10 @@ mcfa lab stop                  # `--discard`: quicker, without saving the world,
 ## What the commands do
 
 - `test` tries all entities, clips, flags, effects and fogs of the running mods: do they appear with their size, fall, fly, land, die, and leave nothing behind.
-  Run it after every change, with `mcfa lab reload` before it. `mcfa lab test wolf` does one entity. With a client the game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
+  Run it before you share the mod, and after a large change, with `mcfa lab reload` before it; after every small one [`mcfa test`](testing.md) is enough. `mcfa lab test wolf` does one entity. With a client the game runs at twice its speed meanwhile; `--speed 1` when a check only fails now and then. It cannot see how things look: open a photo or a film for that.
 - `test` also plays the [tests of your own](testing.md), for which `mcfa test` is the quick way.
 - Without a client, after `mcfa lab start --only server`, `test` goes much faster: a player who exists only on the server does everything, and the game waits for nothing. It says what it could not check that way. `test --eyes`
-  tries just those things, and needs the client: the screen, fog, light, music, and the real mouse and keys.
+  tries just those things, one of every kind, and needs the client: the screen, fog, light, music, and the real mouse and keys.
 - `reload` changes the mod while the game goes on: see [below](#a-change-while-the-game-runs).
 - `stress` throws keys, commands, blows, getting off and logging out at a creature with `b.ride`, at random. `--seed` repeats a run.
 - `bot` joins as a Bedrock player without a screen and checks what arrives: the pack byte for byte, entities with their hitbox, poses, particles, fog, screens, buildings, what villagers sell. It needs

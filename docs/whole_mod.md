@@ -61,7 +61,7 @@ content/
   beetle.py     the creature
   places.py     structures
 tests/
-  beetle.py     what has to happen, played in the real game by `mcfa lab test`
+  beetle.py     what has to happen, played by `mcfa test`
 ```
 
 ## An example

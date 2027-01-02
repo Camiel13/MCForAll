@@ -10,7 +10,7 @@ A Minecraft mod made with MCForAll. Everything is in `content/*.py`; `mcfa.toml`
    recording for a fight (`t.record`), and only else with a player. Do not write scripts of your own around the lab; for numbers about a fight there is `mcfa test --measure <entity>`.
 5. `mcfa build` writes the mod to `dist/`: one file for players and one for servers, with every other mod they need inside.
 6. `mcfa lab start` opens a test world, and `mcfa lab reload` shows later changes in it; `mcfa lab compare <entity>` puts preview and game next to each other,
-   and `mcfa lab test` tries everything in the mod. For photos and films: `mcfa lab start --world hall`, `mcfa lab stand <name> --of <entity>`, `mcfa lab shot <file> --stand <name>`. Before you share it: `mcfa lab start --shipped` runs the finished files on their own.
+   and `mcfa lab test` tries everything in the mod, much faster after `mcfa lab start --only server` (then `--eyes`, with a client, for the rest). For photos and films: `mcfa lab start --world hall`, `mcfa lab stand <name> --of <entity>`, `mcfa lab shot <file> --stand <name>`. Before you share it: `mcfa lab start --shipped` runs the finished files on their own.
 
 For a mod that has Java of its own and only wants some things from here: `mcfa link <folder of that mod>` instead of `mcfa build`. It writes `mcfa/` there, with the
 names of everything as a Java class and a page about how to call it.

@@ -10,6 +10,7 @@ mcfa names growl                  # every item, block, creature, sound, biome, s
 mcfa preview                      # only pictures, in .mcfa/preview/: every side, and a contact sheet per clip; with options for close-ups
 mcfa review                       # only what deserves a look: every part up close, and numbers about models, items, effects, sounds and fights
 mcfa build                        # dist/: client jar, server jar, .mcpack
+mcfa test                         # your own tests in tests/*.py, in seconds; `--measure wolf`: numbers about its fights. See testing.md
 mcfa lab start                    # a test world with this mod
 mcfa lab test                     # tries everything in the mod in the real game
 mcfa lab start --world hall       # an empty world with platforms, for photos and films: `mcfa lab stand`

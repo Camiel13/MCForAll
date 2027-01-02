@@ -539,6 +539,12 @@ def chosen(mod, words: list[str]) -> dict:
     return {k: v for k, v in tests(mod).items() if not words or any(w in (k, *k.split(".")) for w in words)}
 
 
+def meant(mod, words: list[str]) -> list[str]:
+    """The names of the tests that these words are about, for `mcfa test`: a word that is no whole name counts as a part of one. What fits nothing stays as it is."""
+    parts = {w: [w] if chosen(mod, [w]) else [k for k in tests(mod) if w.replace(" ", "_") in k.partition(".")[2]] or [w] for w in words}
+    return list(dict.fromkeys(k for w in words for k in parts[w]))
+
+
 def _through(left: float, armor: float, toughness: float) -> float:
     """How hard a blow has to be for this much to come through armor, as the game counts it."""
     low, high = left, left * 5 + 0.01

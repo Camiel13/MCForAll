@@ -56,6 +56,8 @@ def _entity(t: trial.Trial, mod: Mod, e: ir.Entity):
     seen = trial.until(lambda: trial.find_entity(kind), 8)
     if not t.check("players see it", bool(seen)):
         return
+    lab.sleep(0.15)                                    # the game gives it its size in the tick after that
+    seen = trial.find_entity(kind) or seen
     (least, largest), scale = e.sizes, seen["height"] / e.height
     t.check("with its own size", least - 0.01 <= scale <= largest + 0.01 and abs(seen["width"] - e.width * scale) < 0.01, f"{seen['width']:.2f} x {seen['height']:.2f}")
     if e.alive:
@@ -1690,7 +1692,18 @@ def _creature(t, kind, e, types):
     t.check("dies and is gone", trial.until(lambda: not _there(), 4 + longest))
 
 
-def _effects(t, mod: Mod):
+def _few(names: list, kinds, lasts) -> list:
+    """Of these the quickest that together have one of every kind. kinds: what a name has. lasts: how long it takes."""
+    out, had = [], set()
+    for n in sorted(names, key=lasts):
+        if kinds(n) - had:
+            out.append(n)
+            had |= kinds(n)
+    return out
+
+
+def _effects(t, mod: Mod, few: bool = False):
+    """few: of what is done to a screen or a player only one of every kind, for that takes seconds each."""
     names = [n for n in mod.effects if n not in mod.inner]
     if not names:
         return
@@ -1709,9 +1722,14 @@ def _effects(t, mod: Mod):
         trial.until(lambda: _status()["rubble"] == 0, 20, 0.3)
         trial.cmd(f"mcfa effect {mod.id}:{loose} 0.5 {G + 60} 0.5")
         t.check(f"{loose} high in the air breaks no blocks that are not there", trial.until(lambda: _status()["rubble"] > 0, 1.5, 0.05) is None, _status()["rubble"])
-    _screens(t, mod, [n for n in names if any(p.SCREEN for p in mod.effects[n].parts)])
+    screens = [n for n in names if any(p.SCREEN for p in mod.effects[n].parts)]
+    pulls, lasts = names, lambda n: mod.effects[n].over()
+    if few:
+        screens = _few(screens, lambda n: {k for p in mod.effects[n].parts if p.SCREEN for k in (p.kind, *(["film"] if {"camera", "safe"} <= {q.kind for q in mod.effects[n].parts} else []))}, lasts)
+        pulls = _few(names, lambda n: {p.way for p in mod.effects[n].of(Force) if "players" in p.what}, lasts)
+    _screens(t, mod, screens)
     longest = max(max([e.lasts(), *(r.start + r.life for r in e.of(Rubble))]) for e in (mod.effects[n] for n in names))
-    for name in names:
+    for name in pulls:
         _pulls(t, f"{mod.id}:{name}", mod.effects[name])
     t.check("and they end", trial.until(lambda: lab.client_view()["effects"] == 0 and _status()["rubble"] == 0, longest + 8, 0.3), _status())
 
@@ -1791,12 +1809,13 @@ def _screens(t, mod: Mod, names: list[str]):
         trial.cmd(f"effect give {lab.VIEWER} minecraft:instant_health 1 5", f"gamemode spectator {lab.VIEWER}")
 
 
-def _fogs(t, mod: Mod):
+def _fogs(t, mod: Mod, few: bool = False):
+    """few: only the one that comes soonest."""
     if not mod.fogs:
         return
     t.section(f"fog of {mod.id}")
     trial.look(0.5, G + 2, 0.5, (0.5, G + 1.5, 9), floor=False)
-    for name, fog in mod.fogs.items():
+    for name, fog in sorted(mod.fogs.items(), key=lambda f: f[1].blend)[:1] if few else mod.fogs.items():
         trial.cmd(f"mcfa fog place mcfa_test {mod.id}:{name} -9 {G - 1} -9 9 {G + 9} 9")
         came = trial.until(lambda: lab.client_view()["fog"] > 0.9, fog.blend + 4)
         trial.cmd("mcfa fog remove mcfa_test")
@@ -2590,8 +2609,10 @@ def _eyes(t, mod: Mod, only: "list[str] | None"):
     for x in mine(mod.pieces):
         _music(t, mod, x)
     if not only:
-        for look in (_flows, _shines, _effects, _fogs):
-            look(t, mod)
+        _flows(t, mod)
+        _shines(t, mod)
+        _effects(t, mod, few=True)
+        _fogs(t, mod, few=True)
 
 
 def _creature_is_red(t, kind, e):
